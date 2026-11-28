@@ -77,3 +77,124 @@ def test_decoded_metadata_and_other_secret_checks_still_block(monkeypatch):
     monkeypatch.setattr(SCAN, "_scan_media", lambda *args, **kwargs: [])
     data += b" -----BEGIN " + b"PRIVATE KEY-----"
     assert inspect(data, digests=(hashlib.sha256(data).hexdigest(),))
+
+
+def _synthetic_gif_with_compressed_email(*, comment: bytes | None = None, trailing: bytes = b"") -> bytes:
+    """Build a Pillow-valid GIF89a whose 8-bit LZW stream embeds an email-shaped 6-byte run."""
+    gct = bytes(index % 256 for index in range(128 * 3))
+    # LZW min_code_size=7: 0x80=CLEAR, literal ASCII bytes (97,64,98,46,99,100), 0x81=EOI.
+    lzw = bytes([0x80, 97, 64, 98, 46, 99, 100, 0x81])
+    blocks = bytearray()
+    blocks += b"GIF89a"
+    blocks += (6).to_bytes(2, "little") + (1).to_bytes(2, "little")
+    blocks += bytes([0x80 | 0x06, 0x00, 0x00])
+    blocks += gct
+    if comment is not None:
+        blocks += b"\x21\xfe" + bytes([len(comment)]) + comment + b"\x00"
+    blocks += b"\x2c" + (0).to_bytes(2, "little") + (0).to_bytes(2, "little")
+    blocks += (6).to_bytes(2, "little") + (1).to_bytes(2, "little") + b"\x00"
+    blocks += bytes([7, len(lzw)]) + lzw + b"\x00"
+    blocks += b"\x3b" + trailing
+    return bytes(blocks)
+
+
+def _synthetic_png(*, text_chunk: tuple[bytes, bytes] | None = None, compressed_chunk: tuple[bytes, bytes] | None = None) -> bytes:
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    idat = zlib.compress(b"\x00\x00\x00\x00")
+    out = bytearray(b"\x89PNG\r\n\x1a\n")
+    out += chunk(b"IHDR", ihdr)
+    if text_chunk is not None:
+        key, value = text_chunk
+        out += chunk(b"tEXt", key + b"\x00" + value)
+    if compressed_chunk is not None:
+        key, value = compressed_chunk
+        out += chunk(b"zTXt", key + b"\x00\x00" + zlib.compress(value))
+    out += chunk(b"IDAT", idat)
+    out += chunk(b"IEND", b"")
+    return bytes(out)
+
+
+def test_synthetic_gif_compressed_email_passes_while_comment_metadata_still_fails(tmp_path):
+    clean_gif = _synthetic_gif_with_compressed_email()
+    # Raw byte scanning (pre-#301 behavior) flags the compressed email-shaped run.
+    assert SCAN.Finding("synthetic.gif", "non-example-email-address") in SCAN._scan_bytes(
+        clean_gif, location="synthetic.gif", deny=()
+    )
+    # After #301, verified binary GIF skips noisy compressed-pixel text regexes when metadata is clean.
+    assert SCAN._scan_content(clean_gif, name="synthetic.gif", location="synthetic.gif", deny=()) == []
+
+    # A GIF with an email in its comment block must still fail.
+    comment_email = b"reviewer@" + b"private.invalid"
+    commented_gif = _synthetic_gif_with_compressed_email(comment=comment_email)
+    findings = SCAN._scan_content(commented_gif, name="commented.gif", location="commented.gif", deny=())
+    assert any(item.rule == "non-example-email-address" and "#image-metadata" in item.location for item in findings)
+
+    # Trailing bytes appended after the GIF trailer must also be scanned and rejected.
+    trailing_gif = _synthetic_gif_with_compressed_email(trailing=b"reviewer@" + b"private.invalid")
+    trailing_findings = SCAN._scan_content(trailing_gif, name="trailing.gif", location="trailing.gif", deny=())
+    assert any(item.rule == "non-example-email-address" for item in trailing_findings)
+
+    # Spoofed non-GIF bytes claiming .gif must fail closed.
+    spoofed = b"not a real gif reviewer@" + b"private.invalid"
+    spoofed_findings = SCAN._scan_content(spoofed, name="spoofed.gif", location="spoofed.gif", deny=())
+    rules = {item.rule for item in spoofed_findings}
+    assert {"media-inspection-failed", "non-example-email-address"} <= rules
+
+
+def test_png_text_and_compressed_ztxt_metadata_are_scanned():
+    clean = _synthetic_png()
+    assert SCAN._scan_content(clean, name="clean.png", location="clean.png", deny=()) == []
+
+    with_text = _synthetic_png(text_chunk=(b"Author", b"reviewer@" + b"private.invalid"))
+    text_findings = SCAN._scan_content(with_text, name="text.png", location="text.png", deny=())
+    assert any(item.rule == "non-example-email-address" for item in text_findings)
+
+    with_ztxt = _synthetic_png(compressed_chunk=(b"Comment", b"reviewer@" + b"private.invalid"))
+    ztxt_findings = SCAN._scan_content(with_ztxt, name="ztxt.png", location="ztxt.png", deny=())
+    assert any(item.rule == "non-example-email-address" for item in ztxt_findings)
+
+
+def test_reviewed_media_allowlist_validates_schema_and_expiry(tmp_path):
+    from datetime import date
+    import json
+    import pytest
+
+    digest = hashlib.sha256(b"synthetic-reviewed-media").hexdigest()
+    allowlist = tmp_path / "allowlist.json"
+    # fixture-write: synthetic allowlist JSON in temporary test directory.
+    allowlist.write_text(json.dumps({
+        "schema_version": 1,
+        "entries": [{
+            "sha256": digest,
+            "reason": "Synthetic reviewed media blob",
+            "approver": "maintainer-handle",
+            "expires_on": "2099-01-01",
+        }],
+    }), encoding="utf-8")
+    assert SCAN.load_media_allowlist(allowlist, today=date(2026, 11, 28)) == (digest,)
+
+    # Expired entry must fail closed.
+    with pytest.raises(RuntimeError, match="expired"):
+        SCAN.load_media_allowlist(allowlist, today=date(2099, 1, 2))
+
+    # Missing required field must fail closed.
+    # fixture-write: synthetic invalid allowlist JSON in temporary test directory.
+    allowlist.write_text(json.dumps({
+        "schema_version": 1,
+        "entries": [{"sha256": digest, "reason": "Missing approver", "expires_on": "2099-01-01"}],
+    }), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="allowlist"):
+        SCAN.load_media_allowlist(allowlist, today=date(2026, 11, 28))
+
+    # Symlink allowlist must fail closed.
+    link = tmp_path / "link.json"
+    link.symlink_to(allowlist)
+    with pytest.raises(RuntimeError, match="unsafe"):
+        SCAN.load_media_allowlist(link, today=date(2026, 11, 28))
+

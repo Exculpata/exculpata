@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date, datetime, timezone
 import hashlib
 import io
 import ipaddress
@@ -11,10 +12,12 @@ import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Iterable
@@ -242,8 +245,11 @@ MEDIA_SUFFIXES = {
     ".wma",
     ".wmv",
 }
+IMAGE_MEDIA_SUFFIXES = frozenset({".gif", ".jpeg", ".jpg", ".png", ".webp"})
+MEDIA_ALLOWLIST_FILENAME = "publication_media_allowlist.json"
 MAX_DERIVED_SCAN_BYTES = 50 * 1024 * 1024
 MAX_ARCHIVE_MEMBERS = 5_000
+_MAX_IMAGE_CHUNKS = 50_000
 
 
 @dataclass(frozen=True)
@@ -585,6 +591,419 @@ def _scan_archive(data: bytes, *, location: str, deny: tuple[bytes, ...]) -> lis
     return findings
 
 
+def load_media_allowlist(path: Path, *, today: date | None = None) -> tuple[str, ...]:
+    """Load and fail-closed validate reviewed binary media SHA-256 dispositions."""
+    metadata = path.lstat()
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        raise RuntimeError("Media allowlist file is unsafe")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Media allowlist JSON is invalid") from exc
+    if not isinstance(payload, dict) or set(payload.keys()) != {"schema_version", "entries"}:
+        raise RuntimeError("Media allowlist schema is invalid")
+    version = payload["schema_version"]
+    entries = payload["entries"]
+    if isinstance(version, bool) or version != 1 or not isinstance(entries, list):
+        raise RuntimeError("Media allowlist version or entries field is invalid")
+    current_date = today or datetime.now(timezone.utc).date()
+    digests: list[str] = []
+    required_keys = {"sha256", "reason", "approver", "expires_on"}
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry.keys()) != required_keys:
+            raise RuntimeError("Media allowlist entry schema is invalid")
+        sha256 = entry["sha256"]
+        reason = entry["reason"]
+        approver = entry["approver"]
+        expires_on = entry["expires_on"]
+        if not isinstance(sha256, str) or re.fullmatch(r"[0-9a-f]{64}", sha256) is None:
+            raise RuntimeError("Media allowlist sha256 is invalid")
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:
+            raise RuntimeError("Media allowlist reason is invalid")
+        if not isinstance(approver, str) or not 1 <= len(approver.strip()) <= 100:
+            raise RuntimeError("Media allowlist approver is invalid")
+        if not isinstance(expires_on, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", expires_on) is None:
+            raise RuntimeError("Media allowlist expires_on date is invalid")
+        try:
+            expiry = date.fromisoformat(expires_on)
+        except ValueError as exc:
+            raise RuntimeError("Media allowlist expires_on date is invalid") from exc
+        if expiry < current_date:
+            raise RuntimeError("Reviewed media allowlist entry has expired")
+        digests.append(sha256)
+    return tuple(dict.fromkeys(digests))
+
+
+def _bounded_zlib_decompress(payload: bytes) -> bytes | None:
+    try:
+        decompressor = zlib.decompressobj()
+        expanded = decompressor.decompress(payload, MAX_DERIVED_SCAN_BYTES + 1)
+        if len(expanded) > MAX_DERIVED_SCAN_BYTES or decompressor.unconsumed_tail:
+            return None
+        tail = decompressor.flush()
+        if len(expanded) + len(tail) > MAX_DERIVED_SCAN_BYTES:
+            return None
+        return expanded + tail
+    except zlib.error:
+        return None
+
+
+def _extract_gif_metadata(data: bytes) -> tuple[bool, bytes]:
+    if len(data) < 14 or data[:6] not in {b"GIF87a", b"GIF89a"}:
+        return False, b""
+    packed = data[10]
+    pos = 13
+    if packed & 0x80:
+        pos += 3 * (1 << ((packed & 0x07) + 1))
+    if pos > len(data):
+        return False, b""
+    parts: list[bytes] = []
+    total = 0
+
+    def add_meta(chunk: bytes) -> bool:
+        nonlocal total
+        if not chunk:
+            return True
+        total += len(chunk)
+        if total > MAX_DERIVED_SCAN_BYTES:
+            return False
+        parts.append(chunk)
+        return True
+
+    for _ in range(_MAX_IMAGE_CHUNKS):
+        if pos >= len(data):
+            return False, b""
+        marker = data[pos]
+        if marker == 0x3B:
+            if pos + 1 < len(data) and not add_meta(data[pos + 1:]):
+                return False, b""
+            return True, b"\n".join(parts)
+        if marker == 0x2C:
+            if pos + 10 > len(data):
+                return False, b""
+            img_packed = data[pos + 9]
+            pos += 10
+            if img_packed & 0x80:
+                pos += 3 * (1 << ((img_packed & 0x07) + 1))
+            if pos >= len(data):
+                return False, b""
+            pos += 1  # LZW minimum code size
+            for _sub in range(_MAX_IMAGE_CHUNKS):
+                if pos >= len(data):
+                    return False, b""
+                sub_len = data[pos]
+                pos += 1
+                if sub_len == 0:
+                    break
+                if pos + sub_len > len(data):
+                    return False, b""
+                pos += sub_len
+            else:
+                return False, b""
+        elif marker == 0x21:
+            if pos + 2 > len(data):
+                return False, b""
+            label = data[pos + 1]
+            pos += 2
+            ext_bytes = bytearray()
+            for _sub in range(_MAX_IMAGE_CHUNKS):
+                if pos >= len(data):
+                    return False, b""
+                sub_len = data[pos]
+                pos += 1
+                if sub_len == 0:
+                    break
+                if pos + sub_len > len(data):
+                    return False, b""
+                if label != 0xF9:
+                    ext_bytes.extend(data[pos : pos + sub_len])
+                    if len(ext_bytes) > MAX_DERIVED_SCAN_BYTES:
+                        return False, b""
+                pos += sub_len
+            else:
+                return False, b""
+            if label != 0xF9 and not add_meta(bytes(ext_bytes)):
+                return False, b""
+        else:
+            return False, b""
+    return False, b""
+
+
+_PNG_PIXEL_AND_LAYOUT_CHUNKS = frozenset({
+    b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM",
+    b"sRGB", b"bKGD", b"pHYs", b"sBIT", b"sPLT", b"hIST", b"tIME",
+    b"acTL", b"fcTL", b"fdAT",
+})
+
+
+def _extract_png_metadata(data: bytes) -> tuple[bool, bytes]:
+    if len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return False, b""
+    pos = 8
+    parts: list[bytes] = []
+    total = 0
+
+    def add_meta(chunk: bytes) -> bool:
+        nonlocal total
+        if not chunk:
+            return True
+        total += len(chunk)
+        if total > MAX_DERIVED_SCAN_BYTES:
+            return False
+        parts.append(chunk)
+        return True
+
+    for _ in range(_MAX_IMAGE_CHUNKS):
+        if pos + 12 > len(data):
+            return False, b""
+        length = struct.unpack(">I", data[pos : pos + 4])[0]
+        kind = data[pos + 4 : pos + 8]
+        end = pos + 8 + length
+        if end + 4 > len(data):
+            return False, b""
+        payload = data[pos + 8 : end]
+        pos = end + 4
+        if kind == b"IEND":
+            if pos < len(data) and not add_meta(data[pos:]):
+                return False, b""
+            return True, b"\n".join(parts)
+        if kind in _PNG_PIXEL_AND_LAYOUT_CHUNKS:
+            continue
+        if kind == b"zTXt":
+            sep = payload.find(b"\x00")
+            if sep < 0 or sep + 2 > len(payload) or payload[sep + 1] != 0:
+                return False, b""
+            expanded = _bounded_zlib_decompress(payload[sep + 2 :])
+            if expanded is None:
+                return False, b""
+            if not add_meta(payload[:sep] + b":" + expanded):
+                return False, b""
+        elif kind == b"iTXt":
+            sep = payload.find(b"\x00")
+            if sep < 0 or sep + 3 > len(payload):
+                return False, b""
+            keyword = payload[:sep]
+            comp_flag = payload[sep + 1]
+            comp_method = payload[sep + 2]
+            rest = payload[sep + 3 :]
+            lang_sep = rest.find(b"\x00")
+            if lang_sep < 0:
+                return False, b""
+            lang = rest[:lang_sep]
+            rest2 = rest[lang_sep + 1 :]
+            trans_sep = rest2.find(b"\x00")
+            if trans_sep < 0:
+                return False, b""
+            trans = rest2[:trans_sep]
+            body = rest2[trans_sep + 1 :]
+            if comp_flag == 1:
+                if comp_method != 0:
+                    return False, b""
+                expanded = _bounded_zlib_decompress(body)
+                if expanded is None:
+                    return False, b""
+                body = expanded
+            elif comp_flag != 0:
+                return False, b""
+            if not add_meta(b":".join((keyword, lang, trans, body))):
+                return False, b""
+        else:
+            if not add_meta(payload):
+                return False, b""
+    return False, b""
+
+
+def _extract_jpeg_metadata(data: bytes) -> tuple[bool, bytes]:
+    if len(data) < 4 or data[:2] != b"\xff\xd8":
+        return False, b""
+    pos = 2
+    parts: list[bytes] = []
+    total = 0
+
+    def add_meta(chunk: bytes) -> bool:
+        nonlocal total
+        if not chunk:
+            return True
+        total += len(chunk)
+        if total > MAX_DERIVED_SCAN_BYTES:
+            return False
+        parts.append(chunk)
+        return True
+
+    for _ in range(_MAX_IMAGE_CHUNKS):
+        if pos >= len(data) or data[pos] != 0xFF:
+            return False, b""
+        while pos < len(data) and data[pos] == 0xFF:
+            pos += 1
+        if pos >= len(data):
+            return False, b""
+        marker = data[pos]
+        pos += 1
+        if marker == 0xD9:
+            if pos < len(data) and not add_meta(data[pos:]):
+                return False, b""
+            return True, b"\n".join(parts)
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:
+            continue
+        if pos + 2 > len(data):
+            return False, b""
+        seg_len = struct.unpack(">H", data[pos : pos + 2])[0]
+        if seg_len < 2 or pos + seg_len > len(data):
+            return False, b""
+        payload = data[pos + 2 : pos + seg_len]
+        pos += seg_len
+        if marker == 0xFE or 0xE0 <= marker <= 0xEF:
+            if not add_meta(payload):
+                return False, b""
+        elif marker == 0xDA:
+            while pos < len(data):
+                idx = data.find(b"\xff", pos)
+                if idx < 0 or idx + 1 >= len(data):
+                    return False, b""
+                nxt = data[idx + 1]
+                if nxt == 0x00 or 0xD0 <= nxt <= 0xD7:
+                    pos = idx + 2
+                elif nxt == 0xFF:
+                    pos = idx + 1
+                else:
+                    pos = idx
+                    break
+            else:
+                return False, b""
+    return False, b""
+
+
+_WEBP_PIXEL_CHUNKS = frozenset({b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF"})
+
+
+def _extract_webp_metadata(data: bytes) -> tuple[bool, bytes]:
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return False, b""
+    riff_size = struct.unpack("<I", data[4:8])[0]
+    declared_end = 8 + riff_size
+    if declared_end < 12 or declared_end > len(data):
+        return False, b""
+    pos = 12
+    parts: list[bytes] = []
+    total = 0
+
+    def add_meta(chunk: bytes) -> bool:
+        nonlocal total
+        if not chunk:
+            return True
+        total += len(chunk)
+        if total > MAX_DERIVED_SCAN_BYTES:
+            return False
+        parts.append(chunk)
+        return True
+
+    for _ in range(_MAX_IMAGE_CHUNKS):
+        if pos == declared_end:
+            if declared_end < len(data) and not add_meta(data[declared_end:]):
+                return False, b""
+            return True, b"\n".join(parts)
+        if pos + 8 > declared_end:
+            return False, b""
+        fourcc = data[pos : pos + 4]
+        chunk_len = struct.unpack("<I", data[pos + 4 : pos + 8])[0]
+        end = pos + 8 + chunk_len
+        if end > declared_end:
+            return False, b""
+        payload = data[pos + 8 : end]
+        pos = end + (chunk_len & 1)
+        if pos > declared_end:
+            return False, b""
+        if fourcc not in _WEBP_PIXEL_CHUNKS and not add_meta(payload):
+            return False, b""
+    return False, b""
+
+
+def _scan_exiftool_metadata(
+    data: bytes,
+    *,
+    name: str,
+    location: str,
+    deny: tuple[bytes, ...],
+) -> list[Finding]:
+    exiftool = shutil.which("exiftool")
+    if exiftool is None:
+        return []
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix="exculpata-publication-",
+            suffix=Path(name).suffix.casefold(),
+        ) as handle:
+            handle.write(data)
+            handle.flush()
+            result = subprocess.run(
+                [exiftool, "-j", "-b", handle.name],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=30,
+            )
+    except (OSError, subprocess.TimeoutExpired):
+        return [Finding(location, "media-inspection-failed")]
+    if result.returncode != 0 or len(result.stdout) > MAX_DERIVED_SCAN_BYTES:
+        return [Finding(location, "media-inspection-failed")]
+    try:
+        parsed = json.loads(result.stdout)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return [Finding(location, "media-inspection-failed")]
+    if not isinstance(parsed, list):
+        return [Finding(location, "media-inspection-failed")]
+    cleaned = []
+    for entry in parsed:
+        if isinstance(entry, dict):
+            cleaned.append({
+                key: value for key, value in entry.items()
+                if key not in {"SourceFile", "Directory", "FileName"}
+            })
+        else:
+            cleaned.append(entry)
+    return _scan_bytes(
+        json.dumps(cleaned, ensure_ascii=False).encode("utf-8", errors="replace"),
+        location=f"{location}#image-metadata",
+        deny=deny,
+    )
+
+
+def _scan_image_media(
+    data: bytes,
+    *,
+    name: str,
+    location: str,
+    deny: tuple[bytes, ...],
+) -> tuple[bool, list[Finding]]:
+    suffix = Path(name).suffix.casefold()
+    extractors = {
+        ".gif": _extract_gif_metadata,
+        ".png": _extract_png_metadata,
+        ".jpg": _extract_jpeg_metadata,
+        ".jpeg": _extract_jpeg_metadata,
+        ".webp": _extract_webp_metadata,
+    }
+    extractor = extractors.get(suffix)
+    if extractor is None:
+        return False, [Finding(location, "media-inspection-failed")]
+    valid, meta_bytes = extractor(data)
+    if not valid:
+        return False, [Finding(location, "media-inspection-failed")]
+    findings: list[Finding] = []
+    if meta_bytes:
+        findings.extend(
+            _scan_bytes(
+                meta_bytes,
+                location=f"{location}#image-metadata",
+                deny=deny,
+            )
+        )
+    findings.extend(
+        _scan_exiftool_metadata(data, name=name, location=location, deny=deny)
+    )
+    return True, findings
+
+
 # One- or two-character local parts plus a four-character domain are six or
 # seven bytes. Only an exact reviewed media blob may ignore that collision.
 _SHORT_REVIEWED_EMAIL_COLLISION_BYTES = 8
@@ -613,12 +1032,27 @@ def _scan_content(
     allowed_deny_literals: tuple[bytes, ...] = (),
     reviewed_media_digests: tuple[str, ...] = (),
 ) -> list[Finding]:
+    suffix = Path(name).suffix.casefold()
+    if suffix in IMAGE_MEDIA_SUFFIXES:
+        valid_image, image_findings = _scan_image_media(
+            data, name=name, location=location, deny=deny
+        )
+        if valid_image:
+            lowered = data.lower()
+            pem_rules = sorted({rule for rule, marker in PEM_MARKERS if marker.lower() in lowered})
+            return [Finding(location, rule) for rule in pem_rules] + image_findings
+        return image_findings + _scan_bytes(
+            data,
+            location=location,
+            deny=deny,
+            allowed_deny_literals=allowed_deny_literals,
+        )
     # Only a manually reviewed, exact media blob may adjudicate accidental
     # three-byte deny terms and sub-8-byte email-shaped runs in its raw bytes.
     # Longer matches, other files, and decoded metadata retain every check.
     raw_deny = deny
     scanned = data
-    if (Path(name).suffix.casefold() in MEDIA_SUFFIXES
+    if (suffix in MEDIA_SUFFIXES
             and hashlib.sha256(data).hexdigest() in reviewed_media_digests):
         raw_deny = tuple(term for term in deny if len(term) != 3)
         scanned = _without_short_email_collisions(data)
@@ -628,11 +1062,11 @@ def _scan_content(
         deny=raw_deny,
         allowed_deny_literals=allowed_deny_literals,
     )
-    if Path(name).suffix.casefold() == ".pdf":
+    if suffix == ".pdf":
         findings.extend(_scan_pdf(data, location=location, deny=deny))
     elif zipfile.is_zipfile(io.BytesIO(data)):
         findings.extend(_scan_archive(data, location=location, deny=deny))
-    elif Path(name).suffix.casefold() in MEDIA_SUFFIXES:
+    elif suffix in MEDIA_SUFFIXES:
         findings.extend(
             _scan_media(data, name=name, location=location, deny=deny)
         )
@@ -1052,6 +1486,7 @@ def main() -> int:
     )
     parser.add_argument("--skip-history", action="store_true")
     parser.add_argument("--allow-reviewed-media-digest", action="append", default=[])
+    parser.add_argument("--media-allowlist", type=Path)
     parser.add_argument("--allow-public-merge-commit", action="append", default=[])
     args = parser.parse_args()
     root = args.root.expanduser().resolve(strict=True)
@@ -1061,7 +1496,15 @@ def main() -> int:
     baseline_identities = _baseline_public_git_identities(
         args.allow_public_baseline_git_identity
     )
-    media_digests = tuple({digest: None for digest in (*REVIEWED_MEDIA_DIGESTS, *args.allow_reviewed_media_digest)})
+    if args.media_allowlist is not None:
+        allowlist_digests = load_media_allowlist(args.media_allowlist.expanduser())
+    else:
+        bundled_allowlist = Path(__file__).with_name(MEDIA_ALLOWLIST_FILENAME)
+        allowlist_digests = load_media_allowlist(bundled_allowlist) if bundled_allowlist.exists() else ()
+    media_digests = tuple({
+        digest: None
+        for digest in (*REVIEWED_MEDIA_DIGESTS, *allowlist_digests, *args.allow_reviewed_media_digest)
+    })
     merge_commits = tuple(args.allow_public_merge_commit)
     if any(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) is None for value in merge_commits):
         raise RuntimeError("Public merge must be an exact commit")
