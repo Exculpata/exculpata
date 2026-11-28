@@ -169,6 +169,41 @@ The same suffixes under `recordbench.` are still read when the `exculpata.`
 entry is absent.
 Do not add general exceptions for private names or paths.
 
+### Reviewed binary media and digest allowlist
+
+Verified binary image formats (`.gif`, `.png`, `.jpg`, `.jpeg`, `.webp`) skip
+noisy text-pattern matching over compressed pixel streams while still enforcing
+container validation, raw PEM secret markers, filename rules, and full scanning
+of all extracted metadata (GIF comment/plain-text/application blocks, PNG
+`tEXt`/`zTXt`/`iTXt`/`eXIf` chunks, JPEG `COM`/`APP` segments, WebP metadata
+chunks, trailing bytes after end-of-image markers, and `exiftool` tags when
+installed). Malformed or spoofed image files fail closed (`media-inspection-failed`
+plus raw-byte scanning). Audio and video files continue to inspect tags with
+`ffprobe`.
+
+Reviewed exact-blob dispositions for audio/video media can be recorded in
+`scripts/publication_media_allowlist.json` (bundled with the external pre-push
+hook; never read from an untrusted candidate branch). The file uses schema
+version `1` with an `entries` array where every entry requires four exact keys:
+
+```json
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sha256": "<64-lowercase-hex-sha256>",
+      "reason": "Why the reviewed binary media blob has a benign raw-byte collision",
+      "approver": "maintainer-handle",
+      "expires_on": "YYYY-MM-DD"
+    }
+  ]
+}
+```
+
+Malformed entries, unknown keys, symlinks, invalid dates, and expired
+`expires_on` dates (UTC) fail closed. Decoded metadata, filenames, and secret
+markers remain checked for every allowlisted blob.
+
 Hooks are local safeguards, not a security sandbox: another client, an API
 upload, or `--no-verify` can bypass them. Maintainers must not bypass the check.
 Review outgoing issue/PR text, comments, screenshots, attachments, workflow
