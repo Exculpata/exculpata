@@ -731,7 +731,7 @@ def _validate_scoped_knowledge(payload: Mapping[str, object], allowed_ids: froze
     return validated
 
 
-_BATES_TOKEN_RE = re.compile(r"([A-Za-z][A-Za-z0-9 _-]*?)(\d{1,18})\Z")
+_BATES_TOKEN_RE = re.compile(r"([A-Za-z][A-Za-z0-9 _-]*?)?(\d{1,18})\Z")
 _BATES_EXPLICIT_RANGE_SPLIT = re.compile(r"(?:\s+-\s+|\s*(?:\u2013|\u2014|\.\.|\bto\b|\bthrough\b)\s*)", re.IGNORECASE)
 _BATES_PREFIX_LABEL = re.compile(r"^(?:bates|team\s*id)\s*:\s*", re.IGNORECASE)
 
@@ -744,7 +744,7 @@ def parse_bates_token(raw: str) -> tuple[str, int, int] | None:
     matched = _BATES_TOKEN_RE.fullmatch(cleaned)
     if matched is None:
         return None
-    prefix, digits = matched.group(1).casefold(), matched.group(2)
+    prefix, digits = (matched.group(1) or "").casefold(), matched.group(2)
     return prefix, int(digits), len(digits)
 
 
@@ -1028,8 +1028,15 @@ class MatterToolRuntime:
             char_offset = _int_arg(args, "char_offset", 0, minimum=0)
             bates_extra: dict[str, object] = {}
             if raw_bates:
-                matches, _qs, _qe = self._resolve_bates_matches(raw_bates)
-                if not matches:
+                matches, q_start, q_end = self._resolve_bates_matches(raw_bates)
+                if raw_doc_id:
+                    scoped_doc_id = self._check_doc_scope(raw_doc_id)
+                    if not matches:
+                        raise AssistantAccessError("No authorized source matched that Bates label or range in this matter.")
+                    matches = [entry for entry in matches if entry[0].document_id == scoped_doc_id]
+                    if not matches:
+                        raise AssistantToolError("Provided document_id does not match the source resolved for bates.")
+                elif not matches:
                     raise AssistantAccessError("No authorized source matched that Bates label or range in this matter.")
                 if len(matches) > 1:
                     preview = ", ".join(f"{r.document_id} ({r.source_name}: {r.bates})" for r, _ms, _me, _sl in matches[:10])
@@ -1038,8 +1045,23 @@ class MatterToolRuntime:
                     )
                 matched_row, mapped_start, mapped_end, span_len = matches[0]
                 document_id = self._check_doc_scope(matched_row.document_id)
-                if raw_doc_id and raw_doc_id != document_id:
-                    raise AssistantToolError("Provided document_id does not match the source resolved for bates.")
+                doc_stripped = _BATES_PREFIX_LABEL.sub("", str(matched_row.bates or "").strip()).strip()
+                try:
+                    doc_begin, doc_end = parse_bates_query(doc_stripped)
+                except AssistantToolError:
+                    doc_begin, doc_end = doc_stripped, doc_stripped
+                d_s, d_e = parse_bates_token(doc_begin), parse_bates_token(doc_end)
+                q_s, q_e = parse_bates_token(q_start), parse_bates_token(q_end)
+                if (
+                    not matched_row.bates.strip().casefold().startswith("team id:")
+                    and d_s and d_e and q_s and q_e
+                    and d_s[0] == d_e[0] == q_s[0] == q_e[0]
+                    and (q_s[1] < d_s[1] or q_e[1] > d_e[1])
+                ):
+                    raise AssistantToolError(
+                        f"Requested Bates range {q_start}\u2013{q_end} extends beyond document {document_id} "
+                        f"({matched_row.bates}); narrow bates to the covered span or use list_sources(bates=...) to inspect coverage."
+                    )
                 bates_extra["requested_bates"] = raw_bates
                 bates_extra["resolved_bates"] = matched_row.bates
                 if explicit_pages:

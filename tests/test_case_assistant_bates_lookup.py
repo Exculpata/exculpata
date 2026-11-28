@@ -264,3 +264,85 @@ def test_hyphenated_team_id_resolves_as_single_identifier(tmp_path, monkeypatch)
         assert read["document_id"] == memo.document_id
         assert "Hyphenated team identifier synthetic memo." in read["pages"][0]["text"]
 
+
+def test_numeric_only_bates_and_disambiguation_and_partial_overlap_fail_closed():
+    from case_intelligence.case_assistant_tools import SourcePage, SourceReadResult, SourceSummary
+
+    # 1. Numeric-only produced Bates sequences parse and match interior labels.
+    assert parse_bates_query("000001\u2013000003") == ("000001", "000003")
+    assert parse_bates_query("000001-000003") == ("000001", "000003")
+    assert match_bates_span("000001\u2013000003", "000002", "000002") == (True, 2, 2, 3)
+    with pytest.raises(AssistantToolError, match="Reversed"):
+        parse_bates_query("000005-000002")
+    with pytest.raises(AssistantToolError, match="prefix"):
+        parse_bates_query("DEF-0001 to 000002")
+
+    class _EdgeBatesBackend:
+        def __init__(self) -> None:
+            self.rows = [
+                SourceSummary("doc-a", "Duplicate A.pdf", "pdf", "ready", 3, "Vol1/a.pdf", "PROD0001\u2013PROD0003"),
+                SourceSummary("doc-b", "Duplicate B.pdf", "pdf", "ready", 3, "Vol1/b.pdf", "PROD0001\u2013PROD0003"),
+                SourceSummary("doc-num", "Numeric.pdf", "pdf", "ready", 3, "Vol1/num.pdf", "000001\u2013000003"),
+            ]
+
+        def authorize(self, matter_id: str, actor_id: str) -> bool:
+            return matter_id == "m-edge" and actor_id == ACTOR
+
+        def list_sources(
+            self,
+            matter_id: str,
+            *,
+            query: str = "",
+            kind: str = "",
+            status: str = "",
+            offset: int = 0,
+            limit: int = 50,
+            document_ids: frozenset[str] | None = None,
+        ):
+            pool = [r for r in self.rows if document_ids is None or r.document_id in document_ids]
+            return pool[offset : offset + limit], len(pool)
+
+        def read_source(self, matter_id: str, document_id: str, *, start_page: int = 1, end_page: int | None = None):
+            row = next((r for r in self.rows if r.document_id == document_id), None)
+            if row is None:
+                return None
+            last = row.page_count if end_page is None else min(end_page, row.page_count)
+            pages = tuple(
+                SourcePage(p, f"p. {p}", f"{row.source_name} page {p} body.", f"v-{document_id}", f"d-{document_id}-{p}")
+                for p in range(start_page, last + 1)
+            )
+            return SourceReadResult(
+                document_id=row.document_id,
+                source_name=row.source_name,
+                total_pages=row.page_count,
+                pages=pages,
+            )
+
+    runtime = MatterToolRuntime("m-edge", ACTOR, _EdgeBatesBackend())
+
+    # 1b. Numeric-only interior read maps cleanly to page 2.
+    num_read = runtime.invoke("read_source", {"bates": "000002"})
+    assert num_read["document_id"] == "doc-num"
+    assert num_read["bates_page_mapping"] == "exact_page_range"
+    assert [p["page_number"] for p in num_read["pages"]] == [2]
+
+    # 2. Ambiguous duplicate Bates without document_id fails closed, while supplying document_id disambiguates and maps page 2.
+    with pytest.raises(AssistantToolError, match="multiple sources"):
+        runtime.invoke("read_source", {"bates": "PROD0002"})
+    disambig = runtime.invoke("read_source", {"document_id": "doc-a", "bates": "PROD0002"})
+    assert disambig["document_id"] == "doc-a"
+    assert disambig["bates_page_mapping"] == "exact_page_range"
+    assert [p["page_number"] for p in disambig["pages"]] == [2]
+    with pytest.raises(AssistantToolError, match="does not match"):
+        runtime.invoke("read_source", {"document_id": "doc-num", "bates": "PROD0002"})
+
+    # 3. Partial-overlap range extending beyond the resolved document fails closed instead of claiming exact_page_range.
+    scoped = MatterToolRuntime("m-edge", ACTOR, _EdgeBatesBackend(), allowed_document_ids=frozenset({"doc-a"}))
+    with pytest.raises(AssistantToolError, match="extends beyond"):
+        scoped.invoke("read_source", {"bates": "PROD0002-PROD0099"})
+    with pytest.raises(AssistantToolError, match="extends beyond"):
+        runtime.invoke("read_source", {"document_id": "doc-a", "bates": "PROD0000-PROD0002"})
+    # list_sources still reports overlapping sources for coverage discovery.
+    assert scoped.invoke("list_sources", {"bates": "PROD0002-PROD0099"})["total"] == 1
+
+
