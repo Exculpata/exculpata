@@ -1453,6 +1453,7 @@ def scan_tree(
     *,
     public_clone_urls: tuple[bytes, ...] = (),
     reviewed_media_digests: tuple[str, ...] = (),
+    wording_gate: tuple[object, object] | None = None,
 ) -> list[Finding]:
     findings: list[Finding] = []
     for index, path in enumerate(_candidate_files(root), start=1):
@@ -1494,6 +1495,20 @@ def scan_tree(
                 reviewed_media_digests=reviewed_media_digests,
             )
         )
+        if wording_gate is not None:
+            wording_module, wording_rules = wording_gate
+            if (
+                path.suffix.casefold() not in wording_module.BINARY_SUFFIXES
+                and not wording_module.is_binary_bytes(data)
+            ):
+                findings.extend(
+                    Finding(item.location, item.rule)
+                    for item in wording_module.scan_text(
+                        data.decode("utf-8", errors="ignore"),
+                        location=location,
+                        rules=wording_rules,
+                    )
+                )
     return findings
 
 
@@ -1839,10 +1854,46 @@ def _legacy_product_name_findings(root: Path) -> list[Finding]:
     return [Finding(str(item.location), "legacy-product-name") for item in module.findings(root)]
 
 
+def _load_wording_gate(
+    wording_list: Path | None = None,
+) -> tuple[tuple[object, object] | None, Finding | None]:
+    """Load the required wording checker and hashed wording list, failing closed if unavailable."""
+    checker = Path(__file__).with_name("publication_wording_check.py")
+    try:
+        metadata = checker.lstat()
+    except OSError:
+        return None, Finding("publication-wording-gate", "wording-gate-unavailable")
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        return None, Finding("publication-wording-gate", "wording-gate-unavailable")
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_publication_wording_check", checker)
+    if spec is None or spec.loader is None:
+        return None, Finding("publication-wording-gate", "wording-gate-unavailable")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        return None, Finding("publication-wording-gate", "wording-gate-unavailable")
+    list_path = (
+        wording_list.expanduser()
+        if wording_list is not None
+        else Path(__file__).with_name(module.WORDING_LIST_FILENAME)
+    )
+    try:
+        rules = module.load_wording_rules(list_path)
+    except (OSError, RuntimeError):
+        return None, Finding("publication-wording-gate", "wording-gate-unavailable")
+    return (module, rules), None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--deny-file", type=Path)
+    parser.add_argument("--wording-list", type=Path)
+    parser.add_argument("--wording-commit-range")
     parser.add_argument("--allow-public-clone-url", action="append", default=[])
     parser.add_argument(
         "--allow-public-git-identity",
@@ -1884,8 +1935,25 @@ def main() -> int:
         raise RuntimeError("Public merge must be an exact commit")
     if any(re.fullmatch(r"[0-9a-f]{64}", value) is None for value in media_digests):
         raise RuntimeError("Reviewed media digest must be an exact SHA-256")
-    findings = scan_tree(root, deny, public_clone_urls=clone_urls, reviewed_media_digests=media_digests)
+    wording_gate, wording_error = _load_wording_gate(args.wording_list)
+    findings = scan_tree(
+        root,
+        deny,
+        public_clone_urls=clone_urls,
+        reviewed_media_digests=media_digests,
+        wording_gate=wording_gate,
+    )
     findings.extend(_legacy_product_name_findings(root))
+    if wording_error is not None:
+        findings.append(wording_error)
+    elif wording_gate is not None and (not args.skip_history or args.wording_commit_range):
+        wording_module, wording_rules = wording_gate
+        findings.extend(
+            Finding(item.location, item.rule)
+            for item in wording_module.scan_commit_messages(
+                root, rules=wording_rules, commit_range=args.wording_commit_range
+            )
+        )
     if not args.skip_history:
         findings.extend(
             scan_history(

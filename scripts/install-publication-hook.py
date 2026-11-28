@@ -21,6 +21,7 @@ def main():
     source = Path(__file__).resolve().parent
     for name in ('pre-push-publication.py', 'publication-check.py',
                  'publication_home_owners.py', 'publication_media_allowlist.json',
+                 'publication_wording_check.py', 'publication_wording_list.json',
                  'legacy_name_check.py'):
         shutil.copyfile(source / name, destination / name)
     hook = destination / 'pre-push'

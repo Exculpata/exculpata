@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "history_cutoff_commit": "72a9ad744917183eb985e15b917b07db2de3ca20",
+  "entries": [
+    {
+      "sha256": "b74e6b8e7391a61cba6b58d086a0c6ae784f5f9a4e5f85f3780db88694ef581d",
+      "token_count": 1,
+      "replacement": "public criminal defense"
+    },
+    {
+      "sha256": "ef42c407195c2e15007000c5a13b9366193d28f56fd29ba6742b72f5203a45d4",
+      "token_count": 3,
+      "replacement": "criminal defense"
+    },
+    {
+      "sha256": "31075bf1f9464f15883f607f01eff486d51609bda3a7f09ae32ed3c317aa19af",
+      "token_count": 1,
+      "replacement": "criminal defense"
+    },
+    {
+      "sha256": "b855b8fd8ca2f97bbdf6b71b5a23c4b55b787de17d5c49ccd5df91c9a9682ce5",
+      "token_count": 1,
+      "replacement": "criminal defense"
+    },
+    {
+      "sha256": "d426360389b3fe2e7242b85ef08c941c55eb02f17f0567c421377e5cec22657a",
+      "token_count": 1,
+      "replacement": "criminal defense"
+    },
+    {
+      "sha256": "166f0dc0009d788dd6e264d289947b801a159de5ddae94efef36ac4af08c64b1",
+      "token_count": 2,
+      "replacement": "criminal defense"
+    }
+  ]
+}
