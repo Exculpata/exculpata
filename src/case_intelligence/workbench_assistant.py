@@ -173,10 +173,18 @@ class WorkbenchToolBackend:
             ]
             return rows, len(filtered)
         bates_map = self._document_bates_map(matter_id, [doc.document_id for doc, _, _ in filtered])
+        from .case_assistant_tools import AssistantToolError, match_bates_span, parse_bates_query
+        bates_bounds: tuple[str, str] | None = None
+        try:
+            bates_bounds = parse_bates_query(query)
+        except AssistantToolError:
+            bates_bounds = None
         matched: list[SourceSummary] = []
         for doc, norm_status, doc_kind in filtered:
             bates = bates_map.get(doc.document_id, "")
-            if needle not in (doc.display_name + " " + doc.relative_path + " " + bates).casefold():
+            text_hit = needle in (doc.display_name + " " + doc.relative_path + " " + bates).casefold()
+            bates_hit = bool(bates_bounds and bates and match_bates_span(bates, bates_bounds[0], bates_bounds[1])[0])
+            if not text_hit and not bates_hit:
                 continue
             matched.append(SourceSummary(
                 document_id=doc.document_id, source_name=doc.display_name, kind=doc_kind,

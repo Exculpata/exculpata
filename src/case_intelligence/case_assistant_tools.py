@@ -102,8 +102,9 @@ def _tool_spec(name: str, description: str, properties: dict[str, object], requi
 
 
 TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
-    _tool_spec("list_sources", "List matter discovery sources, kinds, Bates IDs, and unavailable/failed files.", {
-        "query": {"type": "string", "maxLength": 200}, "kind": {"type": "string", "maxLength": 64},
+    _tool_spec("list_sources", "List matter discovery sources, kinds, Bates IDs/ranges, and unavailable/failed files.", {
+        "query": {"type": "string", "maxLength": 200}, "bates": {"type": "string", "maxLength": 128},
+        "kind": {"type": "string", "maxLength": 64},
         "status": {"type": "string", "maxLength": 32}, "offset": {"type": "integer", "minimum": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}}),
     _tool_spec("search_discovery", "Search authorized matter discovery using hybrid or exact Boolean/phrase queries.", {
@@ -111,10 +112,11 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
         "offset": {"type": "integer", "minimum": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": MAX_SEARCH_LIMIT},
         "document_ids": {"type": "array", "items": {"type": "string"}}}, required=("query",)),
-    _tool_spec("read_source", "Read full pages or units from one authorized matter source.", {
+    _tool_spec("read_source", "Read full pages or units from one authorized matter source by document_id or produced Bates label/range.", {
         "document_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "bates": {"type": "string", "minLength": 1, "maxLength": 128},
         "start_page": {"type": "integer", "minimum": 1}, "end_page": {"type": "integer", "minimum": 1},
-        "char_offset": {"type": "integer", "minimum": 0}}, required=("document_id",)),
+        "char_offset": {"type": "integer", "minimum": 0}}),
     _tool_spec("get_case_knowledge", "Read saved entities, assertions, timeline events, case theory, or matter notes.", {
         "section": {"type": "string", "enum": sorted(ALLOWED_KNOWLEDGE_SECTIONS)},
         "offset": {"type": "integer", "minimum": 0},
@@ -729,6 +731,96 @@ def _validate_scoped_knowledge(payload: Mapping[str, object], allowed_ids: froze
     return validated
 
 
+_BATES_TOKEN_RE = re.compile(r"([A-Za-z][A-Za-z0-9 _-]*?)(\d{1,18})\Z")
+_BATES_EXPLICIT_RANGE_SPLIT = re.compile(r"\s*(?:\u2013|\u2014|\.\.|\bto\b|\bthrough\b)\s*", re.IGNORECASE)
+_BATES_PREFIX_LABEL = re.compile(r"^(?:bates|team\s*id)\s*:\s*", re.IGNORECASE)
+
+
+def parse_bates_token(raw: str) -> tuple[str, int, int] | None:
+    """Parse one Bates/identifier token into (normalized_prefix, numeric_value, digit_width)."""
+    cleaned = _BATES_PREFIX_LABEL.sub("", str(raw or "").strip()).strip()
+    if not cleaned:
+        return None
+    matched = _BATES_TOKEN_RE.fullmatch(cleaned)
+    if matched is None:
+        return None
+    prefix, digits = matched.group(1).casefold(), matched.group(2)
+    return prefix, int(digits), len(digits)
+
+
+def parse_bates_query(raw: str) -> tuple[str, str]:
+    """Parse a single Bates label or range into (start_label, end_label); fail closed on reversed/mixed ranges."""
+    cleaned = _BATES_PREFIX_LABEL.sub("", str(raw or "").strip()).strip()
+    if not cleaned:
+        raise AssistantToolError("bates must be a non-empty Bates label or range.")
+    parts = _BATES_EXPLICIT_RANGE_SPLIT.split(cleaned)
+    if len(parts) > 2:
+        raise AssistantToolError("bates range must contain at most two endpoints.")
+    if len(parts) == 2:
+        left = _BATES_PREFIX_LABEL.sub("", parts[0].strip()).strip()
+        right = _BATES_PREFIX_LABEL.sub("", parts[1].strip()).strip()
+        if not left or not right:
+            raise AssistantToolError("bates range requires non-empty start and end labels.")
+        p_left, p_right = parse_bates_token(left), parse_bates_token(right)
+        if p_left is None or p_right is None:
+            raise AssistantToolError("bates range endpoints must end in digits with matching prefixes.")
+        if p_left[0] != p_right[0]:
+            raise AssistantToolError("Bates range endpoints must share the same prefix.")
+        if p_left[1] > p_right[1]:
+            raise AssistantToolError("Reversed Bates range: start exceeds end.")
+        return left, right
+    # Check hyphen-separated range only when both sides are complete Bates tokens (e.g. DEF-0001-DEF-0003).
+    for idx, ch in enumerate(cleaned):
+        if ch != "-":
+            continue
+        left = _BATES_PREFIX_LABEL.sub("", cleaned[:idx].strip()).strip()
+        right = _BATES_PREFIX_LABEL.sub("", cleaned[idx + 1 :].strip()).strip()
+        p_left, p_right = parse_bates_token(left), parse_bates_token(right)
+        if p_left is not None and p_right is not None:
+            if p_left[0] != p_right[0]:
+                raise AssistantToolError("Bates range endpoints must share the same prefix.")
+            if p_left[1] > p_right[1]:
+                raise AssistantToolError("Reversed Bates range: start exceeds end.")
+            return left, right
+    return cleaned, cleaned
+
+
+def match_bates_span(
+    doc_bates: str, query_start: str, query_end: str
+) -> tuple[bool, int | None, int | None, int | None]:
+    """Check whether a document's Bates/Team ID overlaps [query_start, query_end].
+
+    Returns (matched, mapped_start_page, mapped_end_page, expected_span_pages).
+    Page offsets are returned only for produced Bates series (never Team IDs).
+    """
+    raw = str(doc_bates or "").strip()
+    if not raw:
+        return False, None, None, None
+    is_team_id = raw.casefold().startswith("team id:")
+    stripped = _BATES_PREFIX_LABEL.sub("", raw).strip()
+    try:
+        doc_begin, doc_end = parse_bates_query(stripped)
+    except AssistantToolError:
+        doc_begin, doc_end = stripped, stripped
+    q_single = query_start.casefold() == query_end.casefold()
+    if is_team_id:
+        if q_single and stripped.casefold() == query_start.casefold():
+            return True, None, None, None
+        return False, None, None, None
+    d_s, d_e = parse_bates_token(doc_begin), parse_bates_token(doc_end)
+    q_s, q_e = parse_bates_token(query_start), parse_bates_token(query_end)
+    if d_s and d_e and q_s and q_e and d_s[0] == d_e[0] == q_s[0] == q_e[0] and d_s[1] <= d_e[1] and q_s[1] <= q_e[1]:
+        if d_s[1] <= q_e[1] and q_s[1] <= d_e[1]:
+            mapped_start = max(q_s[1], d_s[1]) - d_s[1] + 1
+            mapped_end = min(q_e[1], d_e[1]) - d_s[1] + 1
+            span_len = d_e[1] - d_s[1] + 1
+            return True, mapped_start, mapped_end, span_len
+        return False, None, None, None
+    if q_single and query_start.casefold() in {doc_begin.casefold(), doc_end.casefold(), stripped.casefold()}:
+        return True, None, None, None
+    return False, None, None, None
+
+
 class MatterToolRuntime:
     """Authorize, bound, invoke, and record read-only Case Assistant tool calls."""
 
@@ -826,16 +918,64 @@ class MatterToolRuntime:
         req_set = frozenset(cleaned)
         return req_set if self.allowed_document_ids is None else (self.allowed_document_ids & req_set)
 
+    def _resolve_bates_matches(
+        self,
+        bates_raw: str,
+        *,
+        kind: str = "",
+        status: str = "",
+        query: str = "",
+    ) -> tuple[list[tuple[SourceSummary, int | None, int | None, int | None]], str, str]:
+        q_start, q_end = parse_bates_query(bates_raw)
+        if self.allowed_document_ids is not None and not self.allowed_document_ids:
+            return [], q_start, q_end
+        matches: list[tuple[SourceSummary, int | None, int | None, int | None]] = []
+        seen_ids: set[str] = set()
+        backend_query = query.strip() or bates_raw.strip()
+        cur = 0
+        for _ in range(50):
+            page_items, total = self.backend.list_sources(
+                self.matter_id, query=backend_query, kind=kind, status=status,
+                offset=cur, limit=MAX_LIST_LIMIT, document_ids=self.allowed_document_ids,
+            )
+            if not page_items:
+                break
+            for row in page_items:
+                if row.document_id in seen_ids:
+                    continue
+                if self.allowed_document_ids is not None and row.document_id not in self.allowed_document_ids:
+                    continue
+                seen_ids.add(row.document_id)
+                hit, m_start, m_end, span_len = match_bates_span(row.bates, q_start, q_end)
+                if hit:
+                    matches.append((row, m_start, m_end, span_len))
+            cur += len(page_items)
+            if cur >= total or len(page_items) < MAX_LIST_LIMIT:
+                break
+        return matches, q_start, q_end
+
     def _dispatch(self, tool_name: str, args: Mapping[str, object]):
         if tool_name == "list_sources":
             offset, limit = _int_arg(args, "offset", 0, minimum=0), _int_arg(args, "limit", 50, minimum=1, maximum=MAX_LIST_LIMIT)
             if self.allowed_document_ids is not None and not self.allowed_document_ids:
                 return ({"total": 0, "offset": offset, "limit": limit, "sources": [],
                          "unavailable_count": 0, "unavailable_sources": []}, (), None)
-            items, total = self.backend.list_sources(
-                self.matter_id, query=str(args.get("query", "")), kind=str(args.get("kind", "")),
-                status=str(args.get("status", "")), offset=offset, limit=limit,
-                document_ids=self.allowed_document_ids)
+            raw_bates = str(args.get("bates", "")).strip()
+            if raw_bates:
+                matched, _qs, _qe = self._resolve_bates_matches(
+                    raw_bates,
+                    kind=str(args.get("kind", "")),
+                    status=str(args.get("status", "")),
+                    query=str(args.get("query", "")),
+                )
+                all_items = [row for row, _ms, _me, _sl in matched]
+                total = len(all_items)
+                items = all_items[offset:offset + limit]
+            else:
+                items, total = self.backend.list_sources(
+                    self.matter_id, query=str(args.get("query", "")), kind=str(args.get("kind", "")),
+                    status=str(args.get("status", "")), offset=offset, limit=limit,
+                    document_ids=self.allowed_document_ids)
             unavail, unavail_total = self.backend.list_sources(
                 self.matter_id, status="failed", offset=0, limit=25,
                 document_ids=self.allowed_document_ids)
@@ -879,10 +1019,60 @@ class MatterToolRuntime:
                      "hits": [{**asdict(h), "excerpt": h.excerpt[:MAX_EXCERPT_CHARS], "truncated": len(h.excerpt) > MAX_EXCERPT_CHARS} for h in hits]},
                     refs, None)
         if tool_name == "read_source":
-            document_id, start_page = self._check_doc_scope(str(args.get("document_id", ""))), _int_arg(args, "start_page", 1, minimum=1)
+            raw_doc_id = str(args.get("document_id", "")).strip()
+            raw_bates = str(args.get("bates", "")).strip()
+            if not raw_doc_id and not raw_bates:
+                raise AssistantToolError("read_source requires document_id or bates.")
+            explicit_pages = args.get("start_page") is not None or args.get("end_page") is not None
+            start_page = _int_arg(args, "start_page", 1, minimum=1)
             end_page = None if args.get("end_page") is None else _int_arg(args, "end_page", start_page, minimum=start_page)
             char_offset = _int_arg(args, "char_offset", 0, minimum=0)
-            result = self.backend.read_source(self.matter_id, document_id, start_page=start_page, end_page=end_page)
+            bates_extra: dict[str, object] = {}
+            if raw_bates:
+                matches, _qs, _qe = self._resolve_bates_matches(raw_bates)
+                if not matches:
+                    raise AssistantAccessError("No authorized source matched that Bates label or range in this matter.")
+                if len(matches) > 1:
+                    preview = ", ".join(f"{r.document_id} ({r.source_name}: {r.bates})" for r, _ms, _me, _sl in matches[:10])
+                    raise AssistantToolError(
+                        f"Bates query {raw_bates!r} matched multiple sources ({preview}); specify document_id or a single-document Bates label."
+                    )
+                matched_row, mapped_start, mapped_end, span_len = matches[0]
+                document_id = self._check_doc_scope(matched_row.document_id)
+                if raw_doc_id and raw_doc_id != document_id:
+                    raise AssistantToolError("Provided document_id does not match the source resolved for bates.")
+                bates_extra["requested_bates"] = raw_bates
+                bates_extra["resolved_bates"] = matched_row.bates
+                if explicit_pages:
+                    bates_extra["bates_page_mapping"] = "explicit_pages"
+                    result = self.backend.read_source(self.matter_id, document_id, start_page=start_page, end_page=end_page)
+                elif (
+                    mapped_start is not None and mapped_end is not None and span_len is not None
+                    and matched_row.page_count == span_len and 1 <= mapped_start <= mapped_end <= span_len
+                ):
+                    result = self.backend.read_source(self.matter_id, document_id, start_page=mapped_start, end_page=mapped_end)
+                    if result is not None and result.total_pages == span_len:
+                        bates_extra["bates_page_mapping"] = "exact_page_range"
+                    elif result is not None:
+                        result = self.backend.read_source(self.matter_id, document_id, start_page=1, end_page=None)
+                        bates_extra["bates_page_mapping"] = "document_level"
+                        bates_extra["bates_note"] = (
+                            f"Returned full document because produced Bates span ({span_len} labels) "
+                            f"does not match total_pages ({result.total_pages if result else 0})."
+                        )
+                else:
+                    result = self.backend.read_source(self.matter_id, document_id, start_page=1, end_page=None)
+                    bates_extra["bates_page_mapping"] = "document_level"
+                    if matched_row.bates.strip().casefold().startswith("team id:"):
+                        bates_extra["bates_note"] = "Resolved by document-level Team ID."
+                    else:
+                        bates_extra["bates_note"] = (
+                            f"Returned full document because produced Bates span ({span_len or 'unbounded'}) "
+                            f"could not be mapped 1-to-1 to total_pages ({result.total_pages if result else 0})."
+                        )
+            else:
+                document_id = self._check_doc_scope(raw_doc_id)
+                result = self.backend.read_source(self.matter_id, document_id, start_page=start_page, end_page=end_page)
             if result is None:
                 raise AssistantAccessError("Source not found in this matter.")
             skip_left, remaining, omitted, emitted, pages, refs = char_offset, self.max_read_chars, 0, 0, [], []
@@ -907,7 +1097,7 @@ class MatterToolRuntime:
             next_char_offset = char_offset + emitted if omitted > 0 else None
             return ({"document_id": result.document_id, "source_name": result.source_name, "total_pages": result.total_pages,
                      "char_offset": char_offset, "next_char_offset": next_char_offset,
-                     "pages": pages, "truncated": truncated, "omitted_chars": omitted}, refs, None)
+                     "pages": pages, "truncated": truncated, "omitted_chars": omitted, **bates_extra}, refs, None)
         if tool_name == "get_case_knowledge":
             section = str(args.get("section", "all")).strip()
             if section not in ALLOWED_KNOWLEDGE_SECTIONS:

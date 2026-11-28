@@ -52,9 +52,9 @@ tools, cross-matter reads, unauthorized actors, and dynamic code execution fail 
 
 | Tool | Purpose |
 | --- | --- |
-| `list_sources` | Enumerate matter sources, produced Bates or Team IDs, status, and unreadable/failed files so record gaps are surfaced honestly. |
+| `list_sources` | Enumerate matter sources, produced Bates or Team IDs (including interior Bates numbers and overlapping ranges via `bates` or `query`), status, and unreadable/failed files so record gaps are surfaced honestly. |
 | `search_discovery` | Run matter-scoped discovery search across indexed passages and return traceable references. |
-| `read_source` | Read exact original source spans with source/version identity preserved. |
+| `read_source` | Read exact original source spans by `document_id` or directly by produced Bates label/range or Team ID (`bates`), mapping exact page offsets when a produced Bates span matches the document's page count and disclosing document-level fallback otherwise. |
 | `get_case_knowledge` | Read saved reviewer-confirmed case memory (case theory, entities, assertions, timelines) for the matter. |
 | `calculate` | Execute exact `Decimal` and calendar-date operations (`sum`, `subtract`, `multiply`, `divide`, `percent`, `days_between`, `running_balance`) with zero `eval`/`exec`, returning a source-cited `CalculationReceipt`. Division by zero and `NaN` fail closed. |
 | `query_table` | Filter, sort (`sort_by`/`sort_order`), group (`group_by`), and compute exact `Decimal` column aggregates (`count`, `sum`, `min`, `max`, `avg`) with per-group `CalculationReceipt`s over structured CSV/TSV/spreadsheet tables. |
