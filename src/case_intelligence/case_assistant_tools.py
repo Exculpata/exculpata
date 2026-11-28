@@ -732,7 +732,7 @@ def _validate_scoped_knowledge(payload: Mapping[str, object], allowed_ids: froze
 
 
 _BATES_TOKEN_RE = re.compile(r"([A-Za-z][A-Za-z0-9 _-]*?)(\d{1,18})\Z")
-_BATES_EXPLICIT_RANGE_SPLIT = re.compile(r"\s*(?:\u2013|\u2014|\.\.|\bto\b|\bthrough\b)\s*", re.IGNORECASE)
+_BATES_EXPLICIT_RANGE_SPLIT = re.compile(r"(?:\s+-\s+|\s*(?:\u2013|\u2014|\.\.|\bto\b|\bthrough\b)\s*)", re.IGNORECASE)
 _BATES_PREFIX_LABEL = re.compile(r"^(?:bates|team\s*id)\s*:\s*", re.IGNORECASE)
 
 
@@ -769,16 +769,15 @@ def parse_bates_query(raw: str) -> tuple[str, str]:
         if p_left[1] > p_right[1]:
             raise AssistantToolError("Reversed Bates range: start exceeds end.")
         return left, right
-    # Check hyphen-separated range only when both sides are complete Bates tokens (e.g. DEF-0001-DEF-0003).
+    # Treat an unspaced hyphen as a range only when both sides share the same Bates prefix
+    # (e.g. DEF-0001-DEF-0003); hyphenated single identifiers like CASE1-DOC0002 remain intact.
     for idx, ch in enumerate(cleaned):
         if ch != "-":
             continue
         left = _BATES_PREFIX_LABEL.sub("", cleaned[:idx].strip()).strip()
         right = _BATES_PREFIX_LABEL.sub("", cleaned[idx + 1 :].strip()).strip()
         p_left, p_right = parse_bates_token(left), parse_bates_token(right)
-        if p_left is not None and p_right is not None:
-            if p_left[0] != p_right[0]:
-                raise AssistantToolError("Bates range endpoints must share the same prefix.")
+        if p_left is not None and p_right is not None and p_left[0] == p_right[0]:
             if p_left[1] > p_right[1]:
                 raise AssistantToolError("Reversed Bates range: start exceeds end.")
             return left, right
@@ -933,7 +932,7 @@ class MatterToolRuntime:
         seen_ids: set[str] = set()
         backend_query = query.strip() or bates_raw.strip()
         cur = 0
-        for _ in range(50):
+        while True:
             page_items, total = self.backend.list_sources(
                 self.matter_id, query=backend_query, kind=kind, status=status,
                 offset=cur, limit=MAX_LIST_LIMIT, document_ids=self.allowed_document_ids,

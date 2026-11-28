@@ -186,3 +186,81 @@ def test_bates_direct_lookup_and_range_reading_end_to_end(tmp_path, monkeypatch)
         assert inv.answerable is True
         assert len(inv.findings) == 1
         assert inv.findings[0].citations[0].document_id == alpha.document_id
+
+
+def test_bates_lookup_preserves_matches_beyond_5000_sources():
+    from case_intelligence.case_assistant_tools import SourceSummary
+
+    class _LargeBatesBackend:
+        def __init__(self, count: int) -> None:
+            self.rows = [
+                SourceSummary(
+                    document_id=f"doc-{idx:05d}",
+                    source_name=f"Synthetic doc {idx:05d}.pdf",
+                    kind="pdf",
+                    status="ready",
+                    page_count=1,
+                    path=f"Vol1/doc-{idx:05d}.pdf",
+                    bates=f"PROD{idx:05d}",
+                )
+                for idx in range(1, count + 1)
+            ]
+
+        def authorize(self, matter_id: str, actor_id: str) -> bool:
+            return matter_id == "m-large" and actor_id == ACTOR
+
+        def list_sources(
+            self,
+            matter_id: str,
+            *,
+            query: str = "",
+            kind: str = "",
+            status: str = "",
+            offset: int = 0,
+            limit: int = 50,
+            document_ids: frozenset[str] | None = None,
+        ):
+            pool = [r for r in self.rows if document_ids is None or r.document_id in document_ids]
+            return pool[offset : offset + limit], len(pool)
+
+    runtime = MatterToolRuntime("m-large", ACTOR, _LargeBatesBackend(5001))
+    page = runtime.invoke("list_sources", {"bates": "PROD00001-PROD05001", "offset": 5000, "limit": 10})
+    assert page["total"] == 5001
+    assert len(page["sources"]) == 1
+    assert page["sources"][0]["document_id"] == "doc-05001"
+    assert page["sources"][0]["bates"] == "PROD05001"
+
+
+def test_hyphenated_team_id_resolves_as_single_identifier(tmp_path, monkeypatch):
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    monkeypatch.setenv("CASE_INTELLIGENCE_OCR_MODE", "disabled")
+
+    assert parse_bates_query("CASE1-DOC0002") == ("CASE1-DOC0002", "CASE1-DOC0002")
+    assert parse_bates_query("Team ID: CASE1-DOC0002") == ("CASE1-DOC0002", "CASE1-DOC0002")
+    with pytest.raises(AssistantToolError, match="prefix"):
+        parse_bates_query("DEF-0001 - PROD-0002")
+
+    with opened_review(tmp_path / "runtime") as review:
+        _upload_volume(
+            review,
+            {"Vol1/NATIVES/memo.txt": b"Hyphenated team identifier synthetic memo.\n"},
+        )
+        complete_listing(review)
+        memo = review.document("Vol1/NATIVES/memo.txt")
+        IdentifierRepository(
+            ModuleDatabase(review.bench.workspace.connection, review.bench.workspace._lock),
+            review.bench.workspace.membership,
+        ).assign(review.matter.matter_id, ACTOR, [(memo.document_id, "CASE1-DOC0002")])
+
+        backend = WorkbenchToolBackend(review.bench, ACTOR)
+        runtime = MatterToolRuntime(review.matter.matter_id, ACTOR, backend)
+        listed = runtime.invoke("list_sources", {"bates": "CASE1-DOC0002"})
+        assert listed["total"] == 1
+        assert listed["sources"][0]["document_id"] == memo.document_id
+        assert listed["sources"][0]["bates"] == "Team ID: CASE1-DOC0002"
+
+        read = runtime.invoke("read_source", {"bates": "CASE1-DOC0002"})
+        assert read["document_id"] == memo.document_id
+        assert "Hyphenated team identifier synthetic memo." in read["pages"][0]["text"]
+
