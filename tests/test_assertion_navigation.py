@@ -55,8 +55,9 @@ def test_fixed_topbar_reserves_scroll_clearance_for_interactive_controls():
     css = (root / 'src/case_intelligence/static/case-intelligence.css').read_text(encoding='utf-8')
     assert 'scroll-padding-top: calc(var(--topbar-height) + var(--evaluation-banner-offset) + 16px);' in css
     assert 'html:has(body.evaluation-storage)' in css
-    assert 'main :is(a, button, input, textarea, select, summary)' in css
-    assert 'scroll-margin-top: calc(var(--topbar-height) + var(--evaluation-banner-offset) + 16px);' in css
+    # Do not stack global scroll-margin-top on top of html scroll-padding-top;
+    # doubling the clearance pushes centered controls off-screen at 400% zoom.
+    assert 'main :is(a, button, input, textarea, select, summary)' not in css
 
 
 def test_assertions_journey_positions_title_input_clear_of_topbar_before_native_click():

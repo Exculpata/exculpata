@@ -73,10 +73,6 @@ select {
   font: inherit;
 }
 
-main :is(a, button, input, textarea, select, summary) {
-  scroll-margin-top: calc(var(--topbar-height) + var(--evaluation-banner-offset) + 16px);
-}
-
 button,
 a {
   -webkit-tap-highlight-color: transparent;
