@@ -47,6 +47,11 @@ html {
   background: var(--canvas);
   color: var(--ink);
   scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--topbar-height) + var(--evaluation-banner-offset) + 16px);
+}
+
+html:has(body.evaluation-storage) {
+  --evaluation-banner-offset: 38px;
 }
 
 body {
@@ -66,6 +71,10 @@ textarea,
 select {
   color: inherit;
   font: inherit;
+}
+
+main :is(a, button, input, textarea, select, summary) {
+  scroll-margin-top: calc(var(--topbar-height) + var(--evaluation-banner-offset) + 16px);
 }
 
 button,

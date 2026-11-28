@@ -46,3 +46,25 @@ def test_unsafe_return_url_keeps_entity_assertion_and_original_views_usable(
         full = client.get(html.unescape(full_link.group(1)))
         assert full.status_code == 200 and 'Return to review context' not in full.text
         assert 'Morgan Sample says Alex Example delivered the red parcel' in full.text
+
+
+def test_fixed_topbar_reserves_scroll_clearance_for_interactive_controls():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    css = (root / 'src/case_intelligence/static/case-intelligence.css').read_text(encoding='utf-8')
+    assert 'scroll-padding-top: calc(var(--topbar-height) + var(--evaluation-banner-offset) + 16px);' in css
+    assert 'html:has(body.evaluation-storage)' in css
+    assert 'main :is(a, button, input, textarea, select, summary)' in css
+    assert 'scroll-margin-top: calc(var(--topbar-height) + var(--evaluation-banner-offset) + 16px);' in css
+
+
+def test_assertions_journey_positions_title_input_clear_of_topbar_before_native_click():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    script = (root / 'scripts/browser-accept-assertions.py').read_text(encoding='utf-8')
+    assert "scrollIntoView({block:'center',behavior:'instant'})" in script
+    assert "document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)" in script
+    assert "title_input.click()" in script
+

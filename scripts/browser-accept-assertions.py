@@ -160,7 +160,14 @@ def main():
                 if support_choices:
                     Select(support_choices[0]).select_by_index(1)
                 if keyboard:
-                    form('create').find_element(By.CSS_SELECTOR, '[name="title"]').click()
+                    title_input = form('create').find_element(By.CSS_SELECTOR, '[name="title"]')
+                    driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", title_input)
+                    assert driver.execute_script('''const el = arguments[0];
+                        const box = el.getBoundingClientRect();
+                        const bar = document.querySelector('.topbar').getBoundingClientRect();
+                        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+                        return box.top >= bar.bottom && !!hit && el.contains(hit);''', title_input)
+                    title_input.click()
                     for _ in range(30):
                         active = driver.switch_to.active_element
                         if active.tag_name == 'button' and active.get_attribute('type') == 'submit':
