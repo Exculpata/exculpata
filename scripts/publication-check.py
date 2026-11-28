@@ -1031,10 +1031,48 @@ def _legacy_product_name_findings(root: Path) -> list[Finding]:
     return [Finding(str(item.location), "legacy-product-name") for item in module.findings(root)]
 
 
+def _wording_findings(
+    root: Path,
+    *,
+    skip_history: bool,
+    wording_list: Path | None = None,
+    commit_range: str | None = None,
+) -> list[Finding]:
+    """Check text files and post-cutoff/pushed commit messages against the hashed wording list."""
+    checker = Path(__file__).with_name("publication_wording_check.py")
+    if not checker.is_file():
+        return []
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_publication_wording_check", checker)
+    if spec is None or spec.loader is None:
+        return []
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    list_path = (
+        wording_list.expanduser()
+        if wording_list is not None
+        else Path(__file__).with_name(module.WORDING_LIST_FILENAME)
+    )
+    if wording_list is None and not list_path.exists():
+        return []
+    rules = module.load_wording_rules(list_path)
+    found = [Finding(item.location, item.rule) for item in module.scan_tree(root, rules=rules)]
+    if not skip_history or commit_range:
+        found.extend(
+            Finding(item.location, item.rule)
+            for item in module.scan_commit_messages(root, rules=rules, commit_range=commit_range)
+        )
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--deny-file", type=Path)
+    parser.add_argument("--wording-list", type=Path)
+    parser.add_argument("--wording-commit-range")
     parser.add_argument("--allow-public-clone-url", action="append", default=[])
     parser.add_argument(
         "--allow-public-git-identity",
@@ -1069,6 +1107,14 @@ def main() -> int:
         raise RuntimeError("Reviewed media digest must be an exact SHA-256")
     findings = scan_tree(root, deny, public_clone_urls=clone_urls, reviewed_media_digests=media_digests)
     findings.extend(_legacy_product_name_findings(root))
+    findings.extend(
+        _wording_findings(
+            root,
+            skip_history=args.skip_history,
+            wording_list=args.wording_list,
+            commit_range=args.wording_commit_range,
+        )
+    )
     if not args.skip_history:
         findings.extend(
             scan_history(
