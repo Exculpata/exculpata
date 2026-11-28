@@ -198,3 +198,105 @@ def test_reviewed_media_allowlist_validates_schema_and_expiry(tmp_path):
     with pytest.raises(RuntimeError, match="unsafe"):
         SCAN.load_media_allowlist(link, today=date(2026, 11, 28))
 
+
+def _png_chunk(kind: bytes, payload: bytes) -> bytes:
+    import struct
+    import zlib
+
+    return (
+        struct.pack(">I", len(payload))
+        + kind
+        + payload
+        + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+    )
+
+
+def test_malformed_image_framing_cannot_bypass_raw_scan_without_exiftool(monkeypatch):
+    import struct
+
+    monkeypatch.setattr(SCAN.shutil, "which", lambda _: None)
+    secret = b"reviewer@" + b"private.invalid"
+
+    # 1. PNG signature + IDAT (missing IHDR, non-zlib payload) + IEND must fail closed.
+    no_ihdr_png = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IDAT", secret) + _png_chunk(b"IEND", b"")
+    rules = {item.rule for item in SCAN._scan_content(no_ihdr_png, name="fake.png", location="fake.png", deny=())}
+    assert {"media-inspection-failed", "non-example-email-address"} <= rules
+
+    # 2. PNG with valid IHDR but raw text stuffed into IDAT must also fail closed.
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    bad_idat_png = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", secret) + _png_chunk(b"IEND", b"")
+    rules2 = {item.rule for item in SCAN._scan_content(bad_idat_png, name="bad.png", location="bad.png", deny=())}
+    assert {"media-inspection-failed", "non-example-email-address"} <= rules2
+
+    # 3. GIF with raw text inside a fake 0x2C image block (not valid LZW) must fail closed.
+    bad_gif = (
+        b"GIF89a"
+        + (2).to_bytes(2, "little") + (2).to_bytes(2, "little")
+        + b"\x00\x00\x00"
+        + b"\x2c" + (0).to_bytes(2, "little") * 2 + (2).to_bytes(2, "little") * 2 + b"\x00"
+        + bytes([7, len(secret)]) + secret + b"\x00"
+        + b"\x3b"
+    )
+    gif_rules = {item.rule for item in SCAN._scan_content(bad_gif, name="fake.gif", location="fake.gif", deny=())}
+    assert {"media-inspection-failed", "non-example-email-address"} <= gif_rules
+
+    # 4. JPEG missing SOF marker must fail closed.
+    bad_jpg = b"\xff\xd8\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00" + secret + b"\xff\xd9"
+    jpg_rules = {item.rule for item in SCAN._scan_content(bad_jpg, name="fake.jpg", location="fake.jpg", deny=())}
+    assert {"media-inspection-failed", "non-example-email-address"} <= jpg_rules
+
+    # 5. WebP with raw text inside a fake VP8 chunk (missing VP8 keyframe header) must fail closed.
+    vp8_chunk = b"VP8 " + struct.pack("<I", len(secret)) + secret + (b"\x00" if len(secret) & 1 else b"")
+    bad_webp = b"RIFF" + struct.pack("<I", 4 + len(vp8_chunk)) + b"WEBP" + vp8_chunk
+    webp_rules = {item.rule for item in SCAN._scan_content(bad_webp, name="fake.webp", location="fake.webp", deny=())}
+    assert {"media-inspection-failed", "non-example-email-address"} <= webp_rules
+
+
+def test_png_splt_palette_name_is_scanned_without_exiftool(monkeypatch):
+    import struct
+    import zlib
+
+    monkeypatch.setattr(SCAN.shutil, "which", lambda _: None)
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    idat = zlib.compress(b"\x00\x00\x00\x00")
+    splt_payload = b"reviewer@" + b"private.invalid" + b"\x00\x08" + b"\x10\x20\x30\xff\x00\x01"
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"sPLT", splt_payload)
+        + _png_chunk(b"IDAT", idat)
+        + _png_chunk(b"IEND", b"")
+    )
+    findings = SCAN._scan_content(png, name="palette.png", location="palette.png", deny=())
+    assert any(item.rule == "non-example-email-address" and "#image-metadata" in item.location for item in findings)
+
+
+def test_image_named_zip_polyglot_still_runs_archive_inspection_without_exiftool(monkeypatch):
+    import io
+    import zipfile
+
+    monkeypatch.setattr(SCAN.shutil, "which", lambda _: None)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("notes.txt", "contact reviewer@" + "private.invalid")
+        zf.writestr(".env", "SECRET=1")
+    polyglot = _synthetic_png() + archive.getvalue()
+    findings = SCAN._scan_content(polyglot, name="polyglot.png", location="polyglot.png", deny=())
+    rules = {item.rule for item in findings}
+    assert "non-example-email-address" in rules
+    assert "runtime-or-credential-file" in rules
+    assert any("polyglot.png!" in item.location for item in findings)
+
+
+def test_all_repository_images_validate_cleanly_without_exiftool(monkeypatch):
+    monkeypatch.setattr(SCAN.shutil, "which", lambda _: None)
+    root = Path(__file__).resolve().parents[1]
+    checked = 0
+    for pattern in ("docs/assets/brand/*.png", "site/assets/*.jpg", "src/case_intelligence/static/*.png"):
+        for path in sorted(root.glob(pattern)):
+            rel = path.relative_to(root).as_posix()
+            assert SCAN._scan_content(path.read_bytes(), name=rel, location=rel, deny=()) == [], rel
+            checked += 1
+    assert checked >= 10
+
+
