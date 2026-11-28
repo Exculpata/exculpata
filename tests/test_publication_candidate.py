@@ -97,7 +97,12 @@ def test_candidate_and_pre_push_share_trailer_email_policy(tmp_path, monkeypatch
     addresses = SYNTHETIC_ADDRESSES
     digests = frozenset(hashlib.sha256(address.encode()).hexdigest() for address in addresses)
     _inject_synthetic_digests(root / 'scripts/publication-check.py', digests)
-    for script in ('check-publication-candidate.py', 'pre-push-publication.py'):
+    for script in (
+        'check-publication-candidate.py',
+        'pre-push-publication.py',
+        'publication_wording_check.py',
+        'publication_wording_list.json',
+    ):
         # fixture-write: real entry points beside the isolated synthetic scanner configuration.
         shutil.copyfile(ROOT / 'scripts' / script, root / 'scripts' / script)
     commit(root)

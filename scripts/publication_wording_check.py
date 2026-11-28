@@ -103,11 +103,19 @@ def scan_text(text: str, *, location: str, rules: WordingRules) -> list[WordingF
     ]
 
 
-def _is_binary_bytes(data: bytes) -> bool:
+def is_binary_bytes(data: bytes) -> bool:
     return b"\x00" in data[:4096]
 
 
-def scan_tree(root: Path, *, rules: WordingRules) -> list[WordingFinding]:
+_is_binary_bytes = is_binary_bytes
+
+
+def scan_tree(
+    root: Path,
+    *,
+    rules: WordingRules,
+    sanitize_location=None,
+) -> list[WordingFinding]:
     """Scan text files in the working tree, ignoring binary media and binary blobs."""
     findings: list[WordingFinding] = []
     for directory, names, files in os.walk(root, followlinks=False):
@@ -131,11 +139,12 @@ def scan_tree(root: Path, *, rules: WordingRules) -> list[WordingFinding]:
                 data = path.read_bytes()
             except OSError:
                 continue
-            if _is_binary_bytes(data):
+            if is_binary_bytes(data):
                 continue
             relative = path.relative_to(root).as_posix()
+            location = sanitize_location(relative) if sanitize_location is not None else relative
             findings.extend(
-                scan_text(data.decode("utf-8", errors="ignore"), location=relative, rules=rules)
+                scan_text(data.decode("utf-8", errors="ignore"), location=location, rules=rules)
             )
     return findings
 

@@ -141,3 +141,107 @@ def test_wording_list_loader_fails_closed_on_invalid_or_symlink_inputs(tmp_path:
     link.symlink_to(bad)
     with pytest.raises(RuntimeError, match="unsafe"):
         WORDING.load_wording_rules(link)
+
+
+def test_wording_findings_preserve_denied_path_redaction(tmp_path: Path) -> None:
+    deny_dir_token = "synthetic-private-org-dir"
+    marker = "synthetic-restricted-phrase"
+    repo = tmp_path / "repo"
+    (repo / deny_dir_token).mkdir(parents=True)
+    # fixture-write: synthetic file inside an operator-denied directory.
+    (repo / deny_dir_token / "notes.md").write_text(f"Text containing {marker}.\n", encoding="utf-8")
+
+    deny_file = tmp_path / "deny.txt"
+    # fixture-write: synthetic operator deny file in temporary directory.
+    deny_file.write_text(deny_dir_token + "\n", encoding="utf-8")
+    deny_file.chmod(0o600)
+
+    rules_path = tmp_path / "wording.json"
+    _write_synthetic_list(rules_path, [_entry(marker, "criminal defense")])
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "publication-check.py"),
+            "--root", str(repo),
+            "--deny-file", str(deny_file),
+            "--wording-list", str(rules_path),
+            "--skip-history",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "restricted-wording (use 'criminal defense'): tree-entry[1]" in result.stderr
+    assert deny_dir_token not in result.stderr
+    assert deny_dir_token not in result.stdout
+    assert marker not in result.stderr
+
+
+def test_missing_wording_checker_or_wording_list_fails_closed(tmp_path: Path) -> None:
+    import shutil
+
+    clean_repo = tmp_path / "clean-repo"
+    clean_repo.mkdir()
+    # fixture-write: clean synthetic file in temporary directory.
+    (clean_repo / "README.md").write_text("Clean criminal defense documentation.\n", encoding="utf-8")
+
+    valid_list = tmp_path / "valid-wording.json"
+    _write_synthetic_list(valid_list, [_entry("synthetic-restricted-phrase", "criminal defense")])
+
+    # 1. Missing publication_wording_check.py must block (even when --wording-list is passed).
+    no_checker_dir = tmp_path / "no-checker"
+    no_checker_dir.mkdir()
+    shutil.copy2(ROOT / "scripts" / "publication-check.py", no_checker_dir / "publication-check.py")
+    for extra in ([], ["--wording-list", str(valid_list)]):
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(no_checker_dir / "publication-check.py"),
+                "--root", str(clean_repo),
+                "--skip-history",
+                *extra,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 1
+        assert "wording-gate-unavailable" in res.stderr
+
+    # 2. Missing bundled publication_wording_list.json must block on default invocation.
+    no_list_dir = tmp_path / "no-list"
+    no_list_dir.mkdir()
+    shutil.copy2(ROOT / "scripts" / "publication-check.py", no_list_dir / "publication-check.py")
+    shutil.copy2(ROOT / "scripts" / "publication_wording_check.py", no_list_dir / "publication_wording_check.py")
+    res_missing = subprocess.run(
+        [
+            sys.executable,
+            str(no_list_dir / "publication-check.py"),
+            "--root", str(clean_repo),
+            "--skip-history",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_missing.returncode == 1
+    assert "wording-gate-unavailable" in res_missing.stderr
+
+    # 3. Dangling symlink at publication_wording_list.json must also block.
+    (no_list_dir / WORDING.WORDING_LIST_FILENAME).symlink_to(tmp_path / "does-not-exist.json")
+    res_dangling = subprocess.run(
+        [
+            sys.executable,
+            str(no_list_dir / "publication-check.py"),
+            "--root", str(clean_repo),
+            "--skip-history",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_dangling.returncode == 1
+    assert "wording-gate-unavailable" in res_dangling.stderr
+
