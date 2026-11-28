@@ -5,11 +5,14 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 import hashlib
 import json
+import logging
 import sqlite3
 from typing import Iterable
 
 from .generation_matter import generation_matter_scope
 from .workspace_store import WorkspaceProblem
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -525,8 +528,8 @@ def _process_text_source(bench, run, decision, cancelled):
                 if classified.decision not in {'include', 'not_identified'} or (classified.decision == 'include' and classified.used_evidence_ids != ('S1',)):
                     raise GenerationRejected('Text classification did not retain exact source support')
                 state, label, rationale = 'processed', ('include' if classified.decision == 'include' else 'exclude'), classified.rationale
-            except Exception:
-                pass
+            except Exception as exc:
+                LOGGER.warning("Full-text review unit classification failed (%s)", type(exc).__name__)
             safe_point()
             with store.mutation_guard():
                 if not ledger.record(run, decision, chunk, state=state, label=label, rationale=rationale, current_source=current_source):

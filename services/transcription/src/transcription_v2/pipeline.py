@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import importlib.metadata
+import logging
 import math
 import os
 import platform
@@ -37,7 +38,7 @@ from .model_manifest import ModelReadiness
 from .asr_models import approved_asr_snapshot, profile_model_metadata
 from .profiles import DEFAULT_PROFILE_NAME, TranscriptionProfile, get_profile
 
-
+LOGGER = logging.getLogger(__name__)
 SCHEMA_VERSION = "transcription-v2.1"
 PIPELINE_VERSION = "0.1.0"
 _JOB_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
@@ -210,9 +211,9 @@ class StageRecord:
             # The progress contract is intentionally content-free.  Never pass
             # transcript text, paths, names, errors, or other recording data.
             self.callback(self.name, self.status.value)
-        except Exception:
+        except Exception as exc:
             # UI/progress transport failure must not change transcript results.
-            pass
+            LOGGER.debug("Progress callback failed (%s)", type(exc).__name__)
 
     def start(self, now: Callable[[], datetime], monotonic: Callable[[], float]) -> float:
         self.status = StageStatus.RUNNING
@@ -1910,8 +1911,8 @@ def _plain_data(value: Any, _depth: int = 0) -> Any:
         except TypeError:
             try:
                 return _plain_data(to_dict(), _depth + 1)
-            except Exception:
-                pass
+            except Exception as exc:
+                LOGGER.debug("Plain-data conversion fallback failed (%s)", type(exc).__name__)
     return {
         "type": f"{type(value).__module__}.{type(value).__qualname__}",
         "value_unavailable": True,

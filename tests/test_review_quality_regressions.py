@@ -597,3 +597,70 @@ def test_exact_record_ignores_email_header_clock_for_body_event_mentioned_in_ema
     assert ranked[0].document_id == "report"
 
 
+def test_exact_record_scopes_email_header_clock_exemption_to_temporal_clause():
+    query = "At what time did the route inspection end, and who sent the inspection email?"
+    report = _exact_record_candidate(
+        "route-end", "r1", "route-inspection.txt",
+        "Route inspection end time: 14:22.",
+        0.9,
+    )
+    headers = tuple(
+        replace(
+            _exact_record_candidate(
+                f"hdr-{i}", f"h-{i}", f"notice-{i}.eml",
+                "From: Alex Rown <alex@example.test>\nDate: Mon, 17 Apr 2034 12:00:00 +0000\n"
+                "Subject: Route inspection end email\n",
+                0.5,
+            ),
+            location_label="Email headers",
+        )
+        for i in range(9)
+    )
+    ranked = rank_exact_record_candidates(query, (report,) + headers, matter_id="matter-quality")
+    assert ranked[0].document_id == "route-end"
+
+
+def test_exact_record_keeps_header_clock_when_temporal_clause_asks_email_time_in_mixed_query():
+    query = "Who approved the route inspection, and at what time did Alex Rown send the inspection email?"
+    email = replace(
+        _exact_record_candidate(
+            "mail", "m1", "inspection.eml",
+            "From: Alex Rown <alex@example.test>\nDate: Mon, 17 Apr 2034 14:22:17 +0000\n"
+            "Subject: Inspection email\n",
+            0.5,
+        ),
+        location_label="Email headers",
+    )
+    memos = tuple(
+        _exact_record_candidate(
+            f"memo-{i}", f"n-{i}", f"memo-{i}.txt",
+            "Alex Rown sent the inspection email after review.",
+            0.9,
+        )
+        for i in range(9)
+    )
+    ranked = rank_exact_record_candidates(query, memos + (email,), matter_id="matter-quality")
+    assert ranked[0].document_id == "mail"
+
+
+def test_exact_record_evaluates_email_header_clock_per_temporal_clause():
+    query = "At what time did the route inspection end, and at what time was the billing email sent?"
+    report = _exact_record_candidate(
+        "route-end", "r1", "route-inspection.txt",
+        "Route inspection end time: 14:22.",
+        0.9,
+    )
+    route_headers = tuple(
+        replace(
+            _exact_record_candidate(
+                f"rhdr-{i}", f"rh-{i}", f"route-{i}.eml",
+                "From: dispatch@example.test\nDate: Mon, 17 Apr 2034 12:00:00 +0000\n"
+                "Subject: Route inspection end update\n",
+                0.5,
+            ),
+            location_label="Email headers",
+        )
+        for i in range(9)
+    )
+    ranked = rank_exact_record_candidates(query, (report,) + route_headers, matter_id="matter-quality")
+    assert ranked[0].document_id == "route-end"

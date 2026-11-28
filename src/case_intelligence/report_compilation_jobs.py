@@ -7,6 +7,7 @@ from case_intelligence.legacy_names import (
 )
 
 import json
+import logging
 import re
 import sqlite3
 import threading
@@ -20,6 +21,8 @@ from .report_compilation import CompilationProblem
 
 if TYPE_CHECKING:
     from .workspace_store import WorkspaceStore
+
+LOGGER = logging.getLogger(__name__)
 
 
 class CompilationLeaseLost(CompilationProblem):
@@ -350,8 +353,8 @@ class ReportCompilationCoordinator:
             for job in tuple(self._active.values()):
                 try:
                     self.jobs.release(job)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    LOGGER.debug("Report compilation lease release skipped (%s)", type(exc).__name__)
         for thread in self._threads:
             thread.join(timeout=2)
 
@@ -433,8 +436,9 @@ class ReportCompilationCoordinator:
                 try:
                     message = str(exc) if isinstance(exc, CompilationProblem) else "Compilation could not finish. Retry the saved request."
                     self.jobs.fail(job, message)
-                except Exception:
-                    pass  # A fenced worker must never overwrite its replacement.
+                except Exception as fail_exc:
+                    # A fenced worker must never overwrite its replacement.
+                    LOGGER.debug("Report compilation failure update skipped (%s)", type(fail_exc).__name__)
             finally:
                 done.set()
                 heartbeat.join(timeout=1)

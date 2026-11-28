@@ -269,13 +269,20 @@ _EMAIL_TRANSMISSION_QUERY = re.compile(
 
 
 def _asks_email_transmission_time(query: str) -> bool:
-    return bool(_EMAIL_TRANSMISSION_QUERY.search(query))
+    return any(
+        _TEMPORAL_OBJECTIVE.search(part) and _EMAIL_TRANSMISSION_QUERY.search(part)
+        for part in _CLAUSE_SPLIT_PATTERN.split(query)
+    )
 
 
-def _query_clause_subject_sets(query: str) -> tuple[tuple[frozenset[str], bool], ...]:
+def _query_clause_subject_sets(query: str) -> tuple[tuple[frozenset[str], bool, bool], ...]:
     parts = _CLAUSE_SPLIT_PATTERN.split(query)
     clauses = tuple(
-        (terms, bool(_TEMPORAL_OBJECTIVE.search(part)))
+        (
+            terms,
+            bool(_TEMPORAL_OBJECTIVE.search(part)),
+            bool(_EMAIL_TRANSMISSION_QUERY.search(part)),
+        )
         for part in parts
         if len(terms := _query_subject_terms(part)) >= 2
     )
@@ -298,8 +305,14 @@ def _is_rfc5322_header_block(head: str) -> bool:
     return bool(seen_headers & _RFC5322_ENVELOPE_HEADERS) and len(seen_headers & _RFC5322_TRANSPORT_HEADERS) >= 2
 
 
-def _clock_scan_text(candidate: RankedCandidate, *, query: str = "") -> str:
-    keep_email_headers = _asks_email_transmission_time(query)
+def _clock_scan_text(
+    candidate: RankedCandidate,
+    *,
+    query: str = "",
+    keep_email_headers: bool | None = None,
+) -> str:
+    if keep_email_headers is None:
+        keep_email_headers = _asks_email_transmission_time(query)
     if candidate.location_label == "Email headers":
         return candidate.text if keep_email_headers else ""
     if candidate.location_label:
@@ -317,7 +330,7 @@ def _exact_record_features(
     candidate: RankedCandidate,
     *,
     subject_terms: frozenset[str],
-    clause_subject_sets: tuple[tuple[frozenset[str], bool], ...] = (),
+    clause_subject_sets: tuple[tuple[frozenset[str], bool, bool], ...] = (),
 ) -> tuple[int, int, int, int]:
     haystack = f"{candidate.source_name}\n{candidate.text}"
     identifiers = tuple(dict.fromkeys(_IDENTIFIER.findall(query.upper())))
@@ -325,10 +338,6 @@ def _exact_record_features(
     identifier_matches = sum(
         1 for identifier in identifiers if identifier in candidate_identifiers
     )
-    clocks = _CLOCK.findall(_clock_scan_text(candidate, query=query))
-    temporal_precision = 0
-    if _TEMPORAL_OBJECTIVE.search(query) and clocks:
-        temporal_precision = 2 if any(value.count(":") >= 2 for value in clocks) else 1
     authority = int(bool(_AUTHORITATIVE_RECORD.search(haystack)))
     if _LATER_SUMMARY.search(candidate.source_name):
         authority -= 1
@@ -339,14 +348,28 @@ def _exact_record_features(
     )
     clause_relevant = False
     temporal_clause_relevant = False
-    for clause_terms, is_temporal in clause_subject_sets:
+    email_tx_clause_relevant = False
+    for clause_terms, is_temporal, is_email_tx in clause_subject_sets:
         overlap = len(clause_terms.intersection(candidate_terms))
         if overlap >= 2 and overlap * 2 >= len(clause_terms):
             clause_relevant = True
             if is_temporal:
                 temporal_clause_relevant = True
+                if is_email_tx:
+                    email_tx_clause_relevant = True
     relevant = full_relevant or clause_relevant
     temporal_relevant = full_relevant or temporal_clause_relevant
+    keep_email_headers = (
+        email_tx_clause_relevant
+        if clause_subject_sets
+        else _asks_email_transmission_time(query)
+    )
+    clocks = _CLOCK.findall(
+        _clock_scan_text(candidate, query=query, keep_email_headers=keep_email_headers)
+    )
+    temporal_precision = 0
+    if _TEMPORAL_OBJECTIVE.search(query) and clocks:
+        temporal_precision = 2 if any(value.count(":") >= 2 for value in clocks) else 1
     return (
         identifier_matches, int(relevant),
         temporal_precision if temporal_relevant else 0, authority if relevant else 0,

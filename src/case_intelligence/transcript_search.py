@@ -4,8 +4,12 @@ The append-only workspace revisions are authoritative. A source-registry receipt
 is written only after PostgreSQL commits the matching text. Missing receipts on
 older registries deliberately trigger one reconciliation; no source ID changes.
 """
+import logging
+
 from .media_evidence import transcript_summary_basis, transcript_units
 from .pilot_uploads import is_media_type
+
+LOGGER = logging.getLogger(__name__)
 
 PENDING_NOTICE = (
     "Search update pending. Your transcript changes are saved. Retry the search "
@@ -78,8 +82,8 @@ def refresh_projection(bench, matter, document):
             with bench._postgres_lock:
                 try:
                     bench.postgres_connection.rollback()
-                except Exception:
-                    pass
+                except Exception as rollback_exc:
+                    LOGGER.debug("Transcript projection rollback failed (%s)", type(rollback_exc).__name__)
         return False
 
 

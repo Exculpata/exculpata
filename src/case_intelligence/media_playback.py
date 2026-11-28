@@ -6,6 +6,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
+import logging
 import threading
 import time
 from collections import deque
@@ -15,6 +16,8 @@ from typing import Callable
 from .pilot_uploads import PilotDocument, PilotStore, UploadProblem, PlaybackChildStuck
 from .playback_process_helper import STUCK_MESSAGE
 from .workspace_store import MatterRecord
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -158,8 +161,8 @@ class BrowserPlaybackCoordinator:
                         task.document_id,
                         "The original video is retained, but protected storage capacity is not available for a browser-compatible copy.",
                     )
-                except Exception:
-                    pass
+                except Exception as fail_exc:
+                    LOGGER.debug("Browser playback capacity failure update skipped (%s)", type(fail_exc).__name__)
             except Exception:
                 try:
                     matter = self.resolve_matter(task.matter_id)
@@ -167,8 +170,8 @@ class BrowserPlaybackCoordinator:
                         task.document_id,
                         "The original video is retained, but browser playback preparation did not finish. Try again.",
                     )
-                except Exception:
-                    pass
+                except Exception as fail_exc:
+                    LOGGER.debug("Browser playback failure update skipped (%s)", type(fail_exc).__name__)
             finally:
                 if reserved and self._stuck != task:
                     self.release_capacity(task.matter_id, task.document_id)

@@ -1,6 +1,7 @@
 """Durable, bounded background ingestion for the case workbench."""
 from __future__ import annotations
 
+import logging
 import os
 import re
 import threading
@@ -11,6 +12,8 @@ from .pilot_uploads import PilotDocument, PilotStore, UploadProblem
 from .retrieval_limits import INPUT_BLOCKED_STAGE, RetrievalInputProblem
 from .source_locations import SourceLocationProblem, SourceLocationRegistry, SourceScanItem
 from .workspace_store import IngestJobRecord, MatterRecord, WorkspaceStore
+
+LOGGER = logging.getLogger(__name__)
 
 
 class IngestionCoordinator:
@@ -186,14 +189,14 @@ class IngestionCoordinator:
                     self.workspace.finish_ingest_job(
                         job.job_id, succeeded=succeeded, message=message
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    LOGGER.debug("Ingest job completion update skipped (%s)", type(exc).__name__)
 
     def _mark_failed(self, job: IngestJobRecord, message: str, *, stage: str = "Needs attention") -> str:
         safe_message = (message or "Processing did not finish. Choose Try again.")[:240]
         try:
             matter = self.resolve_matter(job.matter_id)
             self.resolve_store(matter).mark_failed(job.document_id, safe_message, stage=stage)
-        except Exception:
-            pass
+        except Exception as exc:
+            LOGGER.debug("Ingest failure state update skipped (%s)", type(exc).__name__)
         return safe_message
