@@ -6,6 +6,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
+import logging
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -19,6 +20,8 @@ from .workspace_store import (
     WorkspaceStore,
     is_full_text_synthesis,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 
 class WorkflowFailure(RuntimeError):
@@ -126,8 +129,8 @@ class ResearchCoordinator:
                 self.workspace.fail_research_job(job_id, message[:240], expected_job=expected_job)
             else:
                 self.workspace.fail_research_job(job_id, message[:240])
-        except Exception:
-            pass
+        except Exception as exc:
+            LOGGER.debug("Research job failure update skipped (%s)", type(exc).__name__)
 
 
 class ReviewCoordinator:
@@ -249,5 +252,5 @@ class ReviewCoordinator:
     def _fail(self, run: ReviewRunRecord, message: str) -> None:
         try:
             self.workspace.fail_review_run(run.run_id, message[:240], expected_attempt=run.attempts)
-        except Exception:
-            pass
+        except Exception as exc:
+            LOGGER.debug("Review run failure update skipped (%s)", type(exc).__name__)

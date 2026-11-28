@@ -5,6 +5,7 @@ import csv
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import stat
@@ -53,7 +54,7 @@ from .work_product_exports import (
     blocks_to_markdown,
 )
 
-
+LOGGER = logging.getLogger(__name__)
 MAX_SUMMARY_WINDOWS = 12
 MAX_SUMMARY_WINDOW_CHARS = 3_500
 
@@ -627,8 +628,8 @@ class MediaCoordinator:
                     object_id=finished.transcript_id,
                     details={"state": finished.state},
                 )
-            except Exception:
-                pass
+            except Exception as audit_exc:
+                LOGGER.debug("Automatic transcript summary audit skipped (%s)", type(audit_exc).__name__)
         except GenerationUnavailable:
             self._fail_summary(
                 summary,
@@ -675,8 +676,8 @@ class MediaCoordinator:
                 object_id=failed.transcript_id,
                 details={"state": failed.state},
             )
-        except Exception:
-            pass
+        except Exception as audit_exc:
+            LOGGER.debug("Transcript summary failure audit skipped (%s)", type(audit_exc).__name__)
         return failed
 
     def _require_job_access(self, job: MediaJobRecord) -> None:
@@ -969,12 +970,12 @@ class MediaCoordinator:
         try:
             matter = self.resolve_matter(job.matter_id)
             self.resolve_store(matter).mark_failed(job.document_id, message)
-        except Exception:
-            pass
+        except Exception as exc:
+            LOGGER.debug("Media source failure state update skipped (%s)", type(exc).__name__)
         try:
             self.workspace.fail_media_job(job.media_job_id, message)
-        except Exception:
-            pass
+        except Exception as exc:
+            LOGGER.debug("Media job failure update skipped (%s)", type(exc).__name__)
         if self.processor is not None and external_id:
             try:
                 self.processor.delete(owner, external_id)
