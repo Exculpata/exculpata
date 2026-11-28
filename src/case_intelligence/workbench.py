@@ -1940,7 +1940,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                         details={"state": "failed"},
                     )
                 except Exception as audit_exc:
-                    LOGGER.debug("Abandoned upload cleanup audit skipped (%s)", type(audit_exc).__name__)
+                    logging.getLogger(__name__).debug("Abandoned upload cleanup audit skipped (%s)", type(audit_exc).__name__)
         return cleaned
 
     def purge_due_matters(self) -> dict[str, int]:
@@ -1970,7 +1970,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                 try:
                     self.postgres_connection.rollback()
                 except Exception as rollback_exc:
-                    LOGGER.debug("PostgreSQL matter-retention rollback failed (%s)", type(rollback_exc).__name__)
+                    logging.getLogger(__name__).debug("PostgreSQL matter-retention rollback failed (%s)", type(rollback_exc).__name__)
                 self.postgres_ready = False
                 self.learned_retrieval = False
                 postgres_reconciliation_ready = False
@@ -2000,7 +2000,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                     try:
                         self.postgres_connection.rollback()
                     except Exception as rollback_exc:
-                        LOGGER.debug("PostgreSQL document-reconciliation rollback failed (%s)", type(rollback_exc).__name__)
+                        logging.getLogger(__name__).debug("PostgreSQL document-reconciliation rollback failed (%s)", type(rollback_exc).__name__)
                     self.postgres_ready = False
                     self.learned_retrieval = False
                     postgres_reconciliation_ready = False
@@ -12240,7 +12240,7 @@ def create_workbench_app(
                 # Detection may already have atomically moved the staged inode
                 # into quarantine. Ledger finalization is independent of that
                 # best-effort staging cleanup and must still become terminal.
-                LOGGER.debug("Upload staging discard skipped (%s)", type(cleanup_exc).__name__)
+                logging.getLogger(__name__).debug("Upload staging discard skipped (%s)", type(cleanup_exc).__name__)
             try:
                 bench.workspace.fail_upload_item(
                     matter.matter_id,
@@ -12250,7 +12250,7 @@ def create_workbench_app(
                     exc.durable_reason if isinstance(exc, LoadFileUploadProblem) else str(exc),
                 )
             except Exception as fail_exc:
-                LOGGER.debug("Upload item failure ledger update skipped (%s)", type(fail_exc).__name__)
+                logging.getLogger(__name__).debug("Upload item failure ledger update skipped (%s)", type(fail_exc).__name__)
             return JSONResponse({"message": str(exc)}, status_code=exc.status_code)
         except WorkspaceProblem as exc:
             return JSONResponse({"message": str(exc)}, status_code=409)
