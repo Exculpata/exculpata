@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import logging
 import math
 import os
 from contextlib import nullcontext
@@ -32,6 +33,8 @@ from .generation import (
     _TRANSCRIPT_ATTRIBUTION,
     generator_from_environment,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -593,8 +596,8 @@ class PostgresHybridRetriever:
             failed = True
             try:
                 connection.rollback()
-            except Exception:
-                pass
+            except Exception as rollback_exc:
+                LOGGER.debug("Evaluation cleanup rollback failed (%s)", type(rollback_exc).__name__)
         finally:
             connection.close()
         if failed:

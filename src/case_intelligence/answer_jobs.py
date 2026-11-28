@@ -1,12 +1,15 @@
 """Durable, bounded background answering for the case workbench."""
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass
 from typing import Callable, Mapping, Sequence
 
 from .workspace_store import AnswerJobRecord, WorkspaceProblem, WorkspaceStore
 from .generation import VerifiedAnswer
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -121,5 +124,5 @@ class AnswerCoordinator:
     def _finish_failure(self, job: AnswerJobRecord, message: str) -> None:
         try:
             self.workspace.fail_answer_job(job.job_id, message[:240], expected_attempt=job.attempts)
-        except Exception:
-            pass
+        except Exception as exc:
+            LOGGER.debug("Answer job failure update skipped (%s)", type(exc).__name__)
