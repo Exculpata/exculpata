@@ -13,8 +13,6 @@ from transcription_v2.model_manifest import MODEL_MANIFEST_SCHEMA
 from transcription_v2.profile_availability import ProfileAvailability
 from transcription_v2.profiles import get_profile
 from transcription_v2.settings import Settings
-from ui.api_client import ApiError
-from ui.streamlit_app import _available_profiles, _render_new_job
 
 _IMPORT_RUNTIME = tempfile.TemporaryDirectory()
 with patch.dict(os.environ, {"TRANSCRIPTION_V2_DATA_ROOT": _IMPORT_RUNTIME.name}, clear=True):
@@ -141,45 +139,6 @@ def test_real_api_hashes_inventory_once_and_never_imports_ml(tmp_path):
         assert verify.call_count == 1
 
 
-def test_ui_operator_configuration_cannot_enable_unstaged_option(monkeypatch):
-    monkeypatch.setenv("TRANSCRIPTION_V2_PROFILE_NAMES", "fast,balanced,high_accuracy")
-    client = MagicMock()
-    client.profiles.return_value = {"profiles": [
-        {"name": "balanced", "available": True}, {"name": "fast", "available": False},
-        {"name": "high_accuracy", "available": True}]}
-    assert _available_profiles(client) == {"Balanced": "balanced", "Highest accuracy": "high_accuracy"}
-    monkeypatch.setenv("TRANSCRIPTION_V2_PROFILE_NAMES", "invalid")
-    assert _available_profiles(client) == {}
-
-
-@pytest.mark.parametrize("payload", [{}, {"profiles": []}, {"profiles": "bad"},
-                                     {"profiles": [{"name": "balanced"}]}])
-def test_ui_never_invents_a_ready_profile(payload, monkeypatch):
-    monkeypatch.delenv("TRANSCRIPTION_V2_PROFILE_NAMES", raising=False)
-    client = MagicMock()
-    client.profiles.return_value = payload
-    st = MagicMock()
-    st.session_state = {}
-    _render_new_job(st, client)
-    st.info.assert_called_once()
-    st.file_uploader.assert_not_called()
-    client.submit_job.assert_not_called()
-
-
-def test_ui_profile_lookup_failure_does_not_offer_upload():
-    client, st = MagicMock(), MagicMock()
-    client.profiles.side_effect = ApiError("Synthetic failure")
-    _render_new_job(st, client)
-    st.error.assert_called_once()
-    st.file_uploader.assert_not_called()
-
-
-def test_unavailable_profile_error_is_not_described_as_transcript_edit_conflict():
-    error = ApiError.from_status(409, code="profile_unavailable")
-    assert "processing option" in str(error)
-    assert "transcript changed" not in str(error)
-
-
 @pytest.mark.parametrize("language", ["en", "es"])
 def test_supported_alignment_uses_approved_bundle_before_any_loader(tmp_path, monkeypatch, language):
     from types import SimpleNamespace
@@ -232,16 +191,6 @@ def test_explicit_unstaged_language_is_rejected_before_job_creation(tmp_path):
         assert response.json() == {"code": "language_unavailable"}
         assert app.state.runtime.store.retained_usage() == (0, 0)
         assert client.get("/v1/profiles", headers={"X-User-ID": "synthetic-user"}).json()["languages"] == ["en", "es"]
-
-
-def test_ui_never_falls_back_to_an_unstaged_language(monkeypatch):
-    from ui.streamlit_app import _available_languages
-    monkeypatch.setenv("TRANSCRIPTION_V2_LANGUAGE_CODES", "auto,en,es,fr")
-    client = MagicMock()
-    client.profiles.return_value = {"languages": ["es"]}
-    assert _available_languages(client) == {"Auto-detect (recommended)": None, "Spanish": "es"}
-    client.profiles.return_value = {"languages": []}
-    assert _available_languages(client) == {}
 
 
 def test_nemotron_api_readiness_does_not_probe_worker_interpreter(tmp_path, monkeypatch):

@@ -15,7 +15,6 @@ COPY pyproject.toml README.md ./
 COPY licenses ./licenses
 COPY licenses /usr/share/licenses/recordbench-transcription/
 COPY src ./src
-COPY ui ./ui
 COPY requirements-api*.lock /opt/transcription/
 RUN pip install --no-cache-dir --no-build-isolation --require-hashes -r /opt/transcription/requirements-api-build.lock \
     && pip install --no-cache-dir --no-build-isolation --require-hashes -r /opt/transcription/requirements-api.lock \
@@ -28,10 +27,6 @@ EXPOSE 8510
 HEALTHCHECK --interval=20s --timeout=5s --start-period=20s --retries=6 \
   CMD curl --fail --silent http://127.0.0.1:8510/health >/dev/null
 CMD ["transcription-v2", "api"]
-
-FROM base AS studio
-EXPOSE 8511
-CMD ["streamlit", "run", "ui/streamlit_app.py", "--server.address", "0.0.0.0", "--server.port", "8511", "--server.baseUrlPath", "transcript-studio", "--server.maxUploadSize", "5121"]
 
 FROM base AS whisperx-builder
 COPY compatibility ./compatibility
