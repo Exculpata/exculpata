@@ -16881,6 +16881,8 @@ def create_workbench_app(
     install_briefing_home(templates, bench=bench, auth_context=auth_context, readiness_for=matter_readiness_projection)
     from .workbench_assistant import install_assistant_proposal_routes
     install_assistant_proposal_routes(app, bench=bench, authorized_matter=authorized_matter, require_csrf=require_csrf, auth_context=auth_context)
+    from .evidence_studio_routes import install_evidence_studio_routes
+    install_evidence_studio_routes(app, bench=bench, authorized_matter=authorized_matter, auth_context=auth_context, templates=templates, audit=audit)
     return app
 
 

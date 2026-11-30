@@ -1,0 +1,353 @@
+(() => {
+  "use strict";
+
+  const drawer = document.querySelector("[data-evidence-studio-drawer]");
+  const scrim = document.querySelector("[data-evidence-studio-scrim]");
+  const palette = document.querySelector("[data-command-palette]");
+  const paletteInput = palette ? palette.querySelector("[data-palette-input]") : null;
+  const paletteList = palette ? palette.querySelector("[data-palette-list]") : null;
+  const paletteTriggers = document.querySelectorAll("[data-command-palette-trigger]");
+
+  let activeFetch = null;
+  let lastTrigger = null;
+
+  function initSupportMedia(container) {
+    if (!container) return;
+    container.querySelectorAll("[data-support-media]").forEach((section) => {
+      const player = section.querySelector("[data-support-media-player]");
+      const playButton = section.querySelector("[data-support-play]");
+      if (!player) return;
+      const startMs = Number.parseInt(section.dataset.startMs || "0", 10);
+      const startSeconds = Number.isFinite(startMs) && startMs > 0 ? startMs / 1000 : 0;
+      const seekAndPlay = (shouldPlay) => {
+        const apply = () => {
+          try {
+            if (startSeconds > 0 && (!Number.isFinite(player.duration) || startSeconds < player.duration)) {
+              player.currentTime = startSeconds;
+            }
+          } catch (_err) {
+            // Browser rejected seek before metadata was ready; user controls remain usable.
+          }
+          if (shouldPlay && typeof player.play === "function") {
+            const result = player.play();
+            if (result && typeof result.catch === "function") {
+              result.catch(() => {});
+            }
+          }
+        };
+        if (player.readyState >= 1) {
+          apply();
+        } else {
+          player.addEventListener("loadedmetadata", apply, { once: true });
+        }
+      };
+      if (playButton) {
+        playButton.addEventListener("click", () => seekAndPlay(true));
+      }
+      if (section.dataset.autoplay === "true") {
+        seekAndPlay(true);
+      } else if (startSeconds > 0) {
+        seekAndPlay(false);
+      }
+    });
+  }
+
+  function closeEvidenceDrawer() {
+    if (!drawer) return;
+    if (activeFetch) {
+      activeFetch.abort();
+      activeFetch = null;
+    }
+    drawer.classList.remove("is-open");
+    drawer.setAttribute("aria-hidden", "true");
+    drawer.setAttribute("inert", "");
+    if (scrim) {
+      scrim.classList.remove("is-open");
+      scrim.setAttribute("aria-hidden", "true");
+    }
+    if (lastTrigger && typeof lastTrigger.focus === "function" && document.contains(lastTrigger)) {
+      lastTrigger.focus();
+    }
+    lastTrigger = null;
+  }
+
+  function parseSupportLink(anchor) {
+    if (!anchor || !anchor.href) return null;
+    let url;
+    try {
+      url = new URL(anchor.href, window.location.origin);
+    } catch (_err) {
+      return null;
+    }
+    if (url.origin !== window.location.origin) return null;
+    const supportToken = url.searchParams.get("support");
+    if (!supportToken || !/^[0-9a-f]{16,64}$/i.test(supportToken)) return null;
+    const match = url.pathname.match(/^\/matters\/([^/]+)(?:\/|$)/);
+    if (!match) return null;
+    // Only intercept citation support links (not entity/chronology attachment forms).
+    if (url.pathname.endsWith("/entities") || url.pathname.endsWith("/chronology")) return null;
+    const slug = match[1];
+    const mattersRoot = new URL("/matters/", window.location.origin);
+    const matterDir = new URL(encodeURIComponent(slug).replace(/$/, "/"), mattersRoot);
+    const supportDir = new URL("support/", matterDir);
+    const partial = new URL(encodeURIComponent(supportToken), supportDir);
+    const conversation = url.searchParams.get("conversation");
+    const play = url.searchParams.get("play");
+    const entityReturnTo = url.searchParams.get("entity_return_to");
+    if (conversation) partial.searchParams.set("conversation", conversation);
+    if (play) partial.searchParams.set("play", play);
+    if (entityReturnTo) partial.searchParams.set("entity_return_to", entityReturnTo);
+    return {
+      partialUrl: partial.href,
+      originalUrl: url.href,
+    };
+  }
+
+  async function openSupportPartial(target, triggerEl) {
+    if (!drawer) {
+      window.location.assign(target.originalUrl);
+      return;
+    }
+    if (activeFetch) activeFetch.abort();
+    const controller = new AbortController();
+    activeFetch = controller;
+    lastTrigger = triggerEl || document.activeElement;
+
+    drawer.removeAttribute("inert");
+    drawer.setAttribute("aria-hidden", "false");
+    drawer.classList.add("is-open");
+    if (scrim) {
+      scrim.classList.add("is-open");
+      scrim.setAttribute("aria-hidden", "false");
+    }
+    drawer.innerHTML = '<div class="evidence-studio-status" role="status"><strong>Loading cited source…</strong><span>Fetching verified passage from the matter store.</span></div>';
+
+    try {
+      const response = await fetch(target.partialUrl, {
+        credentials: "same-origin",
+        headers: { "X-Requested-With": "evidence-studio" },
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        window.location.assign(target.originalUrl);
+        return;
+      }
+      const html = await response.text();
+      if (controller.signal.aborted) return;
+      drawer.innerHTML = html;
+      initSupportMedia(drawer);
+      const closeBtn = drawer.querySelector("[data-evidence-close]");
+      if (closeBtn) {
+        closeBtn.addEventListener("click", (evt) => {
+          evt.preventDefault();
+          closeEvidenceDrawer();
+        });
+      }
+      const heading = drawer.querySelector("#support-heading");
+      if (heading) {
+        heading.setAttribute("tabindex", "-1");
+        heading.focus();
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      window.location.assign(target.originalUrl);
+    } finally {
+      if (activeFetch === controller) activeFetch = null;
+    }
+  }
+
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    const anchor = event.target instanceof Element ? event.target.closest('a[href*="support="]') : null;
+    if (!anchor) return;
+    const target = parseSupportLink(anchor);
+    if (!target) return;
+    event.preventDefault();
+    openSupportPartial(target, anchor);
+  });
+
+  if (scrim) {
+    scrim.addEventListener("click", closeEvidenceDrawer);
+  }
+
+  // Command Palette (<dialog>)
+  let paletteItems = [];
+  let paletteIndex = 0;
+
+  function collectPaletteCommands(query) {
+    const trimmed = (query || "").trim();
+    const q = trimmed.toLowerCase();
+    const commands = [];
+    const activeSlug = document.body.dataset.activeMatterSlug || "";
+
+    document.querySelectorAll(".matter-section-tabs a").forEach((link) => {
+      const label = (link.textContent || "").trim();
+      const desc = link.dataset.sectionDescription || "Matter section";
+      if (label && link.href) {
+        commands.push({ label, meta: desc, href: link.href });
+      }
+    });
+
+    document.querySelectorAll("[data-matter-item]").forEach((link) => {
+      const titleEl = link.querySelector("strong");
+      const label = (titleEl ? titleEl.textContent : link.textContent || "").trim();
+      if (label && link.href) {
+        commands.push({ label, meta: "Switch matter", href: link.href });
+      }
+    });
+
+    commands.push({ label: "New matter", meta: "Create matter", href: "/matters/new" });
+    commands.push({ label: "Manage matters", meta: "Matters directory", href: "/matters/manage" });
+
+    const filtered = q
+      ? commands.filter(
+          (cmd) =>
+            cmd.label.toLowerCase().includes(q) || cmd.meta.toLowerCase().includes(q),
+        )
+      : commands;
+
+    if (q && activeSlug) {
+      const mattersRoot = new URL("/matters/", window.location.origin);
+      const matterDir = new URL(encodeURIComponent(activeSlug).replace(/$/, "/"), mattersRoot);
+      const searchUrl = new URL("exact-search", matterDir);
+      searchUrl.searchParams.set("search", "1");
+      searchUrl.searchParams.set("advanced", "0");
+      searchUrl.searchParams.set("words", trimmed);
+      filtered.unshift({
+        label: trimmed,
+        meta: "Exact search this matter",
+        href: searchUrl.href,
+      });
+    }
+    return filtered.slice(0, 14);
+  }
+
+  function renderPalette(query) {
+    if (!paletteList) return;
+    paletteItems = collectPaletteCommands(query);
+    paletteIndex = 0;
+    paletteList.innerHTML = "";
+    paletteItems.forEach((cmd, idx) => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.classList.add("studio-palette-item");
+      a.classList.toggle("is-selected", idx === 0);
+      a.href = cmd.href;
+      a.dataset.paletteIdx = String(idx);
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = cmd.label;
+      const metaEl = document.createElement("small");
+      metaEl.textContent = cmd.meta;
+      a.append(labelSpan, metaEl);
+      li.appendChild(a);
+      paletteList.appendChild(li);
+    });
+  }
+
+  function movePaletteSelection(direction) {
+    if (!paletteList || !paletteItems.length) return;
+    if (direction > 0) {
+      paletteIndex = paletteIndex >= paletteItems.length - 1 ? 0 : paletteIndex - -1;
+    } else {
+      paletteIndex = paletteIndex <= 0 ? paletteItems.length - 1 : paletteIndex - 1;
+    }
+    paletteList.querySelectorAll(".studio-palette-item").forEach((el, idx) => {
+      el.classList.toggle("is-selected", idx === paletteIndex);
+      if (idx === paletteIndex) el.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  function openPalette() {
+    if (!palette || typeof palette.showModal !== "function") return;
+    if (palette.open) return;
+    renderPalette("");
+    palette.showModal();
+    if (paletteInput) {
+      paletteInput.value = "";
+      paletteInput.focus();
+    }
+  }
+
+  paletteTriggers.forEach((btn) => btn.addEventListener("click", openPalette));
+
+  if (palette && paletteInput) {
+    paletteInput.addEventListener("input", () => renderPalette(paletteInput.value));
+    paletteInput.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        movePaletteSelection(1);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        movePaletteSelection(-1);
+      } else if (event.key === "Enter" && paletteItems[paletteIndex]) {
+        event.preventDefault();
+        const dest = paletteItems[paletteIndex].href;
+        palette.close();
+        window.location.assign(dest);
+      }
+    });
+    palette.addEventListener("click", (event) => {
+      if (event.target === palette) palette.close();
+    });
+  }
+
+  // Keyboard Triage (j/k/o/Enter) + Global Shortcuts (Cmd/Ctrl+K, Escape)
+  const TRIAGE_SELECTOR = "[data-triage-item], .source-row, .exact-search-hit, .review-row, .production-document-item";
+  let triageIndex = -1;
+
+  function isEditableTarget(target) {
+    return Boolean(target instanceof Element && target.closest("input, textarea, select, [contenteditable]"));
+  }
+
+  function setTriageIndex(nextIndex) {
+    const items = Array.from(document.querySelectorAll(TRIAGE_SELECTOR)).filter((el) => el.offsetParent !== null);
+    if (!items.length) return;
+    items.forEach((el) => el.classList.remove("is-triage-active"));
+    triageIndex = Math.max(0, Math.min(nextIndex, items.length - 1));
+    const current = items[triageIndex];
+    current.classList.add("is-triage-active");
+    current.scrollIntoView({ block: "nearest" });
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (palette && palette.open) {
+        palette.close();
+      } else {
+        openPalette();
+      }
+      return;
+    }
+
+    if (event.key === "Escape" && drawer && drawer.classList.contains("is-open")) {
+      event.preventDefault();
+      closeEvidenceDrawer();
+      return;
+    }
+
+    if (event.metaKey || event.ctrlKey || event.altKey || isEditableTarget(event.target) || (palette && palette.open)) {
+      return;
+    }
+
+    if (event.key === "j") {
+      setTriageIndex(triageIndex - -1);
+    } else if (event.key === "k") {
+      setTriageIndex(triageIndex <= 0 ? 0 : triageIndex - 1);
+    } else if (event.key === "o" || event.key === "Enter") {
+      const active = document.querySelector(".is-triage-active");
+      if (!active) return;
+      const primaryLink = active.querySelector('a[href*="support="], a[href]');
+      if (!primaryLink) return;
+      event.preventDefault();
+      const supportTarget = parseSupportLink(primaryLink);
+      if (supportTarget) {
+        openSupportPartial(supportTarget, primaryLink);
+      } else {
+        primaryLink.click();
+      }
+    }
+  });
+})();
