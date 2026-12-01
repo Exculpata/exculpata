@@ -15,14 +15,16 @@
   <link rel="stylesheet" href="{{ asset_url('report-compilation.css') }}">
   <link rel="stylesheet" href="{{ asset_url('workspace-layout.css') }}">
   <link rel="stylesheet" href="{{ asset_url('lifecycle-notices.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('evidence-studio.css') }}">
   <script src="{{ asset_url('case-intelligence.js') }}" defer></script>
   <script src="{{ asset_url('lifecycle-times.js') }}" defer></script>
+  <script src="{{ asset_url('evidence-studio.js') }}" defer></script>
   {% if one_box_enabled %}<link rel="stylesheet" href="{{ asset_url('one-box.css') }}"><script src="{{ asset_url('one-box.js') }}" defer></script>{% endif %}
   {% if deeper_investigation_enabled %}<link rel="stylesheet" href="{{ asset_url('deeper-investigation.css') }}">{% endif %}
   {% if briefing_enabled %}<link rel="stylesheet" href="{{ asset_url('briefing.css') }}"><script src="{{ asset_url('briefing.js') }}" defer></script>{% endif %}
   {% block extra_head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}{% if active_matter %} matter-page{% endif %}{% if show_assistant_dock %} assistant-available{% endif %}{% if storage_reserve_notice %} evaluation-storage{% endif %}" data-csrf-token="{{ csrf_token }}" data-assistant-default="{{ 'collapsed' if source_sequence is defined else assistant_default|default('open') }}">
+<body class="{% block body_class %}{% endblock %}{% if active_matter %} matter-page{% endif %}{% if show_assistant_dock %} assistant-available{% endif %}{% if storage_reserve_notice %} evaluation-storage{% endif %}" data-csrf-token="{{ csrf_token }}" data-active-matter-slug="{{ active_matter.slug if active_matter else '' }}" data-assistant-default="{{ 'collapsed' if source_sequence is defined else assistant_default|default('open') }}">
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="topbar">
     <div class="brand-zone">
@@ -51,6 +53,10 @@
     <div class="user-zone">
       {% if auth_mode == 'preview' %}<span class="development-label">LOCAL</span>{% endif %}
       {% if administrator_view %}<span class="administrator-view-label" title="Read-only until you join this case team">Administrator view · read-only</span>{% endif %}
+      <button class="studio-palette-trigger" type="button" aria-label="Open command palette" data-command-palette-trigger>
+        <span>Jump</span>
+        <kbd>⌘K</kbd>
+      </button>
       <button class="activity-button" type="button" aria-label="Open background activity" aria-controls="workspace-activity-drawer" aria-expanded="false" data-activity-toggle>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v3l-2 3h18l-2-3v-3a7 7 0 0 0-7-7Zm-2 16h4"/></svg>
         <span>Activity</span>
@@ -186,6 +192,20 @@
         </div>
       </div>
     </aside>
+    <button class="evidence-studio-scrim" type="button" aria-label="Close evidence panel" tabindex="-1" aria-hidden="true" data-evidence-studio-scrim></button>
+    <aside class="evidence-studio-drawer" id="evidence-studio-drawer" data-evidence-studio-drawer role="complementary" aria-label="Cited evidence viewer" aria-hidden="true" tabindex="-1" inert></aside>
   </div>
+  <dialog class="studio-command-palette" id="evidence-command-palette" data-command-palette aria-label="Command palette">
+    <div class="studio-palette-head">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input class="studio-palette-input" type="search" placeholder="Jump to section, switch matter, or search this matter…" autocomplete="off" data-palette-input aria-label="Command palette search">
+      <kbd class="studio-palette-kbd">Esc</kbd>
+    </div>
+    <ul class="studio-palette-list" data-palette-list role="listbox" aria-label="Commands"></ul>
+    <div class="studio-palette-foot">
+      <span><kbd class="studio-palette-kbd">↑</kbd> <kbd class="studio-palette-kbd">↓</kbd> navigate · <kbd class="studio-palette-kbd">↵</kbd> open</span>
+      <span><kbd class="studio-palette-kbd">j</kbd> / <kbd class="studio-palette-kbd">k</kbd> list triage · <kbd class="studio-palette-kbd">⌘K</kbd> palette</span>
+    </div>
+  </dialog>
 </body>
 </html>

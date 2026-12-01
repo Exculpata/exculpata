@@ -1,0 +1,57 @@
+<aside class="support-pane" id="support-pane" aria-labelledby="support-heading" tabindex="-1" data-support-pane>
+  <div class="drawer-handle" aria-hidden="true"></div>
+  <header class="support-header">
+    <div>
+      <span class="support-label">{{ 'Cited recording' if support.evidence_kind == 'transcript' else 'Supporting source' }}</span>
+      <h2 id="support-heading">{{ support.source_name }}</h2>
+      <p>{{ support.position_label }}</p>
+      <a class="support-header-open" href="{{ entity_context_href(support.source_review_href, entity_return_to|default(request.query_params.get('entity_return_to', ''))) }}">{% if support.evidence_kind == 'transcript' %}Open full recording and transcript{% elif support.kind == 'PDF' %}Open full PDF{% else %}Read full document{% endif %}</a>
+      {% set review_return = source_review_return_href(matter.slug, entity_return_to|default(request.query_params.get('entity_return_to', ''))) %}{% if review_return %}<a class="support-return-context" href="{{ review_return }}">Return to review context</a>{% endif %}
+    </div>
+    <a class="icon-button support-close" href="{{ support_close_href|default('/matters/' ~ matter.slug ~ ('?conversation=' ~ conversation.conversation_id if conversation is defined and conversation else '')) }}" aria-label="Close supporting source" data-evidence-close>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </a>
+  </header>
+  <div class="support-toolbar">
+    {% if support.previous_href %}<a class="icon-button" href="{{ entity_context_href(support.previous_href, entity_return_to|default(request.query_params.get('entity_return_to', ''))) }}" aria-label="Previous section"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></a>{% else %}<span class="icon-button disabled"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></span>{% endif %}
+    {% set fallback_return = support_return_to|default(request.url.path ~ '?' ~ request.url.query ~ '#support-pane') %}
+    <a href="/matters/{{ matter.slug }}/entities?support={{ support.support_token }}&amp;return_to={{ (entity_return_to|default(request.query_params.get('entity_return_to', '')) or fallback_return)|urlencode }}">Attach to entity</a>
+    <a href="/matters/{{ matter.slug }}/chronology?support={{ support.support_token }}&amp;return_to={{ (entity_return_to|default(request.query_params.get('entity_return_to', '')) or fallback_return)|urlencode }}">Use in event or assertion</a>
+    <span class="support-position">{{ support.location }}</span>
+    <form method="post" action="/matters/{{ matter.slug }}/notebook/from-support/{{ support.support_token }}" data-working-form data-working-label="Saving…">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="support-save-button" type="submit">Save to case notes</button>
+    </form>
+    {% if support.next_href %}<a class="icon-button" href="{{ entity_context_href(support.next_href, entity_return_to|default(request.query_params.get('entity_return_to', ''))) }}" aria-label="Next section"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></a>{% else %}<span class="icon-button disabled"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></span>{% endif %}
+  </div>
+  <div class="source-paper">
+    <div class="paper-heading">
+      <span>{{ support.kind }}</span>
+      <strong>{{ support.source_name }}</strong>
+    </div>
+    {% if support.evidence_kind == 'transcript' %}
+    <section class="support-media-player" data-support-media data-start-ms="{{ support.start_ms }}" data-autoplay="{{ 'true' if support.autoplay else 'false' }}" aria-label="Cited recording playback">
+      {% if support.player_kind == 'video' %}
+      <video controls preload="metadata" data-support-media-player>
+        <source src="{{ support.playback_href }}" type="{{ support.playback_media_type }}">
+        Your browser cannot play this recording.
+      </video>
+      {% else %}
+      <audio controls preload="metadata" data-support-media-player>
+        <source src="{{ support.playback_href }}" type="{{ support.playback_media_type }}">
+        Your browser cannot play this recording.
+      </audio>
+      {% endif %}
+      <div class="support-media-actions">
+        <button class="button button-primary" type="button" data-support-play>▶ Play cited moment · {{ support.location }}</button>
+        <a href="{{ entity_context_href(support.source_review_href, entity_return_to|default(request.query_params.get('entity_return_to', ''))) }}">Open full recording and transcript</a>
+      </div>
+      <p>This passage comes from a machine transcript. Listen at the cited time before relying on wording or speaker identity.</p>
+    </section>
+    {% endif %}
+    {% if not support.has_readable_highlight %}<p class="support-excerpt-note">This cited section has little readable text. It may be scanner or OCR noise; open the full source to review it.</p>{% endif %}
+    <div class="support-excerpt">
+      {% for line in support.highlighted_lines %}<p>{% for text, marked in line %}{% if marked %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</p>{% endfor %}
+    </div>
+  </div>
+</aside>
