@@ -111,9 +111,35 @@ def _storage_status(args: argparse.Namespace) -> None:
     print("Existing managed storage boundary validated; sources and ownership marker retained.")
 
 
+def _solo_up(args: argparse.Namespace) -> None:
+    from .solo_runtime import SoloCapabilities, SoloConfig, default_solo_data_dir, run_solo
+
+    capabilities = SoloCapabilities(
+        docker=args.docker,
+        postgres=args.postgres,
+        clamav=args.clamav,
+        transcription=args.transcription,
+        multi_user=args.multi_user,
+    )
+    if capabilities.docker:
+        raise RuntimeError(
+            "Docker-backed capabilities are provisioned via `./install` (Compose stack); "
+            "omit --docker to run native solo mode."
+        )
+    config = SoloConfig(
+        data_dir=args.data_dir or default_solo_data_dir(),
+        port=args.port,
+        auth_mode=args.auth,
+    )
+    run_solo(config, capabilities=capabilities, dry_run=args.dry_run)
+
+
 def _parser() -> argparse.ArgumentParser:
+    from .solo_runtime import register_solo_up_parser
+
     parser = argparse.ArgumentParser(prog=f"{LEGACY_STEM}")
     commands = parser.add_subparsers(dest="command", required=True)
+    register_solo_up_parser(commands, _solo_up)
     accounts = commands.add_parser("accounts", help="Manage local installation accounts")
     account_commands = accounts.add_subparsers(dest="accounts_command", required=True)
     for name, handler in (("init", _accounts_init), ("add", _accounts_add)):

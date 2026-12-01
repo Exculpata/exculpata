@@ -8134,3 +8134,9 @@ path = "scripts/exculpata_install.py"
 kind = "host"
 digest = "33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9"
 detail = "installation.json"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "host"
+digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
+detail = "127.0.0.1"
