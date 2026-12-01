@@ -273,3 +273,49 @@ def test_solo_cli_and_installer_external_generator_dry_run(tmp_path, monkeypatch
     )
     assert missing_consent.returncode == 1
     assert "--confirm-remote-generator" in (missing_consent.stdout + missing_consent.stderr)
+
+
+def test_assistant_max_turns_defaults_and_clamping(monkeypatch):
+    from types import SimpleNamespace
+    from case_intelligence.workbench_assistant import assistant_max_turns
+
+    monkeypatch.delenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", raising=False)
+    assert assistant_max_turns(SimpleNamespace(schema_server="openai")) == 18
+    assert assistant_max_turns(SimpleNamespace(schema_server="vllm")) == 12
+    assert assistant_max_turns(None) == 12
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "24")
+    assert assistant_max_turns(SimpleNamespace(schema_server="vllm")) == 24
+    monkeypatch.setenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "1")
+    assert assistant_max_turns(SimpleNamespace(schema_server="openai")) == 4
+    monkeypatch.setenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "99")
+    assert assistant_max_turns(SimpleNamespace(schema_server="openai")) == 32
+
+
+def test_seed_solo_demo_matter_meridian_ledger_and_idempotency(tmp_path, monkeypatch, capsys):
+    from case_intelligence.solo_runtime import seed_solo_demo_matter
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    data_dir = tmp_path / "meridian-solo"
+    config = SoloConfig(data_dir=data_dir, port=8786, auth_mode="preview", demo="meridian-ledger")
+    app = build_solo_app(config)
+    with TestClient(app):
+        slug, count = seed_solo_demo_matter(app, "meridian-ledger")
+        assert slug is not None and slug.startswith("m-")
+        assert count == 13
+        bench = app.state.workbench
+        matter = bench.workspace.list_matters("development-taylor-morgan")[0]
+        assert matter.display_name == "Meridian Coastal Holdings"
+        readiness = bench.workspace.matter_readiness(matter.matter_id)
+        assert readiness.total_count == 13
+        assert readiness.searchable_count == 12
+        assert readiness.attention_count == 1
+        # Second call is idempotent and does not duplicate or overwrite existing matters.
+        slug2, count2 = seed_solo_demo_matter(app, "meridian-ledger")
+        assert slug2 is None and count2 == 0
+
+    parser = admin_parser()
+    args = parser.parse_args(["up", "--data-dir", str(tmp_path / "dry-demo"), "--demo", "meridian-ledger", "--dry-run"])
+    args.handler(args)
+    assert "demo=meridian-ledger" in capsys.readouterr().out

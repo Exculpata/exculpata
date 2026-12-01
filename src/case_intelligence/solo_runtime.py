@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import importlib.util
 import json
+import mimetypes
 import os
 from pathlib import Path
 import socket
@@ -23,6 +24,19 @@ DEFAULT_SOLO_PORT = 8786
 LOOPBACK_HOST = "127.0.0.1"
 OPENAI_DEFAULT_URL = "https://api.openai.com"
 SOLO_GENERATOR_SERVERS = ("openai", "ollama", "vllm", "llamacpp", "lmstudio")
+SOLO_DEMO_CORPORA = {
+    "meridian-ledger": (
+        "Meridian Coastal Holdings",
+        "Synthetic white-collar discovery walkthrough (ownership dilution, wire impeachment, Brady/Giglio)",
+        "Meridian Ledger synthetic discovery",
+    ),
+    "harbor-street": (
+        "Harbor Street",
+        "Synthetic parcel-transfer discovery demo",
+        "Harbor Street synthetic discovery",
+    ),
+}
+_SOLO_PREVIEW_ACTOR_ID = "development-taylor-morgan"
 _AMBIENT_POSTGRES_ENV_VARS = (
     "CASE_INTELLIGENCE_POSTGRES_DSN",
     "CASE_INTELLIGENCE_POSTGRES_DSN_FILE",
@@ -339,6 +353,7 @@ class SoloConfig:
     host: str = LOOPBACK_HOST
     storage_reserve_bytes: int | None = None
     generator: SoloGeneratorConfig | None = None
+    demo: str | None = None
 
     def validate(self) -> None:
         if self.host != LOOPBACK_HOST:
@@ -352,8 +367,63 @@ class SoloConfig:
             )
         if self.storage_reserve_bytes is not None and self.storage_reserve_bytes < 0:
             raise ValueError("Storage reserve must be non-negative.")
+        if self.demo is not None and self.demo not in SOLO_DEMO_CORPORA:
+            choices = ", ".join(SOLO_DEMO_CORPORA)
+            raise ValueError(f"Unsupported --demo '{self.demo}'; choose one of: {choices}.")
         if self.generator is not None:
             self.generator.validate()
+
+
+def _demo_corpus_dir(demo_name: str) -> Path:
+    if demo_name not in SOLO_DEMO_CORPORA:
+        raise ValueError(f"Unsupported demo corpus: {demo_name}")
+    corpus = Path(__file__).resolve().parents[2] / "demo_data" / demo_name
+    if not corpus.is_dir():
+        raise RuntimeError(f"Synthetic demo corpus directory not found at {corpus}.")
+    return corpus
+
+
+def seed_solo_demo_matter(app, demo_name: str) -> tuple[str | None, int]:
+    """Seed a checked-in synthetic demo matter once when the solo workspace has no matters."""
+    bench = app.state.workbench
+    if bench.workspace.list_matters(_SOLO_PREVIEW_ACTOR_ID):
+        return None, 0
+    corpus = _demo_corpus_dir(demo_name)
+    paths = sorted(path for path in corpus.rglob("*") if path.is_file())
+    if not paths or any(path.is_symlink() for path in paths):
+        raise ValueError(f"Synthetic demo corpus '{demo_name}' must contain regular files.")
+    name, descriptor, collection_name = SOLO_DEMO_CORPORA[demo_name]
+    matter = bench.create_matter(name, descriptor, _SOLO_PREVIEW_ACTOR_ID)
+    store = bench.source_store(matter)
+    used = 0
+    created: list[tuple[str, str]] = []
+    for path in paths:
+        rel_path = path.relative_to(corpus).as_posix()
+        media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        with path.open("rb") as handle:
+            document, used = store.store_stream(
+                path.name,
+                media_type,
+                handle,
+                request_used=used,
+                retain_extraction_failure=True,
+                defer_processing=False,
+            )
+        created.append((document.document_id, rel_path))
+    if created:
+        collection = bench.workspace.create_source_collection(
+            matter.matter_id,
+            collection_name,
+            "upload",
+            _SOLO_PREVIEW_ACTOR_ID,
+        )
+        bench.workspace.register_source_organizations(
+            matter.matter_id,
+            collection.collection_id,
+            tuple(created),
+            _SOLO_PREVIEW_ACTOR_ID,
+        )
+    return matter.slug, len(created)
 
 
 def initialize_solo_workspace(config: SoloConfig) -> Path:
@@ -375,6 +445,7 @@ def initialize_solo_workspace(config: SoloConfig) -> Path:
         "host": config.host,
         "port": config.port,
         "auth_mode": config.auth_mode,
+        "demo": config.demo or "",
         "generator_configured": config.generator is not None,
         "generator_server": config.generator.normalized_server if config.generator is not None else "",
         "generator_model": config.generator.model.strip() if config.generator is not None else "",
@@ -429,7 +500,8 @@ def run_solo(
             if config.generator is not None
             else ""
         )
-        print(f"Solo dry-run validated: {url} (data={root}, auth={config.auth_mode}, sqlite_only=true{gen_note})")
+        demo_note = f", demo={config.demo}" if config.demo else ""
+        print(f"Solo dry-run validated: {url} (data={root}, auth={config.auth_mode}, sqlite_only=true{demo_note}{gen_note})")
         return 0
     verify_native_solo_dependencies()
     with ExitStack() as stack:
@@ -440,8 +512,14 @@ def run_solo(
             stack.enter_context(_applied_environment(config.generator.environment(relay.proxy_url)))
         app = build_solo_app(config)
         initialize_solo_workspace(config)
+        seeded_slug = None
+        seeded_count = 0
+        if config.demo:
+            seeded_slug, seeded_count = seed_solo_demo_matter(app, config.demo)
         print(f"Exculpata Solo workspace ready at {url}")
         print(f"Data directory: {root} (SQLite-only, loopback-only, auth={config.auth_mode})")
+        if seeded_slug:
+            print(f"Seeded synthetic demo '{config.demo}' ({seeded_count} records) -> {url}/matters/{seeded_slug}/home")
         if config.generator is not None:
             print(
                 f"External model API: {config.generator.normalized_server} "
@@ -469,6 +547,12 @@ def register_solo_up_parser(commands, handler) -> None:
     up.add_argument("--port", type=int, default=DEFAULT_SOLO_PORT, help="loopback TCP port (default 8786)")
     up.add_argument("--auth", choices=("preview", "local"), default="preview", help="solo authentication mode")
     up.add_argument("--dry-run", action="store_true", help="validate solo options without starting the server")
+    up.add_argument(
+        "--demo",
+        choices=tuple(SOLO_DEMO_CORPORA),
+        default=None,
+        help="seed a checked-in synthetic walkthrough matter (meridian-ledger or harbor-street) if workspace is empty",
+    )
     up.add_argument(
         "--external-generator",
         choices=SOLO_GENERATOR_SERVERS,

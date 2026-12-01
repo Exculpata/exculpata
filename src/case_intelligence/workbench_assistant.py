@@ -1170,6 +1170,19 @@ class _AdmittedAssistantClient:
             admission.release()
 
 
+def assistant_max_turns(client: object | None = None) -> int:
+    """Return bounded investigative turn budget (18 default for hosted OpenAI, 12 for local)."""
+    raw = os.getenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "").strip()
+    if raw:
+        try:
+            return min(max(int(raw), 4), 32)
+        except ValueError:
+            pass
+    if getattr(client, "schema_server", "") == "openai":
+        return 18
+    return 12
+
+
 def run_workbench_assistant_job(
     bench, job, matter, *, prior: Sequence[object], scoped_document_ids: frozenset[str] | None,
     retrieval_boundary: Mapping[str, str], report_stage: Callable[[str, str], None],
@@ -1180,7 +1193,7 @@ def run_workbench_assistant_job(
     client = _AdmittedAssistantClient(raw_client, bench.generator)
     backend = WorkbenchToolBackend(bench, job.actor_id, allowed_notebook_items=notebook_items)
     runtime = MatterToolRuntime(matter.matter_id, job.actor_id, backend, allowed_document_ids=scoped_document_ids)
-    history = tuple((m.role, m.content) for m in prior[-8:])
+    history = tuple((m.role, m.content) for m in prior[-12:])
     fingerprint = retrieval_boundary.get("source_fingerprint") or bench.workspace.source_availability_fingerprint(
         matter.matter_id, retrieval_boundary.get("source_set_id") or None,
     )
@@ -1192,7 +1205,12 @@ def run_workbench_assistant_job(
     try:
         with generation_matter_scope(bench.workspace, job.matter_id):
             result = CaseAssistant(client, tool_style=tool_style).investigate(
-                job.question, runtime, history=history, stage_callback=stage_bridge, cancelled=cancelled,
+                job.question,
+                runtime,
+                history=history,
+                max_turns=assistant_max_turns(raw_client),
+                stage_callback=stage_bridge,
+                cancelled=cancelled,
             )
     except AssistantAccessError as exc:
         raise AnswerJobFailure("Access to this matter was removed before the answer completed.") from exc

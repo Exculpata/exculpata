@@ -1,0 +1,6 @@
+wire_date,wire_time_utc,vendor,amount_usd,terminal_id,initiated_by,approval_status,bates_ref
+2035-02-28,14:15,Northwind Logistics LLC,42500.00,T-04,Dorian Vale,dual_approved,DEF-000004
+2035-03-05,11:20,Harborline Advisory LLC,35000.00,T-09,Maren Holt,dual_approved,DEF-000004
+2035-03-11,09:45,Northwind Logistics LLC,27500.00,T-04,Dorian Vale,dual_approved,DEF-000004
+2035-03-14,16:42,Harborline Advisory LLC,185000.00,T-09,Maren Holt,single_terminal_override,DEF-000005
+2035-03-19,15:10,Alder Data Systems,18000.00,T-09,Maren Holt,dual_approved,DEF-000004

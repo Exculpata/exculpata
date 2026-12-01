@@ -1,0 +1,11 @@
+BATES: DEF-000014
+DOCUMENT TYPE: Recorded Interview Transcript Excerpt (Synthetic)
+SPEAKERS: Counsel A. Lin; Dorian Vale
+DATE: 2035-04-06
+
+[00:00:14] Counsel A. Lin: For the record, state your total Meridian Coastal Holdings share purchases between November 2034 and February 2035.
+[00:00:29] Dorian Vale: Three purchases total: 45,000 shares in November 2034, 40,000 in January 2035, and 35,000 on February 18, 2035. That is 120,000 shares. I waited until after the February 10 board issuance of 250,000 shares specifically so I would stay under ten percent.
+[00:01:08] Counsel A. Lin: Did you ever exercise the 15,000 performance options from December 2034?
+[00:01:17] Dorian Vale: No. Those never vested and cannot be exercised until Q4 2035 at the earliest.
+[00:01:42] Counsel A. Lin: Walk through the afternoon of March 14, 2035 regarding the $185,000 Harborline wire.
+[00:01:55] Dorian Vale: I emailed Maren Holt at 14:40 UTC before boarding Flight 418 and told her to hold the wire until Monday. The plane had no connectivity from 15:00 to 19:30 UTC. I did not call her at 16:30 UTC, and I objected by email as soon as I landed at 19:52 UTC.
