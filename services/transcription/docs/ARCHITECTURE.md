@@ -5,8 +5,8 @@
 - The bundled service owns only its configured environment, database, queue,
   and data directory. It must not read from or modify an unrelated
   transcription installation.
-- No public route is assumed. An operator who enables Transcript Studio must
-  publish it through the same authenticated gateway used by Exculpata.
+- No public route is assumed. The transcription API is reached only through the
+  private Compose mesh by the authenticated Exculpata workbench.
 - Model execution is local. No hosted transcription, translation, telemetry,
   or model API is part of the runtime path.
 - Development defaults to the mock backend. A worker cannot initialize
@@ -18,8 +18,8 @@
 
 ```mermaid
 flowchart LR
-    U[Reviewer browser] --> S[Streamlit review UI]
-    S -->|loopback API + owner| A[FastAPI job API]
+    U[Reviewer browser] --> Wb[Exculpata workbench]
+    Wb -->|private API + owner| A[FastAPI job API]
     A --> D[(SQLite job and review store)]
     A --> F[Private job storage]
     W[Single durable worker] --> D

@@ -2,12 +2,10 @@
 
 This bundled service provides Exculpata's durable media queue, WhisperX
 transcription, forced alignment, optional Nemotron or Community-1 speaker diarization,
-review exports, and short-lived delivery lifecycle. It can also run the
-optional Transcript Studio UI.
+review exports, and short-lived delivery lifecycle.
 
-The API, worker, and cleanup path are bundled into the private Compose mesh.
-Transcript Studio is not published by the default deployment; an operator who
-enables it must place it behind the same trusted authentication boundary.
+The API, worker, and cleanup path are bundled into the private Compose mesh
+and accessed through the Exculpata workbench.
 
 Real inference is deliberately offline. Model terms are accepted and pinned
 artifacts are staged with the root installer before the worker starts. The

@@ -536,7 +536,7 @@ def _parser() -> argparse.ArgumentParser:
                         help="confirm uninstall without a prompt; other commands ignore it")
     parser.add_argument("--delete-data", action="store_true",
                         help="uninstall also removes this node's volumes, namespace images, and node data")
-    return parser
+    return _add_solo_arguments(parser)
 
 
 def _external_from_args(args: argparse.Namespace) -> GeneratorEndpoint | None:
@@ -5310,6 +5310,17 @@ def _cli_preflight(args: argparse.Namespace) -> PreflightResult:
     return _collect_preflight("none", args)
 
 
+def _add_solo_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
+    parser.add_argument("--solo", action="store_true", help="launch a native loopback-only SQLite workspace without Docker")
+    parser.add_argument("--port", type=int, default=8786, help="loopback TCP port for --solo mode (default 8786)")
+    parser.add_argument("--docker", action="store_true", help="use Docker Compose orchestration")
+    parser.add_argument("--postgres", action="store_true", help="enable PostgreSQL/pgvector (requires Docker)")
+    parser.add_argument("--clamav", action="store_true", help="enable ClamAV scanning (requires Docker)")
+    parser.add_argument("--transcription", action="store_true", help="enable transcription service (requires Docker)")
+    parser.add_argument("--multi-user", action="store_true", help="enable multi-user office stack (requires Docker)")
+    return parser
+
+
 def main() -> int:
     args = _parser().parse_args()
     if args.enable_account_management and (args.command not in {"install", "preflight"} or args.auth != "local"):
@@ -5319,6 +5330,29 @@ def main() -> int:
         animation=not (args.no_animation or args.no_color or args.plain),
         quiet=args.quiet,
     )
+    if args.solo and not args.docker:
+        if args.command != "install":
+            _parser().error("--solo is only supported with the install command")
+        from case_intelligence.solo_runtime import SoloCapabilities, SoloConfig, default_solo_data_dir, run_solo
+
+        capabilities = SoloCapabilities(
+            docker=False,
+            postgres=args.postgres,
+            clamav=args.clamav,
+            transcription=args.transcription,
+            multi_user=args.multi_user,
+        )
+        try:
+            solo_auth = args.auth or "preview"
+            config = SoloConfig(
+                data_dir=args.root or default_solo_data_dir(),
+                port=args.port,
+                auth_mode=solo_auth,
+            )
+            return run_solo(config, capabilities=capabilities, dry_run=args.dry_run)
+        except (OSError, RuntimeError, ValueError) as exc:
+            console.warn(f"Solo stopped :: {exc}")
+            return 1
     if args.retire_bundled_models and args.command != "update":
         _parser().error("--retire-bundled-models requires update")
     if args.json and args.command != "preflight":

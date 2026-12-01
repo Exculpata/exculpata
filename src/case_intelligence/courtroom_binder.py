@@ -229,7 +229,7 @@ def build_courtroom_binder_artifact(
                 raise ExportProblem(
                     f"Courtroom binder exceeds the {max_bytes // (1024 * 1024)} MiB offline export limit."
                 )
-            expected_digest = getattr(document, "sha256", "") or ""
+            expected_digest = getattr(document, "digest", "") or getattr(document, "sha256", "") or ""
             if expected_digest and hashlib.sha256(payload).hexdigest() != expected_digest:
                 raise ExportProblem(
                     f"Original source bytes changed during export for exhibit '{document.display_name}'; "

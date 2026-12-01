@@ -132,5 +132,4 @@ def test_compose_package_entry_points_exist(tmp_path, prefix):
         for line in dockerfile.read_text().splitlines():
             if line.startswith('CMD ['):
                 command = json.loads(line[4:])[0]
-                if command != 'streamlit':
-                    assert command in installed
+                assert command in installed
