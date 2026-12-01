@@ -23,11 +23,14 @@ MANIFEST_MEMBER = PurePosixPath("manifest").with_suffix(".json").as_posix()
 
 
 def _safe_exhibit_filename(document_id: str, display_name: str) -> str:
-    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", (display_name or "exhibit").strip()).strip("._")
-    if not cleaned:
-        cleaned = "exhibit"
+    raw = (display_name or "exhibit").strip()
+    parsed = PurePosixPath(raw)
+    raw_suffix = parsed.suffix if len(parsed.suffix) <= 16 and re.fullmatch(r"\.[A-Za-z0-9]+", parsed.suffix) else ""
+    raw_stem = raw[: -len(raw_suffix)] if raw_suffix else raw
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_stem).strip("._") or "exhibit"
     prefix = re.sub(r"[^A-Za-z0-9_-]+", "", document_id)[:24] or "doc"
-    return f"{prefix}_{cleaned[:96]}"
+    max_stem = max(1, 96 - len(raw_suffix))
+    return f"{prefix}_{stem[:max_stem]}{raw_suffix}"
 
 
 def _render_offline_index(
@@ -205,16 +208,33 @@ def build_courtroom_binder_artifact(
                 source_path = Path(
                     source_store.source_path(document.document_id, verify_digest=True)
                 ).resolve()
-            except (KeyError, OSError, ValueError):
-                continue
+            except (KeyError, OSError, ValueError) as exc:
+                raise ExportProblem(
+                    f"Original source verification failed for exhibit '{document.display_name}'; "
+                    "cannot produce a complete courtroom binder."
+                ) from exc
             if not source_path.is_file() or not source_path.is_relative_to(store_root):
-                continue
+                raise ExportProblem(
+                    f"Original source file is missing or outside managed storage for exhibit '{document.display_name}'."
+                )
+            remaining = max_bytes - total_bytes
+            file_size = source_path.stat().st_size
+            if file_size > remaining:
+                raise ExportProblem(
+                    f"Courtroom binder exceeds the {max_bytes // (1024 * 1024)} MiB offline export limit."
+                )
+            with source_path.open("rb") as handle:
+                payload = handle.read(remaining + 1)
+            if len(payload) > remaining:
+                raise ExportProblem(
+                    f"Courtroom binder exceeds the {max_bytes // (1024 * 1024)} MiB offline export limit."
+                )
             member_name = _safe_exhibit_filename(document.document_id, document.display_name)
             member = f"originals/{member_name}"
             if member in seen_paths:
                 continue
             seen_paths.add(member)
-            entry = _write_member(out_zip, member, source_path.read_bytes())
+            entry = _write_member(out_zip, member, payload)
             exhibits.append(
                 {
                     **entry,
