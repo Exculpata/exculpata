@@ -5331,6 +5331,8 @@ def main() -> int:
         quiet=args.quiet,
     )
     if args.solo and not args.docker:
+        if args.command != "install":
+            _parser().error("--solo is only supported with the install command")
         from case_intelligence.solo_runtime import SoloCapabilities, SoloConfig, default_solo_data_dir, run_solo
 
         capabilities = SoloCapabilities(
@@ -5341,9 +5343,7 @@ def main() -> int:
             multi_user=args.multi_user,
         )
         try:
-            solo_auth = args.auth if args.auth == "local" else "preview"
-            if args.auth not in {None, "local"}:
-                raise ValueError("--solo supports only --auth local (or default preview); omit --solo for OIDC/Kerberos")
+            solo_auth = args.auth or "preview"
             config = SoloConfig(
                 data_dir=args.root or default_solo_data_dir(),
                 port=args.port,

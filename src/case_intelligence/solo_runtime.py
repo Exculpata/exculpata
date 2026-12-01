@@ -1,8 +1,9 @@
-"""Native Python Solo Defender runtime: persistent, loopback-only, zero-Docker."""
+"""Native Python Solo local runtime: persistent, loopback-only, zero-Docker."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -12,12 +13,40 @@ from .managed_storage import StoragePolicy
 SOLO_SCHEMA_VERSION = "exculpata-solo-v1"
 DEFAULT_SOLO_PORT = 8786
 LOOPBACK_HOST = "127.0.0.1"
+_AMBIENT_POSTGRES_ENV_VARS = (
+    "CASE_INTELLIGENCE_POSTGRES_DSN",
+    "CASE_INTELLIGENCE_POSTGRES_DSN_FILE",
+    "CASE_REVIEW_POSTGRES_DSN",
+    "CASE_REVIEW_POSTGRES_DSN_FILE",
+)
 
 
 def default_solo_data_dir() -> Path:
     xdg = os.environ.get("XDG_DATA_HOME", "").strip()
     base = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
     return base / "exculpata" / "solo"
+
+
+def verify_native_solo_dependencies() -> None:
+    """Fail closed before reporting readiness if native runtime packages are absent."""
+    missing = [pkg for pkg in ("fastapi", "uvicorn") if importlib.util.find_spec(pkg) is None]
+    if missing:
+        names = ", ".join(missing)
+        raise RuntimeError(
+            f"Native solo mode requires installed Python packages ({names}). "
+            "Run `make bootstrap` and invoke with `.venv/bin/python` (or `exculpata up`)."
+        )
+
+
+def verify_no_ambient_postgres() -> None:
+    """Reject ambient PostgreSQL DSN configuration in SQLite-only solo mode."""
+    configured = [key for key in _AMBIENT_POSTGRES_ENV_VARS if os.environ.get(key, "").strip()]
+    if configured:
+        names = ", ".join(configured)
+        raise ValueError(
+            f"Ambient PostgreSQL environment variable(s) ({names}) are set; "
+            "native solo mode is strictly SQLite-only. Unset them or deploy with `./install --docker --postgres`."
+        )
 
 
 @dataclass(frozen=True)
@@ -57,22 +86,26 @@ class SoloConfig:
     port: int = DEFAULT_SOLO_PORT
     auth_mode: str = "preview"
     host: str = LOOPBACK_HOST
-    storage_reserve_bytes: int = 0
+    storage_reserve_bytes: int | None = None
 
     def validate(self) -> None:
         if self.host != LOOPBACK_HOST:
             raise ValueError("Solo mode binds strictly to 127.0.0.1 (loopback only).")
         if not (1 <= self.port <= 65535):
             raise ValueError("Port must be an integer between 1 and 65535.")
-        if self.auth_mode not in {"preview", "local"}:
-            raise ValueError("Solo mode supports only --auth preview or --auth local.")
-        if self.storage_reserve_bytes < 0:
+        if self.auth_mode != "preview":
+            raise ValueError(
+                "Native HTTP solo mode supports only --auth preview (authenticated local/OIDC/Kerberos "
+                "modes require HTTPS and secure cookies via `./install --auth local`)."
+            )
+        if self.storage_reserve_bytes is not None and self.storage_reserve_bytes < 0:
             raise ValueError("Storage reserve must be non-negative.")
 
 
 def initialize_solo_workspace(config: SoloConfig) -> Path:
     """Create persistent owner-only solo data directory and profile metadata."""
     config.validate()
+    verify_no_ambient_postgres()
     root = config.data_dir.expanduser().resolve(strict=False)
     root.mkdir(parents=True, exist_ok=True)
     try:
@@ -97,8 +130,15 @@ def initialize_solo_workspace(config: SoloConfig) -> Path:
 def build_solo_app(config: SoloConfig):
     """Construct the native SQLite-backed FastAPI workbench application."""
     config.validate()
+    verify_no_ambient_postgres()
+    verify_native_solo_dependencies()
     from .workbench import create_workbench_app
 
+    policy = (
+        StoragePolicy(reserve_bytes=config.storage_reserve_bytes)
+        if config.storage_reserve_bytes is not None
+        else StoragePolicy.from_environment()
+    )
     return create_workbench_app(
         config.data_dir.expanduser().resolve(),
         auth_mode=config.auth_mode,
@@ -107,7 +147,7 @@ def build_solo_app(config: SoloConfig):
         background_ingestion=True,
         ingestion_workers=1,
         answer_workers=1,
-        storage_policy=StoragePolicy(reserve_bytes=config.storage_reserve_bytes),
+        storage_policy=policy,
         malware_scan_mode="disabled",
     )
 
@@ -122,11 +162,14 @@ def run_solo(
     if capabilities is not None:
         capabilities.validate()
     config.validate()
+    verify_no_ambient_postgres()
     root = config.data_dir.expanduser().resolve(strict=False)
     url = f"http://{config.host}:{config.port}"
     if dry_run:
         print(f"Solo dry-run validated: {url} (data={root}, auth={config.auth_mode}, sqlite_only=true)")
         return 0
+    verify_native_solo_dependencies()
+    app = build_solo_app(config)
     initialize_solo_workspace(config)
     print(f"Exculpata Solo workspace ready at {url}")
     print(f"Data directory: {root} (SQLite-only, loopback-only, auth={config.auth_mode})")
@@ -134,7 +177,7 @@ def run_solo(
     import uvicorn
 
     uvicorn.run(
-        build_solo_app(config),
+        app,
         host=config.host,
         port=config.port,
         access_log=False,
