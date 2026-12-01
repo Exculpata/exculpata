@@ -44,6 +44,8 @@ def install_evidence_studio_routes(
             matter=matter,
         )
         close_href = f"/matters/{matter.slug}" + (f"?conversation={conversation}" if conversation else "")
+        support_query = f"support={support_token}" + (f"&conversation={conversation}" if conversation else "")
+        support_return_to = f"/matters/{matter.slug}?{support_query}#support-pane"
         response = templates.TemplateResponse(
             request,
             "workbench_support_pane.html",
@@ -55,6 +57,7 @@ def install_evidence_studio_routes(
                 or (context.session.csrf_token if getattr(context, "session", None) else ""),
                 "entity_return_to": entity_return_to,
                 "support_close_href": close_href,
+                "support_return_to": support_return_to,
             },
         )
         response.headers["Cache-Control"] = "no-store"

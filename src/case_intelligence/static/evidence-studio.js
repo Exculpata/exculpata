@@ -21,6 +21,7 @@
       const startSeconds = Number.isFinite(startMs) && startMs > 0 ? startMs / 1000 : 0;
       const seekAndPlay = (shouldPlay) => {
         const apply = () => {
+          if (drawer && !drawer.classList.contains("is-open")) return;
           try {
             if (startSeconds > 0 && (!Number.isFinite(player.duration) || startSeconds < player.duration)) {
               player.currentTime = startSeconds;
@@ -52,15 +53,28 @@
     });
   }
 
+  function stopDrawerMedia() {
+    if (!drawer) return;
+    drawer.querySelectorAll("audio, video").forEach((media) => {
+      try {
+        if (typeof media.pause === "function") media.pause();
+      } catch (_err) {
+        // Ignore pause errors on detached/unloaded elements.
+      }
+    });
+  }
+
   function closeEvidenceDrawer() {
     if (!drawer) return;
     if (activeFetch) {
       activeFetch.abort();
       activeFetch = null;
     }
+    stopDrawerMedia();
     drawer.classList.remove("is-open");
     drawer.setAttribute("aria-hidden", "true");
     drawer.setAttribute("inert", "");
+    drawer.innerHTML = "";
     if (scrim) {
       scrim.classList.remove("is-open");
       scrim.setAttribute("aria-hidden", "true");
@@ -82,13 +96,12 @@
     if (url.origin !== window.location.origin) return null;
     const supportToken = url.searchParams.get("support");
     if (!supportToken || !/^[0-9a-f]{16,64}$/i.test(supportToken)) return null;
-    const match = url.pathname.match(/^\/matters\/([^/]+)(?:\/|$)/);
+    const match = url.pathname.match(/^\/matters\/([^/]+)\/?$/);
     if (!match) return null;
     // Preserve full-page navigation for cross-page return links and entity/chronology forms.
     if (anchor.classList.contains("open-support-link")) return null;
     if (url.searchParams.has("entity_return_to")) return null;
     if (url.pathname !== window.location.pathname) return null;
-    if (url.pathname.endsWith("/entities") || url.pathname.endsWith("/chronology")) return null;
     const slug = match[1];
     const mattersRoot = new URL("/matters/", window.location.origin);
     const matterDir = new URL(encodeURIComponent(slug).replace(/$/, "/"), mattersRoot);
@@ -300,7 +313,7 @@
   }
 
   // Keyboard Triage (j/k/o/Enter) + Global Shortcuts (Cmd/Ctrl+K, Escape)
-  const TRIAGE_SELECTOR = "[data-triage-item], .source-row, .exact-search-hit, .review-row, .production-document-item";
+  const TRIAGE_SELECTOR = "[data-triage-item], .find-document, .source-table-row, [data-review-row], .production-document-item, .source-row";
   let triageIndex = -1;
 
   function isEditableTarget(target) {
