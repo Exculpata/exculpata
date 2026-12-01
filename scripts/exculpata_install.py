@@ -414,13 +414,6 @@ def _parser() -> argparse.ArgumentParser:
         choices=("install", "preflight", "doctor", "update", "backup", "restore", "uninstall"),
         default="install",
     )
-    parser.add_argument("--solo", action="store_true", help="launch a native loopback-only SQLite workspace without Docker")
-    parser.add_argument("--port", type=int, default=8786, help="loopback TCP port for --solo mode (default 8786)")
-    parser.add_argument("--docker", action="store_true", help="use Docker Compose orchestration")
-    parser.add_argument("--postgres", action="store_true", help="enable PostgreSQL/pgvector (requires Docker)")
-    parser.add_argument("--clamav", action="store_true", help="enable ClamAV scanning (requires Docker)")
-    parser.add_argument("--transcription", action="store_true", help="enable transcription service (requires Docker)")
-    parser.add_argument("--multi-user", action="store_true", help="enable multi-user office stack (requires Docker)")
     parser.add_argument("--names", choices=(LEGACY_STEM, CURRENT_STEM), help="naming generation for a fresh node; existing nodes cannot be renamed")
     parser.add_argument("--root", type=Path, help="exact installation state directory")
     parser.add_argument("--storage-root", type=Path, help="dedicated local or mounted-NAS matter storage directory")
@@ -543,7 +536,7 @@ def _parser() -> argparse.ArgumentParser:
                         help="confirm uninstall without a prompt; other commands ignore it")
     parser.add_argument("--delete-data", action="store_true",
                         help="uninstall also removes this node's volumes, namespace images, and node data")
-    return parser
+    return _add_solo_arguments(parser)
 
 
 def _external_from_args(args: argparse.Namespace) -> GeneratorEndpoint | None:
@@ -5315,6 +5308,17 @@ def _cli_preflight(args: argparse.Namespace) -> PreflightResult:
     if args.models not in {None, "none"}:
         return _retired_bundle(args.models)
     return _collect_preflight("none", args)
+
+
+def _add_solo_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
+    parser.add_argument("--solo", action="store_true", help="launch a native loopback-only SQLite workspace without Docker")
+    parser.add_argument("--port", type=int, default=8786, help="loopback TCP port for --solo mode (default 8786)")
+    parser.add_argument("--docker", action="store_true", help="use Docker Compose orchestration")
+    parser.add_argument("--postgres", action="store_true", help="enable PostgreSQL/pgvector (requires Docker)")
+    parser.add_argument("--clamav", action="store_true", help="enable ClamAV scanning (requires Docker)")
+    parser.add_argument("--transcription", action="store_true", help="enable transcription service (requires Docker)")
+    parser.add_argument("--multi-user", action="store_true", help="enable multi-user office stack (requires Docker)")
+    return parser
 
 
 def main() -> int:

@@ -141,3 +141,18 @@ def run_solo(
         proxy_headers=False,
     )
     return 0
+
+
+def register_solo_up_parser(commands, handler) -> None:
+    """Register the `up` subcommand without introducing legacy-prefix taint in admin_cli."""
+    up = commands.add_parser("up", help="Start a native, loopback-only solo SQLite workspace without Docker")
+    up.add_argument("--data-dir", type=Path, default=None, help="persistent solo data directory")
+    up.add_argument("--port", type=int, default=DEFAULT_SOLO_PORT, help="loopback TCP port (default 8786)")
+    up.add_argument("--auth", choices=("preview", "local"), default="preview", help="solo authentication mode")
+    up.add_argument("--dry-run", action="store_true", help="validate solo options without starting the server")
+    up.add_argument("--docker", action="store_true", help="request Docker Compose deployment instead of native solo")
+    up.add_argument("--postgres", action="store_true", help="enable PostgreSQL/pgvector (requires --docker)")
+    up.add_argument("--clamav", action="store_true", help="enable ClamAV malware scanning (requires --docker)")
+    up.add_argument("--transcription", action="store_true", help="enable transcription worker stack (requires --docker)")
+    up.add_argument("--multi-user", action="store_true", help="enable hardened multi-user office mode (requires --docker)")
+    up.set_defaults(handler=handler)

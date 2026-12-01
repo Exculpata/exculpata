@@ -135,19 +135,11 @@ def _solo_up(args: argparse.Namespace) -> None:
 
 
 def _parser() -> argparse.ArgumentParser:
+    from .solo_runtime import register_solo_up_parser
+
     parser = argparse.ArgumentParser(prog=f"{LEGACY_STEM}")
     commands = parser.add_subparsers(dest="command", required=True)
-    up = commands.add_parser("up", help="Start a native, loopback-only solo SQLite workspace without Docker")
-    up.add_argument("--data-dir", type=Path, default=None, help="persistent solo data directory")
-    up.add_argument("--port", type=int, default=8786, help="loopback TCP port (default 8786)")
-    up.add_argument("--auth", choices=("preview", "local"), default="preview", help="solo authentication mode")
-    up.add_argument("--dry-run", action="store_true", help="validate solo options without starting the server")
-    up.add_argument("--docker", action="store_true", help="request Docker Compose deployment instead of native solo")
-    up.add_argument("--postgres", action="store_true", help="enable PostgreSQL/pgvector (requires --docker)")
-    up.add_argument("--clamav", action="store_true", help="enable ClamAV malware scanning (requires --docker)")
-    up.add_argument("--transcription", action="store_true", help="enable transcription worker stack (requires --docker)")
-    up.add_argument("--multi-user", action="store_true", help="enable hardened multi-user office mode (requires --docker)")
-    up.set_defaults(handler=_solo_up)
+    register_solo_up_parser(commands, _solo_up)
     accounts = commands.add_parser("accounts", help="Manage local installation accounts")
     account_commands = accounts.add_subparsers(dest="accounts_command", required=True)
     for name, handler in (("init", _accounts_init), ("add", _accounts_add)):
