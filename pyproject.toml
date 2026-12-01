@@ -22,6 +22,7 @@ dependencies = [
   "joserfc>=1.7.5,<2",
   "jsonschema>=4,<5",
   "markupsafe>=3.0.3,<4",
+  "pillow>=10,<14",
   "pydantic>=2,<3",
   "pypdf>=6,<7",
   "python-multipart>=0.0.20,<1",
