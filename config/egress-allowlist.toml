@@ -8140,3 +8140,57 @@ path = "src/case_intelligence/solo_runtime.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
+
+[[source]]
+path = "deploy/egress-proxy/proxy.py"
+kind = "host"
+digest = "19e36255972107d42b8cecb77ef5622e842e8a50778a6ed8dd1ce94732daca9e"
+detail = "0.0.0.0"
+
+[[source]]
+path = "deploy/egress-proxy/proxy.py"
+kind = "host"
+digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
+detail = "127.0.0.1"
+
+[[source]]
+path = "deploy/egress-proxy/proxy.py"
+kind = "host"
+digest = "19e36255972107d42b8cecb77ef5622e842e8a50778a6ed8dd1ce94732daca9e"
+detail = "0.0.0.0"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "client"
+digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
+detail = "network import"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "host"
+digest = "6836a1bf89b42ed7a325b83c7825e0ae3a17048d4d7395d0606ee18f2800f71c"
+detail = "api.openai.com"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "client"
+digest = "380ad8e5ff88b78e73b37cd1aeccd38d63ae55cb67ebf9ab6c5bda2ff4515372"
+detail = "socket.socket"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "host"
+digest = "bac9e2056e6ef5a61c143012c5b680c4c8aef9b0aecb42099ad155c313c0ca0a"
+detail = "api.openai.com"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "host"
+digest = "934d38a346a7d76108a273a94c52797cfee5f360a01e9bfd1af0aca38a435a2b"
+detail = "api.openai.com"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "client"
+digest = "4a400751b1cae2c61c4f5a4c7effbe112a073b85f70c2e9ec6d19a00946c7dd8"
+detail = "socket.create_connection"

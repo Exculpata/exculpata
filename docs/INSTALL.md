@@ -1,75 +1,49 @@
 # Installation playbook
 
-Review the [reference egress model](NETWORK_EGRESS.md) before configuring or
-upgrading OIDC. It covers issuer propagation, the internal app network, named
-stager/updater/gateway exceptions and outstanding live acceptance requirements.
+Choose the path that matches what you need:
 
-For a first CPU node, follow the short path below, then
-[sign in and create a practice matter](FIRST_RUN.md#cpu-practice-matter).
-The later sections are operator reference and recovery guidance.
+| Goal | Recommended path | Requirements |
+| --- | --- | --- |
+| **Try Exculpata in 60 seconds (synthetic demo)** | `make bootstrap && make demo` | Python 3.12+, `git` |
+| **Solo local workspace (persistent, zero Docker)** | `.venv/bin/exculpata up` or `./install --solo` | Python 3.12+, `git`, loopback `127.0.0.1` |
+| **Solo workspace + OpenAI / HTTPS model API** | `exculpata up --external-generator openai --external-generator-model gpt-4o --confirm-remote-generator` | Above + API key (or LAN HTTPS endpoint) |
+| **Team / office multi-user node (Docker)** | [CPU node quick start (Ubuntu 24.04)](#cpu-node-quick-start-ubuntu-2404) | Ubuntu 24.04 x86-64, Docker Engine 26+, 13 GiB evaluation / 150 GiB production |
+| **Contribute code / run tests** | [Contributor setup](../CONTRIBUTING.md#set-up-a-development-checkout) | `make bootstrap` + `make check-fast` |
 
-For a source checkout used to write code and run tests, start with
-[contributor setup](../CONTRIBUTING.md#set-up-a-development-checkout). The playbook
-below installs an application node; `make bootstrap` prepares a development
-environment and does not deploy the application.
+## Solo quick start (60 seconds, zero Docker)
 
-Fresh nodes use an `exculpata` service account and default to `/srv/exculpata`,
-`config/exculpata.env`, an `exculpata-<hash>` Compose project/image namespace,
-and `.exculpata-managed-storage.json`. The administrator prepares the service
-account as shown below; the installer runs without root privileges. Fresh local
-accounts default to `exculpata.admin` / `Exculpata Administrator`. Legacy nodes
-keep the administrator identity they already saved. Explicit choices are
-unchanged. See [brand compatibility](BRANDING.md).
+Solo mode runs the native Python FastAPI workbench backed by SQLite, bound strictly to `127.0.0.1`, with persistent owner-only storage (`~/.local/share/exculpata/solo` by default):
 
-Existing nodes keep their names. A retained configuration file, storage marker,
-or service account from the previous generation selects that generation. See
-[brand compatibility](BRANDING.md) for those filenames. Use the node's original
-`--root` for every command, especially with a custom root or multiple nodes.
-`EXCULPATA_*` environment aliases do not identify a renamed node. Resume/update
-retain saved paths, project/image namespace and environment key spelling; an
-unchanged configuration remains byte-identical. Updates change only the release
-coordinate as before. PostgreSQL's user and database, applied SQL function
-names, and container volume paths stay on their existing names in both
-generations. There is no naming migration. A fresh Compose file defaults an
-unset image namespace to `exculpata` and an unset project name to
-`recordbench`, so an environment file without a project variable keeps the
-existing volumes. The installer writes the fresh project name into
-`compose.env`. The file uses `/tmp/exculpata-home`
-as the container home, and serves the portable review model as
-`exculpata-qwen35-4b`. An existing node keeps the project, namespace, and
-served-model id already saved in its environment. Application health reports
-`Exculpata`. Install and backup checks also accept a node that still reports
-the previous product name.
-
-`./install doctor --root <node-root>` reports the naming generation.
-The [checked rename contract](BRANDING.md#rename-contract) records aliases,
-generation-specific coordinates, and retained container/database identifiers.
-Its generated documentation and QA names are validated in CI; existing nodes
-keep their saved naming generation.
-`--names exculpata` explicitly selects the new generation on a fresh node;
-on a detected legacy node it refuses before changing state. This installer does
-not migrate or rename a node. Do not create a new service account, move state,
-or copy the fresh-node paths below onto an existing installation. The previous
-installer entry point continues to invoke the same installer. See
-[brand compatibility](BRANDING.md).
-
-The Python distributions are `exculpata` and `exculpata-transcription-v2`.
-After `make bootstrap`, check the installed commands from the repository root:
-
-```console
-.venv/bin/exculpata --help
-.venv/bin/exculpata-workbench --help
-.venv/bin/exculpata-retrieval-worker --help
-.venv/bin/transcription-v2 --help
+```bash
+git clone https://github.com/Exculpata/exculpata.git
+cd exculpata
+make bootstrap
+.venv/bin/exculpata up
 ```
 
-The previous product's command names, `case-intelligence-workbench`, and
-`case-review-bench` remain available and print a one-line deprecation notice
-to stderr. The last command retains its
-standalone synthetic review bench; its replacement is
-`python -m case_intelligence.review_bench`. `transcription-v2` keeps its name.
+Open `http://127.0.0.1:8786` in your browser. (`./install --solo` invokes the same runtime; pass `--data-dir` / `--root` or `--port` to customize.)
 
-For a new local-account node, `./install --auth local --enable-account-management`
+### Connect OpenAI or another HTTPS model API in Solo mode
+
+To use the full tool-using Case Assistant with hosted OpenAI credits (or another OpenAI-compatible cloud API):
+
+```bash
+export OPENAI_API_KEY="sk-..."
+.venv/bin/exculpata up \
+  --external-generator openai \
+  --external-generator-model gpt-4o \
+  --confirm-remote-generator
+```
+
+- When `--external-generator openai` is given without `--external-generator-url`, Exculpata defaults to `https://api.openai.com`.
+- Exculpata automatically starts a **loopback-only CONNECT egress relay** (`127.0.0.1:<ephemeral_port>`) scoped strictly to that HTTPS origin. The relay subprocess never receives your API key.
+- Before the Case Assistant sends any matter excerpts, approve the **per-matter external model grant** in **Matter Settings**.
+- For a self-hosted LAN HTTPS server (`vllm`, `ollama`, `llamacpp`, `lmstudio`), supply `--external-generator-url` and reviewed `--generator-egress-pins` instead of `--confirm-remote-generator`.
+- Solo mode stays strictly SQLite-only and loopback-only (`--postgres`, `--clamav`, `--transcription`, and `--multi-user` require the Docker Compose stack below).
+
+For a full Docker team deployment, review the [reference egress model](NETWORK_EGRESS.md) before configuring OIDC, then follow the CPU node quick start below and [sign in and create a practice matter](FIRST_RUN.md#cpu-practice-matter). For existing `recordbench`-generation nodes, see [legacy naming compatibility](#legacy-naming-compatibility) at the end of this guide.
+
+For a new local-account Docker node, `./install --auth local --enable-account-management`
 enables the **People** account editor and first-administrator setup checklist.
 The [browser account playbook](LOCAL_ACCOUNT_BROWSER.md) covers its narrow
 writable account mount, existing-node relocation, backup and rollback. Without
@@ -1199,3 +1173,52 @@ These preparations do not change the community-beta prerelease support status.
 When combining `--password-stdin` and `--external-generator-api-key-stdin` in
 non-interactive installs, supply the initial administrator password on line 1
 of standard input and the external generator API key on line 2.
+
+## Legacy naming compatibility
+
+Fresh Docker nodes use an `exculpata` service account and default to `/srv/exculpata`,
+`config/exculpata.env`, an `exculpata-<hash>` Compose project/image namespace,
+and `.exculpata-managed-storage.json`. Fresh local accounts default to
+`exculpata.admin` / `Exculpata Administrator`. Legacy nodes keep the
+administrator identity they already saved. Explicit choices are unchanged. See
+[brand compatibility](BRANDING.md).
+
+Existing nodes keep their names. A retained configuration file, storage marker,
+or service account from the previous generation selects that generation. Use the
+node's original `--root` for every command, especially with a custom root or
+multiple nodes. `EXCULPATA_*` environment aliases do not identify a renamed
+node. Resume/update retain saved paths, project/image namespace and environment
+key spelling; an unchanged configuration remains byte-identical. PostgreSQL's
+user and database, applied SQL function names, and container volume paths stay
+on their existing names in both generations. There is no naming migration. A
+fresh Compose file defaults an unset image namespace to `exculpata` and an unset project name to
+`recordbench`, so an environment file without a project variable keeps the
+existing volumes. The installer writes the fresh project name into `compose.env`.
+The file uses `/tmp/exculpata-home` as the container home, and serves the
+portable review model as `exculpata-qwen35-4b`. An existing node keeps the
+project, namespace, and served-model id already saved in its environment.
+Application health reports `Exculpata`. Install and backup checks also accept a
+node that still reports the previous product name.
+
+`./install doctor --root <node-root>` reports the naming generation. The
+[checked rename contract](BRANDING.md#rename-contract) records aliases,
+generation-specific coordinates, and retained container/database identifiers.
+`--names exculpata` explicitly selects the new generation on a fresh node; on a
+detected legacy node it refuses before changing state. This installer does not
+migrate or rename a node. Do not create a new service account, move state, or
+copy fresh-node paths onto an existing installation.
+
+The Python distributions are `exculpata` and `exculpata-transcription-v2`.
+After `make bootstrap`, check the installed commands from the repository root:
+
+```console
+.venv/bin/exculpata --help
+.venv/bin/exculpata-workbench --help
+.venv/bin/exculpata-retrieval-worker --help
+.venv/bin/transcription-v2 --help
+```
+
+The previous product's command names (`case-intelligence-workbench`,
+`case-review-bench`) remain available and print a one-line deprecation notice to
+stderr; the replacement for the synthetic review bench is
+`python -m case_intelligence.review_bench`. `transcription-v2` keeps its name.

@@ -1,18 +1,28 @@
 """Native Python Solo local runtime: persistent, loopback-only, zero-Docker."""
 from __future__ import annotations
 
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import importlib.util
 import json
 import os
 from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+from urllib.parse import urlsplit
 
+from .external_generator import _destination_reason
+from .generator_config import generator_literal, generator_pins, validate_generator_url
 from .managed_storage import StoragePolicy
 
 SOLO_SCHEMA_VERSION = "exculpata-solo-v1"
 DEFAULT_SOLO_PORT = 8786
 LOOPBACK_HOST = "127.0.0.1"
+OPENAI_DEFAULT_URL = "https://api.openai.com"
+SOLO_GENERATOR_SERVERS = ("openai", "ollama", "vllm", "llamacpp", "lmstudio")
 _AMBIENT_POSTGRES_ENV_VARS = (
     "CASE_INTELLIGENCE_POSTGRES_DSN",
     "CASE_INTELLIGENCE_POSTGRES_DSN_FILE",
@@ -47,6 +57,247 @@ def verify_no_ambient_postgres() -> None:
             f"Ambient PostgreSQL environment variable(s) ({names}) are set; "
             "native solo mode is strictly SQLite-only. Unset them or deploy with `./install --docker --postgres`."
         )
+
+
+@dataclass(frozen=True)
+class SoloGeneratorConfig:
+    """Validated operator configuration for an external HTTPS model API in solo mode."""
+
+    server: str
+    model: str
+    url: str = ""
+    api_key: str = ""
+    api_key_file: str = ""
+    egress_pins: str = ""
+    confirm_remote: bool = False
+
+    @property
+    def normalized_server(self) -> str:
+        return self.server.strip().casefold()
+
+    @property
+    def backend(self) -> str:
+        return "ollama" if self.normalized_server == "ollama" else "openai"
+
+    @property
+    def resolved_url(self) -> str:
+        raw = self.url.strip()
+        if not raw and self.normalized_server == "openai":
+            return OPENAI_DEFAULT_URL
+        return raw.rstrip("/")
+
+    @property
+    def allowed_host(self) -> str:
+        return (urlsplit(self.resolved_url).hostname or "").casefold()
+
+    def validate(self) -> None:
+        server = self.normalized_server
+        if server not in SOLO_GENERATOR_SERVERS:
+            supported = ", ".join(SOLO_GENERATOR_SERVERS)
+            raise ValueError(f"Unsupported --external-generator '{self.server}'; choose one of: {supported}.")
+        url = self.resolved_url
+        if not url:
+            raise ValueError("--external-generator-url is required for this model server.")
+        validate_generator_url(url)
+        model = self.model.strip()
+        if not model or len(model) > 200:
+            raise ValueError("--external-generator-model must be 1 to 200 characters.")
+        generator_literal("CASE_INTELLIGENCE_GENERATOR_MODEL", model)
+        generator_literal("CASE_INTELLIGENCE_GENERATOR_URL", url)
+        generator_literal("CASE_INTELLIGENCE_GENERATOR_EGRESS_PINS", self.egress_pins)
+        if self.api_key:
+            generator_literal("CASE_INTELLIGENCE_GENERATOR_API_KEY", self.api_key)
+        pins = generator_pins(self.egress_pins, url)
+        if pins:
+            reason = _destination_reason(pins, remote_confirmed=self.confirm_remote)
+            if reason:
+                raise ValueError(reason)
+        elif not self.confirm_remote:
+            raise ValueError(
+                "Remote cloud model APIs require --confirm-remote-generator "
+                "(or CASE_INTELLIGENCE_GENERATOR_REMOTE_CONFIRMED=1); "
+                "private LAN servers require --generator-egress-pins."
+            )
+        if server == "openai" and self.allowed_host == "api.openai.com" and not (self.api_key or self.api_key_file):
+            raise ValueError(
+                "OpenAI API requires an API key via OPENAI_API_KEY, "
+                "CASE_INTELLIGENCE_GENERATOR_API_KEY, or --external-generator-api-key-stdin."
+            )
+
+    def environment(self, proxy_url: str) -> dict[str, str]:
+        self.validate()
+        env = {
+            "CASE_INTELLIGENCE_GENERATOR_BACKEND": self.backend,
+            "CASE_INTELLIGENCE_GENERATOR_SERVER": self.normalized_server,
+            "CASE_INTELLIGENCE_GENERATOR_URL": self.resolved_url,
+            "CASE_INTELLIGENCE_GENERATOR_MODEL": self.model.strip(),
+            "CASE_INTELLIGENCE_GENERATOR_ALLOWED_HOSTS": self.allowed_host,
+            "CASE_INTELLIGENCE_GENERATOR_PROXY": proxy_url,
+            "CASE_INTELLIGENCE_GENERATOR_EGRESS_PINS": self.egress_pins.strip(),
+            "CASE_INTELLIGENCE_GENERATOR_REMOTE_CONFIRMED": "1" if self.confirm_remote else "0",
+        }
+        if self.api_key:
+            env["CASE_INTELLIGENCE_GENERATOR_API_KEY"] = self.api_key
+        if self.api_key_file:
+            env["CASE_INTELLIGENCE_GENERATOR_API_KEY_FILE"] = self.api_key_file
+        return env
+
+
+def _read_api_key_from_stdin() -> str:
+    value = sys.stdin.readline(4_097)
+    if not value or len(value) > 4_096:
+        raise ValueError("API key input from stdin is missing or too large.")
+    return value.rstrip("\r\n")
+
+
+def resolve_solo_generator_config(
+    *,
+    external_generator: str | None = None,
+    external_generator_url: str | None = None,
+    external_generator_model: str | None = None,
+    generator_egress_pins: str | None = None,
+    confirm_remote_generator: bool = False,
+    external_generator_api_key_stdin: bool = False,
+    environ: dict[str, str] | os._Environ[str] | None = None,
+) -> SoloGeneratorConfig | None:
+    """Resolve optional solo generator settings from CLI flags and explicit environment variables."""
+    env = os.environ if environ is None else environ
+    has_flag = any(
+        (
+            external_generator,
+            external_generator_url,
+            external_generator_model,
+            generator_egress_pins,
+            confirm_remote_generator,
+            external_generator_api_key_stdin,
+        )
+    )
+    if not has_flag:
+        return None
+    server = (external_generator or env.get("CASE_INTELLIGENCE_GENERATOR_SERVER", "")).strip()
+    if not server:
+        raise ValueError("Specify --external-generator (e.g. openai, ollama, vllm, llamacpp, lmstudio).")
+    url = (external_generator_url or env.get("CASE_INTELLIGENCE_GENERATOR_URL", "")).strip()
+    model = (external_generator_model or env.get("CASE_INTELLIGENCE_GENERATOR_MODEL", "")).strip()
+    pins = (generator_egress_pins or env.get("CASE_INTELLIGENCE_GENERATOR_EGRESS_PINS", "")).strip()
+    confirmed = bool(confirm_remote_generator or env.get("CASE_INTELLIGENCE_GENERATOR_REMOTE_CONFIRMED") == "1")
+    api_key_file = env.get("CASE_INTELLIGENCE_GENERATOR_API_KEY_FILE", "").strip()
+    if external_generator_api_key_stdin:
+        api_key = _read_api_key_from_stdin()
+    else:
+        api_key = env.get("CASE_INTELLIGENCE_GENERATOR_API_KEY", "").strip()
+        if not api_key and server.casefold() == "openai":
+            api_key = env.get("OPENAI_API_KEY", "").strip()
+    config = SoloGeneratorConfig(
+        server=server,
+        model=model,
+        url=url,
+        api_key=api_key,
+        api_key_file=api_key_file,
+        egress_pins=pins,
+        confirm_remote=confirmed,
+    )
+    config.validate()
+    return config
+
+
+def _proxy_script_path() -> Path:
+    path = Path(__file__).resolve().parents[2] / "deploy" / "egress-proxy" / "proxy.py"
+    if not path.is_file():
+        raise RuntimeError(f"Bounded CONNECT egress relay script not found at {path}.")
+    return path
+
+
+def _allocate_loopback_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((LOOPBACK_HOST, 0))
+        return int(sock.getsockname()[1])
+
+
+class SoloEgressRelay:
+    """Managed loopback-only CONNECT egress relay subprocess (receives zero API secrets)."""
+
+    def __init__(self, target_url: str, egress_pins: str = "", *, startup_timeout: float = 5.0) -> None:
+        self.target_url = validate_generator_url(target_url)
+        self.egress_pins = egress_pins.strip()
+        self.startup_timeout = startup_timeout
+        self.port: int | None = None
+        self._process: subprocess.Popen[str] | None = None
+
+    @property
+    def proxy_url(self) -> str:
+        if self.port is None:
+            raise RuntimeError("Solo egress relay has not been started.")
+        return f"http://{LOOPBACK_HOST}:{self.port}"
+
+    def _relay_env(self, port: int) -> dict[str, str]:
+        src_dir = str(Path(__file__).resolve().parents[1])
+        return {
+            "PYTHONPATH": src_dir,
+            "GENERATOR_EGRESS_URL": self.target_url,
+            "GENERATOR_EGRESS_PINS": self.egress_pins,
+            "EGRESS_PROXY_BIND_HOST": LOOPBACK_HOST,
+            "EGRESS_PROXY_BIND_PORT": str(port),
+        }
+
+    def __enter__(self) -> SoloEgressRelay:
+        script = _proxy_script_path()
+        port = _allocate_loopback_port()
+        process = subprocess.Popen(
+            [sys.executable, str(script)],
+            env=self._relay_env(port),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        self._process = process
+        self.port = port
+        deadline = time.monotonic() + self.startup_timeout
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                err = (process.stderr.read() if process.stderr else "").strip()
+                self._stop()
+                raise RuntimeError(f"Solo egress relay exited before ready: {err or process.returncode}")
+            try:
+                with socket.create_connection((LOOPBACK_HOST, port), timeout=0.2):
+                    return self
+            except OSError:
+                time.sleep(0.05)
+        self._stop()
+        raise RuntimeError("Solo egress relay did not accept loopback connections before timeout.")
+
+    def _stop(self) -> None:
+        process = self._process
+        self._process = None
+        if process is None:
+            return
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3.0)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3.0)
+        if process.stderr is not None:
+            process.stderr.close()
+
+    def __exit__(self, _exc_type, _exc, _tb) -> None:
+        self._stop()
+
+
+@contextmanager
+def _applied_environment(overrides: dict[str, str]):
+    previous = {key: os.environ.get(key) for key in overrides}
+    os.environ.update(overrides)
+    try:
+        yield
+    finally:
+        for key, old in previous.items():
+            if old is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = old
 
 
 @dataclass(frozen=True)
@@ -87,6 +338,7 @@ class SoloConfig:
     auth_mode: str = "preview"
     host: str = LOOPBACK_HOST
     storage_reserve_bytes: int | None = None
+    generator: SoloGeneratorConfig | None = None
 
     def validate(self) -> None:
         if self.host != LOOPBACK_HOST:
@@ -100,10 +352,12 @@ class SoloConfig:
             )
         if self.storage_reserve_bytes is not None and self.storage_reserve_bytes < 0:
             raise ValueError("Storage reserve must be non-negative.")
+        if self.generator is not None:
+            self.generator.validate()
 
 
 def initialize_solo_workspace(config: SoloConfig) -> Path:
-    """Create persistent owner-only solo data directory and profile metadata."""
+    """Create persistent owner-only solo data directory and content-free profile metadata."""
     config.validate()
     verify_no_ambient_postgres()
     root = config.data_dir.expanduser().resolve(strict=False)
@@ -121,6 +375,9 @@ def initialize_solo_workspace(config: SoloConfig) -> Path:
         "host": config.host,
         "port": config.port,
         "auth_mode": config.auth_mode,
+        "generator_configured": config.generator is not None,
+        "generator_server": config.generator.normalized_server if config.generator is not None else "",
+        "generator_model": config.generator.model.strip() if config.generator is not None else "",
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     profile_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -166,23 +423,42 @@ def run_solo(
     root = config.data_dir.expanduser().resolve(strict=False)
     url = f"http://{config.host}:{config.port}"
     if dry_run:
-        print(f"Solo dry-run validated: {url} (data={root}, auth={config.auth_mode}, sqlite_only=true)")
+        gen_note = (
+            f", generator={config.generator.normalized_server}:{config.generator.model.strip()}"
+            f" ({config.generator.resolved_url})"
+            if config.generator is not None
+            else ""
+        )
+        print(f"Solo dry-run validated: {url} (data={root}, auth={config.auth_mode}, sqlite_only=true{gen_note})")
         return 0
     verify_native_solo_dependencies()
-    app = build_solo_app(config)
-    initialize_solo_workspace(config)
-    print(f"Exculpata Solo workspace ready at {url}")
-    print(f"Data directory: {root} (SQLite-only, loopback-only, auth={config.auth_mode})")
-    print("Upgrade to the hardened multi-user Docker stack anytime with: ./install --docker")
-    import uvicorn
+    with ExitStack() as stack:
+        if config.generator is not None:
+            relay = stack.enter_context(
+                SoloEgressRelay(config.generator.resolved_url, config.generator.egress_pins)
+            )
+            stack.enter_context(_applied_environment(config.generator.environment(relay.proxy_url)))
+        app = build_solo_app(config)
+        initialize_solo_workspace(config)
+        print(f"Exculpata Solo workspace ready at {url}")
+        print(f"Data directory: {root} (SQLite-only, loopback-only, auth={config.auth_mode})")
+        if config.generator is not None:
+            print(
+                f"External model API: {config.generator.normalized_server} "
+                f"({config.generator.model.strip()} @ {config.generator.resolved_url}) "
+                "via loopback CONNECT relay"
+            )
+            print("Approve the per-matter model grant in Matter Settings before asking the Case Assistant.")
+        print("Upgrade to the hardened multi-user Docker stack anytime with: ./install --docker")
+        import uvicorn
 
-    uvicorn.run(
-        app,
-        host=config.host,
-        port=config.port,
-        access_log=False,
-        proxy_headers=False,
-    )
+        uvicorn.run(
+            app,
+            host=config.host,
+            port=config.port,
+            access_log=False,
+            proxy_headers=False,
+        )
     return 0
 
 
@@ -193,6 +469,37 @@ def register_solo_up_parser(commands, handler) -> None:
     up.add_argument("--port", type=int, default=DEFAULT_SOLO_PORT, help="loopback TCP port (default 8786)")
     up.add_argument("--auth", choices=("preview", "local"), default="preview", help="solo authentication mode")
     up.add_argument("--dry-run", action="store_true", help="validate solo options without starting the server")
+    up.add_argument(
+        "--external-generator",
+        choices=SOLO_GENERATOR_SERVERS,
+        default=None,
+        help="optional HTTPS model server dialect (openai, ollama, vllm, llamacpp, lmstudio)",
+    )
+    up.add_argument(
+        "--external-generator-url",
+        default=None,
+        help="HTTPS origin of the model server (defaults to https://api.openai.com for --external-generator openai)",
+    )
+    up.add_argument(
+        "--external-generator-model",
+        default=None,
+        help="model identifier served by the configured endpoint (e.g. gpt-4o)",
+    )
+    up.add_argument(
+        "--generator-egress-pins",
+        default=None,
+        help="reviewed private IP pin JSON for LAN servers (issuer URL and reviewed IP addresses)",
+    )
+    up.add_argument(
+        "--confirm-remote-generator",
+        action="store_true",
+        help="confirm sending approved matter excerpts to a remote cloud model API",
+    )
+    up.add_argument(
+        "--external-generator-api-key-stdin",
+        action="store_true",
+        help="read the model server API key from stdin instead of OPENAI_API_KEY / environment",
+    )
     up.add_argument("--docker", action="store_true", help="request Docker Compose deployment instead of native solo")
     up.add_argument("--postgres", action="store_true", help="enable PostgreSQL/pgvector (requires --docker)")
     up.add_argument("--clamav", action="store_true", help="enable ClamAV malware scanning (requires --docker)")

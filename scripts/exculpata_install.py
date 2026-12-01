@@ -5333,7 +5333,13 @@ def main() -> int:
     if args.solo and not args.docker:
         if args.command != "install":
             _parser().error("--solo is only supported with the install command")
-        from case_intelligence.solo_runtime import SoloCapabilities, SoloConfig, default_solo_data_dir, run_solo
+        from case_intelligence.solo_runtime import (
+            SoloCapabilities,
+            SoloConfig,
+            default_solo_data_dir,
+            resolve_solo_generator_config,
+            run_solo,
+        )
 
         capabilities = SoloCapabilities(
             docker=False,
@@ -5344,10 +5350,19 @@ def main() -> int:
         )
         try:
             solo_auth = args.auth or "preview"
+            generator = resolve_solo_generator_config(
+                external_generator=args.external_generator,
+                external_generator_url=args.external_generator_url,
+                external_generator_model=args.external_generator_model,
+                generator_egress_pins=args.generator_egress_pins,
+                confirm_remote_generator=args.confirm_remote_generator,
+                external_generator_api_key_stdin=args.external_generator_api_key_stdin,
+            )
             config = SoloConfig(
                 data_dir=args.root or default_solo_data_dir(),
                 port=args.port,
                 auth_mode=solo_auth,
+                generator=generator,
             )
             return run_solo(config, capabilities=capabilities, dry_run=args.dry_run)
         except (OSError, RuntimeError, ValueError) as exc:

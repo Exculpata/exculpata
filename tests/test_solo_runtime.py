@@ -133,3 +133,143 @@ def test_install_script_solo_dry_run_and_maintenance_command_rejection(tmp_path)
 
 def test_run_solo_dry_run_returns_zero(tmp_path):
     assert run_solo(SoloConfig(data_dir=tmp_path / "s"), capabilities=SoloCapabilities(), dry_run=True) == 0
+
+
+def test_solo_generator_config_openai_defaults_and_fail_closed(tmp_path):
+    from case_intelligence.solo_runtime import (
+        OPENAI_DEFAULT_URL,
+        SoloGeneratorConfig,
+        resolve_solo_generator_config,
+    )
+
+    with pytest.raises(ValueError, match="--confirm-remote-generator"):
+        resolve_solo_generator_config(
+            external_generator="openai",
+            external_generator_model="gpt-4o",
+            environ={"OPENAI_API_KEY": "synthetic-key"},
+        )
+
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        resolve_solo_generator_config(
+            external_generator="openai",
+            external_generator_model="gpt-4o",
+            confirm_remote_generator=True,
+            environ={},
+        )
+
+    with pytest.raises(ValueError, match="HTTPS"):
+        SoloGeneratorConfig(
+            server="vllm",
+            url="http://answers.example.test:8000",
+            model="synthetic-model",
+            confirm_remote=True,
+        ).validate()
+
+    cfg = resolve_solo_generator_config(
+        external_generator="openai",
+        external_generator_model="gpt-4o",
+        confirm_remote_generator=True,
+        environ={"OPENAI_API_KEY": "synthetic-openai-token"},
+    )
+    assert cfg is not None
+    assert cfg.resolved_url == OPENAI_DEFAULT_URL
+    assert cfg.backend == "openai"
+    assert cfg.allowed_host == "api.openai.com"
+    env = cfg.environment("http://127.0.0.1:43128")
+    assert env["CASE_INTELLIGENCE_GENERATOR_SERVER"] == "openai"
+    assert env["CASE_INTELLIGENCE_GENERATOR_PROXY"] == "http://127.0.0.1:43128"
+    assert env["CASE_INTELLIGENCE_GENERATOR_REMOTE_CONFIRMED"] == "1"
+    assert env["CASE_INTELLIGENCE_GENERATOR_API_KEY"] == "synthetic-openai-token"
+
+    profile = initialize_solo_workspace(SoloConfig(data_dir=tmp_path / "solo-openai", generator=cfg))
+    raw_profile = profile.read_text(encoding="utf-8")
+    assert "synthetic-openai-token" not in raw_profile
+    parsed = json.loads(raw_profile)
+    assert parsed["generator_configured"] is True
+    assert parsed["generator_server"] == "openai"
+    assert parsed["generator_model"] == "gpt-4o"
+
+
+def test_solo_egress_relay_binds_loopback_omits_secrets_and_blocks_unlisted_host():
+    import socket
+    from case_intelligence.solo_runtime import SoloEgressRelay
+
+    relay = SoloEgressRelay("https://api.openai.com")
+    relay_env = relay._relay_env(43128)
+    assert relay_env["EGRESS_PROXY_BIND_HOST"] == "127.0.0.1"
+    assert "OPENAI_API_KEY" not in relay_env
+    assert "CASE_INTELLIGENCE_GENERATOR_API_KEY" not in relay_env
+
+    with relay as active:
+        assert active.proxy_url.startswith("http://127.0.0.1:")
+        with socket.create_connection(("127.0.0.1", active.port), timeout=2.0) as sock:
+            sock.sendall(b"CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n")
+            response = sock.recv(256)
+        assert b"403" in response
+    assert relay._process is None
+
+
+def test_solo_cli_and_installer_external_generator_dry_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-openai-token")
+    parser = admin_parser()
+    args = parser.parse_args([
+        "up",
+        "--data-dir",
+        str(tmp_path / "up-openai"),
+        "--external-generator",
+        "openai",
+        "--external-generator-model",
+        "gpt-4o",
+        "--confirm-remote-generator",
+        "--dry-run",
+    ])
+    args.handler(args)
+    out = capsys.readouterr().out
+    assert "generator=openai:gpt-4o (https://api.openai.com)" in out
+    assert "synthetic-openai-token" not in out
+
+    env = {"OPENAI_API_KEY": "synthetic-openai-token", "PATH": ""}
+    ok = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "exculpata_install.py"),
+            "--solo",
+            "--root",
+            str(tmp_path / "inst-openai"),
+            "--external-generator",
+            "openai",
+            "--external-generator-model",
+            "gpt-4o",
+            "--confirm-remote-generator",
+            "--dry-run",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert "generator=openai:gpt-4o (https://api.openai.com)" in ok.stdout
+
+    missing_consent = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "exculpata_install.py"),
+            "--solo",
+            "--root",
+            str(tmp_path / "inst-denied"),
+            "--external-generator",
+            "openai",
+            "--external-generator-model",
+            "gpt-4o",
+            "--dry-run",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing_consent.returncode == 1
+    assert "--confirm-remote-generator" in (missing_consent.stdout + missing_consent.stderr)

@@ -10,6 +10,39 @@ The application remains responsible for access controls, source citations,
 exports, job handling and clear failure messages regardless of model choice.
 Accuracy and resource requirements depend on the selected models and inputs.
 
+## Quick start: hosted OpenAI API (Solo & Docker)
+
+If you do not host local GPUs, you can connect Exculpata's tool-using Case
+Assistant to OpenAI (`https://api.openai.com`) or any OpenAI-compatible HTTPS
+cloud API while keeping the bounded CONNECT egress relay and per-matter consent
+in place.
+
+**Solo mode (zero Docker, automatic loopback CONNECT relay):**
+
+```bash
+export OPENAI_API_KEY="sk-..."
+.venv/bin/exculpata up \
+  --external-generator openai \
+  --external-generator-model gpt-4o \
+  --confirm-remote-generator
+```
+
+**Docker evaluation node:**
+
+```bash
+printf '%s\n' "$OPENAI_API_KEY" | ./install \
+  --models none --storage-profile evaluation \
+  --external-generator openai \
+  --external-generator-url https://api.openai.com \
+  --external-generator-model gpt-4o \
+  --confirm-remote-generator \
+  --external-generator-api-key-stdin
+```
+
+After signing in, open **Matter Settings** and approve the **per-matter external
+model grant** for `api.openai.com` and your chosen model before asking the Case
+Assistant.
+
 ## What can be configured today
 
 In the selected application environment file, append `URL` and `MODEL` to
