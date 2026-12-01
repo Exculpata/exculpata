@@ -84,7 +84,10 @@
     if (!supportToken || !/^[0-9a-f]{16,64}$/i.test(supportToken)) return null;
     const match = url.pathname.match(/^\/matters\/([^/]+)(?:\/|$)/);
     if (!match) return null;
-    // Only intercept citation support links (not entity/chronology attachment forms).
+    // Preserve full-page navigation for cross-page return links and entity/chronology forms.
+    if (anchor.classList.contains("open-support-link")) return null;
+    if (url.searchParams.has("entity_return_to")) return null;
+    if (url.pathname !== window.location.pathname) return null;
     if (url.pathname.endsWith("/entities") || url.pathname.endsWith("/chronology")) return null;
     const slug = match[1];
     const mattersRoot = new URL("/matters/", window.location.origin);
@@ -136,6 +139,9 @@
       if (controller.signal.aborted) return;
       drawer.innerHTML = html;
       initSupportMedia(drawer);
+      if (window.history && typeof window.history.replaceState === "function") {
+        window.history.replaceState(null, "", target.originalUrl);
+      }
       const closeBtn = drawer.querySelector("[data-evidence-close]");
       if (closeBtn) {
         closeBtn.addEventListener("click", (evt) => {
