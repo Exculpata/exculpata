@@ -414,6 +414,13 @@ def _parser() -> argparse.ArgumentParser:
         choices=("install", "preflight", "doctor", "update", "backup", "restore", "uninstall"),
         default="install",
     )
+    parser.add_argument("--solo", action="store_true", help="launch a native loopback-only SQLite workspace without Docker")
+    parser.add_argument("--port", type=int, default=8786, help="loopback TCP port for --solo mode (default 8786)")
+    parser.add_argument("--docker", action="store_true", help="use Docker Compose orchestration")
+    parser.add_argument("--postgres", action="store_true", help="enable PostgreSQL/pgvector (requires Docker)")
+    parser.add_argument("--clamav", action="store_true", help="enable ClamAV scanning (requires Docker)")
+    parser.add_argument("--transcription", action="store_true", help="enable transcription service (requires Docker)")
+    parser.add_argument("--multi-user", action="store_true", help="enable multi-user office stack (requires Docker)")
     parser.add_argument("--names", choices=(LEGACY_STEM, CURRENT_STEM), help="naming generation for a fresh node; existing nodes cannot be renamed")
     parser.add_argument("--root", type=Path, help="exact installation state directory")
     parser.add_argument("--storage-root", type=Path, help="dedicated local or mounted-NAS matter storage directory")
@@ -5319,6 +5326,29 @@ def main() -> int:
         animation=not (args.no_animation or args.no_color or args.plain),
         quiet=args.quiet,
     )
+    if args.solo and not args.docker:
+        from case_intelligence.solo_runtime import SoloCapabilities, SoloConfig, default_solo_data_dir, run_solo
+
+        capabilities = SoloCapabilities(
+            docker=False,
+            postgres=args.postgres,
+            clamav=args.clamav,
+            transcription=args.transcription,
+            multi_user=args.multi_user,
+        )
+        try:
+            solo_auth = args.auth if args.auth == "local" else "preview"
+            if args.auth not in {None, "local"}:
+                raise ValueError("--solo supports only --auth local (or default preview); omit --solo for OIDC/Kerberos")
+            config = SoloConfig(
+                data_dir=args.root or default_solo_data_dir(),
+                port=args.port,
+                auth_mode=solo_auth,
+            )
+            return run_solo(config, capabilities=capabilities, dry_run=args.dry_run)
+        except (OSError, RuntimeError, ValueError) as exc:
+            console.warn(f"Solo stopped :: {exc}")
+            return 1
     if args.retire_bundled_models and args.command != "update":
         _parser().error("--retire-bundled-models requires update")
     if args.json and args.command != "preflight":
