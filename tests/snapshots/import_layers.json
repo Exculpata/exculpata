@@ -41,6 +41,7 @@
   "case_intelligence.cli": "app_shell",
   "case_intelligence.compat_env": "core.contracts",
   "case_intelligence.contracts": "core.contracts",
+  "case_intelligence.courtroom_binder": "app_shell",
   "case_intelligence.deeper_investigation": "modules.insight",
   "case_intelligence.defense_eval": "evals",
   "case_intelligence.defense_eval_lanes": "evals",

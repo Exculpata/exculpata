@@ -16883,6 +16883,8 @@ def create_workbench_app(
     install_assistant_proposal_routes(app, bench=bench, authorized_matter=authorized_matter, require_csrf=require_csrf, auth_context=auth_context)
     from .evidence_studio_routes import install_evidence_studio_routes
     install_evidence_studio_routes(app, bench=bench, authorized_matter=authorized_matter, auth_context=auth_context, templates=templates, audit=audit)
+    from .courtroom_binder import install_courtroom_binder_routes
+    install_courtroom_binder_routes(app, bench=bench, auth_context=auth_context, require_matter_bundle_response_lease=require_matter_bundle_response_lease, response_lease_matter=response_lease_matter, prepare_matter_work_product=prepare_matter_work_product, download_response=download_response, audit=audit)
     return app
 
 

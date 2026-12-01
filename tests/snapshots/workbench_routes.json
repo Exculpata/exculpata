@@ -213,5 +213,6 @@
   [["POST"], "/matters/{slug}/one-box"],
   [["GET"], "/matters/{slug}/upload-review/{session_id}/{item_id}"],
   [["POST"], "/matters/{slug}/conversations/{conversation_id}/messages/{message_id}/assistant-proposals/{proposal_id}"],
-  [["GET"], "/matters/{slug}/support/{support_token}"]
+  [["GET"], "/matters/{slug}/support/{support_token}"],
+  [["GET"], "/matters/{slug}/courtroom-binder"]
 ]
