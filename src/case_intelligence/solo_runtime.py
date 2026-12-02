@@ -218,7 +218,10 @@ def resolve_solo_generator_config(
 def _proxy_script_path() -> Path:
     path = Path(__file__).resolve().parents[2].joinpath("deploy", "egress-proxy", "proxy").with_suffix(".py")
     if not path.is_file():
-        raise RuntimeError(f"Bounded CONNECT egress relay script not found at {path}.")
+        raise RuntimeError(
+            f"Bounded CONNECT egress relay script not found at {path}. "
+            "Run `exculpata up` from an editable source checkout (`make bootstrap`)."
+        )
     return path
 
 
