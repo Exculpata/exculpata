@@ -299,3 +299,135 @@ def test_courtroom_binder_route_populates_saved_trial_prep_dossiers(tmp_path, mo
             html_text = zf.read(INDEX_MEMBER).decode("utf-8")
         assert 'id="trial-prep-dossiers"' in html_text
         assert "Witness Dossier: Maren Holt" in html_text
+
+
+def test_inspect_page_image_rejects_post_verification_file_swap(tmp_path, monkeypatch):
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    config = SoloConfig(data_dir=tmp_path / "swap-p3", port=8793, auth_mode="preview", demo="meridian-ledger")
+    seed_solo_demo_matter(config)
+
+    app = build_solo_app(config)
+    with TestClient(app):
+        bench = app.state.workbench
+        actor_id = "development-taylor-morgan"
+        matter = bench.workspace.list_matters(actor_id)[0]
+        store = bench.source_store(matter)
+        upload, _ = store.store_stream(
+            "exhibit-swap.png",
+            "image/png",
+            io.BytesIO(_TINY_PNG),
+            retain_extraction_failure=True,
+        )
+        backend = WorkbenchToolBackend(bench, actor_id)
+        orig_source_path = store.source_path
+
+        def _swap_after_verify(doc_id, *, verify_digest=False):
+            path = orig_source_path(doc_id, verify_digest=verify_digest)
+            path.write_bytes(_TINY_PNG + b"TAMPERED")
+            return path
+
+        monkeypatch.setattr(store, "source_path", _swap_after_verify)
+        result = backend.inspect_page_image(matter.matter_id, document_id=upload.document_id, page=1)
+        assert result["available"] is False
+        assert "digest mismatch" in str(result["reason"]).lower()
+
+
+def test_inspect_page_image_citation_resolves_in_workflow_and_support(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    config = SoloConfig(data_dir=tmp_path / "cite-p3", port=8794, auth_mode="preview", demo="meridian-ledger")
+    seed_solo_demo_matter(config)
+
+    app = build_solo_app(config)
+    with TestClient(app):
+        bench = app.state.workbench
+        actor_id = "development-taylor-morgan"
+        matter = bench.workspace.list_matters(actor_id)[0]
+        store = bench.source_store(matter)
+        upload, _ = store.store_stream(
+            "exhibit-cite.png",
+            "image/png",
+            io.BytesIO(_TINY_PNG),
+            retain_extraction_failure=True,
+        )
+        backend = WorkbenchToolBackend(bench, actor_id)
+        result = backend.inspect_page_image(matter.matter_id, document_id=upload.document_id, page=1)
+        assert result["available"] is True
+        wc = next(iter(backend.citations_by_key.values()))
+        assert wc.chunk_id == "img-p1"
+
+        resolved = bench._current_workflow_citation(matter, wc, store=store)
+        assert resolved is not None
+        assert resolved.support_token == wc.support_token
+        assert resolved.source_version_id == wc.source_version_id
+
+        stale = replace(wc, source_version_id="stale-version-id")
+        assert bench._current_workflow_citation(matter, stale, store=store) is None
+
+        support_view = bench.support(matter, wc.support_token)
+        assert support_view.source_name == "exhibit-cite.png"
+        assert support_view.support_token == wc.support_token
+
+
+def test_inspect_page_image_supports_registered_original_via_source_registry(tmp_path):
+    import hashlib
+    from types import SimpleNamespace
+    from case_intelligence.workbench_assistant_vision import _load_verified_original_bytes
+
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00"
+        b"\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    digest = hashlib.sha256(png_bytes).hexdigest()
+
+    class _FakeRegistry:
+        def stage(self, location_id, item, target_dir):
+            out = target_dir / "staged.png"
+            out.write_bytes(png_bytes)
+            return SimpleNamespace(staged_path=out, sha256=digest)
+
+    doc = SimpleNamespace(
+        document_id="doc-reg-1",
+        origin="registered",
+        source_location_id="loc-1",
+        relative_path="scans/exhibit.png",
+        media_type="image/png",
+        size=len(png_bytes),
+        stable_device=1,
+        stable_inode=2,
+        stable_mtime_ns=3,
+        digest=digest,
+    )
+    bench = SimpleNamespace(source_registry=_FakeRegistry())
+    store = SimpleNamespace(root=tmp_path)
+    raw, err = _load_verified_original_bytes(bench, store, doc, max_bytes=1024 * 1024)
+    assert err == ""
+    assert raw == png_bytes
+
+
+def test_render_pdf_page_png_uses_pdftoppm_on_verified_bytes(monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from case_intelligence import workbench_assistant_vision as vision
+
+    png_bytes = b"\x89PNG\r\n\x1a\nfake-rendered-page"
+    seen_cmd: list[str] = []
+
+    def _fake_run(cmd, **kwargs):
+        seen_cmd.extend(cmd)
+        out_prefix = Path(cmd[-1])
+        out_prefix.with_suffix(".png").write_bytes(png_bytes)
+        return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(vision.shutil, "which", lambda name: "/usr/bin/pdftoppm" if name == "pdftoppm" else None)
+    monkeypatch.setattr(vision.subprocess, "run", _fake_run)
+    data, err = vision._render_pdf_page_png_from_bytes(b"%PDF-1.4\n%%EOF\n", page=2)
+    assert err == ""
+    assert data == png_bytes
+    assert "-png" in seen_cmd
+    assert "-f" in seen_cmd and "2" in seen_cmd
+    assert "-singlefile" in seen_cmd
