@@ -2946,7 +2946,8 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                     )
                     if self._legacy_support_token(historical) == token:
                         return document, units, index
-        raise KeyError(token)
+        from .workbench_assistant_vision import find_visual_support
+        return find_visual_support(self, matter, store, token)
 
     def support(
         self,
@@ -5232,7 +5233,12 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
             document = (store if store is not None else self.source_store(matter)).get(citation.document_id)
         except KeyError:
             return None
-        if document.state != "ready" or document.version_id != citation.source_version_id:
+        if document.version_id != citation.source_version_id:
+            return None
+        if citation.chunk_id.startswith("img-p"):
+            from .workbench_assistant_vision import current_visual_workflow_citation
+            return current_visual_workflow_citation(self, matter, document, citation, store)
+        if document.state != "ready":
             return None
         for ordinal, unit in enumerate(document.iter_parsed_units(), 1):
             if (
@@ -5250,15 +5256,9 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                 and current.chunk_id == citation.chunk_id
                 and current.evidence_kind == citation.evidence_kind
             ):
-                return replace(
-                    current,
-                    support_token=citation.support_token,
-                    href=(
-                        f"/matters/{matter.slug}?support={citation.support_token}"
-                        f"{'&play=1' if current.evidence_kind == 'transcript' else ''}"
-                        "#support-pane"
-                    ),
-                )
+                play = "&play=1" if current.evidence_kind == "transcript" else ""
+                href = f"/matters/{matter.slug}?support={citation.support_token}{play}#support-pane"
+                return replace(current, support_token=citation.support_token, href=href)
         return None
 
     def _full_text_synthesis_service(self, matter: MatterRecord):
