@@ -1,0 +1,26 @@
+BATES: DEF-000002
+DOCUMENT TYPE: Corporate Board Minutes & Capitalization Filing (Synthetic)
+ENTITY: Meridian Coastal Holdings
+DATES COVERED: 2034-11-01 through 2035-02-10
+
+MINUTES OF SPECIAL MEETING OF THE BOARD OF DIRECTORS
+
+1. Initial Capitalization (November 1, 2034):
+   As of November 1, 2034, Meridian Coastal Holdings had exactly 1,000,000 shares of
+   Class A voting common stock issued and outstanding.
+
+2. Series B Treasury Issuance / Dilution Resolution (February 10, 2035):
+   RESOLVED, that effective February 10, 2035 at 09:00 UTC, Meridian Coastal Holdings
+   issues 250,000 newly authorized shares of Class A voting common stock to institutional
+   and strategic purchasers, increasing total issued and outstanding voting common stock
+   from 1,000,000 shares to exactly 1,250,000 shares.
+
+3. Unexercised Employee Options:
+   The Board noted that Dorian Vale's 15,000 contingent performance options granted on
+   December 5, 2034 vest only upon an audited revenue milestone in Q4 2035 and remained
+   unvested and unexercised throughout Q1 2035. Unvested options carry no voting rights
+   and are excluded from issued and outstanding shares.
+
+CERTIFIED BY:
+Orin Falk, Corporate Secretary (orin.falk@meridian-coastal.example.test)
+Filed: February 11, 2035

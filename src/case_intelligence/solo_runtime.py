@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import importlib.util
 import json
+import mimetypes
 import os
 from pathlib import Path
 import socket
@@ -23,6 +24,19 @@ DEFAULT_SOLO_PORT = 8786
 LOOPBACK_HOST = "127.0.0.1"
 OPENAI_DEFAULT_URL = "https://api.openai.com"
 SOLO_GENERATOR_SERVERS = ("openai", "ollama", "vllm", "llamacpp", "lmstudio")
+SOLO_DEMO_CORPORA = {
+    "meridian-ledger": (
+        "Meridian Coastal Holdings",
+        "Synthetic white-collar discovery walkthrough (ownership dilution, wire impeachment, Brady/Giglio)",
+        "Meridian Ledger synthetic discovery",
+    ),
+    "harbor-street": (
+        "Harbor Street",
+        "Synthetic parcel-transfer discovery demo",
+        "Harbor Street synthetic discovery",
+    ),
+}
+_SOLO_PREVIEW_ACTOR_ID = "development-taylor-morgan"
 _AMBIENT_POSTGRES_ENV_VARS = (
     "CASE_INTELLIGENCE_POSTGRES_DSN",
     "CASE_INTELLIGENCE_POSTGRES_DSN_FILE",
@@ -342,6 +356,7 @@ class SoloConfig:
     host: str = LOOPBACK_HOST
     storage_reserve_bytes: int | None = None
     generator: SoloGeneratorConfig | None = None
+    demo: str | None = None
 
     def validate(self) -> None:
         if self.host != LOOPBACK_HOST:
@@ -355,8 +370,144 @@ class SoloConfig:
             )
         if self.storage_reserve_bytes is not None and self.storage_reserve_bytes < 0:
             raise ValueError("Storage reserve must be non-negative.")
+        if self.demo is not None and self.demo not in SOLO_DEMO_CORPORA:
+            choices = ", ".join(SOLO_DEMO_CORPORA)
+            raise ValueError(f"Unsupported --demo '{self.demo}'; choose one of: {choices}.")
         if self.generator is not None:
             self.generator.validate()
+
+
+def _demo_corpus_dir(demo_name: str) -> Path:
+    if demo_name not in SOLO_DEMO_CORPORA:
+        raise ValueError(f"Unsupported demo corpus: {demo_name}")
+    corpus = Path(__file__).resolve().parents[2] / "demo_data" / demo_name
+    if not corpus.is_dir():
+        raise RuntimeError(f"Synthetic demo corpus directory not found at {corpus}.")
+    return corpus
+
+
+def seed_solo_demo_matter(config: SoloConfig, *, timeout_seconds: float = 30.0) -> tuple[str | None, int]:
+    """Seed a checked-in synthetic demo matter once via the real sealed-receipt intake path."""
+    import hashlib
+    import re
+    import uuid
+    from fastapi.testclient import TestClient
+    from .identity import LOGIN_CHALLENGE_COOKIE
+
+    if not config.demo:
+        return None, 0
+    demo_name = config.demo
+    corpus = _demo_corpus_dir(demo_name)
+    paths = sorted(path for path in corpus.rglob("*") if path.is_file())
+    if not paths or any(path.is_symlink() for path in paths):
+        raise ValueError(f"Synthetic demo corpus '{demo_name}' must contain regular files.")
+    name, descriptor, collection_name = SOLO_DEMO_CORPORA[demo_name]
+    has_dat = any(path.suffix.lower() == ".dat" for path in paths)
+    files = [
+        {
+            "name": path.name,
+            "relative_path": f"Vol1/{path.relative_to(corpus).as_posix()}" if has_dat else path.relative_to(corpus).as_posix(),
+            "size": path.stat().st_size,
+            "media_type": mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+        }
+        for path in paths
+    ]
+    seed_app = build_solo_app(config)
+    with TestClient(seed_app, base_url=f"http://{LOOPBACK_HOST}", follow_redirects=False) as client:
+        bench = seed_app.state.workbench
+        if bench.workspace.list_matters(_SOLO_PREVIEW_ACTOR_ID):
+            return None, 0
+        matter = bench.create_matter(name, descriptor, _SOLO_PREVIEW_ACTOR_ID)
+        if client.get("/auth/login").status_code != 200:
+            raise RuntimeError("Solo demo sign-in page was unavailable.")
+        login = client.post(
+            "/auth/login",
+            data={
+                "identity_subject": "taylor-morgan",
+                "login_challenge": client.cookies.get(LOGIN_CHALLENGE_COOKIE),
+                "next": "/matters/new",
+            },
+        )
+        if login.status_code != 303:
+            raise RuntimeError("Solo demo preview sign-in did not succeed.")
+        page = client.get("/matters/new")
+        csrf = re.search(r'data-csrf-token="([0-9a-f]{64})"', page.text)
+        if csrf is None:
+            raise RuntimeError("Solo demo sign-in did not supply a CSRF token.")
+        client.headers["X-CSRF-Token"] = csrf.group(1)
+        prefix = f"/matters/{matter.slug}"
+        preflight_resp = client.post(prefix + "/upload-preflight", json={"files": files})
+        if preflight_resp.status_code != 200:
+            raise RuntimeError(f"Solo demo preflight failed ({preflight_resp.status_code}).")
+        preflight = preflight_resp.json()
+        indexes = list(range(len(files)))
+        receipt_resp = client.post(
+            prefix + "/intake-receipts",
+            json={
+                "selection_key": uuid.uuid4().hex,
+                "selection_fingerprint": hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest(),
+                "selected_count": len(files),
+                "eligible_indexes": indexes,
+                "collection_name": collection_name,
+            },
+        )
+        if receipt_resp.status_code != 201:
+            raise RuntimeError(f"Solo demo intake receipt creation failed ({receipt_resp.status_code}).")
+        receipt = receipt_resp.json()
+        receipt_api = prefix + "/intake-receipts/" + receipt["receipt_id"]
+        if client.post(
+            receipt_api + "/items",
+            json={"start": 0, "files": files, "reviewed_states": [item["state"] for item in preflight["items"]]},
+        ).status_code != 200:
+            raise RuntimeError("Solo demo intake receipt items failed.")
+        if client.post(receipt_api + "/seal").status_code != 200:
+            raise RuntimeError("Solo demo intake receipt seal failed.")
+        session_resp = client.post(
+            prefix + "/upload-sessions",
+            json={
+                "files": files,
+                "collection_name": collection_name,
+                "intake_receipt_id": receipt["receipt_id"],
+                "intake_ordinals": indexes,
+            },
+        )
+        if session_resp.status_code != 201:
+            raise RuntimeError(f"Solo demo upload session failed ({session_resp.status_code}).")
+        session = session_resp.json()
+        for path, item in zip(paths, session["items"], strict=True):
+            put = client.put(
+                item["chunk_url"],
+                content=path.read_bytes(),
+                headers={"Content-Type": "application/octet-stream", "X-Upload-Offset": "0"},
+            )
+            if put.status_code != 200:
+                raise RuntimeError(f"Solo demo upload chunk failed for {path.name} ({put.status_code}).")
+            fin = client.post(item["finalize_url"])
+            if fin.status_code != 200:
+                raise RuntimeError(f"Solo demo upload finalize failed for {path.name} ({fin.status_code}).")
+        deadline = time.monotonic() + timeout_seconds
+        while time.monotonic() < deadline:
+            readiness = bench.workspace.matter_readiness(matter.matter_id)
+            if readiness.total_count == len(paths) and readiness.processing_count == 0:
+                break
+            time.sleep(0.05)
+        if has_dat:
+            from .modules.discovery_review import fields as discovery_fields
+            from .modules.discovery_review.stored_index.rebuild import SERVICES
+
+            store = bench.source_store(matter)
+            stored = next(
+                (service for service in tuple(SERVICES) if service.context.db.connection is bench.workspace.connection),
+                None,
+            )
+            if stored is not None:
+                definition = discovery_fields.load_definition()
+                for _ in range(200):
+                    stored.current(matter.matter_id, store, definition, matter=matter)
+                    state = stored.repository.state(matter.matter_id)
+                    if state and state.get("phase") == "complete" and not state.get("pending"):
+                        break
+        return matter.slug, len(paths)
 
 
 def initialize_solo_workspace(config: SoloConfig) -> Path:
@@ -378,6 +529,7 @@ def initialize_solo_workspace(config: SoloConfig) -> Path:
         "host": config.host,
         "port": config.port,
         "auth_mode": config.auth_mode,
+        "demo": config.demo or "",
         "generator_configured": config.generator is not None,
         "generator_server": config.generator.normalized_server if config.generator is not None else "",
         "generator_model": config.generator.model.strip() if config.generator is not None else "",
@@ -412,6 +564,28 @@ def build_solo_app(config: SoloConfig):
     )
 
 
+def sync_solo_production_index(app) -> None:
+    """Sync discovery-review production load files for existing solo matters on startup."""
+    from .modules.discovery_review import fields as discovery_fields
+    from .modules.discovery_review.stored_index.rebuild import SERVICES
+
+    bench = app.state.workbench
+    stored = next(
+        (service for service in tuple(SERVICES) if service.context.db.connection is bench.workspace.connection),
+        None,
+    )
+    if stored is None:
+        return
+    definition = discovery_fields.load_definition()
+    for matter in bench.workspace.list_matters(_SOLO_PREVIEW_ACTOR_ID):
+        store = bench.source_store(matter)
+        for _ in range(200):
+            stored.current(matter.matter_id, store, definition, matter=matter)
+            state = stored.repository.state(matter.matter_id)
+            if state and state.get("phase") == "complete" and not state.get("pending"):
+                break
+
+
 def run_solo(
     config: SoloConfig,
     *,
@@ -432,7 +606,8 @@ def run_solo(
             if config.generator is not None
             else ""
         )
-        print(f"Solo dry-run validated: {url} (data={root}, auth={config.auth_mode}, sqlite_only=true{gen_note})")
+        demo_note = f", demo={config.demo}" if config.demo else ""
+        print(f"Solo dry-run validated: {url} (data={root}, auth={config.auth_mode}, sqlite_only=true{demo_note}{gen_note})")
         return 0
     verify_native_solo_dependencies()
     with ExitStack() as stack:
@@ -441,10 +616,18 @@ def run_solo(
                 SoloEgressRelay(config.generator.resolved_url, config.generator.egress_pins)
             )
             stack.enter_context(_applied_environment(config.generator.environment(relay.proxy_url)))
-        app = build_solo_app(config)
         initialize_solo_workspace(config)
+        seeded_slug = None
+        seeded_count = 0
+        if config.demo:
+            seeded_slug, seeded_count = seed_solo_demo_matter(config)
+        app = build_solo_app(config)
+        if config.demo:
+            sync_solo_production_index(app)
         print(f"Exculpata Solo workspace ready at {url}")
         print(f"Data directory: {root} (SQLite-only, loopback-only, auth={config.auth_mode})")
+        if seeded_slug:
+            print(f"Seeded synthetic demo '{config.demo}' ({seeded_count} records) -> {url}/matters/{seeded_slug}/home")
         if config.generator is not None:
             print(
                 f"External model API: {config.generator.normalized_server} "
@@ -472,6 +655,12 @@ def register_solo_up_parser(commands, handler) -> None:
     up.add_argument("--port", type=int, default=DEFAULT_SOLO_PORT, help="loopback TCP port (default 8786)")
     up.add_argument("--auth", choices=("preview", "local"), default="preview", help="solo authentication mode")
     up.add_argument("--dry-run", action="store_true", help="validate solo options without starting the server")
+    up.add_argument(
+        "--demo",
+        choices=tuple(SOLO_DEMO_CORPORA),
+        default=None,
+        help="seed a checked-in synthetic walkthrough matter (meridian-ledger or harbor-street) if workspace is empty",
+    )
     up.add_argument(
         "--external-generator",
         choices=SOLO_GENERATOR_SERVERS,

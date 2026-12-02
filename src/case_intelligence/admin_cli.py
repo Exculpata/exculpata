@@ -145,6 +145,7 @@ def _solo_up(args: argparse.Namespace) -> None:
         port=args.port,
         auth_mode=args.auth,
         generator=generator,
+        demo=args.demo,
     )
     run_solo(config, capabilities=capabilities, dry_run=args.dry_run)
 

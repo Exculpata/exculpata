@@ -1,0 +1,10 @@
+date,party,action,shares_delta,total_outstanding_after,bates_ref,notes
+2034-11-04,Dorian Vale,purchase,45000,1000000,DEF-000003,Initial private placement purchase
+2034-11-04,Sable Crest Partners,purchase,80000,1000000,DEF-000003,Institutional anchor block
+2034-11-18,Linden Harbor Trust,purchase,60000,1000000,DEF-000003,Founding investor block
+2035-01-12,Dorian Vale,purchase,40000,1000000,DEF-000003,Secondary transfer from founder pool
+2035-01-22,Sable Crest Partners,purchase,30000,1000000,DEF-000003,Pre-dilution accumulation (110000 of 1000000 = 11.0%)
+2035-02-10,Treasury Issuance,issuance,250000,1250000,DEF-000002,Board-approved 250000 share issuance raising total outstanding to 1250000
+2035-02-14,Sable Crest Partners,purchase,30000,1250000,DEF-000003,Post-dilution purchase (140000 of 1250000 = 11.2%)
+2035-02-18,Dorian Vale,purchase,35000,1250000,DEF-000003,Post-dilution purchase (120000 of 1250000 = 9.6%)
+2035-03-03,Linden Harbor Trust,sale,-10000,1250000,DEF-000003,Partial liquidity sale

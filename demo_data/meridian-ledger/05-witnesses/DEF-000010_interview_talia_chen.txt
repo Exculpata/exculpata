@@ -1,0 +1,21 @@
+BATES: DEF-000010
+DOCUMENT TYPE: Witness Interview Report (Synthetic)
+WITNESS: Talia Chen (Operations Clerk, Meridian Coastal Holdings)
+INTERVIEW DATE: 2035-04-04
+INTERVIEWER: Investigator R. Kestrel
+
+SUMMARY OF WITNESS STATEMENT
+
+1. Direct Observation (March 14, 2035, 16:35 to 16:45 UTC):
+   Talia Chen stated that her desk sits directly across from Terminal T-09. Between
+   16:35 UTC and 16:45 UTC on March 14, 2035, she personally observed Maren Holt
+   working alone at Terminal T-09. Chen heard Holt take one incoming call from an
+   outside caller at Harborline Advisory LLC, hang up, and enter an override code on
+   Terminal T-09. Chen did not hear Holt speak with Dorian Vale at any point that
+   afternoon.
+
+2. Secondhand / Office Estimate:
+   Chen added that another clerk later estimated the signed authorization form
+   (DEF-000011) might have been filed in an off-site storage box, though Chen never
+   saw any signed form herself and confirmed DEF-000011 and the Flight 418 manifest
+   (DEF-000012) were not in the production folder she helped assemble.

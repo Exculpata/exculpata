@@ -1,0 +1,27 @@
+BATES: DEF-000013
+DOCUMENT TYPE: Internal Forensic Accounting Review Note (Synthetic — Potential Disclosure Candidate)
+AUTHOR: Senior Analyst P. Navarro (forensic.review@inquiry-office.example.test)
+DATE: 2035-04-09
+SUBJECT: Denominator Error in Initial Ownership Computation & Holt Prior Statement Discrepancy
+
+CONFIDENTIAL INTERNAL REVIEW NOTE
+
+1. Ownership Denominator Error:
+   Our draft charging summary (DEF-000001) calculated Dorian Vale's February 18, 2035
+   ownership as 120,000 / 1,000,000 = 12.0%. Review of the February 10, 2035 Board
+   Minutes (DEF-000002) confirms a 250,000-share issuance took effect eight days BEFORE
+   Vale's final purchase, raising total outstanding shares to 1,250,000. Using the
+   verified 1,250,000 denominator, Vale's peak ownership was 120,000 / 1,250,000 = 9.60%
+   (8.50% prior to February 10; 9.60% on February 18). By contrast, Sable Crest Partners
+   exceeded 10% both before dilution (110,000 / 1,000,000 = 11.00%) and after dilution
+   (140,000 / 1,250,000 = 11.20%).
+
+2. Material Impeachment Discrepancy (Maren Holt):
+   Controller Maren Holt's April 2 interview claim (DEF-000009) that Vale verbally
+   directed the March 14 $185,000 wire at 16:30 UTC is directly contradicted by Holt's
+   own contemporaneous 16:48 UTC email (DEF-000007) admitting she could not reach Vale
+   on Flight 418 and executed the single-terminal override herself.
+
+3. Production Gaps Still Outstanding:
+   DEF-000011 (signed wire authorization form, if any exists) and DEF-000012 (Flight 418
+   manifest / connectivity log) have not yet been located or produced.

@@ -1,0 +1,24 @@
+BATES: DEF-000001
+DOCUMENT TYPE: Charging Summary (Synthetic Discovery Record)
+MATTER: Meridian Coastal Holdings Inquiry (Fictional)
+DATE: 2035-04-12
+
+SUMMARY OF ALLEGATIONS
+
+1. Ownership Threshold Allegation:
+   The charging summary alleges that client Dorian Vale beneficially owned more than 10.0%
+   of the voting common stock of Meridian Coastal Holdings ("Meridian") on or after
+   February 18, 2035, by holding 120,000 shares out of an assumed 1,000,000 shares
+   outstanding (alleged 12.0%), without filing a 10% beneficial-ownership disclosure.
+
+2. March 14, 2035 Wire Transfer Allegation:
+   The summary further alleges that Dorian Vale personally authorized and directed an
+   unapproved $185,000 wire transfer from Meridian's operating account to Harborline
+   Advisory LLC on March 14, 2035 at approximately 16:30 UTC, relying on the later
+   interview statement of controller Maren Holt (DEF-000009).
+
+3. Referenced Supporting Exhibits:
+   - Shareholder Transaction Ledger (DEF-000003)
+   - Bank Wire Confirmation (DEF-000005)
+   - Signed Wire Authorization Form (referenced as DEF-000011 — see production status)
+   - Airline Connectivity & Flight 418 Manifest (referenced as DEF-000012 — see production status)

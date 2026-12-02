@@ -33,3 +33,15 @@ every byte of the file.
 This provenance note sits outside `harbor-street/` so it is not ingested as a
 matter record. The demo uses the checked-in records directly and never generates
 or downloads additional evidence at startup.
+
+## Meridian Ledger walkthrough records (`meridian-ledger/`)
+
+`meridian-ledger/` contains 13 original, wholly synthetic white-collar
+criminal-defense discovery records created for long-form walkthrough demos
+(`exculpata up --demo meridian-ledger`). All names, organizations, Bates
+identifiers (`DEF-000001`–`DEF-000015`, with an intentional missing Bates gap
+at `DEF-000011`–`DEF-000012`), dates (2034–2035), figures, and `@example.test`
+email addresses are invented and covered by this repository's Apache-2.0
+license. `08-unreadable/DEF-000015_damaged_attachment.txt` contains one
+intentional NUL byte to demonstrate honest unreadable-source accounting.
+See [docs/WALKTHROUGH_DEMO.md](../docs/WALKTHROUGH_DEMO.md).

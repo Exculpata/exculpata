@@ -1,0 +1,14 @@
+BATES: DEF-000005
+DOCUMENT TYPE: Bank Wire Confirmation & Terminal Audit Log (Synthetic)
+INSTITUTION: Coastal Commercial Bank (Fictional)
+DATE: 2035-03-14
+
+WIRE CONFIRMATION #CCB-20350314-8841
+- Originating Account: Meridian Coastal Holdings Operating Account (Ending 4419)
+- Beneficiary: Harborline Advisory LLC
+- Amount: $185,000.00 USD
+- Submission Timestamp: 2035-03-14 16:42:11 UTC
+- Originating Workstation Terminal: T-09 (Controller Desk, Assigned Operator: Maren Holt)
+- Authentication Method: Operator Token MH-774 + Single-Terminal Override Code
+- Secondary Co-Signer Logged: NONE (dual-control threshold of $50,000 bypassed via override)
+- Reference Memo: "Urgent retainer settlement — M.H."

@@ -1,0 +1,18 @@
+BATES: DEF-000009
+DOCUMENT TYPE: Witness Interview Report (Synthetic)
+WITNESS: Maren Holt (Controller, Meridian Coastal Holdings)
+INTERVIEW DATE: 2035-04-02
+INTERVIEWER: Investigator R. Kestrel
+
+SUMMARY OF WITNESS STATEMENT
+
+During her April 2, 2035 interview, Maren Holt stated that on March 14, 2035 at
+approximately 16:30 UTC, Dorian Vale telephoned her directly and instructed her to
+release the $185,000 wire to Harborline Advisory LLC immediately using the controller
+override on Terminal T-09. Holt stated that she would never have bypassed dual control
+without Vale's direct verbal authorization and claimed she believed a signed form
+(referenced as DEF-000011) was placed in the compliance binder later that week.
+
+NOTE: During the interview, Holt was not shown her March 14, 2035 16:48 UTC email
+(DEF-000007) in which she wrote that she could not reach Vale on Flight 418 and
+pushed the transfer through herself.
