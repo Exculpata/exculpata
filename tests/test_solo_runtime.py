@@ -388,6 +388,8 @@ def test_egress_relay_packaged_as_single_source_wheel_data_file():
     assert data_files["share/exculpata/egress-proxy"] == ["deploy/egress-proxy/proxy.py"]
     assert (ROOT / "deploy" / "egress-proxy" / "proxy.py").is_file()
     assert not list((ROOT / "src" / "case_intelligence").rglob("proxy.py"))
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY deploy/egress-proxy/proxy.py ./deploy/egress-proxy/proxy.py" in dockerfile
 
 
 class _FakePackagePath:
