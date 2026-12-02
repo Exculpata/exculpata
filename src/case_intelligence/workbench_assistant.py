@@ -52,7 +52,7 @@ def case_assistant_enabled(client: object | None = None) -> bool:
     return True if client is None else supports_case_assistant(client)
 
 
-def assistant_client_from_generator(client: object) -> tuple[object, str]:
+def assistant_client_from_generator(client: object, *, prompt_cache_key: str = "") -> tuple[object, str]:
     """Build an AssistantModelClient from the configured generator without extra config."""
     if callable(getattr(client, "complete_turn", None)):
         return client, "openai"
@@ -66,6 +66,7 @@ def assistant_client_from_generator(client: object) -> tuple[object, str]:
             api_key=key,
             opener=client._opener,
             schema_server=client.schema_server,
+            prompt_cache_key=prompt_cache_key,
         ), "openai"
     if isinstance(client, OllamaGenerator):
         auth = client._headers.get("Authorization", "")
@@ -550,51 +551,96 @@ class WorkbenchToolBackend:
                     output["assertions_total"] = 0
                     output["assertions_omitted"] = 0
                     output["assertions_has_more"] = False
-                output["has_more"] = any_has_more
-                output["next_offset"] = (offset + limit) if any_has_more else None
-                return output
-            try:
-                service = MatterKnowledgeService(self.bench.assertion_service(matter))
-            except Exception:
-                service = None
-            if section in {"all", "entities"}:
-                ent_items, ent_total = (
-                    self._paginate_knowledge_bucket(service, matter_id, "entities", offset=offset, limit=limit)
-                    if service is not None else ([], 0)
-                )
-                output["entities"] = [
-                    {"name": e.get("display_name") or e.get("canonical_name"), "type": e.get("entity_type"), "status": e.get("status")}
-                    for e in ent_items
-                ]
-                ent_omitted = max(0, ent_total - (offset + len(ent_items)))
-                ent_has_more = ent_omitted > 0
-                output["entities_total"] = ent_total
-                output["entities_omitted"] = ent_omitted
-                output["entities_has_more"] = ent_has_more
-                any_has_more = any_has_more or ent_has_more
-            if section in {"all", "assertions"}:
-                asn_items, asn_total = (
-                    self._paginate_knowledge_bucket(service, matter_id, "assertions", offset=offset, limit=limit)
-                    if service is not None else ([], 0)
-                )
-                output["assertions"] = [
-                    {
-                        "title": a.get("title"),
-                        "summary": a.get("statement") or a.get("summary"),
-                        "date": a.get("raw_date") or a.get("date_label"),
-                        "status": a.get("status"),
-                    }
-                    for a in asn_items
-                ]
-                asn_omitted = max(0, asn_total - (offset + len(asn_items)))
-                asn_has_more = asn_omitted > 0
-                output["assertions_total"] = asn_total
-                output["assertions_omitted"] = asn_omitted
-                output["assertions_has_more"] = asn_has_more
-                any_has_more = any_has_more or asn_has_more
+            else:
+                try:
+                    service = MatterKnowledgeService(self.bench.assertion_service(matter))
+                except Exception:
+                    service = None
+                if section in {"all", "entities"}:
+                    ent_items, ent_total = (
+                        self._paginate_knowledge_bucket(service, matter_id, "entities", offset=offset, limit=limit)
+                        if service is not None else ([], 0)
+                    )
+                    output["entities"] = [
+                        {"name": e.get("display_name") or e.get("canonical_name"), "type": e.get("entity_type"), "status": e.get("status")}
+                        for e in ent_items
+                    ]
+                    ent_omitted = max(0, ent_total - (offset + len(ent_items)))
+                    ent_has_more = ent_omitted > 0
+                    output["entities_total"] = ent_total
+                    output["entities_omitted"] = ent_omitted
+                    output["entities_has_more"] = ent_has_more
+                    any_has_more = any_has_more or ent_has_more
+                if section in {"all", "assertions"}:
+                    asn_items, asn_total = (
+                        self._paginate_knowledge_bucket(service, matter_id, "assertions", offset=offset, limit=limit)
+                        if service is not None else ([], 0)
+                    )
+                    output["assertions"] = [
+                        {
+                            "title": a.get("title"),
+                            "summary": a.get("statement") or a.get("summary"),
+                            "date": a.get("raw_date") or a.get("date_label"),
+                            "status": a.get("status"),
+                        }
+                        for a in asn_items
+                    ]
+                    asn_omitted = max(0, asn_total - (offset + len(asn_items)))
+                    asn_has_more = asn_omitted > 0
+                    output["assertions_total"] = asn_total
+                    output["assertions_omitted"] = asn_omitted
+                    output["assertions_has_more"] = asn_has_more
+                    any_has_more = any_has_more or asn_has_more
+        if section in {"all", "purpose"}:
+            if document_ids is not None:
+                output["purpose"] = None
+            else:
+                purpose_record = self.bench.workspace.matter_purpose(matter_id, self.actor_id)
+                output["purpose"] = {
+                    "objective": str(purpose_record.get("objective") or ""),
+                    "background": str(purpose_record.get("background") or ""),
+                    "revision": int(purpose_record.get("revision") or 0),
+                    "reviewer_context_only": True,
+                }
         output["has_more"] = any_has_more
         output["next_offset"] = (offset + limit) if any_has_more else None
         return output
+
+    def get_evidence_graph(
+        self,
+        matter_id: str,
+        *,
+        entity_id: str = "",
+        name_query: str = "",
+        page: int = 1,
+        document_ids: frozenset[str] | None = None,
+    ) -> Mapping[str, object]:
+        """Traverse an entity's saved assertions, aliases, and supporting vs. competing accounts."""
+        from .workbench_assistant_investigations import get_evidence_graph as _get_evidence_graph
+
+        return _get_evidence_graph(
+            self, matter_id, entity_id=entity_id, name_query=name_query, page=page, document_ids=document_ids,
+        )
+
+    def list_witness_inconsistencies(
+        self,
+        matter_id: str,
+        *,
+        limit: int = 50,
+        document_ids: frozenset[str] | None = None,
+    ) -> Mapping[str, object]:
+        """Return deterministic time/place/quantity inconsistencies across attributed assertion accounts."""
+        from .workbench_assistant_investigations import list_witness_inconsistencies as _list_witness_inconsistencies
+
+        return _list_witness_inconsistencies(self, matter_id, limit=limit, document_ids=document_ids)
+
+    def audit_missing_references(
+        self, matter_id: str, *, limit: int = 50, document_ids: frozenset[str] | None = None,
+    ) -> Mapping[str, object]:
+        """Audit Bates references cited in discovery text that do not resolve to any admitted source."""
+        from .workbench_assistant_investigations import audit_missing_references as _audit_missing_references
+
+        return _audit_missing_references(self, matter_id, limit=limit, document_ids=document_ids)
 
 
     def read_structured_table(
@@ -1189,7 +1235,12 @@ def run_workbench_assistant_job(
     cancelled: Callable[[], bool], notebook_items: Sequence[object] | None = None,
 ) -> AnswerResult:
     """Execute one AnswerJobRecord through the tool-using CaseAssistant."""
-    raw_client, tool_style = assistant_client_from_generator(getattr(bench.generator, "client", None))
+    import hashlib
+
+    cache_key = "exculpata-" + hashlib.sha256(matter.matter_id.encode("utf-8")).hexdigest()[:32]
+    raw_client, tool_style = assistant_client_from_generator(
+        getattr(bench.generator, "client", None), prompt_cache_key=cache_key
+    )
     client = _AdmittedAssistantClient(raw_client, bench.generator)
     backend = WorkbenchToolBackend(bench, job.actor_id, allowed_notebook_items=notebook_items)
     runtime = MatterToolRuntime(matter.matter_id, job.actor_id, backend, allowed_document_ids=scoped_document_ids)

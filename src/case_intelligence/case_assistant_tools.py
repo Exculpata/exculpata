@@ -15,7 +15,8 @@ from typing import Mapping, Protocol, Sequence
 ALLOWED_TOOLS = frozenset({
     "list_sources", "search_discovery", "read_source", "get_case_knowledge",
     "calculate", "query_table", "read_email_thread", "read_transcript_window",
-    "inspect_production",
+    "inspect_production", "get_evidence_graph", "list_witness_inconsistencies",
+    "audit_missing_references",
 })
 ALLOWED_CALC_OPS = frozenset({"sum", "subtract", "multiply", "divide", "percent", "days_between", "running_balance"})
 ALLOWED_TABLE_AGG_OPS = frozenset({"count", "sum", "min", "max", "avg"})
@@ -151,6 +152,14 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
     _tool_spec("inspect_production", "Inspect production counts, failed files, DAT/OPT/LFP/DII load-file coverage, and Bates gaps.", {
         "load_file_document_id": {"type": "string", "maxLength": 128},
         "include_gaps": {"type": "boolean"}}),
+    _tool_spec("get_evidence_graph", "Traverse an entity's saved aliases, assertions, roles, and supporting vs. competing accounts.", {
+        "entity_id": {"type": "string", "maxLength": 128},
+        "name_query": {"type": "string", "maxLength": 200},
+        "page": {"type": "integer", "minimum": 1, "maximum": 50}}),
+    _tool_spec("list_witness_inconsistencies", "List deterministic time, place, and quantity contradictions across attributed witness assertion accounts.", {
+        "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}}),
+    _tool_spec("audit_missing_references", "Audit missing or unproduced Bates references cited inside discovery text alongside failed/unreadable sources and production gaps.", {
+        "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}}),
 )
 
 def openai_tool_schemas() -> list[dict[str, object]]:
@@ -1315,6 +1324,89 @@ class MatterToolRuntime:
                 receipt_id, "production_summary",
                 f"production_summary(sources={data.get('total_sources', 0)}, pdf_pages={data.get('recorded_pdf_pages', 0)})",
                 str(int(data.get("total_sources") or 0)), "sources", tuple(calc_inputs),
+            )
+            self._receipts[receipt_id] = receipt
+            data["calculation"] = {
+                "receipt_id": receipt_id, "operation": receipt.operation, "expression": receipt.expression,
+                "result": receipt.result, "unit": receipt.unit,
+                "inputs": [{"label": i.label, "value": i.value} for i in receipt.inputs],
+            }
+            return data, refs, receipt
+        if tool_name == "get_evidence_graph":
+            entity_id = str(args.get("entity_id") or "").strip()
+            name_query = str(args.get("name_query") or "").strip()
+            if not entity_id and not name_query:
+                raise AssistantToolError("get_evidence_graph requires 'entity_id' or 'name_query'.")
+            page = _int_arg(args, "page", 1, minimum=1, maximum=50)
+            handler = getattr(self.backend, "get_evidence_graph", None)
+            if not callable(handler):
+                raise AssistantToolError("Evidence graph traversal is not supported by this backend.")
+            data = dict(
+                handler(
+                    self.matter_id,
+                    entity_id=entity_id,
+                    name_query=name_query,
+                    page=page,
+                    document_ids=self.allowed_document_ids,
+                )
+            )
+            refs = [
+                SourceRef(
+                    str(r["document_id"]), str(r.get("source_name") or ""),
+                    str(r.get("location") or "Evidence graph"),
+                    str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""),
+                )
+                for r in (data.get("source_refs") or ())
+                if isinstance(r, Mapping) and r.get("document_id")
+                and (self.allowed_document_ids is None or str(r["document_id"]) in self.allowed_document_ids)
+            ]
+            return data, refs, None
+        if tool_name == "list_witness_inconsistencies":
+            limit = _int_arg(args, "limit", 50, minimum=1, maximum=MAX_LIST_LIMIT)
+            handler = getattr(self.backend, "list_witness_inconsistencies", None)
+            if not callable(handler):
+                raise AssistantToolError("Witness inconsistency lookup is not supported by this backend.")
+            data = dict(handler(self.matter_id, limit=limit, document_ids=self.allowed_document_ids))
+            refs = [
+                SourceRef(
+                    str(r["document_id"]), str(r.get("source_name") or ""),
+                    str(r.get("location") or "Witness inconsistency"),
+                    str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""),
+                )
+                for r in (data.get("source_refs") or ())
+                if isinstance(r, Mapping) and r.get("document_id")
+                and (self.allowed_document_ids is None or str(r["document_id"]) in self.allowed_document_ids)
+            ]
+            return data, refs, None
+        if tool_name == "audit_missing_references":
+            limit = _int_arg(args, "limit", 50, minimum=1, maximum=MAX_LIST_LIMIT)
+            handler = getattr(self.backend, "audit_missing_references", None)
+            if not callable(handler):
+                raise AssistantToolError("Missing reference auditing is not supported by this backend.")
+            data = dict(handler(self.matter_id, limit=limit, document_ids=self.allowed_document_ids))
+            refs = [
+                SourceRef(
+                    str(r["document_id"]), str(r.get("source_name") or ""),
+                    str(r.get("location") or "Reference audit"),
+                    str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""),
+                )
+                for r in (data.get("source_refs") or ())
+                if isinstance(r, Mapping) and r.get("document_id")
+            ]
+            missing_count = int(data.get("missing_reference_count") or 0)
+            unavail_count = int(data.get("unavailable_count") or 0)
+            receipt_id = f"calc-{len(self._receipts) + 1}"
+            ref_tuple = tuple(refs[:10])
+            receipt = CalculationReceipt(
+                receipt_id,
+                "reference_audit",
+                f"reference_audit(missing_bates_refs={missing_count}, unavailable_sources={unavail_count})",
+                str(missing_count + unavail_count),
+                "gaps",
+                (
+                    CalculationInput("missing_bates_refs", str(missing_count), ref_tuple),
+                    CalculationInput("unavailable_sources", str(unavail_count), ref_tuple),
+                ),
             )
             self._receipts[receipt_id] = receipt
             data["calculation"] = {

@@ -15,9 +15,75 @@ from .case_assistant_tools import (
 )
 from .generation import DEFAULT_TIMEOUT_SECONDS, _bounded_assistant_request, _validate_endpoint
 from .generation_errors import GenerationUnavailable
-from .generator_schema import ToolRequestRefused, openai_wire_dialect
+from .generator_schema import ToolRequestRefused, openai_response_format, openai_wire_dialect
 
 _LEGACY_TOOL_KEYS = frozenset({"functions", "function_call", "parallel_tool_calls"})
+ASSISTANT_FINAL_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["answerable", "summary", "findings", "gaps", "competing_accounts", "proposals"],
+    "properties": {
+        "answerable": {"type": "boolean"},
+        "summary": {"type": "string"},
+        "findings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["text", "citations", "calculation_ids"],
+                "properties": {
+                    "text": {"type": "string"},
+                    "citations": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["document_id", "source_name", "location", "source_version_id"],
+                            "properties": {
+                                "document_id": {"type": "string"},
+                                "source_name": {"type": "string"},
+                                "location": {"type": "string"},
+                                "source_version_id": {"type": "string"},
+                            },
+                        },
+                    },
+                    "calculation_ids": {"type": "array", "items": {"type": "string"}},
+                },
+            },
+        },
+        "gaps": {"type": "array", "items": {"type": "string"}},
+        "competing_accounts": {"type": "array", "items": {"type": "string"}},
+        "proposals": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["category", "subtype", "title", "detail", "citations", "calculation_ids"],
+                "properties": {
+                    "category": {"type": "string"},
+                    "subtype": {"type": "string"},
+                    "title": {"type": "string"},
+                    "detail": {"type": "string"},
+                    "citations": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["document_id", "source_name", "location", "source_version_id"],
+                            "properties": {
+                                "document_id": {"type": "string"},
+                                "source_name": {"type": "string"},
+                                "location": {"type": "string"},
+                                "source_version_id": {"type": "string"},
+                            },
+                        },
+                    },
+                    "calculation_ids": {"type": "array", "items": {"type": "string"}},
+                },
+            },
+        },
+    },
+}
 _NUMBER_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(?:-\s*\$?(?:\d[\d,.]*|\.\d+)(?:[eE][+-]?\d+)?|(?:\d[\d,./:-]*|\.\d+)(?:[eE][+-]?\d+)?)\b"
 )
@@ -156,9 +222,11 @@ class OpenAIAssistantClient(_BaseAssistantClient):
         api_key: str = "",
         opener=None,
         schema_server: str = "vllm",
+        prompt_cache_key: str = "",
     ) -> None:
         super().__init__(endpoint, model, timeout=timeout, api_key=api_key, opener=opener)
         self.schema_server = openai_wire_dialect(schema_server).server
+        self.prompt_cache_key = prompt_cache_key.strip()[:64]
 
     def complete_turn(self, messages: Sequence[Mapping[str, object]], *, tools: Sequence[Mapping[str, object]]) -> AssistantTurn:
         dialect = openai_wire_dialect(self.schema_server)
@@ -168,8 +236,14 @@ class OpenAIAssistantClient(_BaseAssistantClient):
         }
         if dialect.send_temperature:
             payload["temperature"] = 0.1
+        if self.schema_server == "openai" and self.prompt_cache_key:
+            payload["prompt_cache_key"] = self.prompt_cache_key
         if tools:
             payload["tools"], payload["tool_choice"] = list(tools), "auto"
+        else:
+            payload["response_format"] = openai_response_format(
+                "case_assistant_answer", ASSISTANT_FINAL_SCHEMA, server=self.schema_server
+            )
         response = _bounded_assistant_request(
             f"{self.endpoint}/v1/chat/completions", payload, timeout=self.timeout,
             payload_validator=validate_assistant_tool_payload, headers=self._headers, opener=self._opener,
@@ -287,7 +361,7 @@ def _grounded_receipts(
             continue
         ok = True
         for inp in receipt.inputs:
-            if receipt.operation in {"count", "production_summary"}:
+            if receipt.operation in {"count", "production_summary", "reference_audit"}:
                 if not inp.source_refs:
                     ok = False
                     break
@@ -368,7 +442,7 @@ def verify_assistant_answer(
                 return None
             calc_ids.append(receipt.receipt_id)
             allowed_nums.add(_norm_num(receipt.result))
-            if receipt.operation == "production_summary":
+            if receipt.operation in {"production_summary", "reference_audit"}:
                 for inp in receipt.inputs:
                     allowed_nums.update(_extract_nums(inp.value))
             elif receipt.operation != "count":
@@ -490,6 +564,9 @@ _TOOL_STAGE_LABELS: Mapping[str, str] = {
     "read_email_thread": "Reading linked email thread...",
     "read_transcript_window": "Inspecting media transcript window...",
     "inspect_production": "Inspecting production load files and Bates coverage...",
+    "get_evidence_graph": "Traversing saved entity and assertion graph...",
+    "list_witness_inconsistencies": "Checking saved witness inconsistencies...",
+    "audit_missing_references": "Auditing missing Bates references and unreadable sources...",
     "get_case_knowledge": "Checking saved case memory...",
     "calculate": "Running exact calculation over cited values...",
 }
@@ -641,14 +718,88 @@ class CaseAssistant:
                             cue_text = f"{meta_prefix} {c.get('text', '')}".strip()
                             key = (result["document_id"], str(c["location"]), ver)
                             inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + cue_text).strip()
+                elif call.name == "get_evidence_graph":
+                    neighborhood = result.get("neighborhood")
+                    if isinstance(neighborhood, Mapping):
+                        for rec in neighborhood.get("records") or ():
+                            if not isinstance(rec, Mapping):
+                                continue
+                            for acct in rec.get("accounts") or ():
+                                if not isinstance(acct, Mapping) or not acct.get("available"):
+                                    continue
+                                doc_id = str(acct.get("document_id") or "").strip()
+                                loc = str(acct.get("location") or "").strip()
+                                ver = str(acct.get("source_version_id") or "").strip()
+                                excerpt = str(acct.get("excerpt") or "")
+                                if doc_id and loc and excerpt:
+                                    key = (doc_id, loc, ver)
+                                    inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + excerpt).strip()
+                elif call.name == "list_witness_inconsistencies":
+                    for item in result.get("inconsistencies") or ():
+                        if not isinstance(item, Mapping):
+                            continue
+                        for side in ("first", "second"):
+                            passage = item.get(side)
+                            if not isinstance(passage, Mapping):
+                                continue
+                            doc_id = str(passage.get("document_id") or "").strip()
+                            loc = str(passage.get("location") or "").strip()
+                            ver = str(passage.get("source_version_id") or "").strip()
+                            excerpt = str(passage.get("excerpt") or "")
+                            if doc_id and loc and excerpt:
+                                key = (doc_id, loc, ver)
+                                inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + excerpt).strip()
+                elif call.name == "audit_missing_references":
+                    if result.get("unavailable_sources"):
+                        unavailable = list(result.get("unavailable_sources") or ())
+                    unavailable_count = max(unavailable_count, int(result.get("unavailable_count") or len(unavailable)))
+                    for entry in result.get("missing_references") or ():
+                        if not isinstance(entry, Mapping):
+                            continue
+                        cited_label = f"{entry.get('cited_as', '')} {entry.get('normalized_bates', '')}".strip()
+                        for r in entry.get("referenced_in") or ():
+                            if not isinstance(r, Mapping):
+                                continue
+                            doc_id = str(r.get("document_id") or "").strip()
+                            loc = str(r.get("location") or "").strip()
+                            ver = str(r.get("source_version_id") or "").strip()
+                            if doc_id and loc and cited_label:
+                                key = (doc_id, loc, ver)
+                                inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + cited_label).strip()
                 messages.append({"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": json.dumps(result, ensure_ascii=False)})
         else:
             budget_exhausted = True
             messages.append({"role": "user", "content": "Turn budget reached. Return the final JSON summary of verified findings and gaps now."})
             final_content = self.client.complete_turn(messages, tools=()).content
+        def _has_json_object(text: str) -> bool:
+            stripped = (text or "").strip()
+            if not stripped:
+                return False
+            if stripped.startswith("```"):
+                stripped = re.sub(r"^```(?:json)?\s*|\s*```$", "", stripped, flags=re.DOTALL).strip()
+            try:
+                return isinstance(json.loads(stripped), dict)
+            except json.JSONDecodeError:
+                start, end = stripped.find("{"), stripped.rfind("}")
+                if start >= 0 and end > start:
+                    try:
+                        return isinstance(json.loads(stripped[start:end + 1]), dict)
+                    except json.JSONDecodeError:
+                        return False
+                return False
+
+        if final_content.strip() and not _has_json_object(final_content) and not budget_exhausted and not (cancelled and cancelled()):
+            if stage_callback: stage_callback("investigating", "Formatting verified findings as structured JSON...")
+            messages.append({"role": "assistant", "content": final_content})
+            messages.append({
+                "role": "user",
+                "content": "Return only the final JSON object with keys answerable, summary, findings, gaps, competing_accounts, and proposals.",
+            })
+            final_content = self.client.complete_turn(messages, tools=()).content
+        parsed = _parse_final_json(final_content)
         if stage_callback: stage_callback("verifying", "Verifying citations and calculation receipts...")
         return verify_assistant_answer(
-            _parse_final_json(final_content), runtime, inspected_texts, unavailable,
+            parsed, runtime, inspected_texts, unavailable,
             turns_used=turns_used, budget_exhausted=budget_exhausted, elapsed_ms=round((time.monotonic() - started) * 1_000),
             unavailable_count=unavailable_count,
         )
