@@ -1101,7 +1101,15 @@ def _result_to_answer(bench, result: AssistantInvestigationResult, backend: Work
             extra_omitted += 1
             continue
         retained_findings.append(finding)
-        claims_payload.append({"text": finding.text, "citations": cite_rows, "calculation_ids": list(finding.calculation_ids)})
+        claim_entry: dict[str, object] = {
+            "text": finding.text,
+            "citations": cite_rows,
+            "calculation_ids": list(finding.calculation_ids),
+        }
+        if getattr(finding, "visual_machine_derived", False):
+            claim_entry["visual_machine_derived"] = True
+            claim_entry["visual_image_digests"] = list(getattr(finding, "visual_image_digests", ()) or ())
+        claims_payload.append(claim_entry)
     trace_rows = [{"call_id": rec.call_id, "tool_name": rec.tool_name, "status": rec.status,
                    "elapsed_ms": rec.elapsed_ms, "cited_count": len(rec.cited_refs), "error": rec.error}
                   for rec in result.trace]

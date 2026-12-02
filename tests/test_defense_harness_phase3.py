@@ -431,3 +431,111 @@ def test_render_pdf_page_png_uses_pdftoppm_on_verified_bytes(monkeypatch):
     assert "-png" in seen_cmd
     assert "-f" in seen_cmd and "2" in seen_cmd
     assert "-singlefile" in seen_cmd
+
+
+def test_visual_numeric_observation_verified_as_machine_derived_without_weakening_text_guard(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    from case_intelligence.case_assistant import AssistantModelCall, AssistantTurn, CaseAssistant
+    from case_intelligence.workbench_assistant import _result_to_answer
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    config = SoloConfig(data_dir=tmp_path / "vision-num-638", port=8794, auth_mode="preview", demo="meridian-ledger")
+    seed_solo_demo_matter(config)
+
+    app = build_solo_app(config)
+    with TestClient(app):
+        bench = app.state.workbench
+        actor_id = "development-taylor-morgan"
+        matter = bench.workspace.list_matters(actor_id)[0]
+        store = bench.source_store(matter)
+
+        img_doc, _ = store.store_stream(
+            "handwritten_receipt.png",
+            "image/png",
+            io.BytesIO(_TINY_PNG),
+            retain_extraction_failure=True,
+        )
+        txt_doc, _ = store.store_stream(
+            "memo_text_only.txt",
+            "text/plain",
+            io.BytesIO(b"Synthetic memo noting a transfer of 100 dollars."),
+        )
+        expected_sha = hashlib.sha256(_TINY_PNG).hexdigest()
+
+        class _ScriptedVisualModel:
+            def __init__(self) -> None:
+                self.step = 0
+                self.img_ref: dict[str, object] | None = None
+
+            def complete_turn(self, messages, *, tools):
+                self.step += 1
+                if self.step == 1:
+                    return AssistantTurn(tool_calls=(
+                        AssistantModelCall("c-img", "inspect_page_image", {"document_id": img_doc.document_id, "page": 1}),
+                        AssistantModelCall("c-txt", "read_source", {"document_id": txt_doc.document_id, "start_page": 1, "end_page": 1}),
+                    ))
+                for m in messages:
+                    if m.get("role") == "tool" and m.get("name") == "inspect_page_image":
+                        payload = json.loads(str(m["content"]))
+                        self.img_ref = payload["source_refs"][0]
+                assert self.img_ref is not None
+                return AssistantTurn(content=json.dumps({
+                    "answerable": True,
+                    "summary": "The receipt is dated 2026-01-02 and shows a handwritten amount of 250 dollars.",
+                    "findings": [
+                        {
+                            "text": "The receipt is dated 2026-01-02 and shows a handwritten amount of 250 dollars.",
+                            "citations": [{
+                                "document_id": self.img_ref["document_id"],
+                                "location": self.img_ref["location"],
+                                "source_version_id": self.img_ref["source_version_id"],
+                            }],
+                        },
+                        {
+                            "text": "The memo states an ungrounded amount of 777 dollars.",
+                            "citations": [{"document_id": txt_doc.document_id, "location": "Page 1"}],
+                        },
+                        {
+                            "text": "Combined sources state an ungrounded amount of 888 dollars.",
+                            "citations": [
+                                {
+                                    "document_id": self.img_ref["document_id"],
+                                    "location": self.img_ref["location"],
+                                    "source_version_id": self.img_ref["source_version_id"],
+                                },
+                                {"document_id": txt_doc.document_id, "location": "Page 1"},
+                            ],
+                        },
+                    ],
+                    "gaps": [],
+                    "competing_accounts": [],
+                }))
+
+        backend = WorkbenchToolBackend(bench, actor_id)
+        rt = MatterToolRuntime(matter.matter_id, actor_id, backend)
+        result = CaseAssistant(_ScriptedVisualModel()).investigate(
+            "What handwritten amount appears on the receipt image?", rt,
+        )
+        # Visual numeric observation is verified and explicitly marked machine-derived.
+        assert result.answerable is True
+        assert len(result.findings) == 1
+        # Both text-only and mixed-citation ungrounded numeric findings are strictly omitted.
+        assert result.omitted_findings == 2
+        finding = result.findings[0]
+        assert finding.visual_machine_derived is True
+        assert finding.visual_image_digests == (expected_sha,)
+        assert "machine-derived" in finding.text.lower()
+        assert "250" in finding.text
+        assert len(finding.citations) == 1
+        assert finding.citations[0].document_id == img_doc.document_id
+
+        # Answer serialization preserves visual provenance flags and keeps visual-only numbers out of automatic proposals.
+        answer = _result_to_answer(bench, result, backend, source_fingerprint="fp-synth")
+        assert answer.payload["answerable"] is True
+        claims = answer.payload["claims"]
+        assert claims and claims[0]["visual_machine_derived"] is True
+        assert claims[0]["visual_image_digests"] == [expected_sha]
+        assert answer.payload["case_assistant"]["proposals"] == []
+

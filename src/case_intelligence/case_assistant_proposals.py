@@ -247,7 +247,7 @@ def build_verified_proposals(
             add(cand.category, cand.title, cand.detail, cand.citations, subtype=cand.subtype)
 
     for finding in result.findings:
-        if not finding.citations:
+        if not finding.citations or getattr(finding, "visual_machine_derived", False):
             continue
         calc_notes = [f"{cid}: {result.receipts[cid].expression}" for cid in finding.calculation_ids if cid in result.receipts]
         detail = finding.text + ("\nCalculations: " + "; ".join(calc_notes) if calc_notes else "")
