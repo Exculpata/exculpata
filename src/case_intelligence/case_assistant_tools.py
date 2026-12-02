@@ -1341,7 +1341,15 @@ class MatterToolRuntime:
             handler = getattr(self.backend, "get_evidence_graph", None)
             if not callable(handler):
                 raise AssistantToolError("Evidence graph traversal is not supported by this backend.")
-            data = dict(handler(self.matter_id, entity_id=entity_id, name_query=name_query, page=page))
+            data = dict(
+                handler(
+                    self.matter_id,
+                    entity_id=entity_id,
+                    name_query=name_query,
+                    page=page,
+                    document_ids=self.allowed_document_ids,
+                )
+            )
             refs = [
                 SourceRef(
                     str(r["document_id"]), str(r.get("source_name") or ""),
@@ -1350,6 +1358,7 @@ class MatterToolRuntime:
                 )
                 for r in (data.get("source_refs") or ())
                 if isinstance(r, Mapping) and r.get("document_id")
+                and (self.allowed_document_ids is None or str(r["document_id"]) in self.allowed_document_ids)
             ]
             return data, refs, None
         if tool_name == "list_witness_inconsistencies":
@@ -1357,7 +1366,7 @@ class MatterToolRuntime:
             handler = getattr(self.backend, "list_witness_inconsistencies", None)
             if not callable(handler):
                 raise AssistantToolError("Witness inconsistency lookup is not supported by this backend.")
-            data = dict(handler(self.matter_id, limit=limit))
+            data = dict(handler(self.matter_id, limit=limit, document_ids=self.allowed_document_ids))
             refs = [
                 SourceRef(
                     str(r["document_id"]), str(r.get("source_name") or ""),
@@ -1366,6 +1375,7 @@ class MatterToolRuntime:
                 )
                 for r in (data.get("source_refs") or ())
                 if isinstance(r, Mapping) and r.get("document_id")
+                and (self.allowed_document_ids is None or str(r["document_id"]) in self.allowed_document_ids)
             ]
             return data, refs, None
         if tool_name == "audit_missing_references":

@@ -38,11 +38,12 @@ ASSISTANT_FINAL_SCHEMA: dict[str, object] = {
                         "items": {
                             "type": "object",
                             "additionalProperties": False,
-                            "required": ["document_id", "source_name", "location"],
+                            "required": ["document_id", "source_name", "location", "source_version_id"],
                             "properties": {
                                 "document_id": {"type": "string"},
                                 "source_name": {"type": "string"},
                                 "location": {"type": "string"},
+                                "source_version_id": {"type": "string"},
                             },
                         },
                     },
@@ -68,11 +69,12 @@ ASSISTANT_FINAL_SCHEMA: dict[str, object] = {
                         "items": {
                             "type": "object",
                             "additionalProperties": False,
-                            "required": ["document_id", "source_name", "location"],
+                            "required": ["document_id", "source_name", "location", "source_version_id"],
                             "properties": {
                                 "document_id": {"type": "string"},
                                 "source_name": {"type": "string"},
                                 "location": {"type": "string"},
+                                "source_version_id": {"type": "string"},
                             },
                         },
                     },
@@ -358,7 +360,7 @@ def _grounded_receipts(
             continue
         ok = True
         for inp in receipt.inputs:
-            if receipt.operation in {"count", "production_summary"}:
+            if receipt.operation in {"count", "production_summary", "reference_audit"}:
                 if not inp.source_refs:
                     ok = False
                     break
@@ -439,7 +441,7 @@ def verify_assistant_answer(
                 return None
             calc_ids.append(receipt.receipt_id)
             allowed_nums.add(_norm_num(receipt.result))
-            if receipt.operation == "production_summary":
+            if receipt.operation in {"production_summary", "reference_audit"}:
                 for inp in receipt.inputs:
                     allowed_nums.update(_extract_nums(inp.value))
             elif receipt.operation != "count":
@@ -715,6 +717,54 @@ class CaseAssistant:
                             cue_text = f"{meta_prefix} {c.get('text', '')}".strip()
                             key = (result["document_id"], str(c["location"]), ver)
                             inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + cue_text).strip()
+                elif call.name == "get_evidence_graph":
+                    neighborhood = result.get("neighborhood")
+                    if isinstance(neighborhood, Mapping):
+                        for rec in neighborhood.get("records") or ():
+                            if not isinstance(rec, Mapping):
+                                continue
+                            for acct in rec.get("accounts") or ():
+                                if not isinstance(acct, Mapping) or not acct.get("available"):
+                                    continue
+                                doc_id = str(acct.get("document_id") or "").strip()
+                                loc = str(acct.get("location") or "").strip()
+                                ver = str(acct.get("source_version_id") or "").strip()
+                                excerpt = str(acct.get("excerpt") or "")
+                                if doc_id and loc and excerpt:
+                                    key = (doc_id, loc, ver)
+                                    inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + excerpt).strip()
+                elif call.name == "list_witness_inconsistencies":
+                    for item in result.get("inconsistencies") or ():
+                        if not isinstance(item, Mapping):
+                            continue
+                        for side in ("first", "second"):
+                            passage = item.get(side)
+                            if not isinstance(passage, Mapping):
+                                continue
+                            doc_id = str(passage.get("document_id") or "").strip()
+                            loc = str(passage.get("location") or "").strip()
+                            ver = str(passage.get("source_version_id") or "").strip()
+                            excerpt = str(passage.get("excerpt") or "")
+                            if doc_id and loc and excerpt:
+                                key = (doc_id, loc, ver)
+                                inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + excerpt).strip()
+                elif call.name == "audit_missing_references":
+                    if result.get("unavailable_sources"):
+                        unavailable = list(result.get("unavailable_sources") or ())
+                    unavailable_count = max(unavailable_count, int(result.get("unavailable_count") or len(unavailable)))
+                    for entry in result.get("missing_references") or ():
+                        if not isinstance(entry, Mapping):
+                            continue
+                        cited_label = f"{entry.get('cited_as', '')} {entry.get('normalized_bates', '')}".strip()
+                        for r in entry.get("referenced_in") or ():
+                            if not isinstance(r, Mapping):
+                                continue
+                            doc_id = str(r.get("document_id") or "").strip()
+                            loc = str(r.get("location") or "").strip()
+                            ver = str(r.get("source_version_id") or "").strip()
+                            if doc_id and loc and cited_label:
+                                key = (doc_id, loc, ver)
+                                inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + cited_label).strip()
                 messages.append({"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": json.dumps(result, ensure_ascii=False)})
         else:
             budget_exhausted = True
