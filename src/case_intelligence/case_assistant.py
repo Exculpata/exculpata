@@ -510,7 +510,7 @@ class CaseAssistant:
         started, q = time.monotonic(), " ".join((question or "").split()).strip()
         if not q: raise ValueError("Question is required.")
         messages: list[dict[str, object]] = [{"role": "system", "content": _SYSTEM_PROMPT},
-                                             *({"role": r, "content": c} for r, c in history[-8:]),
+                                             *({"role": r, "content": c} for r, c in history[-12:]),
                                              {"role": "user", "content": q}]
         inspected_texts: dict[tuple[str, str, str], str] = {}
         unavailable: list[dict[str, object]] = []

@@ -293,29 +293,88 @@ def test_assistant_max_turns_defaults_and_clamping(monkeypatch):
 
 
 def test_seed_solo_demo_matter_meridian_ledger_and_idempotency(tmp_path, monkeypatch, capsys):
+    from case_intelligence.case_assistant_tools import MatterToolRuntime
     from case_intelligence.solo_runtime import seed_solo_demo_matter
+    from case_intelligence.workbench_assistant import WorkbenchToolBackend
 
     monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
     monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
     data_dir = tmp_path / "meridian-solo"
     config = SoloConfig(data_dir=data_dir, port=8786, auth_mode="preview", demo="meridian-ledger")
+    slug, count = seed_solo_demo_matter(config)
+    assert slug is not None and slug.startswith("m-")
+    assert count == 14
+    # Second call is idempotent and does not duplicate or overwrite existing matters.
+    slug2, count2 = seed_solo_demo_matter(config)
+    assert slug2 is None and count2 == 0
+
+    from case_intelligence.solo_runtime import sync_solo_production_index
+
     app = build_solo_app(config)
     with TestClient(app):
-        slug, count = seed_solo_demo_matter(app, "meridian-ledger")
-        assert slug is not None and slug.startswith("m-")
-        assert count == 13
+        sync_solo_production_index(app)
         bench = app.state.workbench
         matter = bench.workspace.list_matters("development-taylor-morgan")[0]
         assert matter.display_name == "Meridian Coastal Holdings"
         readiness = bench.workspace.matter_readiness(matter.matter_id)
-        assert readiness.total_count == 13
+        assert readiness.total_count == 14
         assert readiness.searchable_count == 12
-        assert readiness.attention_count == 1
-        # Second call is idempotent and does not duplicate or overwrite existing matters.
-        slug2, count2 = seed_solo_demo_matter(app, "meridian-ledger")
-        assert slug2 is None and count2 == 0
+        assert readiness.stored_only_count == 1
+        assert readiness.attention_count == 2
+
+        # Verify registered Bates lookup and missing Bates gap detection (DEF000011–DEF000012).
+        backend = WorkbenchToolBackend(bench, "development-taylor-morgan")
+        runtime = MatterToolRuntime(matter.matter_id, "development-taylor-morgan", backend)
+        bates_read = runtime.invoke("read_source", {"bates": "DEF000001"}, call_id="c-bates")
+        assert "DEF-000001_charging_summary.txt" in bates_read["source_name"]
+        assert "Dorian Vale" in bates_read["pages"][0]["text"]
+
+        prod_overview = runtime.invoke("inspect_production", {}, call_id="c-prod0")
+        dat_id = next(lf["document_id"] for lf in prod_overview["load_files"] if lf["source_name"].endswith(".dat"))
+        prod = runtime.invoke(
+            "inspect_production",
+            {"include_gaps": True, "load_file_document_id": dat_id},
+            call_id="c-prod",
+        )
+        assert prod["bates_gaps"]["computed"] is True
+        counts = prod["bates_gaps"]["counts"]
+        assert (counts.get("missing", 0) + counts.get("possible", 0)) >= 1
+        gaps_text = json.dumps(prod["bates_gaps"])
+        assert "DEF000011" in gaps_text
+        assert "DEF000012" in gaps_text
 
     parser = admin_parser()
     args = parser.parse_args(["up", "--data-dir", str(tmp_path / "dry-demo"), "--demo", "meridian-ledger", "--dry-run"])
     args.handler(args)
     assert "demo=meridian-ledger" in capsys.readouterr().out
+
+
+def test_case_assistant_delivers_twelve_prior_history_messages():
+    from case_intelligence.case_assistant import AssistantTurn, CaseAssistant
+    from case_intelligence.case_assistant_tools import MatterToolRuntime
+
+    captured: list[list[dict[str, object]]] = []
+
+    class _RecordingClient:
+        def complete_turn(self, messages, *, tools):
+            captured.append([dict(m) for m in messages])
+            return AssistantTurn(
+                content=json.dumps({
+                    "answerable": False,
+                    "summary": "No verified findings.",
+                    "findings": [],
+                    "gaps": [],
+                    "competing_accounts": [],
+                }),
+                tool_calls=(),
+            )
+
+    class _EmptyBackend:
+        def authorize(self, matter_id, actor_id):
+            return True
+
+    runtime = MatterToolRuntime("m-1", "actor-1", _EmptyBackend())
+    history = tuple(("user" if i % 2 == 0 else "assistant", f"prior-{i}") for i in range(14))
+    CaseAssistant(_RecordingClient()).investigate("Follow-up check", runtime, history=history)
+    delivered = [m["content"] for m in captured[0] if m["role"] != "system"]
+    assert delivered == [f"prior-{i}" for i in range(2, 14)] + ["Follow-up check"]
