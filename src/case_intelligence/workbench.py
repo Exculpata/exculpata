@@ -5087,9 +5087,10 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         except GenerationApprovalRequired as exc:
             raise AnswerJobFailure(str(exc)) from exc
         except GenerationUnavailable as exc:
-            raise AnswerJobFailure(
-                "Answering is temporarily unavailable. Search and source review still work."
-            ) from exc
+            base = "Answering is temporarily unavailable. Search and source review still work."
+            diag = getattr(exc, "diagnostic", None)
+            detail = diag.summary() if diag is not None else ""
+            raise AnswerJobFailure(f"{base} ({detail})" if detail else base) from exc
         except GenerationRejected as exc:
             raise AnswerJobFailure(
                 "No generated answer was retained after automated checks. Try a narrower question or search the matter."

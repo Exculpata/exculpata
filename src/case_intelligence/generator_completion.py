@@ -118,6 +118,7 @@ _REFRESH_LOCK = threading.Lock()
 
 def schema_refused(client: object, *, thinking: bool = True) -> None:
     from .generation import GenerationUnavailable
+    from .generation_errors import GeneratorFailureDiagnostic
 
     with _REFRESH_LOCK:
         cached = getattr(client, "_schema_results", {}).get((client.model, thinking))
@@ -126,7 +127,8 @@ def schema_refused(client: object, *, thinking: bool = True) -> None:
     raise GenerationUnavailable(
         "This answer service did not return the required JSON schema. "
         "Answering stays off for this thinking state until a schema check passes. "
-        "Search and source review still work."
+        "Search and source review still work.",
+        diagnostic=GeneratorFailureDiagnostic(category="response_validation"),
     )
 
 
@@ -134,13 +136,15 @@ def generator_available(client: object, *, thinking: bool, use_client_availabili
     from .generation import (
         GenerationUnavailable, OllamaGenerator, OpenAICompatibleGenerator, _bounded_json_get,
     )
+    from .generation_errors import GeneratorFailureDiagnostic
 
     if not isinstance(client, (OllamaGenerator, OpenAICompatibleGenerator)):
         return client.available
     refresh_generator_schema(client, thinking=thinking)
     try:
         schema_refused(client, thinking=thinking)
-    except GenerationUnavailable:
+    except GenerationUnavailable as exc:
+        client._last_availability_diagnostic = exc.diagnostic
         return False
     adapter = OllamaGenerator if isinstance(client, OllamaGenerator) else OpenAICompatibleGenerator
     if use_client_availability and type(client).available is not adapter.available:
@@ -152,12 +156,21 @@ def generator_available(client: object, *, thinking: bool, use_client_availabili
     availability_timeout = (
         min(float(client.timeout), 10.0) if client.endpoint.startswith("https://") else 2.0
     )
+    diagnostics: list[GeneratorFailureDiagnostic] = []
     payload = _bounded_json_get(
         f"{client.endpoint}{path}", timeout=availability_timeout, headers=client._headers,
+        diagnostic_sink=diagnostics,
         **({"opener": client._opener} if client._opener is not None else {}),
     )
-    return any(isinstance(item, dict) and item.get(identifier) == client.model
-               for item in payload.get(collection, []))
+    found = any(isinstance(item, dict) and item.get(identifier) == client.model
+                for item in payload.get(collection, []))
+    if found:
+        client._last_availability_diagnostic = None
+    elif diagnostics:
+        client._last_availability_diagnostic = diagnostics[-1]
+    else:
+        client._last_availability_diagnostic = GeneratorFailureDiagnostic(category="model_unavailable", status_code=200)
+    return found
 
 
 _SINGLE_SCHEMA_ATTEMPT = ContextVar("single_schema_attempt", default=False)

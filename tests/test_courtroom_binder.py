@@ -120,3 +120,22 @@ def test_courtroom_binder_enforces_size_budget_before_reading_original(cedar, mo
             documents=list(documents.values()),
             max_bytes=64,
         )
+
+
+def test_courtroom_binder_is_linked_from_case_file_and_export_readiness(cedar, monkeypatch):
+    client, _bench, matter, _documents = cedar
+    save_answer(cedar, monkeypatch, ("pdf", "transcript"))
+
+    binder_href = f'href="/matters/{matter.slug}/courtroom-binder"'
+
+    case_file = client.get(f"/matters/{matter.slug}/work-product")
+    assert case_file.status_code == 200
+    assert binder_href in case_file.text
+    assert "Export Offline Courtroom Binder" in case_file.text
+
+    readiness = client.get(f"/matters/{matter.slug}/export-readiness")
+    assert readiness.status_code == 200
+    assert binder_href in readiness.text
+    assert "Export Offline Courtroom Binder" in readiness.text
+    assert "Original source files are not included in the bundle." in readiness.text
+    assert "verified retained originals" in readiness.text

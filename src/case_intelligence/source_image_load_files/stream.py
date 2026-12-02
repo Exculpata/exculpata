@@ -10,8 +10,20 @@ from .records import DecodedLine, LoadFileError
 
 MAX_RECORD_BYTES = 1024 * 1024
 
+def _stat_source(source):
+    if not isinstance(source, (str, os.PathLike)) and callable(getattr(source, "stat", None)):
+        return source.stat()
+    return Path(source).stat()
+
+
+def _open_source(source, mode="r", **kwargs):
+    if not isinstance(source, (str, os.PathLike)) and callable(getattr(source, "open", None)):
+        return source.open(mode, **kwargs)
+    return Path(source).open(mode, **kwargs)
+
+
 def detect_encoding(path):
-    with Path(path).open("rb") as stream:
+    with _open_source(path, "rb") as stream:
         sample = stream.read(65536)
         if sample.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
             raise LoadFileError("unsupported_encoding", path, 1)
@@ -101,12 +113,12 @@ def iter_records(path, dat=False, cursor=None, source_format=None):
     line = start = cursor["line"] if isinstance(cursor, Mapping) and type(cursor.get("line")) is int else 1
     parts, size, quoted, error, seen = [], 0, False, "", False
     try:
-        identity = source_identity(Path(path).stat())
+        identity = source_identity(_stat_source(path))
         format_name = source_format or ("dat" if dat else "opt")
         resumed = validate_cursor(path, cursor, format_name, identity) if cursor is not None else None
         encoding = resumed["encoding"] if resumed else detect_encoding(path)
         byte_encoding = {"utf-16": "utf-16-le", "utf-8-sig": "utf-8"}.get(encoding, encoding)
-        with Path(path).open("r", encoding=encoding, errors="load_file_damaged_record", newline="") as stream:
+        with _open_source(path, "r", encoding=encoding, errors="load_file_damaged_record", newline="") as stream:
             if source_identity(os.fstat(stream.fileno())) != identity:
                 raise LoadFileError("source_changed", path, max(1, line))
             if resumed:
@@ -141,7 +153,7 @@ def iter_records(path, dat=False, cursor=None, source_format=None):
                 error = error or ("truncated_row" if quoted else "")
                 yield start, None if error else "".join(parts), error, None if quoted else checkpoint()
             if (source_identity(os.fstat(stream.fileno())) != identity
-                    or source_identity(Path(path).stat()) != identity):
+                    or source_identity(_stat_source(path)) != identity):
                 raise LoadFileError("source_changed", path, max(1, line))
     except LoadFileError as failure:
         if cursor is not None and failure.code in {"invalid_cursor", "source_changed"}:
@@ -159,7 +171,7 @@ class DecodedLines:
         self.first_ordinal, self.previous = 1, None
         if cursor is not None:
             try:
-                checked = validate_cursor(path, cursor, source_format, source_identity(Path(path).stat()))
+                checked = validate_cursor(path, cursor, source_format, source_identity(_stat_source(path)))
             except OSError as error:
                 raise LoadFileError("read_error", path, 1) from error
             self.first_ordinal = checked["ordinal"]

@@ -59,7 +59,7 @@ export OPENAI_API_KEY="sk-..."
   --confirm-remote-generator
 ```
 
-Exculpata automatically spawns a **loopback-only CONNECT egress relay** scoped strictly to `api.openai.com` (the relay never sees your API key), keeps local-first as the default, and requires an explicit **per-matter model grant** in **Matter Settings** before any matter text is sent.
+Exculpata automatically spawns a **loopback-only CONNECT egress relay** scoped strictly to `api.openai.com` (the relay never sees your API key), keeps local-first as the default, and requires an explicit **per-matter model grant** in **Matter Setup** (`/matters/{slug}/setup#model-grants`) before any matter text is sent.
 
 For self-hosted HTTPS Ollama, vLLM, llama.cpp, or LM Studio servers on your LAN, pass `--external-generator vllm|ollama|llamacpp|lmstudio`, `--external-generator-url`, `--external-generator-model`, and reviewed `--generator-egress-pins`. See [model configuration](docs/MODEL_CONFIGURATION.md).
 

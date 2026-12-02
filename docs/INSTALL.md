@@ -37,7 +37,7 @@ export OPENAI_API_KEY="sk-..."
 
 - When `--external-generator openai` is given without `--external-generator-url`, Exculpata defaults to `https://api.openai.com`.
 - Exculpata automatically starts a **loopback-only CONNECT egress relay** (`127.0.0.1:<ephemeral_port>`) scoped strictly to that HTTPS origin. The relay subprocess never receives your API key.
-- Before the Case Assistant sends any matter excerpts, approve the **per-matter external model grant** in **Matter Settings**.
+- Before the Case Assistant sends any matter excerpts, approve the **per-matter external model grant** in **Matter Setup** (`/matters/{slug}/setup#model-grants`, button **Approve for this matter**).
 - For a self-hosted LAN HTTPS server (`vllm`, `ollama`, `llamacpp`, `lmstudio`), supply `--external-generator-url` and reviewed `--generator-egress-pins` instead of `--confirm-remote-generator`.
 - Solo mode stays strictly SQLite-only and loopback-only (`--postgres`, `--clamav`, `--transcription`, and `--multi-user` require the Docker Compose stack below).
 

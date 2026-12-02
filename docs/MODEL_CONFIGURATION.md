@@ -39,9 +39,9 @@ printf '%s\n' "$OPENAI_API_KEY" | ./install \
   --external-generator-api-key-stdin
 ```
 
-After signing in, open **Matter Settings** and approve the **per-matter external
-model grant** for `api.openai.com` and your chosen model before asking the Case
-Assistant.
+After signing in, open **Matter Setup** (`/matters/{slug}/setup#model-grants`)
+and click **Approve for this matter** under **External model permissions** for
+`api.openai.com` and your chosen model before asking the Case Assistant.
 
 ## What can be configured today
 

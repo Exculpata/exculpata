@@ -692,7 +692,7 @@ def run_solo(
                 f"({config.generator.model.strip()} @ {config.generator.resolved_url}) "
                 "via loopback CONNECT relay"
             )
-            print("Approve the per-matter model grant in Matter Settings before asking the Case Assistant.")
+            print("Approve the per-matter model grant in Matter Setup (/matters/<slug>/setup#model-grants) before asking the Case Assistant.")
         print("Upgrade to the hardened multi-user Docker stack anytime with: ./install --docker")
         import uvicorn
 
