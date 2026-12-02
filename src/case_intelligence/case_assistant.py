@@ -921,6 +921,7 @@ _TOOL_STAGE_LABELS: Mapping[str, str] = {
 _COMPACT_SCALAR_KEYS = (
     "document_id", "source_name", "bates", "found", "entity_id",
     "total", "count", "omitted", "has_more", "missing_reference_count", "unavailable_count",
+    "scoped_coverage_incomplete", "upstream_not_shown", "upstream_omitted", "excluded_unavailable_count",
 )
 
 
