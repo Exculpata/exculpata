@@ -651,6 +651,30 @@ class WorkbenchToolBackend:
 
         return _audit_missing_references(self, matter_id, limit=limit, document_ids=document_ids)
 
+    def cross_reference_entity(
+        self, matter_id: str, *, entity_id: str = "", name_query: str = "",
+        limit: int = 25, offset: int = 0, document_ids: frozenset[str] | None = None,
+    ) -> Mapping[str, object]:
+        """Sweep an entity and its saved aliases across discovery sources with pagination."""
+        from .workbench_assistant_investigations import cross_reference_entity as _cross_reference_entity
+
+        return _cross_reference_entity(
+            self, matter_id, entity_id=entity_id, name_query=name_query,
+            limit=limit, offset=offset, document_ids=document_ids,
+        )
+
+    def read_full_text_findings(
+        self, matter_id: str, *, run_id: str = "", decision_filter: str = "",
+        limit: int = 50, offset: int = 0, document_ids: frozenset[str] | None = None,
+    ) -> Mapping[str, object]:
+        """Read saved whole-collection review runs, decisions, and explicit coverage counts."""
+        from .workbench_assistant_investigations import read_full_text_findings as _read_full_text_findings
+
+        return _read_full_text_findings(
+            self, matter_id, run_id=run_id, decision_filter=decision_filter,
+            limit=limit, offset=offset, document_ids=document_ids,
+        )
+
 
     def read_structured_table(
         self, matter_id: str, document_id: str, *, sheet: str = "",
@@ -1238,6 +1262,19 @@ def assistant_max_turns(client: object | None = None) -> int:
     return 12
 
 
+def assistant_max_calls(client: object | None = None) -> int:
+    """Return bounded tool-call budget (80 default for hosted cloud APIs, 40 for local)."""
+    raw = os.getenv("CASE_INTELLIGENCE_ASSISTANT_MAX_CALLS", "").strip()
+    if raw:
+        try:
+            return min(max(int(raw), 10), 120)
+        except ValueError:
+            pass
+    if getattr(client, "schema_server", "") in {"openai", "anthropic", "gemini"}:
+        return 80
+    return 40
+
+
 def run_workbench_assistant_job(
     bench, job, matter, *, prior: Sequence[object], scoped_document_ids: frozenset[str] | None,
     retrieval_boundary: Mapping[str, str], report_stage: Callable[[str, str], None],
@@ -1252,7 +1289,10 @@ def run_workbench_assistant_job(
     )
     client = _AdmittedAssistantClient(raw_client, bench.generator)
     backend = WorkbenchToolBackend(bench, job.actor_id, allowed_notebook_items=notebook_items)
-    runtime = MatterToolRuntime(matter.matter_id, job.actor_id, backend, allowed_document_ids=scoped_document_ids)
+    runtime = MatterToolRuntime(
+        matter.matter_id, job.actor_id, backend,
+        allowed_document_ids=scoped_document_ids, max_calls=assistant_max_calls(raw_client),
+    )
     history = tuple((m.role, m.content) for m in prior[-12:])
     fingerprint = retrieval_boundary.get("source_fingerprint") or bench.workspace.source_availability_fingerprint(
         matter.matter_id, retrieval_boundary.get("source_set_id") or None,

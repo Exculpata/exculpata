@@ -135,7 +135,7 @@ def test_tool_schemas_are_strictly_read_only_and_allowlisted():
         "list_sources", "search_discovery", "read_source", "get_case_knowledge",
         "calculate", "query_table", "read_email_thread", "read_transcript_window",
         "inspect_production", "get_evidence_graph", "list_witness_inconsistencies",
-        "audit_missing_references",
+        "audit_missing_references", "cross_reference_entity", "read_full_text_findings",
     }
     assert {entry["function"]["name"] for entry in openai_tool_schemas()} == expected
     assert {entry["function"]["name"] for entry in ollama_tool_schemas()} == expected

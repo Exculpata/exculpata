@@ -17,6 +17,7 @@ PROPOSAL_CATEGORIES = frozenset({
     "discovery_demand",
     "witness_dossier",
     "element_map",
+    "investigation_plan",
 })
 CATEGORY_LABELS: Mapping[str, str] = {
     "case_theory": "Case theory candidate",
@@ -26,6 +27,7 @@ CATEGORY_LABELS: Mapping[str, str] = {
     "discovery_demand": "Discovery deficiency demand candidate",
     "witness_dossier": "Witness cross-examination dossier candidate",
     "element_map": "Element proof map candidate",
+    "investigation_plan": "Case investigation plan candidate",
 }
 CATEGORY_STORAGE: Mapping[str, tuple[str, str]] = {
     "case_theory": ("fact", "suggested"),
@@ -35,6 +37,7 @@ CATEGORY_STORAGE: Mapping[str, tuple[str, str]] = {
     "discovery_demand": ("issue", "needs_review"),
     "witness_dossier": ("note", "suggested"),
     "element_map": ("issue", "needs_review"),
+    "investigation_plan": ("note", "suggested"),
 }
 DISCLOSURE_NOTICE = "Candidate for attorney review (potential exculpatory or impeachment material); machine output does not establish a legal duty or fact."
 DISCLOSURE_SUBTYPES: Mapping[str, str] = {
