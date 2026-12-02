@@ -52,7 +52,7 @@ def case_assistant_enabled(client: object | None = None) -> bool:
     return True if client is None else supports_case_assistant(client)
 
 
-def assistant_client_from_generator(client: object) -> tuple[object, str]:
+def assistant_client_from_generator(client: object, *, prompt_cache_key: str = "") -> tuple[object, str]:
     """Build an AssistantModelClient from the configured generator without extra config."""
     if callable(getattr(client, "complete_turn", None)):
         return client, "openai"
@@ -66,6 +66,7 @@ def assistant_client_from_generator(client: object) -> tuple[object, str]:
             api_key=key,
             opener=client._opener,
             schema_server=client.schema_server,
+            prompt_cache_key=prompt_cache_key,
         ), "openai"
     if isinstance(client, OllamaGenerator):
         auth = client._headers.get("Authorization", "")
@@ -592,9 +593,129 @@ class WorkbenchToolBackend:
                 output["assertions_omitted"] = asn_omitted
                 output["assertions_has_more"] = asn_has_more
                 any_has_more = any_has_more or asn_has_more
+        if section in {"all", "purpose"}:
+            output["purpose"] = {
+                "display_name": matter.display_name,
+                "descriptor": matter.descriptor,
+            }
         output["has_more"] = any_has_more
         output["next_offset"] = (offset + limit) if any_has_more else None
         return output
+
+    def get_evidence_graph(
+        self, matter_id: str, *, entity_id: str = "", name_query: str = "", page: int = 1,
+    ) -> Mapping[str, object]:
+        """Traverse an entity's saved assertions, aliases, and supporting vs. competing accounts."""
+        from .evidence_graph import EvidenceGraphService
+
+        matter = self.bench._matter_by_id(matter_id)
+        assertion_svc = self.bench.assertion_service(matter)
+        resolved_id = entity_id.strip()
+        if not resolved_id and name_query.strip():
+            needle = name_query.strip().casefold()
+            knowledge = MatterKnowledgeService(assertion_svc)
+            entities, _total = self._paginate_knowledge_bucket(knowledge, matter_id, "entities", offset=0, limit=100)
+            for ent in entities:
+                hay = " ".join(
+                    str(ent.get(k) or "") for k in ("display_name", "canonical_name", "aliases")
+                ).casefold()
+                if needle in hay:
+                    resolved_id = str(ent.get("entity_id") or "")
+                    break
+        if not resolved_id:
+            return {"found": False, "entity_id": "", "assertions": [], "source_refs": []}
+        graph = EvidenceGraphService(assertion_svc)
+        try:
+            neighborhood = graph.neighborhood(matter_id, self.actor_id, resolved_id, page=page)
+        except (KeyError, ValueError):
+            return {"found": False, "entity_id": resolved_id, "assertions": [], "source_refs": []}
+        return {
+            "found": True,
+            "entity_id": resolved_id,
+            "neighborhood": neighborhood,
+            "source_refs": [],
+        }
+
+    def list_witness_inconsistencies(self, matter_id: str, *, limit: int = 50) -> Mapping[str, object]:
+        """Return deterministic time/place/quantity inconsistencies across attributed assertion accounts."""
+        from .witness_inconsistency import WitnessInconsistencyService
+
+        matter = self.bench._matter_by_id(matter_id)
+        assertion_svc = self.bench.assertion_service(matter)
+        svc = WitnessInconsistencyService(assertion_svc.repository, assertion_svc.entities)
+        found = svc.find(matter_id, self.actor_id)
+        items = list(found.get("inconsistencies") or found.get("items") or ())[:limit] if isinstance(found, Mapping) else list(found)[:limit]
+        return {
+            "count": len(items),
+            "inconsistencies": items,
+            "source_refs": [],
+        }
+
+    def audit_missing_references(
+        self, matter_id: str, *, limit: int = 50, document_ids: frozenset[str] | None = None,
+    ) -> Mapping[str, object]:
+        """Audit Bates references cited in discovery text that do not resolve to any admitted source."""
+        import re
+
+        matter = self.bench._matter_by_id(matter_id)
+        store = self.bench.source_store(matter)
+        docs = list(store.documents.values())
+        if document_ids is not None:
+            docs = [d for d in docs if d.document_id in document_ids]
+        bates_map = self._document_bates_map(matter_id, [d.document_id for d in docs])
+        known_tokens: set[str] = set()
+        for doc in docs:
+            for raw in (bates_map.get(doc.document_id, ""), doc.display_name, doc.relative_path or ""):
+                for match in re.findall(r"\b([A-Za-z]{2,12})-?([0-9]{4,10})\b", raw):
+                    known_tokens.add(f"{match[0].upper()}{match[1]}")
+        bates_re = re.compile(r"\b([A-Za-z]{2,12})-?([0-9]{4,10})\b")
+        missing_refs: dict[str, dict[str, object]] = {}
+        source_refs: list[dict[str, object]] = []
+        seen_ref_keys: set[tuple[str, str]] = set()
+        unavailable: list[dict[str, object]] = []
+        for doc in docs:
+            if doc.state != "ready":
+                if doc.state == "failed":
+                    unavailable.append({
+                        "document_id": doc.document_id,
+                        "source_name": doc.display_name,
+                        "status_detail": str(getattr(doc, "failure_reason", "") or ""),
+                    })
+                continue
+            for page_no, unit in enumerate(doc.iter_parsed_units(), 1):
+                for m in bates_re.finditer(unit.text):
+                    normalized = f"{m.group(1).upper()}{m.group(2)}"
+                    if normalized in known_tokens:
+                        continue
+                    raw_label = m.group(0)
+                    wc = self._unit_citation(matter, store, doc, page_no, unit)
+                    self._remember_citation(wc)
+                    ref = {
+                        "document_id": wc.document_id,
+                        "source_name": wc.source_name,
+                        "location": wc.location,
+                        "source_version_id": wc.source_version_id,
+                        "excerpt_digest": wc.excerpt_digest,
+                    }
+                    entry = missing_refs.setdefault(
+                        normalized,
+                        {"normalized_bates": normalized, "cited_as": raw_label, "referenced_in": []},
+                    )
+                    refs_list = entry["referenced_in"]
+                    if isinstance(refs_list, list) and len(refs_list) < 5:
+                        refs_list.append(ref)
+                    rkey = (wc.document_id, wc.location)
+                    if rkey not in seen_ref_keys and len(source_refs) < 50:
+                        seen_ref_keys.add(rkey)
+                        source_refs.append(ref)
+        ordered = [missing_refs[k] for k in sorted(missing_refs)][:limit]
+        return {
+            "missing_reference_count": len(missing_refs),
+            "missing_references": ordered,
+            "unavailable_count": len(unavailable),
+            "unavailable_sources": unavailable[:25],
+            "source_refs": source_refs,
+        }
 
 
     def read_structured_table(
@@ -1189,7 +1310,12 @@ def run_workbench_assistant_job(
     cancelled: Callable[[], bool], notebook_items: Sequence[object] | None = None,
 ) -> AnswerResult:
     """Execute one AnswerJobRecord through the tool-using CaseAssistant."""
-    raw_client, tool_style = assistant_client_from_generator(getattr(bench.generator, "client", None))
+    import hashlib
+
+    cache_key = "exculpata-" + hashlib.sha256(matter.matter_id.encode("utf-8")).hexdigest()[:32]
+    raw_client, tool_style = assistant_client_from_generator(
+        getattr(bench.generator, "client", None), prompt_cache_key=cache_key
+    )
     client = _AdmittedAssistantClient(raw_client, bench.generator)
     backend = WorkbenchToolBackend(bench, job.actor_id, allowed_notebook_items=notebook_items)
     runtime = MatterToolRuntime(matter.matter_id, job.actor_id, backend, allowed_document_ids=scoped_document_ids)
