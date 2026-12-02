@@ -118,6 +118,8 @@ class AssistantTurn:
 @dataclass(frozen=True)
 class AssistantFinding:
     text: str; citations: tuple[SourceRef, ...]; calculation_ids: tuple[str, ...] = ()
+    visual_machine_derived: bool = False
+    visual_image_digests: tuple[str, ...] = ()
 
 @dataclass(frozen=True)
 class AssistantInvestigationResult:
@@ -740,12 +742,33 @@ def _grounded_receipts(
     return grounded
 
 
+_VISUAL_OBSERVATION_PREFIX = "[Machine-derived visual observation; verify against original]"
+
+
+def _visual_digests_for_citations(
+    cites: Sequence[SourceRef],
+    visual_inspected_refs: Mapping[tuple[str, str, str], str] | None,
+) -> tuple[str, ...] | None:
+    """Return verified image digests only when every citation is a digest-verified inspected image."""
+    if not cites or not visual_inspected_refs:
+        return None
+    digests: list[str] = []
+    for ref in cites:
+        digest = str(visual_inspected_refs.get((ref.document_id, ref.location, ref.source_version_id)) or "").strip()
+        if not digest:
+            return None
+        if digest not in digests:
+            digests.append(digest)
+    return tuple(digests)
+
+
 def verify_assistant_answer(
     raw: Mapping[str, object], runtime: MatterToolRuntime, inspected_texts: Mapping[tuple[str, ...], str],
     unavailable_sources: Sequence[Mapping[str, object]], *, turns_used: int, budget_exhausted: bool, elapsed_ms: int,
     unavailable_count: int | None = None,
+    visual_inspected_refs: Mapping[tuple[str, str, str], str] | None = None,
 ) -> AssistantInvestigationResult:
-    """Verify citations against inspected originals and numbers against sources or grounded CalculationReceipts."""
+    """Verify citations against inspected originals and numbers against sources, grounded receipts, or verified visual observations."""
     by_vkey, by_doc_loc = _index_inspected_refs(runtime.inspected_refs)
     receipts = _grounded_receipts(runtime.receipts, by_vkey, by_doc_loc, inspected_texts)
     verified, omitted = [], 0
@@ -755,7 +778,8 @@ def verify_assistant_answer(
         raw_findings = ()
     def _verify_item(
         text: str, raw_cites: object, raw_calcs: object, *, max_citations: int | None = None,
-    ) -> tuple[tuple[SourceRef, ...], tuple[str, ...]] | None:
+        allow_visual_numbers: bool = False,
+    ) -> tuple[tuple[SourceRef, ...], tuple[str, ...], tuple[str, ...]] | None:
         if not isinstance(raw_cites, list) or not raw_cites:
             return None
         if raw_calcs is not None and not isinstance(raw_calcs, list):
@@ -803,15 +827,33 @@ def verify_assistant_answer(
                 except InvalidOperation:
                     pass
         if not _extract_nums(text).issubset(allowed_nums):
+            if allow_visual_numbers and not calc_ids:
+                visual_digests = _visual_digests_for_citations(cites, visual_inspected_refs)
+                if visual_digests:
+                    return tuple(cites), tuple(calc_ids), visual_digests
             return None
-        return tuple(cites), tuple(calc_ids)
+        return tuple(cites), tuple(calc_ids), ()
 
     for item in (raw_findings or ()):
         if not isinstance(item, Mapping) or not isinstance(item.get("text"), str) or not item["text"].strip():
             omitted += 1; continue
-        checked = _verify_item(item["text"], item.get("citations"), item.get("calculation_ids"))
+        checked = _verify_item(
+            item["text"], item.get("citations"), item.get("calculation_ids"), allow_visual_numbers=True,
+        )
         if checked is not None:
-            verified.append(AssistantFinding(item["text"].strip(), checked[0], checked[1]))
+            finding_text = item["text"].strip()
+            visual_digests = checked[2]
+            if visual_digests and "machine-derived" not in finding_text.casefold():
+                finding_text = f"{_VISUAL_OBSERVATION_PREFIX} {finding_text}"
+            verified.append(
+                AssistantFinding(
+                    finding_text,
+                    checked[0],
+                    checked[1],
+                    visual_machine_derived=bool(visual_digests),
+                    visual_image_digests=visual_digests,
+                )
+            )
         else:
             omitted += 1
 
@@ -872,7 +914,7 @@ def verify_assistant_answer(
             )
             if checked_prop is None:
                 continue
-            prop_cites, prop_calcs = checked_prop
+            prop_cites, prop_calcs, _ = checked_prop
             verified_proposals.append({
                 **dict(prop),
                 "title": title,
@@ -1025,6 +1067,7 @@ class CaseAssistant:
                                              *({"role": r, "content": c} for r, c in history[-12:]),
                                              {"role": "user", "content": q}]
         inspected_texts: dict[tuple[str, str, str], str] = {}
+        visual_inspected_refs: dict[tuple[str, str, str], str] = {}
         unavailable: list[dict[str, object]] = []
         unavailable_count = 0
         turns_used, final_content, budget_exhausted = 0, "", False
@@ -1221,6 +1264,16 @@ class CaseAssistant:
                             inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + excerpt).strip()
                 tool_msg: dict[str, object] = {"role": "tool", "tool_call_id": call.call_id, "name": call.name}
                 if call.name == "inspect_page_image" and isinstance(result, Mapping) and result.get("available") and result.get("image_base64"):
+                    img_digest = str(result.get("image_sha256") or "").strip()
+                    for ref_entry in result.get("source_refs") or ():
+                        if not isinstance(ref_entry, Mapping):
+                            continue
+                        doc_id = str(ref_entry.get("document_id") or "").strip()
+                        loc = str(ref_entry.get("location") or "").strip()
+                        ver = str(ref_entry.get("source_version_id") or "").strip()
+                        ref_digest = img_digest or str(ref_entry.get("excerpt_digest") or "").strip()
+                        if doc_id and loc and ref_digest:
+                            visual_inspected_refs[(doc_id, loc, ver)] = ref_digest
                     slim = {k: v for k, v in result.items() if k != "image_base64"}
                     slim["image_attached"] = True
                     tool_msg["content"] = json.dumps(slim, ensure_ascii=False)
@@ -1271,4 +1324,5 @@ class CaseAssistant:
             parsed, runtime, inspected_texts, unavailable,
             turns_used=turns_used, budget_exhausted=budget_exhausted, elapsed_ms=round((time.monotonic() - started) * 1_000),
             unavailable_count=unavailable_count,
+            visual_inspected_refs=visual_inspected_refs,
         )
