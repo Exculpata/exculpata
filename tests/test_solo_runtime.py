@@ -390,6 +390,35 @@ def test_egress_relay_packaged_as_single_source_wheel_data_file():
     assert not list((ROOT / "src" / "case_intelligence").rglob("proxy.py"))
 
 
+class _FakePackagePath:
+    def __init__(self, rel: str) -> None:
+        self._path = Path(rel)
+
+    @property
+    def parts(self) -> tuple[str, ...]:
+        return self._path.parts
+
+    @property
+    def stem(self) -> str:
+        return self._path.stem
+
+    @property
+    def suffix(self) -> str:
+        return self._path.suffix
+
+
+class _FakeDist:
+    def __init__(self, site_root: Path) -> None:
+        self._site_root = site_root
+        self.files = [_FakePackagePath("../../../share/exculpata/egress-proxy/proxy.py")]
+
+    def locate_file(self, entry: _FakePackagePath) -> Path:
+        return self._site_root / entry._path
+
+    def lookup(self, _name: str) -> _FakeDist:
+        return self
+
+
 def test_proxy_script_path_resolves_non_editable_wheel_install_and_boots_relay(tmp_path, monkeypatch):
     import importlib.metadata
     import shutil
@@ -410,30 +439,9 @@ def test_proxy_script_path_resolves_non_editable_wheel_install_and_boots_relay(t
     packaged_proxy = packaged_dir / "proxy.py"
     shutil.copyfile(ROOT / "deploy" / "egress-proxy" / "proxy.py", packaged_proxy)
 
-    class _FakePackagePath:
-        def __init__(self, rel: str) -> None:
-            self._path = Path(rel)
-
-        @property
-        def parts(self) -> tuple[str, ...]:
-            return self._path.parts
-
-        @property
-        def stem(self) -> str:
-            return self._path.stem
-
-        @property
-        def suffix(self) -> str:
-            return self._path.suffix
-
-    class _FakeDist:
-        files = [_FakePackagePath("../../../share/exculpata/egress-proxy/proxy.py")]
-
-        def locate_file(self, entry) -> Path:
-            return fake_site.parent / entry._path
-
+    fake_dist = _FakeDist(fake_site.parent)
     monkeypatch.setattr(solo_runtime, "__file__", str(fake_module))
-    monkeypatch.setattr(importlib.metadata, "distribution", lambda name: _FakeDist())
+    monkeypatch.setattr(importlib.metadata, "distribution", fake_dist.lookup)
     monkeypatch.setattr(sysconfig, "get_path", lambda name: str(tmp_path / "other-prefix"))
 
     resolved = solo_runtime._proxy_script_path()
