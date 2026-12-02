@@ -466,7 +466,28 @@ def test_read_full_text_findings_exposes_checkpointed_range_findings_and_citatio
         assert "400-share equity transfer" in rf["rationale"]
         assert rf["location"]
         assert out["source_refs"]
-        assert any(ref.document_id == doc.document_id and ref.location == rf["location"] for ref in rt.inspected_refs)
+        assert out["source_refs"][0]["document_id"] == doc.document_id
+        assert out["source_refs"][0]["location"] == rf["location"]
+        # Ledger range leads must NOT be registered as inspected until read_source validates the original span.
+        assert not any(ref.document_id == doc.document_id for ref in rt.inspected_refs)
+        from case_intelligence.case_assistant import verify_assistant_answer
+        uninspected = verify_assistant_answer(
+            {
+                "answerable": True,
+                "summary": "Equity transfer occurred.",
+                "findings": [{"text": "Equity transfer occurred.", "citations": [{"document_id": doc.document_id, "location": rf["location"]}]}],
+                "gaps": [],
+                "competing_accounts": [],
+            },
+            rt,
+            {},
+            (),
+            turns_used=1,
+            budget_exhausted=False,
+            elapsed_ms=1,
+        )
+        assert uninspected.answerable is False
+        assert uninspected.omitted_findings == 1
 
         # Scoped query excluding doc hides its range findings.
         scoped_rt = MatterToolRuntime(
@@ -477,4 +498,9 @@ def test_read_full_text_findings_exposes_checkpointed_range_findings_and_citatio
         assert scoped_out["range_total"] == 0
         assert scoped_out["range_findings"] == []
         assert scoped_out["source_refs"] == []
+
+        # Invalidated ranges must not emit source_refs leads.
+        ledger.invalidate(claimed, doc.document_id)
+        inv_out = rt.invoke("read_full_text_findings", {"run_id": run.run_id, "limit": 20}, call_id="ft-3")
+        assert inv_out["source_refs"] == []
 

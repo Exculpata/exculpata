@@ -1452,14 +1452,7 @@ class MatterToolRuntime:
             if not callable(handler):
                 raise AssistantToolError("Full-text review findings are not supported by this backend.")
             data = dict(handler(self.matter_id, run_id=run_id, decision_filter=decision_filter, limit=limit, offset=offset, document_ids=self.allowed_document_ids))
-            refs = [
-                SourceRef(str(r["document_id"]), str(r.get("source_name") or ""), str(r.get("location") or "Full-text review"),
-                          str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""))
-                for r in (data.get("source_refs") or ())
-                if isinstance(r, Mapping) and r.get("document_id")
-                and (self.allowed_document_ids is None or str(r["document_id"]) in self.allowed_document_ids)
-            ]
-            return data, refs, None
+            return data, [], None
         if tool_name == "inspect_page_image":
             doc_id = str(args.get("document_id") or "").strip()
             if not doc_id:

@@ -606,6 +606,8 @@ def read_full_text_findings(
     source_refs: list[dict[str, object]] = []
     seen_refs: set[tuple[str, str, str]] = set()
     for rf in range_slice:
+        if str(rf.get("state") or "").strip().casefold() == "invalidated":
+            continue
         key = (str(rf["document_id"]), str(rf["location"]), str(rf["source_version_id"]))
         if not key[0] or key in seen_refs:
             continue
