@@ -4,9 +4,12 @@ from __future__ import annotations
 from dataclasses import asdict, is_dataclass, replace as dc_replace
 import re
 from typing import Mapping
+import unicodedata
 
 from .case_assistant_tools import match_bates_span
 from .evidence_graph import EvidenceGraphService
+from .exact_search import tokenize_text
+from .full_text_review import FullTextReviewLedger
 from .matter_knowledge import MatterKnowledgeService
 from .review_bench_v2 import Candidate
 from .witness_inconsistency import WitnessInconsistencyService
@@ -397,10 +400,13 @@ def cross_reference_entity(
     excluded_unavailable_count = 0
     max_per_term = 1_000
     for term in terms:
+        literal_query = _encode_exact_literal_query(term)
+        if literal_query is None:
+            continue
         s_offset = 0
         while s_offset < max_per_term:
             resp = backend.search_discovery(
-                matter_id, term, mode="exact", limit=50, offset=s_offset, document_ids=document_ids,
+                matter_id, literal_query, mode="exact", limit=50, offset=s_offset, document_ids=document_ids,
             )
             excluded_unavailable_count = max(
                 excluded_unavailable_count, int(getattr(resp, "excluded_unavailable_count", 0) or 0),
@@ -453,6 +459,75 @@ def cross_reference_entity(
     }
 
 
+def _encode_exact_literal_query(term: str) -> str | None:
+    """Encode an entity name or alias as an escaped exact-search phrase literal."""
+    cleaned = "".join(" " if unicodedata.category(ch).startswith("C") else ch for ch in str(term or "")).strip()
+    if not cleaned or not tokenize_text(cleaned):
+        return None
+    escaped = cleaned.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _matches_range_filter(row: Mapping[str, object], decision_filter: str) -> bool:
+    filt = decision_filter.strip().casefold()
+    state = str(row.get("state") or "").strip().casefold()
+    decision = str(row.get("decision") or "").strip().casefold()
+    rationale = str(row.get("rationale") or "").strip()
+    if filt in {"included", "include"}:
+        return state == "processed" and decision == "include"
+    if filt in {"excluded", "exclude"}:
+        return state == "processed" and decision == "exclude"
+    if filt in {"needs_attention", "failed", "invalidated"}:
+        return state in {"failed", "invalidated"}
+    if filt == "pending":
+        return state == "pending"
+    return decision == "include" or state in {"failed", "invalidated"} or bool(rationale)
+
+
+def _read_ledger_range_findings(
+    backend,
+    matter_id: str,
+    run_id: str,
+    *,
+    decision_filter: str = "",
+    document_ids: frozenset[str] | None = None,
+) -> list[dict[str, object]]:
+    workspace = getattr(getattr(backend, "bench", None), "workspace", None)
+    if workspace is None or not (hasattr(workspace, "connection") and hasattr(workspace, "_lock")):
+        return []
+    ledger = FullTextReviewLedger(workspace)
+    if not ledger.enabled(run_id):
+        return []
+    findings: list[dict[str, object]] = []
+    cursor = 0
+    while True:
+        rows = ledger.rows(matter_id, backend.actor_id, run_id, after=cursor, limit=500)
+        if not rows:
+            break
+        for row in rows:
+            cursor = max(cursor, int(row.get("cursor") or 0))
+            doc_id = str(row.get("document_id") or "")
+            if document_ids is not None and doc_id not in document_ids:
+                continue
+            if not _matches_range_filter(row, decision_filter):
+                continue
+            findings.append({
+                "document_id": doc_id,
+                "source_name": str(row.get("source_name") or ""),
+                "location": str(row.get("location") or ""),
+                "source_version_id": str(row.get("source_version_id") or ""),
+                "excerpt_digest": str(row.get("unit_digest") or ""),
+                "unit_ordinal": int(row.get("unit_ordinal") or 0),
+                "chunk_ordinal": int(row.get("chunk_ordinal") or 0),
+                "state": str(row.get("state") or ""),
+                "decision": str(row.get("decision") or ""),
+                "rationale": str(row.get("rationale") or ""),
+            })
+        if len(rows) < 500:
+            break
+    return findings
+
+
 def read_full_text_findings(
     backend,
     matter_id: str,
@@ -463,7 +538,7 @@ def read_full_text_findings(
     offset: int = 0,
     document_ids: frozenset[str] | None = None,
 ) -> Mapping[str, object]:
-    """Read saved whole-collection review runs, per-document decisions, and explicit coverage counts."""
+    """Read saved whole-collection review runs, per-document decisions, range findings, and coverage counts."""
     runs = backend.bench.workspace.review_runs(matter_id, backend.actor_id)
     run_summaries = [
         {
@@ -486,6 +561,10 @@ def read_full_text_findings(
             "runs": [],
             "selected_run_id": "",
             "decisions": [],
+            "range_findings": [],
+            "range_total": 0,
+            "range_omitted": 0,
+            "source_refs": [],
             "counts": {},
             "total": 0,
             "omitted": 0,
@@ -518,13 +597,37 @@ def read_full_text_findings(
     counts["all"] = len(all_matched)
     page_slice = all_matched[offset : offset + limit]
     omitted = max(0, len(all_matched) - (offset + len(page_slice)))
+
+    all_range = _read_ledger_range_findings(
+        backend, matter_id, target_run_id, decision_filter=decision_filter, document_ids=document_ids,
+    )
+    range_slice = all_range[offset : offset + limit]
+    range_omitted = max(0, len(all_range) - (offset + len(range_slice)))
+    source_refs: list[dict[str, object]] = []
+    seen_refs: set[tuple[str, str, str]] = set()
+    for rf in range_slice:
+        key = (str(rf["document_id"]), str(rf["location"]), str(rf["source_version_id"]))
+        if not key[0] or key in seen_refs:
+            continue
+        seen_refs.add(key)
+        source_refs.append({
+            "document_id": rf["document_id"],
+            "source_name": rf["source_name"],
+            "location": rf["location"],
+            "source_version_id": rf["source_version_id"],
+            "excerpt_digest": rf["excerpt_digest"],
+        })
     return {
         "runs": run_summaries,
         "selected_run_id": target_run_id,
         "decisions": page_slice,
+        "range_findings": range_slice,
+        "range_total": len(all_range),
+        "range_omitted": range_omitted,
+        "source_refs": source_refs,
         "counts": counts,
         "total": len(all_matched),
         "omitted": omitted,
-        "has_more": omitted > 0,
+        "has_more": (omitted > 0) or (range_omitted > 0),
         "scoped_to_document_ids": document_ids is not None,
     }

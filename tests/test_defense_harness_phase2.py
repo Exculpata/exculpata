@@ -306,3 +306,175 @@ def test_compaction_preserves_grouped_query_table_receipts():
     assert stub["groups"][1]["group"] == "Vendor B"
     assert stub["groups"][1]["calculation"]["receipt_id"] == "calc-2"
     assert stub["groups"][1]["calculation"]["result"] == "250"
+
+
+def test_compaction_preserves_scoped_coverage_warnings_and_exclusions():
+    messages: list[dict[str, object]] = [
+        {"role": "system", "content": "System."},
+        {
+            "role": "tool",
+            "tool_call_id": "c-inconsistencies",
+            "name": "list_witness_inconsistencies",
+            "content": json.dumps({
+                "total": 0,
+                "count": 0,
+                "omitted": 0,
+                "has_more": False,
+                "scoped_coverage_incomplete": True,
+                "upstream_not_shown": 10,
+                "items": [{"note": "z" * 1500}],
+            }),
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "c-xref",
+            "name": "cross_reference_entity",
+            "content": json.dumps({
+                "entity_id": "ent-1",
+                "total": 1050,
+                "omitted": 50,
+                "upstream_omitted": 50,
+                "excluded_unavailable_count": 3,
+                "has_more": True,
+                "hits": [{"excerpt": "y" * 1500}],
+            }),
+        },
+        *[
+            {"role": "tool", "tool_call_id": f"c-{i}", "name": "read_source", "content": "w" * 2000}
+            for i in range(4)
+        ],
+    ]
+    compacted = _compact_tool_messages(messages, keep_recent_tool_turns=4, char_budget=1000)
+    inc_stub = json.loads(compacted[1]["content"])
+    assert inc_stub["compacted"] is True
+    assert inc_stub["scoped_coverage_incomplete"] is True
+    assert inc_stub["upstream_not_shown"] == 10
+
+    xref_stub = json.loads(compacted[2]["content"])
+    assert xref_stub["compacted"] is True
+    assert xref_stub["upstream_omitted"] == 50
+    assert xref_stub["excluded_unavailable_count"] == 3
+
+
+def test_cross_reference_entity_encodes_punctuated_and_operator_aliases_as_literals(tmp_path, monkeypatch):
+    from case_intelligence.exact_search import parse_query
+    from case_intelligence.workbench_assistant_investigations import _encode_exact_literal_query
+
+    # Verify literal encoder produces valid exact-search phrases for punctuation and operators.
+    for raw in ("Maren J. Holt", "Holt, Maren", "A & B", 'Smith AND "Chief" (Retired)', "OR"):
+        encoded = _encode_exact_literal_query(raw)
+        assert encoded is not None
+        parsed = parse_query(encoded)
+        assert parsed.normalized
+    assert _encode_exact_literal_query("---") is None
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    config = SoloConfig(data_dir=tmp_path / "xref-literal", port=8792, auth_mode="preview", demo="meridian-ledger")
+    seed_solo_demo_matter(config)
+
+    app = build_solo_app(config)
+    with TestClient(app):
+        bench = app.state.workbench
+        actor_id = "development-taylor-morgan"
+        matter = bench.workspace.list_matters(actor_id)[0]
+        store = bench.source_store(matter)
+
+        doc_a, _ = store.store_stream(
+            "alias_punct.txt",
+            "text/plain",
+            io.BytesIO(b"Memo signed by Maren J. Holt on behalf of A & B regarding Smith AND Jones."),
+        )
+        ent = bench.assertion_service(matter).entities.create(
+            matter.matter_id,
+            actor_id,
+            entity_type="person",
+            display_name="Maren J. Holt",
+            aliases="\n".join(["Holt, Maren", "A & B", "Smith AND Jones", '"Chief" (Retired)', "---"]),
+        )
+        rt = MatterToolRuntime(matter.matter_id, actor_id, WorkbenchToolBackend(bench, actor_id))
+        out = rt.invoke("cross_reference_entity", {"entity_id": ent["entity_id"], "limit": 20}, call_id="xr-lit")
+        assert out["found"] is True
+        assert out["total"] >= 1
+        assert any(h["document_id"] == doc_a.document_id for h in out["hits"])
+
+
+def test_read_full_text_findings_exposes_checkpointed_range_findings_and_citations(tmp_path, monkeypatch):
+    from case_intelligence.full_text_review import FullTextReviewLedger
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    config = SoloConfig(data_dir=tmp_path / "ftr-range", port=8793, auth_mode="preview", demo="meridian-ledger")
+    seed_solo_demo_matter(config)
+
+    app = build_solo_app(config)
+    with TestClient(app):
+        bench = app.state.workbench
+        actor_id = "development-taylor-morgan"
+        matter = bench.workspace.list_matters(actor_id)[0]
+        store = bench.source_store(matter)
+        doc, _ = store.store_stream(
+            "range_review_exhibit.txt",
+            "text/plain",
+            io.BytesIO(b"Synthetic transfer of 400 shares recorded on March 14."),
+        )
+        bench._sync_source_catalog(matter, list(store.documents.values()))
+        _, version = bench.workspace.create_review_criterion(
+            matter.matter_id, actor_id, title="Equity transfers", instructions="Identify equity transfers.",
+        )
+        run = bench.workspace.queue_review_run(
+            matter.matter_id, actor_id, version.criterion_version_id,
+            run_kind="full",
+            review_mode="full_text",
+        )
+        claimed = bench.workspace.claim_review_run("worker-synth")
+        assert claimed is not None and claimed.run_id == run.run_id
+
+        decisions = bench.workspace.review_decisions(matter.matter_id, actor_id, run.run_id, page=1, page_size=100).items
+        decision = next(d for d in decisions if d.document_id == doc.document_id)
+        ledger = FullTextReviewLedger(bench.workspace)
+        units = list(doc.iter_parsed_units())
+        ledger.inventory(claimed, decision, units, current_source=lambda: True)
+        chunks = ledger.unit_chunks(run.run_id, doc.document_id, 1)
+        assert chunks
+        recorded = ledger.record(
+            claimed,
+            decision,
+            chunks[0],
+            state="processed",
+            label="include",
+            rationale="Found 400-share equity transfer dated March 14.",
+            current_source=lambda: True,
+        )
+        assert recorded is True
+        bench.workspace.record_review_decision(
+            run.run_id,
+            doc.document_id,
+            decision="included",
+            rationale="Reviewed 1 extracted text ranges; 1 matched.",
+        )
+
+        rt = MatterToolRuntime(matter.matter_id, actor_id, WorkbenchToolBackend(bench, actor_id))
+        out = rt.invoke("read_full_text_findings", {"run_id": run.run_id, "limit": 20}, call_id="ft-1")
+        assert out["selected_run_id"] == run.run_id
+        assert out["range_total"] == 1
+        assert out["range_omitted"] == 0
+        assert len(out["range_findings"]) == 1
+        rf = out["range_findings"][0]
+        assert rf["document_id"] == doc.document_id
+        assert rf["decision"] == "include"
+        assert "400-share equity transfer" in rf["rationale"]
+        assert rf["location"]
+        assert out["source_refs"]
+        assert any(ref.document_id == doc.document_id and ref.location == rf["location"] for ref in rt.inspected_refs)
+
+        # Scoped query excluding doc hides its range findings.
+        scoped_rt = MatterToolRuntime(
+            matter.matter_id, actor_id, WorkbenchToolBackend(bench, actor_id),
+            allowed_document_ids=frozenset({"other-doc"}),
+        )
+        scoped_out = scoped_rt.invoke("read_full_text_findings", {"run_id": run.run_id, "limit": 20}, call_id="ft-2")
+        assert scoped_out["range_total"] == 0
+        assert scoped_out["range_findings"] == []
+        assert scoped_out["source_refs"] == []
+
