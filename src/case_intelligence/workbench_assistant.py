@@ -18,7 +18,8 @@ from .case_assistant_tools import (
 )
 from .exact_search import match_positionals, tokenize_text
 from .exact_search_results import ExactSearchUnavailable
-from .generation import AnthropicGenerator, GeminiGenerator, OllamaGenerator, OpenAICompatibleGenerator
+from .cloud_generators import AnthropicGenerator, GeminiGenerator
+from .generation import OllamaGenerator, OpenAICompatibleGenerator
 from .generation_errors import GenerationUnavailable
 from .generation_matter import generation_matter_scope
 from .matter_knowledge import MatterKnowledgeService
