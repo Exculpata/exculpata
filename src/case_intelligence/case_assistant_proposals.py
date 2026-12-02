@@ -9,18 +9,32 @@ from typing import Mapping, Sequence
 from .case_assistant import AssistantInvestigationResult
 from .case_assistant_tools import SourceRef
 
-PROPOSAL_CATEGORIES = frozenset({"case_theory", "contradiction", "timeline_event", "disclosure_review"})
+PROPOSAL_CATEGORIES = frozenset({
+    "case_theory",
+    "contradiction",
+    "timeline_event",
+    "disclosure_review",
+    "discovery_demand",
+    "witness_dossier",
+    "element_map",
+})
 CATEGORY_LABELS: Mapping[str, str] = {
     "case_theory": "Case theory candidate",
     "contradiction": "Contradiction candidate",
     "timeline_event": "Timeline event candidate",
     "disclosure_review": "Disclosure review candidate",
+    "discovery_demand": "Discovery deficiency demand candidate",
+    "witness_dossier": "Witness cross-examination dossier candidate",
+    "element_map": "Element proof map candidate",
 }
 CATEGORY_STORAGE: Mapping[str, tuple[str, str]] = {
     "case_theory": ("fact", "suggested"),
     "contradiction": ("issue", "disputed"),
     "timeline_event": ("event", "suggested"),
     "disclosure_review": ("issue", "needs_review"),
+    "discovery_demand": ("issue", "needs_review"),
+    "witness_dossier": ("note", "suggested"),
+    "element_map": ("issue", "needs_review"),
 }
 DISCLOSURE_NOTICE = "Candidate for attorney review (potential exculpatory or impeachment material); machine output does not establish a legal duty or fact."
 DISCLOSURE_SUBTYPES: Mapping[str, str] = {

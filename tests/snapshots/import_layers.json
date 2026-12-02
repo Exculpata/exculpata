@@ -38,6 +38,7 @@
   "case_intelligence.case_theory": "modules.insight",
   "case_intelligence.citation_highlight": "modules.retrieval",
   "case_intelligence.claim_evaluation": "evals",
+  "case_intelligence.cloud_generators": "modules.answers",
   "case_intelligence.cli": "app_shell",
   "case_intelligence.compat_env": "core.contracts",
   "case_intelligence.contracts": "core.contracts",

@@ -46,7 +46,7 @@ def configured_model_destination(capability: str) -> ModelDestination | None:
         backend = os.getenv("CASE_INTELLIGENCE_GENERATOR_BACKEND", "").strip().casefold()
         if not backend:
             return None
-        if backend not in {"ollama", "openai"}:
+        if backend not in {"ollama", "openai", "anthropic", "gemini"}:
             raise ValueError("Unsupported answer server.")
         validate_generator_environment(os.environ)
         generator_server(backend)

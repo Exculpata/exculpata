@@ -851,17 +851,13 @@ def generator_from_environment() -> GeneratorClient:
     server = _generator_server(backend)
     profile = question_profile_from_environment()
     if backend == "ollama":
-        client: GeneratorClient = OllamaGenerator(
-            endpoint, model, timeout=timeout, api_key=_generator_api_key(), schema_server=server,
-        )
+        client: GeneratorClient = OllamaGenerator(endpoint, model, timeout=timeout, api_key=_generator_api_key(), schema_server=server)
     elif backend == "openai":
-        client = OpenAICompatibleGenerator(
-            endpoint,
-            model,
-            timeout=timeout,
-            api_key=_generator_api_key(),
-            schema_server=server,
-        )
+        client = OpenAICompatibleGenerator(endpoint, model, timeout=timeout, api_key=_generator_api_key(), schema_server=server)
+    elif backend in {"anthropic", "gemini"}:
+        from .cloud_generators import AnthropicGenerator, GeminiGenerator
+        cls = AnthropicGenerator if backend == "anthropic" else GeminiGenerator
+        client = cls(endpoint, model, timeout=timeout, api_key=_generator_api_key(), request_fn=_bounded_json_request)
     else:
         raise ValueError("unsupported local generator backend")
     client.question_profile = profile
@@ -869,7 +865,8 @@ def generator_from_environment() -> GeneratorClient:
         client.model_notice = qualification_label(model)  # type: ignore[attr-defined]
     except (OSError, ValueError):
         client.model_notice = UNVALIDATED_MODEL_LABEL  # type: ignore[attr-defined]
-    _probe_generator(client)
+    if backend in {"ollama", "openai"}:
+        _probe_generator(client)
     return client
 
 
