@@ -109,7 +109,7 @@ _SYSTEM_PROMPT = (
 
 @dataclass(frozen=True)
 class AssistantModelCall:
-    call_id: str; name: str; arguments: Mapping[str, object]
+    call_id: str; name: str; arguments: Mapping[str, object]; thought_signature: str = ""
 
 @dataclass(frozen=True)
 class AssistantTurn:
@@ -191,7 +191,7 @@ def _serialize_messages_for_provider(messages: Sequence[Mapping[str, object]], *
                     out_calls.append({"function": {"name": func.get("name", ""), "arguments": norm_args}})
                 else:
                     str_args = args if isinstance(args, str) else json.dumps(dict(args) if isinstance(args, Mapping) else {})
-                    out_call = dict(call)
+                    out_call = {k: v for k, v in call.items() if k != "thought_signature"}
                     out_call["function"] = {**dict(func), "arguments": str_args}
                     out_calls.append(out_call)
             copied["tool_calls"] = out_calls
@@ -548,12 +548,16 @@ class GeminiAssistantClient(_BaseAssistantClient):
                     if not isinstance(call, Mapping):
                         continue
                     func = call.get("function") if isinstance(call.get("function"), Mapping) else {}
-                    parts.append({
+                    part_entry: dict[str, object] = {
                         "functionCall": {
                             "name": str(func.get("name") or ""),
                             "args": _parse_args(func.get("arguments")),
                         }
-                    })
+                    }
+                    sig = str(call.get("thought_signature") or "").strip()
+                    if sig:
+                        part_entry["thoughtSignature"] = sig
+                    parts.append(part_entry)
                 if parts:
                     contents.append({"role": "model", "parts": parts})
             else:
@@ -607,6 +611,7 @@ class GeminiAssistantClient(_BaseAssistantClient):
                     f"gemini-call-{idx}",
                     str(fc.get("name") or ""),
                     _parse_args(fc.get("args")),
+                    thought_signature=str(part.get("thoughtSignature") or ""),
                 ))
         return AssistantTurn(content="\n".join(c for c in text_chunks if c), tool_calls=tuple(calls))
 
@@ -924,7 +929,12 @@ class CaseAssistant:
             if not turn.tool_calls:
                 final_content = turn.content; break
             messages.append({"role": "assistant", "content": turn.content, "tool_calls": [
-                {"id": c.call_id, "type": "function", "function": {"name": c.name, "arguments": dict(c.arguments)}}
+                {
+                    "id": c.call_id,
+                    "type": "function",
+                    "function": {"name": c.name, "arguments": dict(c.arguments)},
+                    **({"thought_signature": c.thought_signature} if c.thought_signature else {}),
+                }
                 for c in turn.tool_calls]})
             for call in turn.tool_calls:
                 if cancelled and cancelled(): raise RuntimeError("Assistant investigation cancelled.")
