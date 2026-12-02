@@ -483,10 +483,10 @@ def test_visual_numeric_observation_verified_as_machine_derived_without_weakenin
                 assert self.img_ref is not None
                 return AssistantTurn(content=json.dumps({
                     "answerable": True,
-                    "summary": "The handwritten amount is 250 dollars.",
+                    "summary": "The receipt is dated 2026-01-02 and shows a handwritten amount of 250 dollars.",
                     "findings": [
                         {
-                            "text": "The handwritten amount is 250 dollars.",
+                            "text": "The receipt is dated 2026-01-02 and shows a handwritten amount of 250 dollars.",
                             "citations": [{
                                 "document_id": self.img_ref["document_id"],
                                 "location": self.img_ref["location"],
@@ -531,10 +531,11 @@ def test_visual_numeric_observation_verified_as_machine_derived_without_weakenin
         assert len(finding.citations) == 1
         assert finding.citations[0].document_id == img_doc.document_id
 
-        # Answer serialization preserves visual provenance flags and resolvable image citation.
+        # Answer serialization preserves visual provenance flags and keeps visual-only numbers out of automatic proposals.
         answer = _result_to_answer(bench, result, backend, source_fingerprint="fp-synth")
         assert answer.payload["answerable"] is True
         claims = answer.payload["claims"]
         assert claims and claims[0]["visual_machine_derived"] is True
         assert claims[0]["visual_image_digests"] == [expected_sha]
+        assert answer.payload["case_assistant"]["proposals"] == []
 
