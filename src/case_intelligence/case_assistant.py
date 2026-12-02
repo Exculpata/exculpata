@@ -134,6 +134,8 @@ class AssistantModelClient(Protocol):
 
 def validate_assistant_tool_payload(payload: Mapping[str, object]) -> None:
     """Allow only read-only matter tools in ALLOWED_TOOLS; fail closed before serialization."""
+    if not isinstance(payload, Mapping):
+        raise ToolRequestRefused("Assistant request payload must be a JSON object.")
     if _LEGACY_TOOL_KEYS.intersection(payload):
         raise ToolRequestRefused("Deprecated or disallowed tool keys are refused.")
     tools = payload.get("tools")
@@ -141,10 +143,25 @@ def validate_assistant_tool_payload(payload: Mapping[str, object]) -> None:
         if not isinstance(tools, Sequence) or isinstance(tools, (str, bytes)):
             raise ToolRequestRefused("Tool list must be a sequence of allowlisted tool specs.")
         for entry in tools:
-            func = entry.get("function") if isinstance(entry, Mapping) else None
-            name = func.get("name") if isinstance(func, Mapping) else None
-            if not isinstance(entry, Mapping) or entry.get("type") != "function" or not isinstance(name, str) or name not in ALLOWED_TOOLS:
+            if not isinstance(entry, Mapping):
                 raise ToolRequestRefused("Non-allowlisted tool requested.")
+            if "functionDeclarations" in entry:
+                decls = entry.get("functionDeclarations")
+                if not isinstance(decls, Sequence) or isinstance(decls, (str, bytes)):
+                    raise ToolRequestRefused("Invalid Gemini tool declaration structure.")
+                for decl in decls:
+                    name = decl.get("name") if isinstance(decl, Mapping) else None
+                    if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                        raise ToolRequestRefused("Non-allowlisted tool requested.")
+            elif "input_schema" in entry and "type" not in entry:
+                name = entry.get("name")
+                if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                    raise ToolRequestRefused("Non-allowlisted tool requested.")
+            else:
+                func = entry.get("function")
+                name = func.get("name") if isinstance(func, Mapping) else None
+                if entry.get("type") != "function" or not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                    raise ToolRequestRefused("Non-allowlisted tool requested.")
     messages = payload.get("messages", ())
     if isinstance(messages, Sequence) and not isinstance(messages, (str, bytes)):
         for msg in messages:
@@ -160,6 +177,28 @@ def validate_assistant_tool_payload(payload: Mapping[str, object]) -> None:
                     name = func.get("name") if isinstance(func, Mapping) else None
                     if not isinstance(name, str) or name not in ALLOWED_TOOLS:
                         raise ToolRequestRefused("Non-allowlisted tool call in message history.")
+            content = msg.get("content")
+            if isinstance(content, Sequence) and not isinstance(content, (str, bytes)):
+                for block in content:
+                    if isinstance(block, Mapping) and block.get("type") == "tool_use":
+                        name = block.get("name")
+                        if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                            raise ToolRequestRefused("Non-allowlisted tool call in message history.")
+    contents = payload.get("contents", ())
+    if isinstance(contents, Sequence) and not isinstance(contents, (str, bytes)):
+        for msg in contents:
+            parts = msg.get("parts") if isinstance(msg, Mapping) else None
+            if not isinstance(parts, Sequence) or isinstance(parts, (str, bytes)):
+                continue
+            for part in parts:
+                if not isinstance(part, Mapping):
+                    continue
+                for key in ("functionCall", "functionResponse"):
+                    entry = part.get(key)
+                    if isinstance(entry, Mapping):
+                        name = entry.get("name")
+                        if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                            raise ToolRequestRefused("Non-allowlisted tool call in message history.")
 
 
 def _parse_args(raw: object) -> dict[str, object]:
@@ -288,65 +327,6 @@ class OllamaAssistantClient(_BaseAssistantClient):
         return AssistantTurn(content=str(message.get("content") or ""), tool_calls=calls)
 
 
-def _validate_anthropic_tool_payload(payload: Mapping[str, object]) -> None:
-    """Refuse any Anthropic Messages request containing a non-allowlisted tool or tool_use block."""
-    if not isinstance(payload, Mapping):
-        raise ToolRequestRefused("Assistant request payload must be a JSON object.")
-    tools = payload.get("tools")
-    if tools is not None:
-        if not isinstance(tools, Sequence) or isinstance(tools, (str, bytes)):
-            raise ToolRequestRefused("Tool list must be a sequence of allowlisted tool specs.")
-        for entry in tools:
-            name = entry.get("name") if isinstance(entry, Mapping) else None
-            if not isinstance(name, str) or name not in ALLOWED_TOOLS:
-                raise ToolRequestRefused("Non-allowlisted tool requested.")
-    messages = payload.get("messages", ())
-    if isinstance(messages, Sequence) and not isinstance(messages, (str, bytes)):
-        for msg in messages:
-            if not isinstance(msg, Mapping):
-                continue
-            content = msg.get("content")
-            if isinstance(content, Sequence) and not isinstance(content, (str, bytes)):
-                for block in content:
-                    if isinstance(block, Mapping) and block.get("type") == "tool_use":
-                        name = block.get("name")
-                        if not isinstance(name, str) or name not in ALLOWED_TOOLS:
-                            raise ToolRequestRefused("Non-allowlisted tool call in message history.")
-
-
-def _validate_gemini_tool_payload(payload: Mapping[str, object]) -> None:
-    """Refuse any Gemini generateContent request containing a non-allowlisted function declaration or call."""
-    if not isinstance(payload, Mapping):
-        raise ToolRequestRefused("Assistant request payload must be a JSON object.")
-    tools = payload.get("tools")
-    if tools is not None:
-        if not isinstance(tools, Sequence) or isinstance(tools, (str, bytes)):
-            raise ToolRequestRefused("Tool list must be a sequence of allowlisted tool specs.")
-        for group in tools:
-            decls = group.get("functionDeclarations") if isinstance(group, Mapping) else None
-            if not isinstance(decls, Sequence) or isinstance(decls, (str, bytes)):
-                raise ToolRequestRefused("Invalid Gemini tool declaration structure.")
-            for decl in decls:
-                name = decl.get("name") if isinstance(decl, Mapping) else None
-                if not isinstance(name, str) or name not in ALLOWED_TOOLS:
-                    raise ToolRequestRefused("Non-allowlisted tool requested.")
-    contents = payload.get("contents", ())
-    if isinstance(contents, Sequence) and not isinstance(contents, (str, bytes)):
-        for msg in contents:
-            parts = msg.get("parts") if isinstance(msg, Mapping) else None
-            if not isinstance(parts, Sequence) or isinstance(parts, (str, bytes)):
-                continue
-            for part in parts:
-                if not isinstance(part, Mapping):
-                    continue
-                for key in ("functionCall", "functionResponse"):
-                    entry = part.get(key)
-                    if isinstance(entry, Mapping):
-                        name = entry.get("name")
-                        if not isinstance(name, str) or name not in ALLOWED_TOOLS:
-                            raise ToolRequestRefused("Non-allowlisted tool call in message history.")
-
-
 def _gemini_clean_schema(node: object) -> object:
     """Project a JSON schema to the subset accepted by Gemini responseSchema / functionDeclarations."""
     if isinstance(node, Mapping):
@@ -460,7 +440,7 @@ class AnthropicAssistantClient(_BaseAssistantClient):
             f"{self.endpoint}/v1/messages",
             payload,
             timeout=self.timeout,
-            payload_validator=_validate_anthropic_tool_payload,
+            payload_validator=validate_assistant_tool_payload,
             headers=self._headers,
             opener=self._opener,
         )
@@ -588,7 +568,7 @@ class GeminiAssistantClient(_BaseAssistantClient):
             f"{self.endpoint}/v1beta/models/{self.model}:generateContent",
             payload,
             timeout=self.timeout,
-            payload_validator=_validate_gemini_tool_payload,
+            payload_validator=validate_assistant_tool_payload,
             headers=self._headers,
             opener=self._opener,
         )
