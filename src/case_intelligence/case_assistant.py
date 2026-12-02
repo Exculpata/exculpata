@@ -880,6 +880,7 @@ _TOOL_STAGE_LABELS: Mapping[str, str] = {
     "calculate": "Running exact calculation over cited values...",
     "cross_reference_entity": "Cross-referencing entity and aliases across discovery...",
     "read_full_text_findings": "Reading whole-collection review findings and coverage...",
+    "inspect_page_image": "Inspecting digest-verified original page image...",
 }
 
 _COMPACT_SCALAR_KEYS = (

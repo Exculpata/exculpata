@@ -17,6 +17,7 @@ ALLOWED_TOOLS = frozenset({
     "calculate", "query_table", "read_email_thread", "read_transcript_window",
     "inspect_production", "get_evidence_graph", "list_witness_inconsistencies",
     "audit_missing_references", "cross_reference_entity", "read_full_text_findings",
+    "inspect_page_image",
 })
 ALLOWED_CALC_OPS = frozenset({"sum", "subtract", "multiply", "divide", "percent", "days_between", "running_balance"})
 ALLOWED_TABLE_AGG_OPS = frozenset({"count", "sum", "min", "max", "avg"})
@@ -166,6 +167,9 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
     _tool_spec("read_full_text_findings", "Read saved whole-collection review runs, per-document decisions, and explicit coverage counts.", {
         "run_id": {"type": "string", "maxLength": 120}, "decision_filter": {"type": "string", "maxLength": 32},
         "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}, "offset": {"type": "integer", "minimum": 0}}),
+    _tool_spec("inspect_page_image", "Inspect a digest-verified original image or single PDF page with bounded bytes and exact source provenance.", {
+        "document_id": {"type": "string", "minLength": 1, "maxLength": 120}, "page": {"type": "integer", "minimum": 1, "maximum": 5000},
+        "focus": {"type": "string", "maxLength": 400}}, required=("document_id",)),
 )
 
 def openai_tool_schemas() -> list[dict[str, object]]:
@@ -1449,6 +1453,24 @@ class MatterToolRuntime:
                 raise AssistantToolError("Full-text review findings are not supported by this backend.")
             data = dict(handler(self.matter_id, run_id=run_id, decision_filter=decision_filter, limit=limit, offset=offset, document_ids=self.allowed_document_ids))
             return data, [], None
+        if tool_name == "inspect_page_image":
+            doc_id = str(args.get("document_id") or "").strip()
+            if not doc_id:
+                raise AssistantToolError("inspect_page_image requires 'document_id'.")
+            if self.allowed_document_ids is not None and doc_id not in self.allowed_document_ids:
+                raise AssistantAccessError("Requested document is outside the authorized document scope.")
+            page = _int_arg(args, "page", 1, minimum=1, maximum=5_000)
+            focus = str(args.get("focus") or "").strip()[:400]
+            handler = getattr(self.backend, "inspect_page_image", None)
+            if not callable(handler):
+                raise AssistantToolError("Visual page inspection is not supported by this backend.")
+            data = dict(handler(self.matter_id, document_id=doc_id, page=page, focus=focus, document_ids=self.allowed_document_ids))
+            refs = [
+                SourceRef(str(r["document_id"]), str(r.get("source_name") or ""), str(r.get("location") or f"Page {page}"),
+                          str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""))
+                for r in (data.get("source_refs") or ()) if isinstance(r, Mapping) and r.get("document_id")
+            ]
+            return data, refs, None
         receipt_id = f"calc-{len(self._receipts) + 1}"
         precision = _int_arg(args, "precision", 6, minimum=0, maximum=12)
         receipt = run_calculation(str(args.get("operation", "")), inputs=args.get("inputs", ()),

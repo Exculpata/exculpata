@@ -675,6 +675,17 @@ class WorkbenchToolBackend:
             limit=limit, offset=offset, document_ids=document_ids,
         )
 
+    def inspect_page_image(
+        self, matter_id: str, *, document_id: str, page: int = 1, focus: str = "",
+        document_ids: frozenset[str] | None = None,
+    ) -> Mapping[str, object]:
+        """Inspect a digest-verified original image or rendered PDF page with bounded bytes."""
+        from .workbench_assistant_vision import inspect_page_image as _inspect_page_image
+
+        return _inspect_page_image(
+            self, matter_id, document_id=document_id, page=page, focus=focus, document_ids=document_ids,
+        )
+
 
     def read_structured_table(
         self, matter_id: str, document_id: str, *, sheet: str = "",

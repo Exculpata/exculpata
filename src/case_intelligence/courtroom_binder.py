@@ -41,6 +41,7 @@ def _render_offline_index(
     exhibits: list[dict[str, object]],
     work_product_members: list[str],
     checksums: list[dict[str, object]],
+    trial_prep_dossiers: list[dict[str, object]] | None = None,
 ) -> bytes:
     """Render a 100% self-contained, zero-external-URL offline HTML courtroom binder."""
     exhibit_rows: list[str] = []
@@ -68,6 +69,36 @@ def _render_offline_index(
             f'<div class="meta">Path: <code>{html.escape(path)}</code> · SHA-256: <code>{html.escape(digest_short)}…</code></div>'
             f"{media_html}"
             "</article>"
+        )
+
+    dossier_items = list(trial_prep_dossiers or ())
+    dossier_rows: list[str] = []
+    for d in dossier_items:
+        cat = str(d.get("category") or "general").strip()
+        title = str(d.get("title") or "Untitled dossier").strip()
+        detail = str(d.get("detail") or d.get("body") or "").strip()
+        status = str(d.get("status") or "confirmed").strip()
+        dossier_rows.append(
+            f'<article class="card" data-dossier-cat="{html.escape(cat, quote=True)}">'
+            f'<div class="card-head"><strong>{html.escape(title)}</strong>'
+            f'<span class="pill">{html.escape(cat)} · {html.escape(status)}</span></div>'
+            f'<p class="meta" style="white-space:pre-wrap;">{html.escape(detail)}</p>'
+            "</article>"
+        )
+    dossier_section = ""
+    if dossier_rows:
+        dossier_section = (
+            '<section style="margin-top:32px;" id="trial-prep-dossiers">'
+            "<h2>Trial-Prep Dossiers (Witnesses, Elements &amp; Discovery Demands)</h2>"
+            '<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;">'
+            '<button type="button" class="tab-btn" data-tab="all">All</button>'
+            '<button type="button" class="tab-btn" data-tab="witness_dossier">Witness Dossiers</button>'
+            '<button type="button" class="tab-btn" data-tab="element_map">Element Proof Maps</button>'
+            '<button type="button" class="tab-btn" data-tab="discovery_demand">Discovery Demands</button>'
+            '<button type="button" class="tab-btn" data-tab="investigation_plan">Investigation Plans</button>'
+            "</div>"
+            f'<div class="grid">{"".join(dossier_rows)}</div>'
+            "</section>"
         )
 
     wp_rows = "".join(
@@ -102,6 +133,8 @@ header {{ border-bottom:1px solid var(--border); padding-bottom:18px; margin-bot
 h1 {{ margin:10px 0 6px; font-size:28px; }}
 .sub {{ color:var(--muted); margin:0; font-size:13px; }}
 .search {{ width:100%; padding:10px 12px; margin:16px 0; border-radius:8px; border:1px solid var(--border); background:var(--panel); color:var(--text); font:inherit; }}
+.tab-btn {{ padding:6px 12px; border-radius:8px; border:1px solid var(--border); background:var(--panel); color:var(--text); cursor:pointer; font:600 12px/1.2 inherit; }}
+.tab-btn:hover {{ border-color:var(--accent); color:var(--accent); }}
 .grid {{ display:grid; gap:12px; }}
 .card {{ padding:14px 16px; border:1px solid var(--border); border-radius:10px; background:var(--panel); }}
 .card-head {{ display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:baseline; }}
@@ -129,6 +162,7 @@ code {{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px;
       {"".join(exhibit_rows) or '<p class="sub">No original exhibits were retained in this matter.</p>'}
     </div>
   </section>
+  {dossier_section}
   <section style="margin-top:32px;">
     <h2>Work Product, Reports &amp; Transcripts</h2>
     <ul>{wp_rows or '<li class="sub">No work-product files included.</li>'}</ul>
@@ -145,11 +179,20 @@ code {{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px;
 <script>
 (() => {{
   const input = document.getElementById("exhibit-filter");
-  if (!input) return;
-  input.addEventListener("input", () => {{
-    const q = input.value.trim().toLowerCase();
-    document.querySelectorAll("[data-filter-item]").forEach((el) => {{
-      el.hidden = Boolean(q && !el.textContent.toLowerCase().includes(q));
+  if (input) {{
+    input.addEventListener("input", () => {{
+      const q = input.value.trim().toLowerCase();
+      document.querySelectorAll("[data-filter-item]").forEach((el) => {{
+        el.hidden = Boolean(q && !el.textContent.toLowerCase().includes(q));
+      }});
+    }});
+  }}
+  document.querySelectorAll("[data-tab]").forEach((btn) => {{
+    btn.addEventListener("click", () => {{
+      const tab = btn.getAttribute("data-tab");
+      document.querySelectorAll("[data-dossier-cat]").forEach((card) => {{
+        card.hidden = Boolean(tab !== "all" && card.getAttribute("data-dossier-cat") !== tab);
+      }});
     }});
   }});
 }})();
@@ -167,6 +210,7 @@ def build_courtroom_binder_artifact(
     source_store,
     documents: list,
     max_bytes: int = MAX_COURTROOM_BINDER_BYTES,
+    trial_prep_dossiers: list[dict[str, object]] | None = None,
 ) -> ExportArtifact:
     """Package a self-contained offline Courtroom Binder ZIP with SHA-256 manifest."""
     generated_at = datetime.now(timezone.utc).isoformat()
@@ -258,6 +302,7 @@ def build_courtroom_binder_artifact(
             exhibits=exhibits,
             work_product_members=work_product_members,
             checksums=list(checksums),
+            trial_prep_dossiers=trial_prep_dossiers,
         )
         _write_member(out_zip, INDEX_MEMBER, index_bytes)
 
