@@ -16,12 +16,12 @@ ALLOWED_TOOLS = frozenset({
     "list_sources", "search_discovery", "read_source", "get_case_knowledge",
     "calculate", "query_table", "read_email_thread", "read_transcript_window",
     "inspect_production", "get_evidence_graph", "list_witness_inconsistencies",
-    "audit_missing_references",
+    "audit_missing_references", "cross_reference_entity", "read_full_text_findings",
 })
 ALLOWED_CALC_OPS = frozenset({"sum", "subtract", "multiply", "divide", "percent", "days_between", "running_balance"})
 ALLOWED_TABLE_AGG_OPS = frozenset({"count", "sum", "min", "max", "avg"})
 ALLOWED_KNOWLEDGE_SECTIONS = frozenset({"all", "entities", "assertions", "timeline", "case_theory", "notes", "purpose"})
-MAX_LIST_LIMIT, MAX_SEARCH_LIMIT, MAX_EXCERPT_CHARS, MAX_CALC_INPUTS, MAX_TABLE_GROUPS = 100, 50, 4_000, 500, 100
+MAX_LIST_LIMIT, MAX_SEARCH_LIMIT, MAX_EXCERPT_CHARS, MAX_CALC_INPUTS, MAX_TABLE_GROUPS = 100, 50, 4_000, 5_000, 100
 _CALC_PRECISION = 64
 _MAX_CALC_EXPONENT = 24
 _COMMA_NUMBER_RE = re.compile(r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
@@ -160,6 +160,12 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
         "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}}),
     _tool_spec("audit_missing_references", "Audit missing or unproduced Bates references cited inside discovery text alongside failed/unreadable sources and production gaps.", {
         "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}}),
+    _tool_spec("cross_reference_entity", "Sweep an entity and its saved aliases across discovery sources with pagination and exact source references.", {
+        "entity_id": {"type": "string", "maxLength": 120}, "name_query": {"type": "string", "maxLength": 200},
+        "limit": {"type": "integer", "minimum": 1, "maximum": MAX_SEARCH_LIMIT}, "offset": {"type": "integer", "minimum": 0}}),
+    _tool_spec("read_full_text_findings", "Read saved whole-collection review runs, per-document decisions, and explicit coverage counts.", {
+        "run_id": {"type": "string", "maxLength": 120}, "decision_filter": {"type": "string", "maxLength": 32},
+        "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}, "offset": {"type": "integer", "minimum": 0}}),
 )
 
 def openai_tool_schemas() -> list[dict[str, object]]:
@@ -1415,6 +1421,34 @@ class MatterToolRuntime:
                 "inputs": [{"label": i.label, "value": i.value} for i in receipt.inputs],
             }
             return data, refs, receipt
+        if tool_name == "cross_reference_entity":
+            entity_id, name_query = str(args.get("entity_id") or "").strip(), str(args.get("name_query") or "").strip()
+            if not entity_id and not name_query:
+                raise AssistantToolError("cross_reference_entity requires 'entity_id' or 'name_query'.")
+            limit = _int_arg(args, "limit", 25, minimum=1, maximum=MAX_SEARCH_LIMIT)
+            offset = _int_arg(args, "offset", 0, minimum=0)
+            handler = getattr(self.backend, "cross_reference_entity", None)
+            if not callable(handler):
+                raise AssistantToolError("Entity cross-referencing is not supported by this backend.")
+            data = dict(handler(self.matter_id, entity_id=entity_id, name_query=name_query, limit=limit, offset=offset, document_ids=self.allowed_document_ids))
+            refs = [
+                SourceRef(str(r["document_id"]), str(r.get("source_name") or ""), str(r.get("location") or "Entity cross-reference"),
+                          str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""))
+                for r in (data.get("source_refs") or ())
+                if isinstance(r, Mapping) and r.get("document_id")
+                and (self.allowed_document_ids is None or str(r["document_id"]) in self.allowed_document_ids)
+            ]
+            return data, refs, None
+        if tool_name == "read_full_text_findings":
+            run_id = str(args.get("run_id") or "").strip()
+            decision_filter = str(args.get("decision_filter") or "").strip()
+            limit = _int_arg(args, "limit", 50, minimum=1, maximum=MAX_LIST_LIMIT)
+            offset = _int_arg(args, "offset", 0, minimum=0)
+            handler = getattr(self.backend, "read_full_text_findings", None)
+            if not callable(handler):
+                raise AssistantToolError("Full-text review findings are not supported by this backend.")
+            data = dict(handler(self.matter_id, run_id=run_id, decision_filter=decision_filter, limit=limit, offset=offset, document_ids=self.allowed_document_ids))
+            return data, [], None
         receipt_id = f"calc-{len(self._receipts) + 1}"
         precision = _int_arg(args, "precision", 6, minimum=0, maximum=12)
         receipt = run_calculation(str(args.get("operation", "")), inputs=args.get("inputs", ()),

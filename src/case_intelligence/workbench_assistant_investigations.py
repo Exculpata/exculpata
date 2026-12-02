@@ -177,11 +177,10 @@ def list_witness_inconsistencies(
     assertion_svc = backend.bench.assertion_service(matter)
     svc = WitnessInconsistencyService(assertion_svc.repository, assertion_svc.entities)
     found = svc.find(matter_id, backend.actor_id)
+    upstream_not_shown = int(getattr(found, "not_shown", 0) or 0)
     raw_items = list(found.get("inconsistencies") or found.get("items") or ()) if isinstance(found, Mapping) else list(found)
     store = backend.bench.source_store(matter)
-    items: list[dict[str, object]] = []
-    source_refs: list[dict[str, object]] = []
-    seen_ref_keys: set[tuple[str, str, str]] = set()
+    matched_items: list[dict[str, object]] = []
     for raw in raw_items:
         item = asdict(raw) if is_dataclass(raw) else (dict(raw) if isinstance(raw, Mapping) else None)
         if not isinstance(item, Mapping):
@@ -193,8 +192,14 @@ def list_witness_inconsistencies(
                 continue
             if str(first.get("document_id") or "") not in document_ids or str(second.get("document_id") or "") not in document_ids:
                 continue
-        items.append(dict(item))
-        for passage in (first, second):
+        matched_items.append(dict(item))
+    items = matched_items[:limit]
+    slice_omitted = max(0, len(matched_items) - len(items))
+    total_omitted = slice_omitted + upstream_not_shown
+    source_refs: list[dict[str, object]] = []
+    seen_ref_keys: set[tuple[str, str, str]] = set()
+    for item in items:
+        for passage in (item.get("first"), item.get("second")):
             if not isinstance(passage, Mapping):
                 continue
             doc_id = str(passage.get("document_id") or "").strip()
@@ -218,10 +223,12 @@ def list_witness_inconsistencies(
             if rkey not in seen_ref_keys:
                 seen_ref_keys.add(rkey)
                 source_refs.append(ref)
-        if len(items) >= limit:
-            break
     return {
         "count": len(items),
+        "total": len(matched_items) + upstream_not_shown,
+        "omitted": total_omitted,
+        "upstream_not_shown": upstream_not_shown,
+        "has_more": total_omitted > 0,
         "inconsistencies": items,
         "source_refs": source_refs,
     }
@@ -237,42 +244,55 @@ def audit_missing_references(
     """Audit Bates references cited in discovery text that do not resolve to any admitted source."""
     matter = backend.bench._matter_by_id(matter_id)
     store = backend.bench.source_store(matter)
-    docs = list(store.documents.values())
-    if document_ids is not None:
-        docs = [d for d in docs if d.document_id in document_ids]
-    bates_map = backend._document_bates_map(matter_id, [d.document_id for d in docs])
-    doc_bates_values = [bates_map[d.document_id] for d in docs if bates_map.get(d.document_id)]
-    known_tokens: set[str] = set()
-    for doc in docs:
-        for raw in (bates_map.get(doc.document_id, ""), doc.display_name, doc.relative_path or ""):
-            for match in re.findall(r"\b([A-Za-z]{2,12})-?([0-9]{4,10})\b", raw):
-                known_tokens.add(f"{match[0].upper()}{match[1]}")
-    bates_re = re.compile(r"\b([A-Za-z]{2,12})-?([0-9]{4,10})\b")
+    all_docs = list(store.documents.values())
+    docs = [d for d in all_docs if d.document_id in document_ids] if document_ids is not None else all_docs
+    all_bates_map = backend._document_bates_map(matter_id, [d.document_id for d in all_docs])
+    scoped_doc_ids = {d.document_id for d in docs}
+    scoped_bates_values = [all_bates_map[d.document_id] for d in docs if all_bates_map.get(d.document_id)]
+    other_bates_values = [
+        all_bates_map[d.document_id]
+        for d in all_docs
+        if d.document_id not in scoped_doc_ids and all_bates_map.get(d.document_id)
+    ]
+    scoped_known_tokens: set[str] = set()
+    other_known_tokens: set[str] = set()
+    bates_re = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2,12})-?([0-9]{4,10})(?![A-Za-z0-9])")
+    for doc in all_docs:
+        target_set = scoped_known_tokens if doc.document_id in scoped_doc_ids else other_known_tokens
+        for raw in (all_bates_map.get(doc.document_id, ""), doc.display_name, doc.relative_path or ""):
+            for match in bates_re.findall(raw):
+                target_set.add(f"{match[0].upper()}{match[1]}")
     missing_refs: dict[str, dict[str, object]] = {}
+    out_of_scope_refs: dict[str, dict[str, object]] = {}
     source_refs: list[dict[str, object]] = []
     seen_ref_keys: set[tuple[str, str]] = set()
     unavailable: list[dict[str, object]] = []
     for doc in docs:
         if doc.state != "ready":
-            if doc.state == "failed":
-                unavailable.append({
-                    "document_id": doc.document_id,
-                    "source_name": doc.display_name,
-                    "status_detail": str(getattr(doc, "failure_reason", "") or ""),
-                })
+            unavailable.append({
+                "document_id": doc.document_id,
+                "source_name": doc.display_name,
+                "state": doc.state,
+                "status_detail": str(getattr(doc, "failure_reason", "") or ""),
+            })
             continue
         for page_no, unit in enumerate(doc.iter_parsed_units(), 1):
             for m in bates_re.finditer(unit.text):
                 raw_label = m.group(0)
                 normalized = f"{m.group(1).upper()}{m.group(2)}"
-                if normalized in known_tokens:
+                if normalized in scoped_known_tokens:
                     continue
                 if any(
                     match_bates_span(doc_bates, raw_label, raw_label)[0]
                     or match_bates_span(doc_bates, normalized, normalized)[0]
-                    for doc_bates in doc_bates_values
+                    for doc_bates in scoped_bates_values
                 ):
                     continue
+                admitted_out_of_scope = normalized in other_known_tokens or any(
+                    match_bates_span(doc_bates, raw_label, raw_label)[0]
+                    or match_bates_span(doc_bates, normalized, normalized)[0]
+                    for doc_bates in other_bates_values
+                )
                 wc = backend._unit_citation(matter, store, doc, page_no, unit)
                 backend._remember_citation(wc)
                 ref = {
@@ -282,7 +302,8 @@ def audit_missing_references(
                     "source_version_id": wc.source_version_id,
                     "excerpt_digest": wc.excerpt_digest,
                 }
-                entry = missing_refs.setdefault(
+                bucket = out_of_scope_refs if admitted_out_of_scope else missing_refs
+                entry = bucket.setdefault(
                     normalized,
                     {"normalized_bates": normalized, "cited_as": raw_label, "referenced_in": []},
                 )
@@ -293,11 +314,181 @@ def audit_missing_references(
                 if rkey not in seen_ref_keys and len(source_refs) < 50:
                     seen_ref_keys.add(rkey)
                     source_refs.append(ref)
-    ordered = [missing_refs[k] for k in sorted(missing_refs)][:limit]
+    ordered_missing = [missing_refs[k] for k in sorted(missing_refs)][:limit]
+    ordered_oos = [out_of_scope_refs[k] for k in sorted(out_of_scope_refs)][:limit]
     return {
         "missing_reference_count": len(missing_refs),
-        "missing_references": ordered,
+        "missing_references": ordered_missing,
+        "out_of_scope_reference_count": len(out_of_scope_refs),
+        "out_of_scope_references": ordered_oos,
         "unavailable_count": len(unavailable),
         "unavailable_sources": unavailable[:25],
         "source_refs": source_refs,
+    }
+
+
+def cross_reference_entity(
+    backend,
+    matter_id: str,
+    *,
+    entity_id: str = "",
+    name_query: str = "",
+    limit: int = 25,
+    offset: int = 0,
+    document_ids: frozenset[str] | None = None,
+) -> Mapping[str, object]:
+    """Sweep an entity and its saved aliases across discovery sources with pagination and exact citations."""
+    matter = backend.bench._matter_by_id(matter_id)
+    assertion_svc = backend.bench.assertion_service(matter)
+    knowledge = MatterKnowledgeService(assertion_svc)
+    resolved_entity: Mapping[str, object] | None = None
+    needle = name_query.strip().casefold()
+    target_id = entity_id.strip()
+    ent_offset = 0
+    while True:
+        entities, total_ents = backend._paginate_knowledge_bucket(
+            knowledge, matter_id, "entities", offset=ent_offset, limit=100,
+        )
+        for ent in entities:
+            if target_id and str(ent.get("entity_id") or "") == target_id:
+                resolved_entity = ent
+                break
+            if not target_id and needle:
+                hay = " ".join(str(ent.get(k) or "") for k in ("display_name", "canonical_name", "aliases")).casefold()
+                if needle in hay:
+                    resolved_entity = ent
+                    break
+        if resolved_entity is not None or not entities or (ent_offset + len(entities)) >= total_ents:
+            break
+        ent_offset += len(entities)
+
+    terms: list[str] = []
+    if resolved_entity is not None:
+        for key in ("display_name", "canonical_name"):
+            val = str(resolved_entity.get(key) or "").strip()
+            if val and val not in terms:
+                terms.append(val)
+        raw_aliases = resolved_entity.get("aliases")
+        if isinstance(raw_aliases, (list, tuple)):
+            for alias in raw_aliases:
+                val = str(alias or "").strip()
+                if val and val not in terms:
+                    terms.append(val)
+    elif name_query.strip():
+        terms.append(name_query.strip())
+    terms = terms[:6]
+    if not terms:
+        return {
+            "found": False, "entity_id": target_id, "terms_searched": [],
+            "hits": [], "total": 0, "omitted": 0, "has_more": False, "source_refs": [],
+        }
+
+    deduped: list[dict[str, object]] = []
+    seen_keys: set[tuple[str, str, str]] = set()
+    for term in terms:
+        resp = backend.search_discovery(
+            matter_id, term, mode="exact", limit=50, offset=0, document_ids=document_ids,
+        )
+        for hit in resp.hits:
+            if document_ids is not None and hit.document_id not in document_ids:
+                continue
+            key = (hit.document_id, hit.location, hit.source_version_id)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            deduped.append({
+                "matched_term": term,
+                "document_id": hit.document_id,
+                "source_name": hit.source_name,
+                "location": hit.location,
+                "source_version_id": hit.source_version_id,
+                "excerpt_digest": hit.excerpt_digest,
+                "excerpt": hit.excerpt,
+            })
+    page_hits = deduped[offset : offset + limit]
+    omitted = max(0, len(deduped) - (offset + len(page_hits)))
+    source_refs = [
+        {
+            "document_id": h["document_id"],
+            "source_name": h["source_name"],
+            "location": h["location"],
+            "source_version_id": h["source_version_id"],
+            "excerpt_digest": h["excerpt_digest"],
+        }
+        for h in page_hits
+    ]
+    return {
+        "found": resolved_entity is not None or bool(deduped),
+        "entity_id": str(resolved_entity.get("entity_id") or "") if resolved_entity is not None else target_id,
+        "terms_searched": terms,
+        "hits": page_hits,
+        "total": len(deduped),
+        "omitted": omitted,
+        "has_more": omitted > 0,
+        "source_refs": source_refs,
+    }
+
+
+def read_full_text_findings(
+    backend,
+    matter_id: str,
+    *,
+    run_id: str = "",
+    decision_filter: str = "",
+    limit: int = 50,
+    offset: int = 0,
+    document_ids: frozenset[str] | None = None,
+) -> Mapping[str, object]:
+    """Read saved whole-collection review runs, per-document decisions, and explicit coverage counts."""
+    runs = backend.bench.workspace.review_runs(matter_id, backend.actor_id)
+    run_summaries = [
+        {
+            "run_id": r.run_id,
+            "state": r.state,
+            "criterion": r.criterion_label,
+            "total_documents": int(getattr(r, "total_documents", 0) or 0),
+            "completed_documents": int(getattr(r, "completed_documents", 0) or 0),
+            "updated_at": r.updated_at,
+        }
+        for r in runs[:25]
+    ]
+    target_run_id = run_id.strip() or (runs[0].run_id if runs else "")
+    if not target_run_id:
+        return {
+            "runs": [],
+            "selected_run_id": "",
+            "decisions": [],
+            "counts": {},
+            "total": 0,
+            "omitted": 0,
+            "has_more": False,
+            "scoped_to_document_ids": document_ids is not None,
+        }
+    page_size = min(max(int(limit), 10), 100)
+    page_no = (max(0, int(offset)) // page_size) + 1
+    page_rec = backend.bench.workspace.review_decisions(
+        matter_id, backend.actor_id, target_run_id,
+        page=page_no, page_size=page_size, decision_filter=decision_filter,
+    )
+    decisions: list[dict[str, object]] = []
+    for item in page_rec.items:
+        if document_ids is not None and item.document_id not in document_ids:
+            continue
+        decisions.append({
+            "document_id": item.document_id,
+            "source_name": item.source_name,
+            "machine_decision": item.machine_decision,
+            "human_decision": item.human_decision,
+            "rationale": item.rationale,
+        })
+    omitted = max(0, int(page_rec.total) - ((page_rec.page - 1) * page_rec.page_size + len(page_rec.items)))
+    return {
+        "runs": run_summaries,
+        "selected_run_id": target_run_id,
+        "decisions": decisions[:limit],
+        "counts": dict(page_rec.counts),
+        "total": int(page_rec.total),
+        "omitted": omitted,
+        "has_more": omitted > 0,
+        "scoped_to_document_ids": document_ids is not None,
     }

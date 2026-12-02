@@ -898,15 +898,81 @@ _TOOL_STAGE_LABELS: Mapping[str, str] = {
     "audit_missing_references": "Auditing missing Bates references and unreadable sources...",
     "get_case_knowledge": "Checking saved case memory...",
     "calculate": "Running exact calculation over cited values...",
+    "cross_reference_entity": "Cross-referencing entity and aliases across discovery...",
+    "read_full_text_findings": "Reading whole-collection review findings and coverage...",
 }
+
+_COMPACT_SCALAR_KEYS = (
+    "document_id", "source_name", "bates", "found", "entity_id",
+    "total", "count", "omitted", "has_more", "missing_reference_count", "unavailable_count",
+)
+
+
+def _compact_tool_payload(tool_name: str, raw_content: str) -> str:
+    """Deterministically summarize an older tool response while preserving identifiers and receipts."""
+    try:
+        parsed = json.loads(raw_content)
+    except (json.JSONDecodeError, TypeError):
+        return json.dumps({"compacted": True, "tool": tool_name, "preview": raw_content[:240]}, ensure_ascii=False)
+    if not isinstance(parsed, Mapping):
+        return json.dumps({"compacted": True, "tool": tool_name, "preview": str(parsed)[:240]}, ensure_ascii=False)
+    stub: dict[str, object] = {"compacted": True, "tool": tool_name}
+    for key in _COMPACT_SCALAR_KEYS:
+        if key in parsed and isinstance(parsed[key], (str, int, float, bool)):
+            stub[key] = parsed[key]
+    calc = parsed.get("calculation")
+    if isinstance(calc, Mapping):
+        stub["calculation"] = {
+            k: calc[k] for k in ("receipt_id", "operation", "result", "unit") if k in calc
+        }
+    refs: list[dict[str, object]] = []
+    for bucket in ("source_refs", "hits", "pages", "sources"):
+        items = parsed.get(bucket)
+        if not isinstance(items, Sequence) or isinstance(items, (str, bytes)):
+            continue
+        for item in items:
+            if not isinstance(item, Mapping) or len(refs) >= 12:
+                break
+            entry = {
+                k: item[k]
+                for k in ("document_id", "source_name", "location", "source_version_id")
+                if item.get(k)
+            }
+            if entry:
+                refs.append(entry)
+    if refs:
+        stub["refs"] = refs
+    return json.dumps(stub, ensure_ascii=False)
+
+
+def _compact_tool_messages(
+    messages: Sequence[Mapping[str, object]],
+    *,
+    keep_recent_tool_turns: int = 4,
+    char_budget: int = 120_000,
+) -> list[dict[str, object]]:
+    """Compact older role='tool' messages when total message volume exceeds char_budget."""
+    total_chars = sum(len(str(m.get("content") or "")) for m in messages)
+    if total_chars <= char_budget:
+        return [dict(m) for m in messages]
+    tool_indices = [i for i, m in enumerate(messages) if str(m.get("role") or "") == "tool"]
+    keep_set = set(tool_indices[-max(0, int(keep_recent_tool_turns)) :]) if keep_recent_tool_turns > 0 else set()
+    out: list[dict[str, object]] = []
+    for idx, msg in enumerate(messages):
+        copied = dict(msg)
+        if str(copied.get("role") or "") == "tool" and idx not in keep_set:
+            copied["content"] = _compact_tool_payload(str(copied.get("name") or ""), str(copied.get("content") or ""))
+        out.append(copied)
+    return out
 
 
 class CaseAssistant:
     """Single investigative assistant driving matter-scoped discovery tools."""
 
-    def __init__(self, client: AssistantModelClient, *, tool_style: str = "openai") -> None:
+    def __init__(self, client: AssistantModelClient, *, tool_style: str = "openai", compaction_char_budget: int = 120_000) -> None:
         self.client = client
         self.tool_schemas = ollama_tool_schemas() if tool_style == "ollama" else openai_tool_schemas()
+        self.compaction_char_budget = max(4_000, int(compaction_char_budget))
 
     def investigate(
         self, question: str, runtime: MatterToolRuntime, *, history: Sequence[tuple[str, str]] = (),
@@ -925,7 +991,8 @@ class CaseAssistant:
         for turn_idx in range(1, max(1, int(max_turns)) + 1):
             if cancelled and cancelled(): raise RuntimeError("Assistant investigation cancelled.")
             if stage_callback: stage_callback("investigating", f"Assistant step {turn_idx}: planning next check...")
-            turns_used, turn = turn_idx, self.client.complete_turn(messages, tools=self.tool_schemas)
+            turn_messages = _compact_tool_messages(messages, char_budget=self.compaction_char_budget)
+            turns_used, turn = turn_idx, self.client.complete_turn(turn_messages, tools=self.tool_schemas)
             if not turn.tool_calls:
                 final_content = turn.content; break
             messages.append({"role": "assistant", "content": turn.content, "tool_calls": [
@@ -1100,11 +1167,24 @@ class CaseAssistant:
                             if doc_id and loc and cited_label:
                                 key = (doc_id, loc, ver)
                                 inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + cited_label).strip()
+                elif call.name == "cross_reference_entity":
+                    for hit in result.get("hits") or ():
+                        if not isinstance(hit, Mapping):
+                            continue
+                        doc_id = str(hit.get("document_id") or "").strip()
+                        loc = str(hit.get("location") or "").strip()
+                        ver = str(hit.get("source_version_id") or "").strip()
+                        excerpt = str(hit.get("excerpt") or "")
+                        if doc_id and loc and excerpt:
+                            key = (doc_id, loc, ver)
+                            inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + excerpt).strip()
                 messages.append({"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": json.dumps(result, ensure_ascii=False)})
         else:
             budget_exhausted = True
             messages.append({"role": "user", "content": "Turn budget reached. Return the final JSON summary of verified findings and gaps now."})
-            final_content = self.client.complete_turn(messages, tools=()).content
+            final_content = self.client.complete_turn(
+                _compact_tool_messages(messages, char_budget=self.compaction_char_budget), tools=(),
+            ).content
         def _has_json_object(text: str) -> bool:
             stripped = (text or "").strip()
             if not stripped:
@@ -1129,7 +1209,9 @@ class CaseAssistant:
                 "role": "user",
                 "content": "Return only the final JSON object with keys answerable, summary, findings, gaps, competing_accounts, and proposals.",
             })
-            final_content = self.client.complete_turn(messages, tools=()).content
+            final_content = self.client.complete_turn(
+                _compact_tool_messages(messages, char_budget=self.compaction_char_budget), tools=(),
+            ).content
         parsed = _parse_final_json(final_content)
         if stage_callback: stage_callback("verifying", "Verifying citations and calculation receipts...")
         return verify_assistant_answer(
