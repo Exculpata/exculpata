@@ -385,28 +385,38 @@ def cross_reference_entity(
 
     deduped: list[dict[str, object]] = []
     seen_keys: set[tuple[str, str, str]] = set()
+    upstream_omitted = 0
+    max_per_term = 1_000
     for term in terms:
-        resp = backend.search_discovery(
-            matter_id, term, mode="exact", limit=50, offset=0, document_ids=document_ids,
-        )
-        for hit in resp.hits:
-            if document_ids is not None and hit.document_id not in document_ids:
-                continue
-            key = (hit.document_id, hit.location, hit.source_version_id)
-            if key in seen_keys:
-                continue
-            seen_keys.add(key)
-            deduped.append({
-                "matched_term": term,
-                "document_id": hit.document_id,
-                "source_name": hit.source_name,
-                "location": hit.location,
-                "source_version_id": hit.source_version_id,
-                "excerpt_digest": hit.excerpt_digest,
-                "excerpt": hit.excerpt,
-            })
+        s_offset = 0
+        while s_offset < max_per_term:
+            resp = backend.search_discovery(
+                matter_id, term, mode="exact", limit=50, offset=s_offset, document_ids=document_ids,
+            )
+            for hit in resp.hits:
+                if document_ids is not None and hit.document_id not in document_ids:
+                    continue
+                key = (hit.document_id, hit.location, hit.source_version_id)
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                deduped.append({
+                    "matched_term": term,
+                    "document_id": hit.document_id,
+                    "source_name": hit.source_name,
+                    "location": hit.location,
+                    "source_version_id": hit.source_version_id,
+                    "excerpt_digest": hit.excerpt_digest,
+                    "excerpt": hit.excerpt,
+                })
+            if not resp.hits or not resp.has_more:
+                break
+            s_offset += len(resp.hits)
+            if s_offset >= max_per_term and resp.total_matches > s_offset:
+                upstream_omitted += max(0, int(resp.total_matches) - s_offset)
     page_hits = deduped[offset : offset + limit]
-    omitted = max(0, len(deduped) - (offset + len(page_hits)))
+    slice_omitted = max(0, len(deduped) - (offset + len(page_hits)))
+    omitted = slice_omitted + upstream_omitted
     source_refs = [
         {
             "document_id": h["document_id"],
@@ -422,8 +432,9 @@ def cross_reference_entity(
         "entity_id": str(resolved_entity.get("entity_id") or "") if resolved_entity is not None else target_id,
         "terms_searched": terms,
         "hits": page_hits,
-        "total": len(deduped),
+        "total": len(deduped) + upstream_omitted,
         "omitted": omitted,
+        "upstream_omitted": upstream_omitted,
         "has_more": omitted > 0,
         "source_refs": source_refs,
     }
@@ -445,10 +456,14 @@ def read_full_text_findings(
         {
             "run_id": r.run_id,
             "state": r.state,
-            "criterion": r.criterion_label,
-            "total_documents": int(getattr(r, "total_documents", 0) or 0),
-            "completed_documents": int(getattr(r, "completed_documents", 0) or 0),
-            "updated_at": r.updated_at,
+            "criterion_id": r.criterion_id,
+            "snapshot_count": int(r.snapshot_count),
+            "reviewed_count": int(r.reviewed_count),
+            "included_count": int(r.included_count),
+            "excluded_count": int(r.excluded_count),
+            "attention_count": int(r.attention_count),
+            "created_at": r.created_at,
+            "finished_at": r.finished_at or "",
         }
         for r in runs[:25]
     ]
@@ -464,30 +479,38 @@ def read_full_text_findings(
             "has_more": False,
             "scoped_to_document_ids": document_ids is not None,
         }
-    page_size = min(max(int(limit), 10), 100)
-    page_no = (max(0, int(offset)) // page_size) + 1
-    page_rec = backend.bench.workspace.review_decisions(
-        matter_id, backend.actor_id, target_run_id,
-        page=page_no, page_size=page_size, decision_filter=decision_filter,
-    )
-    decisions: list[dict[str, object]] = []
-    for item in page_rec.items:
-        if document_ids is not None and item.document_id not in document_ids:
-            continue
-        decisions.append({
-            "document_id": item.document_id,
-            "source_name": item.source_name,
-            "machine_decision": item.machine_decision,
-            "human_decision": item.human_decision,
-            "rationale": item.rationale,
-        })
-    omitted = max(0, int(page_rec.total) - ((page_rec.page - 1) * page_rec.page_size + len(page_rec.items)))
+    all_matched: list[dict[str, object]] = []
+    counts: dict[str, int] = {"pending": 0, "included": 0, "excluded": 0, "needs_attention": 0}
+    page_no = 1
+    while True:
+        page_rec = backend.bench.workspace.review_decisions(
+            matter_id, backend.actor_id, target_run_id,
+            page=page_no, page_size=100, decision_filter=decision_filter,
+        )
+        for item in page_rec.items:
+            if document_ids is not None and item.document_id not in document_ids:
+                continue
+            state_key = str(item.machine_decision or "pending")
+            counts[state_key] = counts.get(state_key, 0) + 1
+            all_matched.append({
+                "document_id": item.document_id,
+                "source_name": item.source_name,
+                "machine_decision": item.machine_decision,
+                "human_decision": item.human_decision,
+                "rationale": item.rationale,
+            })
+        if page_no >= int(page_rec.total_pages) or not page_rec.items:
+            break
+        page_no += 1
+    counts["all"] = len(all_matched)
+    page_slice = all_matched[offset : offset + limit]
+    omitted = max(0, len(all_matched) - (offset + len(page_slice)))
     return {
         "runs": run_summaries,
         "selected_run_id": target_run_id,
-        "decisions": decisions[:limit],
-        "counts": dict(page_rec.counts),
-        "total": int(page_rec.total),
+        "decisions": page_slice,
+        "counts": counts,
+        "total": len(all_matched),
         "omitted": omitted,
         "has_more": omitted > 0,
         "scoped_to_document_ids": document_ids is not None,

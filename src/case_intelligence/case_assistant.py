@@ -923,8 +923,12 @@ def _compact_tool_payload(tool_name: str, raw_content: str) -> str:
     calc = parsed.get("calculation")
     if isinstance(calc, Mapping):
         stub["calculation"] = {
-            k: calc[k] for k in ("receipt_id", "operation", "result", "unit") if k in calc
+            k: calc[k] for k in ("receipt_id", "operation", "expression", "result", "unit") if k in calc
         }
+    elif "receipt_id" in parsed:
+        for k in ("receipt_id", "operation", "expression", "result", "unit"):
+            if k in parsed and isinstance(parsed[k], (str, int, float)):
+                stub[k] = parsed[k]
     refs: list[dict[str, object]] = []
     for bucket in ("source_refs", "hits", "pages", "sources"):
         items = parsed.get(bucket)
