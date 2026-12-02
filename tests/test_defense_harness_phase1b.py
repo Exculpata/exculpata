@@ -318,3 +318,120 @@ def test_solo_generator_config_supports_anthropic_and_gemini():
             confirm_remote_generator=True,
             environ={},
         )
+
+
+def test_generation_matter_grant_resolution_for_anthropic_and_gemini():
+    from case_intelligence.external_model_grants import model_destination
+    from case_intelligence.generation_errors import GenerationApprovalRequired
+    from case_intelligence.generation_matter import generation_matter_scope, require_generation_grant
+
+    class _FakeWorkspace:
+        def __init__(self, allowed: set[str]) -> None:
+            self._allowed = allowed
+
+        def model_grant_allows(self, matter_id: str, destination: str) -> bool:
+            return matter_id == "m-1" and destination in self._allowed
+
+    anth_dest = model_destination("generation", "https://api.anthropic.com", "claude-sonnet-4-20250514")
+    gem_dest = model_destination("generation", "https://generativelanguage.googleapis.com", "gemini-2.5-pro")
+    ws = _FakeWorkspace({anth_dest, gem_dest})
+
+    with generation_matter_scope(ws, "m-1"):
+        require_generation_grant("https://api.anthropic.com/v1/messages", "claude-sonnet-4-20250514")
+        require_generation_grant("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent", "")
+        with pytest.raises(GenerationApprovalRequired):
+            require_generation_grant("https://api.anthropic.com/v1/messages", "claude-other-model")
+        with pytest.raises(GenerationApprovalRequired):
+            require_generation_grant(
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent",
+                "gemini-spoofed-model",
+            )
+    with generation_matter_scope(ws, "m-other"):
+        with pytest.raises(GenerationApprovalRequired):
+            require_generation_grant("https://api.anthropic.com/v1/messages", "claude-sonnet-4-20250514")
+        with pytest.raises(GenerationApprovalRequired):
+            require_generation_grant("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent", "")
+
+
+def test_gemini_preserves_thought_signature_through_case_assistant_loop():
+    from case_intelligence.case_assistant import CaseAssistant
+    from case_intelligence.case_assistant_tools import MatterToolRuntime
+
+    sent_bodies: list[dict[str, object]] = []
+
+    class _FakeOpener:
+        def open(self, request, *, timeout):
+            body = json.loads(request.data.decode("utf-8"))
+            sent_bodies.append(body)
+            if len(sent_bodies) == 1:
+                return _FakeHTTPResponse({
+                    "candidates": [{
+                        "content": {
+                            "parts": [{
+                                "functionCall": {"name": "list_sources", "args": {"limit": 5}},
+                                "thoughtSignature": "sig-gemini-3-thought-xyz",
+                            }]
+                        }
+                    }]
+                })
+            return _FakeHTTPResponse({
+                "candidates": [{
+                    "content": {
+                        "parts": [{
+                            "text": json.dumps({
+                                "answerable": False,
+                                "summary": "No sources.",
+                                "findings": [],
+                                "gaps": [],
+                                "competing_accounts": [],
+                                "proposals": [],
+                            })
+                        }]
+                    }
+                }]
+            })
+
+    class _MinimalBackend:
+        def authorize(self, matter_id, actor_id):
+            return True
+
+        def list_sources(self, matter_id, **kwargs):
+            return (), 0
+
+    client = GeminiAssistantClient("http://127.0.0.1:8790", "gemini-3-pro", opener=_FakeOpener())
+    runtime = MatterToolRuntime("m-1", "actor-1", _MinimalBackend())
+    CaseAssistant(client).investigate("List sources", runtime)
+    assert len(sent_bodies) == 2
+    model_turns = [c for c in sent_bodies[1]["contents"] if c.get("role") == "model"]
+    assert len(model_turns) == 1
+    assert model_turns[0]["parts"][0]["thoughtSignature"] == "sig-gemini-3-thought-xyz"
+
+
+def test_cloud_generators_support_classify_source():
+    from case_intelligence.cloud_generators import AnthropicGenerator, GeminiGenerator
+    from case_intelligence.generation import EvidenceItem
+
+    evidence = (EvidenceItem("S1", "memo.txt", "Page 1", "Synthetic wire memo.", "document", document_id="doc-1"),)
+
+    anth = AnthropicGenerator(
+        "https://api.anthropic.com",
+        "claude-sonnet-4-20250514",
+        api_key="synthetic-anth-key",
+        request_fn=lambda url, payload, **kw: {
+            "content": [{"type": "text", "text": json.dumps({"decision": "include", "rationale": "Matches.", "used_evidence_ids": ["S1"]})}]
+        },
+    )
+    anth_out = anth.classify_source(criterion="Wire transfer", include_guidance="", exclude_guidance="", evidence=evidence)
+    assert anth_out["decision"] == "include"
+    assert anth_out["used_evidence_ids"] == ["S1"]
+
+    gem = GeminiGenerator(
+        "https://generativelanguage.googleapis.com",
+        "gemini-2.5-pro",
+        api_key="synthetic-gem-key",
+        request_fn=lambda url, payload, **kw: {
+            "candidates": [{"content": {"parts": [{"text": json.dumps({"decision": "not_identified", "rationale": "No match.", "used_evidence_ids": []})}]}}]
+        },
+    )
+    gem_out = gem.classify_source(criterion="Wire transfer", include_guidance="", exclude_guidance="", evidence=evidence)
+    assert gem_out["decision"] == "not_identified"

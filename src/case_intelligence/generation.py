@@ -857,7 +857,7 @@ def generator_from_environment() -> GeneratorClient:
     elif backend in {"anthropic", "gemini"}:
         from .cloud_generators import AnthropicGenerator, GeminiGenerator
         cls = AnthropicGenerator if backend == "anthropic" else GeminiGenerator
-        client = cls(endpoint, model, timeout=timeout, api_key=_generator_api_key())
+        client = cls(endpoint, model, timeout=timeout, api_key=_generator_api_key(), request_fn=_bounded_json_request)
     else:
         raise ValueError("unsupported local generator backend")
     client.question_profile = profile
