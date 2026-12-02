@@ -10,14 +10,15 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from .answer_jobs import AnswerJobFailure, AnswerResult
 from .case_assistant import (
-    AssistantInvestigationResult, CaseAssistant, OllamaAssistantClient, OpenAIAssistantClient,
+    AnthropicAssistantClient, AssistantInvestigationResult, CaseAssistant,
+    GeminiAssistantClient, OllamaAssistantClient, OpenAIAssistantClient,
 )
 from .case_assistant_tools import (
     AssistantAccessError, AssistantToolError, MatterToolRuntime, SearchHit, SearchResponse, SourcePage, SourceReadResult, SourceSummary,
 )
 from .exact_search import match_positionals, tokenize_text
 from .exact_search_results import ExactSearchUnavailable
-from .generation import OllamaGenerator, OpenAICompatibleGenerator
+from .generation import AnthropicGenerator, GeminiGenerator, OllamaGenerator, OpenAICompatibleGenerator
 from .generation_errors import GenerationUnavailable
 from .generation_matter import generation_matter_scope
 from .matter_knowledge import MatterKnowledgeService
@@ -34,7 +35,7 @@ def supports_case_assistant(client: object | None) -> bool:
     if client is None:
         return False
     return callable(getattr(client, "complete_turn", None)) or isinstance(
-        client, (OpenAICompatibleGenerator, OllamaGenerator),
+        client, (OpenAICompatibleGenerator, OllamaGenerator, AnthropicGenerator, GeminiGenerator),
     )
 
 
@@ -55,7 +56,8 @@ def case_assistant_enabled(client: object | None = None) -> bool:
 def assistant_client_from_generator(client: object, *, prompt_cache_key: str = "") -> tuple[object, str]:
     """Build an AssistantModelClient from the configured generator without extra config."""
     if callable(getattr(client, "complete_turn", None)):
-        return client, "openai"
+        server = str(getattr(client, "schema_server", "") or "").strip().casefold()
+        return client, (server if server in {"anthropic", "gemini", "ollama"} else "openai")
     if isinstance(client, OpenAICompatibleGenerator):
         auth = client._headers.get("Authorization", "")
         key = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else ""
@@ -72,6 +74,12 @@ def assistant_client_from_generator(client: object, *, prompt_cache_key: str = "
         auth = client._headers.get("Authorization", "")
         key = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else ""
         return OllamaAssistantClient(client.endpoint, client.model, timeout=client.timeout, api_key=key, opener=client._opener), "ollama"
+    if isinstance(client, AnthropicGenerator):
+        key = client._headers.get("x-api-key", "").strip()
+        return AnthropicAssistantClient(client.endpoint, client.model, timeout=client.timeout, api_key=key, opener=client._opener), "anthropic"
+    if isinstance(client, GeminiGenerator):
+        key = client._headers.get("x-goog-api-key", "").strip()
+        return GeminiAssistantClient(client.endpoint, client.model, timeout=client.timeout, api_key=key, opener=client._opener), "gemini"
     raise GenerationUnavailable("Configured answer backend does not support the Case Assistant tool loop.")
 
 
@@ -1471,14 +1479,14 @@ class _AdmittedAssistantClient:
 
 
 def assistant_max_turns(client: object | None = None) -> int:
-    """Return bounded investigative turn budget (18 default for hosted OpenAI, 12 for local)."""
+    """Return bounded investigative turn budget (18 default for hosted cloud APIs, 12 for local)."""
     raw = os.getenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "").strip()
     if raw:
         try:
             return min(max(int(raw), 4), 32)
         except ValueError:
             pass
-    if getattr(client, "schema_server", "") == "openai":
+    if getattr(client, "schema_server", "") in {"openai", "anthropic", "gemini"}:
         return 18
     return 12
 

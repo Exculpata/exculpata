@@ -840,6 +840,66 @@ class UnavailableGenerator:
         raise GenerationUnavailable("Drafting is temporarily unavailable. Search and source review still work.")
 
 
+class AnthropicGenerator:
+    """Configuration handle for Anthropic Messages API routed through the Case Assistant loop."""
+
+    available = True
+    schema_server = "anthropic"
+
+    def __init__(
+        self,
+        endpoint: str,
+        model: str,
+        *,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        api_key: str = "",
+        opener: object | None = None,
+        question_profile: QuestionGenerationProfile | None = None,
+    ) -> None:
+        self.endpoint = _validate_endpoint(endpoint)
+        self.model = model.strip()
+        if not self.model or len(self.model) > 200:
+            raise ValueError("generator model role is not configured")
+        self.timeout = min(max(float(timeout), 1.0), 300.0)
+        self._headers = {"x-api-key": api_key} if api_key else {}
+        self._opener = opener
+        self.question_profile = question_profile or QuestionGenerationProfile()
+        self.schema_mode = "native"
+
+    def generate(self, *_args, **_kwargs):
+        raise GenerationUnavailable("Anthropic models run through the Case Assistant tool loop.")
+
+
+class GeminiGenerator:
+    """Configuration handle for Google Gemini API routed through the Case Assistant loop."""
+
+    available = True
+    schema_server = "gemini"
+
+    def __init__(
+        self,
+        endpoint: str,
+        model: str,
+        *,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        api_key: str = "",
+        opener: object | None = None,
+        question_profile: QuestionGenerationProfile | None = None,
+    ) -> None:
+        self.endpoint = _validate_endpoint(endpoint)
+        self.model = model.strip()
+        if not self.model or len(self.model) > 200:
+            raise ValueError("generator model role is not configured")
+        self.timeout = min(max(float(timeout), 1.0), 300.0)
+        self._headers = {"x-goog-api-key": api_key} if api_key else {}
+        self._opener = opener
+        self.question_profile = question_profile or QuestionGenerationProfile()
+        self.schema_mode = "native"
+
+    def generate(self, *_args, **_kwargs):
+        raise GenerationUnavailable("Gemini models run through the Case Assistant tool loop.")
+
+
 def generator_from_environment() -> GeneratorClient:
     backend = os.getenv("CASE_INTELLIGENCE_GENERATOR_BACKEND", "").strip().casefold()
     if not backend:
@@ -862,6 +922,14 @@ def generator_from_environment() -> GeneratorClient:
             api_key=_generator_api_key(),
             schema_server=server,
         )
+    elif backend == "anthropic":
+        client = AnthropicGenerator(
+            endpoint, model, timeout=timeout, api_key=_generator_api_key(),
+        )
+    elif backend == "gemini":
+        client = GeminiGenerator(
+            endpoint, model, timeout=timeout, api_key=_generator_api_key(),
+        )
     else:
         raise ValueError("unsupported local generator backend")
     client.question_profile = profile
@@ -869,7 +937,8 @@ def generator_from_environment() -> GeneratorClient:
         client.model_notice = qualification_label(model)  # type: ignore[attr-defined]
     except (OSError, ValueError):
         client.model_notice = UNVALIDATED_MODEL_LABEL  # type: ignore[attr-defined]
-    _probe_generator(client)
+    if backend in {"ollama", "openai"}:
+        _probe_generator(client)
     return client
 
 

@@ -23,7 +23,9 @@ SOLO_SCHEMA_VERSION = "exculpata-solo-v1"
 DEFAULT_SOLO_PORT = 8786
 LOOPBACK_HOST = "127.0.0.1"
 OPENAI_DEFAULT_URL = "https://api.openai.com"
-SOLO_GENERATOR_SERVERS = ("openai", "ollama", "vllm", "llamacpp", "lmstudio")
+ANTHROPIC_DEFAULT_URL = "https://api.anthropic.com"
+GEMINI_DEFAULT_URL = "https://generativelanguage.googleapis.com"
+SOLO_GENERATOR_SERVERS = ("openai", "anthropic", "gemini", "ollama", "vllm", "llamacpp", "lmstudio")
 SOLO_DEMO_CORPORA = {
     "meridian-ledger": (
         "Meridian Coastal Holdings",
@@ -91,13 +93,20 @@ class SoloGeneratorConfig:
 
     @property
     def backend(self) -> str:
-        return "ollama" if self.normalized_server == "ollama" else "openai"
+        if self.normalized_server in {"ollama", "anthropic", "gemini"}:
+            return self.normalized_server
+        return "openai"
 
     @property
     def resolved_url(self) -> str:
         raw = self.url.strip()
-        if not raw and self.normalized_server == "openai":
-            return OPENAI_DEFAULT_URL
+        if not raw:
+            if self.normalized_server == "openai":
+                return OPENAI_DEFAULT_URL
+            if self.normalized_server == "anthropic":
+                return ANTHROPIC_DEFAULT_URL
+            if self.normalized_server == "gemini":
+                return GEMINI_DEFAULT_URL
         return raw.rstrip("/")
 
     @property
@@ -135,6 +144,16 @@ class SoloGeneratorConfig:
         if server == "openai" and self.allowed_host == "api.openai.com" and not (self.api_key or self.api_key_file):
             raise ValueError(
                 "OpenAI API requires an API key via OPENAI_API_KEY, "
+                "CASE_INTELLIGENCE_GENERATOR_API_KEY, or --external-generator-api-key-stdin."
+            )
+        if server == "anthropic" and self.allowed_host == "api.anthropic.com" and not (self.api_key or self.api_key_file):
+            raise ValueError(
+                "Anthropic API requires an API key via ANTHROPIC_API_KEY, "
+                "CASE_INTELLIGENCE_GENERATOR_API_KEY, or --external-generator-api-key-stdin."
+            )
+        if server == "gemini" and self.allowed_host == "generativelanguage.googleapis.com" and not (self.api_key or self.api_key_file):
+            raise ValueError(
+                "Gemini API requires an API key via GEMINI_API_KEY, "
                 "CASE_INTELLIGENCE_GENERATOR_API_KEY, or --external-generator-api-key-stdin."
             )
 
@@ -190,7 +209,7 @@ def resolve_solo_generator_config(
         return None
     server = (external_generator or env.get("CASE_INTELLIGENCE_GENERATOR_SERVER", "")).strip()
     if not server:
-        raise ValueError("Specify --external-generator (e.g. openai, ollama, vllm, llamacpp, lmstudio).")
+        raise ValueError("Specify --external-generator (e.g. openai, anthropic, gemini, ollama, vllm, llamacpp, lmstudio).")
     url = (external_generator_url or env.get("CASE_INTELLIGENCE_GENERATOR_URL", "")).strip()
     model = (external_generator_model or env.get("CASE_INTELLIGENCE_GENERATOR_MODEL", "")).strip()
     pins = (generator_egress_pins or env.get("CASE_INTELLIGENCE_GENERATOR_EGRESS_PINS", "")).strip()
@@ -200,8 +219,13 @@ def resolve_solo_generator_config(
         api_key = _read_api_key_from_stdin()
     else:
         api_key = env.get("CASE_INTELLIGENCE_GENERATOR_API_KEY", "").strip()
-        if not api_key and server.casefold() == "openai":
+        norm_server = server.casefold()
+        if not api_key and norm_server == "openai":
             api_key = env.get("OPENAI_API_KEY", "").strip()
+        elif not api_key and norm_server == "anthropic":
+            api_key = env.get("ANTHROPIC_API_KEY", "").strip()
+        elif not api_key and norm_server == "gemini":
+            api_key = env.get("GEMINI_API_KEY", "").strip()
     config = SoloGeneratorConfig(
         server=server,
         model=model,

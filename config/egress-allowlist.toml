@@ -8194,3 +8194,27 @@ path = "src/case_intelligence/solo_runtime.py"
 kind = "client"
 digest = "4a400751b1cae2c61c4f5a4c7effbe112a073b85f70c2e9ec6d19a00946c7dd8"
 detail = "socket.create_connection"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "host"
+digest = "85f13dfe69cdbb330d13438aeb5c3242dfa646d8a5e4e28ac81e7056b6ee2fb4"
+detail = "api.anthropic.com"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "host"
+digest = "a0e7b7e7de8182cfd1c69ac37b77cc902d1e516ba7d879b8f486201910d15235"
+detail = "generativelanguage.googleapis.com"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "host"
+digest = "0e4a7f621b2756c6d34c5f409d886ec7622482db96cbcfae01e14b142ce12b1d"
+detail = "api.anthropic.com"
+
+[[source]]
+path = "src/case_intelligence/solo_runtime.py"
+kind = "host"
+digest = "61ff97e6dbc79ac10aeeaaf1cf79c1a75aac683efe9a5ac49528997d5d1df65a"
+detail = "generativelanguage.googleapis.com"

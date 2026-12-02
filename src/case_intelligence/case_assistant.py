@@ -102,8 +102,9 @@ _SYSTEM_PROMPT = (
     "and concrete defense follow-ups in 'gaps'. Return a final JSON object with keys: "
     "answerable (bool), summary (str), findings (list of {text, citations, calculation_ids}), "
     "gaps (list of str), competing_accounts (list of str), and optional proposals "
-    "(list of {category, subtype, title, detail, citations} framed strictly as candidates for attorney review, including "
-    "potential exculpatory or impeachment disclosure candidates when supported by inspected originals)."
+    "(list of {category, subtype, title, detail, citations, calculation_ids} framed strictly as candidates for attorney review, "
+    "including case_theory, contradiction, timeline_event, disclosure_review, discovery_demand, witness_dossier, and "
+    "element_map candidates when supported by inspected originals)."
 )
 
 @dataclass(frozen=True)
@@ -285,6 +286,329 @@ class OllamaAssistantClient(_BaseAssistantClient):
             for i, c in enumerate(message.get("tool_calls") or (), 1) if isinstance(c, Mapping)
         )
         return AssistantTurn(content=str(message.get("content") or ""), tool_calls=calls)
+
+
+def _validate_anthropic_tool_payload(payload: Mapping[str, object]) -> None:
+    """Refuse any Anthropic Messages request containing a non-allowlisted tool or tool_use block."""
+    if not isinstance(payload, Mapping):
+        raise ToolRequestRefused("Assistant request payload must be a JSON object.")
+    tools = payload.get("tools")
+    if tools is not None:
+        if not isinstance(tools, Sequence) or isinstance(tools, (str, bytes)):
+            raise ToolRequestRefused("Tool list must be a sequence of allowlisted tool specs.")
+        for entry in tools:
+            name = entry.get("name") if isinstance(entry, Mapping) else None
+            if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                raise ToolRequestRefused("Non-allowlisted tool requested.")
+    messages = payload.get("messages", ())
+    if isinstance(messages, Sequence) and not isinstance(messages, (str, bytes)):
+        for msg in messages:
+            if not isinstance(msg, Mapping):
+                continue
+            content = msg.get("content")
+            if isinstance(content, Sequence) and not isinstance(content, (str, bytes)):
+                for block in content:
+                    if isinstance(block, Mapping) and block.get("type") == "tool_use":
+                        name = block.get("name")
+                        if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                            raise ToolRequestRefused("Non-allowlisted tool call in message history.")
+
+
+def _validate_gemini_tool_payload(payload: Mapping[str, object]) -> None:
+    """Refuse any Gemini generateContent request containing a non-allowlisted function declaration or call."""
+    if not isinstance(payload, Mapping):
+        raise ToolRequestRefused("Assistant request payload must be a JSON object.")
+    tools = payload.get("tools")
+    if tools is not None:
+        if not isinstance(tools, Sequence) or isinstance(tools, (str, bytes)):
+            raise ToolRequestRefused("Tool list must be a sequence of allowlisted tool specs.")
+        for group in tools:
+            decls = group.get("functionDeclarations") if isinstance(group, Mapping) else None
+            if not isinstance(decls, Sequence) or isinstance(decls, (str, bytes)):
+                raise ToolRequestRefused("Invalid Gemini tool declaration structure.")
+            for decl in decls:
+                name = decl.get("name") if isinstance(decl, Mapping) else None
+                if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                    raise ToolRequestRefused("Non-allowlisted tool requested.")
+    contents = payload.get("contents", ())
+    if isinstance(contents, Sequence) and not isinstance(contents, (str, bytes)):
+        for msg in contents:
+            parts = msg.get("parts") if isinstance(msg, Mapping) else None
+            if not isinstance(parts, Sequence) or isinstance(parts, (str, bytes)):
+                continue
+            for part in parts:
+                if not isinstance(part, Mapping):
+                    continue
+                for key in ("functionCall", "functionResponse"):
+                    entry = part.get(key)
+                    if isinstance(entry, Mapping):
+                        name = entry.get("name")
+                        if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                            raise ToolRequestRefused("Non-allowlisted tool call in message history.")
+
+
+def _gemini_clean_schema(node: object) -> object:
+    """Project a JSON schema to the subset accepted by Gemini responseSchema / functionDeclarations."""
+    if isinstance(node, Mapping):
+        cleaned: dict[str, object] = {}
+        for k, v in node.items():
+            if k == "additionalProperties":
+                continue
+            cleaned[k] = _gemini_clean_schema(v)
+        return cleaned
+    if isinstance(node, list):
+        return [_gemini_clean_schema(item) for item in node]
+    return node
+
+
+class AnthropicAssistantClient(_BaseAssistantClient):
+    """Native Anthropic /v1/messages tool-calling adapter with ephemeral prompt caching."""
+
+    available = True
+    schema_server = "anthropic"
+
+    def __init__(
+        self,
+        endpoint: str,
+        model: str,
+        *,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        api_key: str = "",
+        opener=None,
+        max_tokens: int = 4096,
+    ) -> None:
+        super().__init__(endpoint, model, timeout=timeout, api_key="", opener=opener)
+        self._headers = {"anthropic-version": "2023-06-01"}
+        if api_key:
+            self._headers["x-api-key"] = api_key
+        self.max_tokens = min(max(int(max_tokens), 512), 16384)
+
+    def complete_turn(self, messages: Sequence[Mapping[str, object]], *, tools: Sequence[Mapping[str, object]]) -> AssistantTurn:
+        system_parts: list[str] = []
+        anth_messages: list[dict[str, object]] = []
+        pending_tool_results: list[dict[str, object]] = []
+
+        def flush_tool_results() -> None:
+            if pending_tool_results:
+                anth_messages.append({"role": "user", "content": list(pending_tool_results)})
+                pending_tool_results.clear()
+
+        for msg in messages:
+            role = str(msg.get("role") or "").strip().casefold()
+            if role == "system":
+                text = str(msg.get("content") or "").strip()
+                if text:
+                    system_parts.append(text)
+                continue
+            if role == "tool":
+                pending_tool_results.append({
+                    "type": "tool_result",
+                    "tool_use_id": str(msg.get("tool_call_id") or ""),
+                    "content": str(msg.get("content") or ""),
+                })
+                continue
+            flush_tool_results()
+            if role == "assistant":
+                blocks: list[dict[str, object]] = []
+                text = str(msg.get("content") or "")
+                if text:
+                    blocks.append({"type": "text", "text": text})
+                for call in (msg.get("tool_calls") or ()):
+                    if not isinstance(call, Mapping):
+                        continue
+                    func = call.get("function") if isinstance(call.get("function"), Mapping) else {}
+                    blocks.append({
+                        "type": "tool_use",
+                        "id": str(call.get("id") or ""),
+                        "name": str(func.get("name") or ""),
+                        "input": _parse_args(func.get("arguments")),
+                    })
+                if blocks:
+                    anth_messages.append({"role": "assistant", "content": blocks})
+            else:
+                anth_messages.append({"role": "user", "content": str(msg.get("content") or "")})
+        flush_tool_results()
+
+        payload: dict[str, object] = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "temperature": 0.1,
+            "messages": anth_messages,
+        }
+        if system_parts:
+            payload["system"] = [{
+                "type": "text",
+                "text": "\n\n".join(system_parts),
+                "cache_control": {"type": "ephemeral"},
+            }]
+        if tools:
+            anth_tools: list[dict[str, object]] = []
+            for entry in tools:
+                func = entry.get("function") if isinstance(entry, Mapping) else None
+                if not isinstance(func, Mapping):
+                    raise ToolRequestRefused("Tool list must be a sequence of allowlisted tool specs.")
+                anth_tools.append({
+                    "name": str(func.get("name") or ""),
+                    "description": str(func.get("description") or ""),
+                    "input_schema": dict(func.get("parameters") or {"type": "object", "properties": {}}),
+                })
+            if anth_tools:
+                anth_tools[-1]["cache_control"] = {"type": "ephemeral"}
+            payload["tools"] = anth_tools
+
+        response = _bounded_assistant_request(
+            f"{self.endpoint}/v1/messages",
+            payload,
+            timeout=self.timeout,
+            payload_validator=_validate_anthropic_tool_payload,
+            headers=self._headers,
+            opener=self._opener,
+        )
+        blocks_out = response.get("content")
+        if not isinstance(blocks_out, list):
+            raise GenerationUnavailable("The assistant service returned an invalid response.")
+        text_chunks: list[str] = []
+        calls: list[AssistantModelCall] = []
+        for idx, block in enumerate(blocks_out, 1):
+            if not isinstance(block, Mapping):
+                continue
+            btype = block.get("type")
+            if btype == "text":
+                text_chunks.append(str(block.get("text") or ""))
+            elif btype == "tool_use":
+                calls.append(AssistantModelCall(
+                    str(block.get("id") or f"anth-call-{idx}"),
+                    str(block.get("name") or ""),
+                    _parse_args(block.get("input")),
+                ))
+        return AssistantTurn(content="\n".join(c for c in text_chunks if c), tool_calls=tuple(calls))
+
+
+_GEMINI_MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,200}$")
+
+
+class GeminiAssistantClient(_BaseAssistantClient):
+    """Native Google Gemini generateContent tool-calling adapter with strict final JSON schema."""
+
+    available = True
+    schema_server = "gemini"
+
+    def __init__(
+        self,
+        endpoint: str,
+        model: str,
+        *,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        api_key: str = "",
+        opener=None,
+    ) -> None:
+        super().__init__(endpoint, model, timeout=timeout, api_key="", opener=opener)
+        if not _GEMINI_MODEL_RE.fullmatch(self.model) or ".." in self.model:
+            raise ValueError("invalid Gemini model identifier")
+        self._headers = {"x-goog-api-key": api_key} if api_key else {}
+
+    def complete_turn(self, messages: Sequence[Mapping[str, object]], *, tools: Sequence[Mapping[str, object]]) -> AssistantTurn:
+        system_parts: list[str] = []
+        contents: list[dict[str, object]] = []
+        pending_responses: list[dict[str, object]] = []
+
+        def flush_tool_responses() -> None:
+            if pending_responses:
+                contents.append({"role": "user", "parts": list(pending_responses)})
+                pending_responses.clear()
+
+        for msg in messages:
+            role = str(msg.get("role") or "").strip().casefold()
+            if role == "system":
+                text = str(msg.get("content") or "").strip()
+                if text:
+                    system_parts.append(text)
+                continue
+            if role == "tool":
+                raw_content = str(msg.get("content") or "")
+                try:
+                    parsed = json.loads(raw_content)
+                    resp_obj = parsed if isinstance(parsed, dict) else {"result": parsed}
+                except json.JSONDecodeError:
+                    resp_obj = {"result": raw_content}
+                pending_responses.append({
+                    "functionResponse": {
+                        "name": str(msg.get("name") or ""),
+                        "response": resp_obj,
+                    }
+                })
+                continue
+            flush_tool_responses()
+            if role == "assistant":
+                parts: list[dict[str, object]] = []
+                text = str(msg.get("content") or "")
+                if text:
+                    parts.append({"text": text})
+                for call in (msg.get("tool_calls") or ()):
+                    if not isinstance(call, Mapping):
+                        continue
+                    func = call.get("function") if isinstance(call.get("function"), Mapping) else {}
+                    parts.append({
+                        "functionCall": {
+                            "name": str(func.get("name") or ""),
+                            "args": _parse_args(func.get("arguments")),
+                        }
+                    })
+                if parts:
+                    contents.append({"role": "model", "parts": parts})
+            else:
+                contents.append({"role": "user", "parts": [{"text": str(msg.get("content") or "")}]})
+        flush_tool_responses()
+
+        gen_config: dict[str, object] = {"temperature": 0.1}
+        payload: dict[str, object] = {"contents": contents, "generationConfig": gen_config}
+        if system_parts:
+            payload["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_parts)}]}
+        if tools:
+            decls: list[dict[str, object]] = []
+            for entry in tools:
+                func = entry.get("function") if isinstance(entry, Mapping) else None
+                if not isinstance(func, Mapping):
+                    raise ToolRequestRefused("Tool list must be a sequence of allowlisted tool specs.")
+                decls.append({
+                    "name": str(func.get("name") or ""),
+                    "description": str(func.get("description") or ""),
+                    "parameters": _gemini_clean_schema(func.get("parameters") or {"type": "object", "properties": {}}),
+                })
+            payload["tools"] = [{"functionDeclarations": decls}]
+        else:
+            gen_config["responseMimeType"] = "application/json"
+            gen_config["responseSchema"] = _gemini_clean_schema(ASSISTANT_FINAL_SCHEMA)
+
+        response = _bounded_assistant_request(
+            f"{self.endpoint}/v1beta/models/{self.model}:generateContent",
+            payload,
+            timeout=self.timeout,
+            payload_validator=_validate_gemini_tool_payload,
+            headers=self._headers,
+            opener=self._opener,
+        )
+        candidates = response.get("candidates")
+        first = candidates[0] if isinstance(candidates, list) and candidates and isinstance(candidates[0], Mapping) else None
+        content_obj = first.get("content") if isinstance(first, Mapping) else None
+        parts_out = content_obj.get("parts") if isinstance(content_obj, Mapping) else None
+        if not isinstance(parts_out, list):
+            raise GenerationUnavailable("The assistant service returned an invalid response.")
+        text_chunks: list[str] = []
+        calls: list[AssistantModelCall] = []
+        for idx, part in enumerate(parts_out, 1):
+            if not isinstance(part, Mapping):
+                continue
+            if "text" in part and part.get("text"):
+                text_chunks.append(str(part["text"]))
+            fc = part.get("functionCall")
+            if isinstance(fc, Mapping):
+                calls.append(AssistantModelCall(
+                    f"gemini-call-{idx}",
+                    str(fc.get("name") or ""),
+                    _parse_args(fc.get("args")),
+                ))
+        return AssistantTurn(content="\n".join(c for c in text_chunks if c), tool_calls=tuple(calls))
 
 
 def _norm_num(token: str) -> str:

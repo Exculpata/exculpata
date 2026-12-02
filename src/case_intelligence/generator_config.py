@@ -9,6 +9,9 @@ from .oidc_network_policy import issuer_pins, validated_https_url
 
 
 OPENAI_SERVERS = ("llamacpp", "lmstudio", "vllm", "openai")
+ANTHROPIC_SERVERS = ("anthropic",)
+GEMINI_SERVERS = ("gemini",)
+CLOUD_API_SERVERS = ("openai", "anthropic", "gemini")
 HTTPS_REQUIRED = (
     "External answer servers require HTTPS. Only the bundled generator on port 8000 permits HTTP. "
     "Host loopback servers cannot be reached by the containerized app; use a reachable HTTPS server."
@@ -59,6 +62,14 @@ def generator_server(backend: str) -> str:
         if server and server != "ollama":
             raise ValueError("ollama backend only supports the ollama server")
         return "ollama"
+    if backend == "anthropic":
+        if server and server not in ANTHROPIC_SERVERS:
+            raise ValueError("anthropic backend only supports the anthropic server")
+        return "anthropic"
+    if backend == "gemini":
+        if server and server not in GEMINI_SERVERS:
+            raise ValueError("gemini backend only supports the gemini server")
+        return "gemini"
     if server and server not in OPENAI_SERVERS:
         raise ValueError("unsupported local generator server")
     return server or "vllm"
