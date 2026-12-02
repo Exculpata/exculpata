@@ -73,7 +73,8 @@ def current_visual_workflow_citation(bench, matter, document, citation, store):
 
 def find_visual_support(bench, matter, store, token: str):
     """Resolve an image-backed support token for SupportView without weakening integrity."""
-    for document in store.documents.values():
+    documents = store.documents.values() if hasattr(store, "documents") else store.ready_documents()
+    for document in documents:
         media_type = str(getattr(document, "media_type", "") or "").strip().casefold()
         if media_type not in _VISUAL_MEDIA_TYPES:
             continue
@@ -157,7 +158,7 @@ def _render_pdf_page_png_from_bytes(pdf_bytes: bytes, page: int) -> tuple[bytes 
         try:
             with tempfile.TemporaryDirectory(prefix="ci-vision-pdf-") as tmp_dir:
                 tmp_root = Path(tmp_dir)
-                tmp_pdf = tmp_root / "source.pdf"
+                tmp_pdf = (tmp_root / "source").with_suffix(".pdf")
                 out_prefix = tmp_root / "page"
                 tmp_pdf.write_bytes(pdf_bytes)
                 proc = subprocess.run(

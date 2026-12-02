@@ -5229,8 +5229,11 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
 
         if citation.matter_id != matter.matter_id:
             return None
-        document = (store if store is not None else self.source_store(matter)).documents.get(citation.document_id)
-        if document is None or document.version_id != citation.source_version_id:
+        try:
+            document = (store if store is not None else self.source_store(matter)).get(citation.document_id)
+        except KeyError:
+            return None
+        if document.version_id != citation.source_version_id:
             return None
         if citation.chunk_id.startswith("img-p"):
             from .workbench_assistant_vision import current_visual_workflow_citation
