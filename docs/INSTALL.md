@@ -4,8 +4,8 @@ Choose the path that matches what you need:
 
 | Goal | Recommended path | Requirements |
 | --- | --- | --- |
-| **Try Exculpata in 60 seconds (synthetic demo)** | `make bootstrap && make demo` | Python 3.12+, `git` |
-| **Solo local workspace (persistent, zero Docker)** | `.venv/bin/exculpata up` or `./install --solo` | Python 3.12+, `git`, loopback `127.0.0.1` |
+| **Try Exculpata in 60 seconds (synthetic demo)** | `make bootstrap && make demo` | Python 3.12, `git` |
+| **Solo local workspace (persistent, zero Docker)** | `.venv/bin/exculpata up` or `./install --solo` | Python 3.12, `git`, loopback `127.0.0.1` |
 | **Solo workspace + OpenAI / HTTPS model API** | `exculpata up --external-generator openai --external-generator-model gpt-4o --confirm-remote-generator` | Above + API key (or LAN HTTPS endpoint) |
 | **Team / office multi-user node (Docker)** | [CPU node quick start (Ubuntu 24.04)](#cpu-node-quick-start-ubuntu-2404) | Ubuntu 24.04 x86-64, Docker Engine 26+, 13 GiB evaluation / 150 GiB production |
 | **Contribute code / run tests** | [Contributor setup](../CONTRIBUTING.md#set-up-a-development-checkout) | `make bootstrap` + `make check-fast` |

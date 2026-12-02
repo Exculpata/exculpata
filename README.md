@@ -22,7 +22,7 @@ Run it **100% offline on a laptop in 60 seconds**, connect **OpenAI or any opera
 
 ## Try Exculpata in 60 seconds (zero Docker)
 
-Requirements: Python 3.12+ and `git`.
+Requirements: Python 3.12 and `git`.
 
 <a id="try-the-demo"></a>
 
