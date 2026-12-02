@@ -234,9 +234,21 @@ def _serialize_messages_for_provider(messages: Sequence[Mapping[str, object]], *
                     out_call["function"] = {**dict(func), "arguments": str_args}
                     out_calls.append(out_call)
             copied["tool_calls"] = out_calls
+        image_att = copied.pop("_image_attachment", None)
         if provider == "ollama" and copied.get("role") == "tool":
             copied.pop("tool_call_id", None)
         serialized.append(copied)
+        if provider == "openai" and isinstance(image_att, Mapping) and image_att.get("base64"):
+            media_type = str(image_att.get("media_type") or "image/png")
+            b64 = str(image_att.get("base64") or "")
+            label = str(image_att.get("label") or "Inspected original page image.")
+            serialized.append({
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": label},
+                    {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{b64}"}},
+                ],
+            })
     return serialized
 
 
@@ -381,10 +393,25 @@ class AnthropicAssistantClient(_BaseAssistantClient):
                     system_parts.append(text)
                 continue
             if role == "tool":
+                image_att = msg.get("_image_attachment")
+                if isinstance(image_att, Mapping) and image_att.get("base64"):
+                    tool_content: object = [
+                        {"type": "text", "text": str(msg.get("content") or "")},
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": str(image_att.get("media_type") or "image/png"),
+                                "data": str(image_att.get("base64") or ""),
+                            },
+                        },
+                    ]
+                else:
+                    tool_content = str(msg.get("content") or "")
                 pending_tool_results.append({
                     "type": "tool_result",
                     "tool_use_id": str(msg.get("tool_call_id") or ""),
-                    "content": str(msg.get("content") or ""),
+                    "content": tool_content,
                 })
                 continue
             flush_tool_results()
@@ -517,6 +544,14 @@ class GeminiAssistantClient(_BaseAssistantClient):
                         "response": resp_obj,
                     }
                 })
+                image_att = msg.get("_image_attachment")
+                if isinstance(image_att, Mapping) and image_att.get("base64"):
+                    pending_responses.append({
+                        "inlineData": {
+                            "mimeType": str(image_att.get("media_type") or "image/png"),
+                            "data": str(image_att.get("base64") or ""),
+                        }
+                    })
                 continue
             flush_tool_responses()
             if role == "assistant":
@@ -965,6 +1000,7 @@ def _compact_tool_messages(
     for idx, msg in enumerate(messages):
         copied = dict(msg)
         if str(copied.get("role") or "") == "tool" and idx not in keep_set:
+            copied.pop("_image_attachment", None)
             copied["content"] = _compact_tool_payload(str(copied.get("name") or ""), str(copied.get("content") or ""))
         out.append(copied)
     return out
@@ -1183,7 +1219,19 @@ class CaseAssistant:
                         if doc_id and loc and excerpt:
                             key = (doc_id, loc, ver)
                             inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + excerpt).strip()
-                messages.append({"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": json.dumps(result, ensure_ascii=False)})
+                tool_msg: dict[str, object] = {"role": "tool", "tool_call_id": call.call_id, "name": call.name}
+                if call.name == "inspect_page_image" and isinstance(result, Mapping) and result.get("available") and result.get("image_base64"):
+                    slim = {k: v for k, v in result.items() if k != "image_base64"}
+                    slim["image_attached"] = True
+                    tool_msg["content"] = json.dumps(slim, ensure_ascii=False)
+                    tool_msg["_image_attachment"] = {
+                        "media_type": str(result.get("media_type") or "image/png"),
+                        "base64": str(result.get("image_base64") or ""),
+                        "label": f"Inspected original: {result.get('source_name', '')} ({result.get('location', '')})".strip(),
+                    }
+                else:
+                    tool_msg["content"] = json.dumps(result, ensure_ascii=False)
+                messages.append(tool_msg)
         else:
             budget_exhausted = True
             messages.append({"role": "user", "content": "Turn budget reached. Return the final JSON summary of verified findings and gaps now."})

@@ -327,6 +327,41 @@ def build_courtroom_binder_artifact(
     )
 
 
+def _classify_dossier_category(title: str, body: str, item_type: str) -> str:
+    text = f"{title} {body}".casefold()
+    if any(k in text for k in ("witness dossier", "cross-examination dossier", "witness cross-examination")):
+        return "witness_dossier"
+    if any(k in text for k in ("element map", "element proof map", "proof matrix")):
+        return "element_map"
+    if any(k in text for k in ("discovery demand", "discovery deficiency", "supplemental demand", "missing bates")):
+        return "discovery_demand"
+    if any(k in text for k in ("investigation plan", "coverage checkpoint")):
+        return "investigation_plan"
+    return ""
+
+
+def _collect_trial_prep_dossiers(bench, matter_id: str, actor_id: str) -> list[dict[str, object]]:
+    items = bench.workspace.all_notebook_items(matter_id, actor_id)
+    dossiers: list[dict[str, object]] = []
+    for item in items:
+        status = str(getattr(item, "status", "") or "").strip().casefold()
+        if status == "dismissed":
+            continue
+        title = str(getattr(item, "title", "") or "").strip()
+        body = str(getattr(item, "body", "") or "").strip()
+        item_type = str(getattr(item, "item_type", "") or "").strip().casefold()
+        category = _classify_dossier_category(title, body, item_type)
+        if not category:
+            continue
+        dossiers.append({
+            "category": category,
+            "title": title,
+            "detail": body,
+            "status": status or "confirmed",
+        })
+    return dossiers
+
+
 def install_courtroom_binder_routes(
     app,
     *,
@@ -358,11 +393,13 @@ def install_courtroom_binder_routes(
             base_artifact = prepare_matter_work_product(request, slug)
             source_store = bench.source_store(matter)
             documents = list(source_store.documents.values())
+            dossiers = _collect_trial_prep_dossiers(bench, matter.matter_id, context.principal_id)
             binder_artifact = build_courtroom_binder_artifact(
                 matter=matter,
                 base_artifact=base_artifact,
                 source_store=source_store,
                 documents=documents,
+                trial_prep_dossiers=dossiers,
             )
         except (ExportProblem, WorkspaceProblem) as exc:
             return PlainTextResponse(str(exc), status_code=409)

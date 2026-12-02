@@ -151,3 +151,151 @@ def test_courtroom_binder_renders_interactive_trial_prep_dossier_tabs(tmp_path, 
         assert "Cross-Examination Dossier: Maren Holt" in html_text
         assert "Count 1 Element Map: 10% Equity Threshold" in html_text
         assert "Supplemental Demand: DEF000011-DEF000012" in html_text
+
+
+def test_multimodal_image_payload_delivery_across_openai_anthropic_and_gemini():
+    import json
+    from case_intelligence.case_assistant import (
+        AnthropicAssistantClient,
+        CaseAssistant,
+        GeminiAssistantClient,
+        OpenAIAssistantClient,
+    )
+
+    class _FakeResp:
+        def __init__(self, payload: dict[str, object]) -> None:
+            self._buf = io.BytesIO(json.dumps(payload).encode("utf-8"))
+
+        def read(self, n: int = -1) -> bytes:
+            return self._buf.read(n)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return None
+
+    b64_png = base64.b64encode(_TINY_PNG).decode("ascii")
+
+    class _VisionBackend:
+        def authorize(self, matter_id, actor_id):
+            return True
+
+        def inspect_page_image(self, matter_id, *, document_id, page=1, focus="", document_ids=None):
+            return {
+                "available": True,
+                "document_id": document_id,
+                "source_name": "scan.png",
+                "location": "Image",
+                "media_type": "image/png",
+                "bytes": len(_TINY_PNG),
+                "image_sha256": "deadbeef",
+                "focus": focus,
+                "machine_derived_notice": "Machine-derived.",
+                "image_base64": b64_png,
+                "source_refs": [{"document_id": document_id, "source_name": "scan.png", "location": "Image"}],
+            }
+
+    final_json = json.dumps({
+        "answerable": False, "summary": "Checked.", "findings": [], "gaps": [], "competing_accounts": [], "proposals": [],
+    })
+
+    # 1. OpenAI receives image_url data URI and strips image_base64 from tool JSON text.
+    oa_bodies: list[dict[str, object]] = []
+
+    class _OAOpener:
+        def open(self, req, *, timeout):
+            oa_bodies.append(json.loads(req.data.decode("utf-8")))
+            if len(oa_bodies) == 1:
+                return _FakeResp({"choices": [{"message": {"content": "", "tool_calls": [
+                    {"id": "c1", "type": "function", "function": {"name": "inspect_page_image", "arguments": '{"document_id":"d1"}'}}
+                ]}}]})
+            return _FakeResp({"choices": [{"message": {"content": final_json}}]})
+
+    CaseAssistant(OpenAIAssistantClient("http://127.0.0.1:8790", "gpt-4o", opener=_OAOpener())).investigate(
+        "Inspect scan", MatterToolRuntime("m1", "a1", _VisionBackend()),
+    )
+    oa_tool_msg = next(m for m in oa_bodies[1]["messages"] if m.get("role") == "tool")
+    assert "image_base64" not in oa_tool_msg["content"]
+    oa_img_msg = oa_bodies[1]["messages"][-1]
+    assert oa_img_msg["role"] == "user"
+    assert oa_img_msg["content"][1]["type"] == "image_url"
+    assert oa_img_msg["content"][1]["image_url"]["url"] == f"data:image/png;base64,{b64_png}"
+
+    # 2. Anthropic receives native image block inside tool_result content.
+    anth_bodies: list[dict[str, object]] = []
+
+    class _AnthOpener:
+        def open(self, req, *, timeout):
+            anth_bodies.append(json.loads(req.data.decode("utf-8")))
+            if len(anth_bodies) == 1:
+                return _FakeResp({"content": [{"type": "tool_use", "id": "tu1", "name": "inspect_page_image", "input": {"document_id": "d1"}}]})
+            return _FakeResp({"content": [{"type": "text", "text": final_json}]})
+
+    CaseAssistant(AnthropicAssistantClient("http://127.0.0.1:8790", "claude-sonnet-4-20250514", opener=_AnthOpener())).investigate(
+        "Inspect scan", MatterToolRuntime("m1", "a1", _VisionBackend()),
+    )
+    anth_tr = anth_bodies[1]["messages"][-1]["content"][0]
+    assert anth_tr["type"] == "tool_result"
+    assert anth_tr["content"][1]["type"] == "image"
+    assert anth_tr["content"][1]["source"]["data"] == b64_png
+
+    # 3. Gemini receives inlineData part alongside functionResponse.
+    gem_bodies: list[dict[str, object]] = []
+
+    class _GemOpener:
+        def open(self, req, *, timeout):
+            gem_bodies.append(json.loads(req.data.decode("utf-8")))
+            if len(gem_bodies) == 1:
+                return _FakeResp({"candidates": [{"content": {"parts": [{"functionCall": {"name": "inspect_page_image", "args": {"document_id": "d1"}}}]}}]})
+            return _FakeResp({"candidates": [{"content": {"parts": [{"text": final_json}]}}]})
+
+    CaseAssistant(GeminiAssistantClient("http://127.0.0.1:8790", "gemini-2.5-pro", opener=_GemOpener())).investigate(
+        "Inspect scan", MatterToolRuntime("m1", "a1", _VisionBackend()),
+    )
+    gem_parts = gem_bodies[1]["contents"][-1]["parts"]
+    assert gem_parts[1]["inlineData"]["mimeType"] == "image/png"
+    assert gem_parts[1]["inlineData"]["data"] == b64_png
+
+
+def test_courtroom_binder_route_populates_saved_trial_prep_dossiers(tmp_path, monkeypatch):
+    from case_intelligence.workbench import LOGIN_CHALLENGE_COOKIE
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    config = SoloConfig(data_dir=tmp_path / "binder-route-p3", port=8792, auth_mode="preview", demo="meridian-ledger")
+    seed_solo_demo_matter(config)
+
+    app = build_solo_app(config)
+    with TestClient(app) as client:
+        assert client.get("/auth/login").status_code == 200
+        login_resp = client.post(
+            "/auth/login",
+            data={
+                "identity_subject": "taylor-morgan",
+                "login_challenge": client.cookies.get(LOGIN_CHALLENGE_COOKIE),
+                "next": "/",
+            },
+            follow_redirects=False,
+        )
+        assert login_resp.status_code == 303
+
+        bench = app.state.workbench
+        actor_id = "development-taylor-morgan"
+        matter = bench.workspace.list_matters(actor_id)[0]
+        bench.workspace.create_notebook_item(
+            matter.matter_id,
+            actor_id,
+            item_type="note",
+            status="confirmed",
+            title="Witness Dossier: Maren Holt",
+            body="Chronological impeachment table for attorney review.",
+            origin="manual",
+        )
+        resp = client.get(f"/matters/{matter.slug}/courtroom-binder")
+        assert resp.status_code == 200
+        assert resp.headers.get("content-type") == "application/zip"
+        with zipfile.ZipFile(io.BytesIO(resp.content), "r") as zf:
+            html_text = zf.read(INDEX_MEMBER).decode("utf-8")
+        assert 'id="trial-prep-dossiers"' in html_text
+        assert "Witness Dossier: Maren Holt" in html_text

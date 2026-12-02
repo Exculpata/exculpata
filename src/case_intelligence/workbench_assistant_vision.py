@@ -119,8 +119,9 @@ def inspect_page_image(
 
     img_sha256 = hashlib.sha256(out_bytes).hexdigest()
     units = list(doc.iter_parsed_units()) if doc.state == "ready" else []
-    if units and 1 <= page <= len(units):
-        wc = backend._unit_citation(matter, store, doc, page, units[page - 1])
+    matched_unit = next(((idx, u) for idx, u in enumerate(units, 1) if getattr(u, "number", idx) == page), None)
+    if matched_unit is not None:
+        wc = backend._unit_citation(matter, store, doc, matched_unit[0], matched_unit[1])
     else:
         candidate = Candidate(
             matter_id=matter.matter_id,
