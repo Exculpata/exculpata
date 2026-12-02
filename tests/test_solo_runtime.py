@@ -378,3 +378,106 @@ def test_case_assistant_delivers_twelve_prior_history_messages():
     CaseAssistant(_RecordingClient()).investigate("Follow-up check", runtime, history=history)
     delivered = [m["content"] for m in captured[0] if m["role"] != "system"]
     assert delivered == [f"prior-{i}" for i in range(2, 14)] + ["Follow-up check"]
+
+
+def test_egress_relay_packaged_as_single_source_wheel_data_file():
+    import tomllib
+
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    data_files = pyproject["tool"]["setuptools"]["data-files"]
+    assert data_files["share/exculpata/egress-proxy"] == ["deploy/egress-proxy/proxy.py"]
+    assert (ROOT / "deploy" / "egress-proxy" / "proxy.py").is_file()
+    assert not list((ROOT / "src" / "case_intelligence").rglob("proxy.py"))
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY deploy/egress-proxy/proxy.py ./deploy/egress-proxy/proxy.py" in dockerfile
+
+
+class _FakePackagePath:
+    def __init__(self, rel: str) -> None:
+        self._path = Path(rel)
+
+    @property
+    def parts(self) -> tuple[str, ...]:
+        return self._path.parts
+
+    @property
+    def stem(self) -> str:
+        return self._path.stem
+
+    @property
+    def suffix(self) -> str:
+        return self._path.suffix
+
+
+class _FakeDist:
+    def __init__(self, site_root: Path) -> None:
+        self._site_root = site_root
+        self.files = [_FakePackagePath("../../../share/exculpata/egress-proxy/proxy.py")]
+
+    def locate_file(self, entry: _FakePackagePath) -> Path:
+        return self._site_root / entry._path
+
+    def lookup(self, _name: str) -> _FakeDist:
+        return self
+
+
+def test_proxy_script_path_resolves_non_editable_wheel_install_and_boots_relay(tmp_path, monkeypatch):
+    import importlib.metadata
+    import shutil
+    import socket
+    import sysconfig
+
+    from case_intelligence import solo_runtime
+
+    # Simulate a non-editable wheel layout where __file__ lives in site-packages
+    # without a sibling deploy/egress-proxy/proxy.py checkout directory.
+    fake_site = tmp_path / "venv" / "lib" / "python3.12" / "site-packages" / "case_intelligence"
+    fake_site.mkdir(parents=True)
+    fake_module = fake_site / "solo_runtime.py"
+    fake_module.write_text("# synthetic non-editable layout sentinel\n", encoding="utf-8")
+
+    packaged_dir = tmp_path / "venv" / "share" / "exculpata" / "egress-proxy"
+    packaged_dir.mkdir(parents=True)
+    packaged_proxy = packaged_dir / "proxy.py"
+    shutil.copyfile(ROOT / "deploy" / "egress-proxy" / "proxy.py", packaged_proxy)
+
+    fake_dist = _FakeDist(fake_site.parent)
+    monkeypatch.setattr(solo_runtime, "__file__", str(fake_module))
+    monkeypatch.setattr(importlib.metadata, "distribution", fake_dist.lookup)
+    monkeypatch.setattr(sysconfig, "get_path", lambda name: str(tmp_path / "other-prefix"))
+
+    resolved = solo_runtime._proxy_script_path()
+    assert resolved == packaged_proxy.resolve()
+
+    # Verify sysconfig data-path fallback when distribution metadata is absent.
+    def _missing_dist(name: str):
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "distribution", _missing_dist)
+    monkeypatch.setattr(sysconfig, "get_path", lambda name: str(tmp_path / "venv"))
+    assert solo_runtime._proxy_script_path() == packaged_proxy
+
+    # Verify fail-closed error when neither checkout nor packaged relay exists.
+    monkeypatch.setattr(sysconfig, "get_path", lambda name: str(tmp_path / "empty-prefix"))
+    with pytest.raises(RuntimeError, match="Bounded CONNECT egress relay script not found"):
+        solo_runtime._proxy_script_path()
+
+    # Boot the actual SoloEgressRelay from the packaged path and verify it enforces CONNECT allowlist.
+    monkeypatch.setattr(sysconfig, "get_path", lambda name: str(tmp_path / "venv"))
+    monkeypatch.setattr(
+        solo_runtime.SoloEgressRelay,
+        "_relay_env",
+        lambda self, port: {
+            "PYTHONPATH": str(ROOT / "src"),
+            "GENERATOR_EGRESS_URL": self.target_url,
+            "GENERATOR_EGRESS_PINS": self.egress_pins,
+            "EGRESS_PROXY_BIND_HOST": solo_runtime.LOOPBACK_HOST,
+            "EGRESS_PROXY_BIND_PORT": str(port),
+        },
+    )
+    with solo_runtime.SoloEgressRelay("https://api.openai.com") as relay:
+        with socket.create_connection((solo_runtime.LOOPBACK_HOST, relay.port), timeout=2.0) as sock:
+            sock.sendall(b"CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n")
+            response = sock.recv(256)
+        assert response.startswith(b"HTTP/1.1 403 ")
+

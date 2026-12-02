@@ -26,6 +26,7 @@ WORKDIR /opt/recordbench/app
 RUN python -m venv /opt/recordbench/venv
 COPY pyproject.toml README.md ./
 COPY src ./src
+COPY deploy/egress-proxy/proxy.py ./deploy/egress-proxy/proxy.py
 COPY requirements /opt/recordbench/requirements
 RUN pip install --no-cache-dir --no-build-isolation --require-hashes -r /opt/recordbench/requirements/build.lock \
     && pip install --no-cache-dir --no-build-isolation --require-hashes -r /opt/recordbench/requirements/application.lock \

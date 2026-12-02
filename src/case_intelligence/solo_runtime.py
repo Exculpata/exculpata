@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import importlib.metadata
 import importlib.util
 import json
 import mimetypes
@@ -12,6 +13,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import sysconfig
 import time
 from urllib.parse import urlsplit
 
@@ -239,14 +241,46 @@ def resolve_solo_generator_config(
     return config
 
 
-def _proxy_script_path() -> Path:
-    path = Path(__file__).resolve().parents[2].joinpath("deploy", "egress-proxy", "proxy").with_suffix(".py")
-    if not path.is_file():
-        raise RuntimeError(
-            f"Bounded CONNECT egress relay script not found at {path}. "
-            "Run `exculpata up` from an editable source checkout (`make bootstrap`)."
+def _proxy_script_candidates() -> tuple[Path, ...]:
+    candidates: list[Path] = []
+    checkout = Path(__file__).resolve().parents[2].joinpath("deploy", "egress-proxy", "proxy").with_suffix(".py")
+    candidates.append(checkout)
+    try:
+        dist = importlib.metadata.distribution("exculpata")
+    except importlib.metadata.PackageNotFoundError:
+        dist = None
+    if dist is not None:
+        for entry in dist.files or ():
+            parts = entry.parts
+            if (
+                len(parts) >= 3
+                and parts[-3:-1] == ("exculpata", "egress-proxy")
+                and entry.stem == "proxy"
+                and entry.suffix == ".py"
+            ):
+                candidates.append(Path(dist.locate_file(entry)).resolve())
+    data_root = sysconfig.get_path("data")
+    if data_root:
+        candidates.append(
+            Path(data_root).joinpath("share", "exculpata", "egress-proxy", "proxy").with_suffix(".py")
         )
-    return path
+    deduped: list[Path] = []
+    for candidate in candidates:
+        if candidate not in deduped:
+            deduped.append(candidate)
+    return tuple(deduped)
+
+
+def _proxy_script_path() -> Path:
+    candidates = _proxy_script_candidates()
+    for path in candidates:
+        if path.is_file():
+            return path
+    searched = ", ".join(str(path) for path in candidates)
+    raise RuntimeError(
+        f"Bounded CONNECT egress relay script not found (searched: {searched}). "
+        "Install the `exculpata` package or run from an editable source checkout (`make bootstrap`)."
+    )
 
 
 def _allocate_loopback_port() -> int:
