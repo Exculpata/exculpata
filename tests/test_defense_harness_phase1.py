@@ -79,13 +79,16 @@ def test_openai_assistant_client_sends_strict_final_schema_and_prompt_cache_key(
     assert sent_payloads[1]["response_format"]["json_schema"]["strict"] is True
     assert sent_payloads[1]["prompt_cache_key"] == "exculpata-deadbeef01234567"
 
-    # Strict citation schemas allow exact source_version_id disambiguation.
+    # Strict citation schemas allow exact source_version_id disambiguation and proposal calculation_ids.
     finding_cite = ASSISTANT_FINAL_SCHEMA["properties"]["findings"]["items"]["properties"]["citations"]["items"]
-    proposal_cite = ASSISTANT_FINAL_SCHEMA["properties"]["proposals"]["items"]["properties"]["citations"]["items"]
+    proposal_item = ASSISTANT_FINAL_SCHEMA["properties"]["proposals"]["items"]
+    proposal_cite = proposal_item["properties"]["citations"]["items"]
     assert "source_version_id" in finding_cite["properties"]
     assert "source_version_id" in finding_cite["required"]
     assert "source_version_id" in proposal_cite["properties"]
     assert "source_version_id" in proposal_cite["required"]
+    assert "calculation_ids" in proposal_item["properties"]
+    assert "calculation_ids" in proposal_item["required"]
 
 
 def test_case_assistant_repairs_non_json_prose_with_strict_final_turn():
@@ -303,7 +306,10 @@ def test_evidence_graph_and_inconsistencies_scope_citations_and_pagination(tmp_p
             graph["source_refs"][0]["source_version_id"],
             graph["source_refs"][0]["excerpt_digest"],
         )
-        assert backend.citation_for_ref(resolved_ref) is not None
+        registered_wc = backend.citation_for_ref(resolved_ref)
+        assert registered_wc is not None
+        assert not registered_wc.chunk_id.startswith("acct-")
+        assert bench._current_workflow_citation(matter, registered_wc) is not None
 
         # 2. Graph-only CaseAssistant investigation survives verify_assistant_answer().
         class _GraphOnlyModel:
@@ -350,19 +356,25 @@ def test_evidence_graph_and_inconsistencies_scope_citations_and_pagination(tmp_p
         assert len(incons["source_refs"]) == 2
         json.dumps(incons)
 
-        # 4. P1 Scope isolation: empty allowed_document_ids returns 0 graph accounts and 0 inconsistencies.
+        # 4. P1 Scope isolation: empty allowed_document_ids returns 0 graph accounts, 0 inconsistencies,
+        # and default get_case_knowledge omits matter-wide purpose without raising AssistantAccessError.
         empty_scope_rt = MatterToolRuntime(
             matter.matter_id, actor_id, WorkbenchToolBackend(bench, actor_id),
             allowed_document_ids=frozenset(),
         )
+        scoped_knowledge = empty_scope_rt.invoke("get_case_knowledge", {}, call_id="sk1")
+        assert scoped_knowledge["purpose"] is None
         scoped_graph = empty_scope_rt.invoke("get_evidence_graph", {"entity_id": zeta["entity_id"]}, call_id="sg1")
         assert scoped_graph["neighborhood"]["records"] == []
+        assert scoped_graph["neighborhood"]["scoped_to_document_ids"] is True
+        assert scoped_graph["neighborhood"]["total_records"] >= 1
         assert scoped_graph["source_refs"] == []
         scoped_incons = empty_scope_rt.invoke("list_witness_inconsistencies", {}, call_id="si1")
         assert scoped_incons["count"] == 0
         assert scoped_incons["inconsistencies"] == []
 
-        # 4b. Partial scope (only doc_a): graph excludes doc_b account and excludes cross-doc inconsistency.
+        # 4b. Partial scope (only doc_a): graph excludes doc_b account, preserves upstream account_total,
+        # and excludes cross-doc inconsistency.
         partial_scope_rt = MatterToolRuntime(
             matter.matter_id, actor_id, WorkbenchToolBackend(bench, actor_id),
             allowed_document_ids=frozenset({doc_a.document_id}),
@@ -374,6 +386,8 @@ def test_evidence_graph_and_inconsistencies_scope_citations_and_pagination(tmp_p
             for acct in rec["accounts"]
         }
         assert returned_doc_ids == {doc_a.document_id}
+        assert partial_graph["neighborhood"]["records"][0]["scoped_accounts_shown"] == 1
+        assert partial_graph["neighborhood"]["records"][0]["account_total"] == 2
         partial_incons = partial_scope_rt.invoke("list_witness_inconsistencies", {}, call_id="pi1")
         assert partial_incons["count"] == 0
 

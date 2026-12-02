@@ -58,7 +58,7 @@ ASSISTANT_FINAL_SCHEMA: dict[str, object] = {
             "items": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["category", "subtype", "title", "detail", "citations"],
+                "required": ["category", "subtype", "title", "detail", "citations", "calculation_ids"],
                 "properties": {
                     "category": {"type": "string"},
                     "subtype": {"type": "string"},
@@ -78,6 +78,7 @@ ASSISTANT_FINAL_SCHEMA: dict[str, object] = {
                             },
                         },
                     },
+                    "calculation_ids": {"type": "array", "items": {"type": "string"}},
                 },
             },
         },

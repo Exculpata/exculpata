@@ -592,13 +592,16 @@ class WorkbenchToolBackend:
                     output["assertions_has_more"] = asn_has_more
                     any_has_more = any_has_more or asn_has_more
         if section in {"all", "purpose"}:
-            purpose_record = self.bench.workspace.matter_purpose(matter_id, self.actor_id)
-            output["purpose"] = {
-                "objective": str(purpose_record.get("objective") or ""),
-                "background": str(purpose_record.get("background") or ""),
-                "revision": int(purpose_record.get("revision") or 0),
-                "reviewer_context_only": True,
-            }
+            if document_ids is not None:
+                output["purpose"] = None
+            else:
+                purpose_record = self.bench.workspace.matter_purpose(matter_id, self.actor_id)
+                output["purpose"] = {
+                    "objective": str(purpose_record.get("objective") or ""),
+                    "background": str(purpose_record.get("background") or ""),
+                    "revision": int(purpose_record.get("revision") or 0),
+                    "reviewer_context_only": True,
+                }
         output["has_more"] = any_has_more
         output["next_offset"] = (offset + limit) if any_has_more else None
         return output
@@ -618,29 +621,38 @@ class WorkbenchToolBackend:
     ) -> dict[str, object]:
         from dataclasses import replace as dc_replace
 
-        candidate = Candidate(
-            matter_id=matter.matter_id,
-            document_id=document_id,
-            chunk_id=f"acct-{document_id[:8]}",
-            source_name=source_name,
-            page_number=1,
-            text=excerpt,
-            score=1.0,
-            line_start=None,
-            line_end=None,
-            source_version_id=source_version_id,
-            excerpt_digest=excerpt_digest,
-            location_label=location or None,
-        )
-        wc = self.bench._citation(matter, candidate, store=store)
-        updates: dict[str, object] = {}
-        if location:
-            updates["location"] = location
+        wc = None
         if support_token:
-            updates["support_token"] = support_token
-            updates["href"] = f"/matters/{matter.slug}?support={support_token}#support-pane"
-        if updates:
-            wc = dc_replace(wc, **updates)
+            try:
+                doc, units, index = self.bench._find_support(matter, support_token, store=store)
+                if doc.document_id == document_id:
+                    wc = self._unit_citation(matter, store, doc, index + 1, units[index])
+            except KeyError:
+                wc = None
+        if wc is None:
+            candidate = Candidate(
+                matter_id=matter.matter_id,
+                document_id=document_id,
+                chunk_id=f"acct-{document_id[:8]}",
+                source_name=source_name,
+                page_number=1,
+                text=excerpt,
+                score=1.0,
+                line_start=None,
+                line_end=None,
+                source_version_id=source_version_id,
+                excerpt_digest=excerpt_digest,
+                location_label=location or None,
+            )
+            wc = self.bench._citation(matter, candidate, store=store)
+            updates: dict[str, object] = {}
+            if location:
+                updates["location"] = location
+            if support_token:
+                updates["support_token"] = support_token
+                updates["href"] = f"/matters/{matter.slug}?support={support_token}#support-pane"
+            if updates:
+                wc = dc_replace(wc, **updates)
         self._remember_citation(wc)
         return {
             "document_id": wc.document_id,
@@ -708,13 +720,8 @@ class WorkbenchToolBackend:
                 if not accounts:
                     continue
                 row["accounts"] = accounts
-                row["account_total"] = len(accounts)
-                row["accounts_omitted"] = 0
-                row["account_totals"] = {
-                    "supporting": sum(1 for a in accounts if a.get("stance") == "supporting"),
-                    "competing": sum(1 for a in accounts if a.get("stance") == "competing"),
-                }
-                row["account_omissions"] = {"supporting": 0, "competing": 0}
+                row["scoped_to_document_ids"] = True
+                row["scoped_accounts_shown"] = len(accounts)
             for acct in accounts:
                 if not isinstance(acct, Mapping) or not acct.get("available"):
                     continue
@@ -734,7 +741,7 @@ class WorkbenchToolBackend:
                     excerpt_digest=str(acct.get("excerpt_digest") or ""),
                     support_token=str(acct.get("support_token") or ""),
                 )
-                rkey = (doc_id, loc, ver)
+                rkey = (ref["document_id"], ref["location"], ref["source_version_id"])
                 if rkey not in seen_ref_keys:
                     seen_ref_keys.add(rkey)
                     source_refs.append(ref)
@@ -742,9 +749,9 @@ class WorkbenchToolBackend:
         neighborhood = dict(neighborhood)
         neighborhood["records"] = filtered_records
         if document_ids is not None:
+            neighborhood["scoped_to_document_ids"] = True
+            neighborhood["scoped_records_shown"] = len(filtered_records)
             neighborhood["shown_records"] = len(filtered_records)
-            neighborhood["total_records"] = len(filtered_records)
-            neighborhood["records_omitted"] = 0
         return {
             "found": True,
             "entity_id": resolved_id,
