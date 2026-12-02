@@ -112,7 +112,13 @@ def _storage_status(args: argparse.Namespace) -> None:
 
 
 def _solo_up(args: argparse.Namespace) -> None:
-    from .solo_runtime import SoloCapabilities, SoloConfig, default_solo_data_dir, run_solo
+    from .solo_runtime import (
+        SoloCapabilities,
+        SoloConfig,
+        default_solo_data_dir,
+        resolve_solo_generator_config,
+        run_solo,
+    )
 
     capabilities = SoloCapabilities(
         docker=args.docker,
@@ -126,10 +132,19 @@ def _solo_up(args: argparse.Namespace) -> None:
             "Docker-backed capabilities are provisioned via `./install` (Compose stack); "
             "omit --docker to run native solo mode."
         )
+    generator = resolve_solo_generator_config(
+        external_generator=args.external_generator,
+        external_generator_url=args.external_generator_url,
+        external_generator_model=args.external_generator_model,
+        generator_egress_pins=args.generator_egress_pins,
+        confirm_remote_generator=args.confirm_remote_generator,
+        external_generator_api_key_stdin=args.external_generator_api_key_stdin,
+    )
     config = SoloConfig(
         data_dir=args.data_dir or default_solo_data_dir(),
         port=args.port,
         auth_mode=args.auth,
+        generator=generator,
     )
     run_solo(config, capabilities=capabilities, dry_run=args.dry_run)
 

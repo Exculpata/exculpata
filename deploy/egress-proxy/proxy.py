@@ -293,6 +293,20 @@ def configured_destinations(environment):
     return destinations
 
 
+def _bind_address(environment) -> tuple[str, int]:
+    host = environment.get("EGRESS_PROXY_BIND_HOST", "0.0.0.0").strip() or "0.0.0.0"
+    if host not in {"0.0.0.0", "127.0.0.1"}:
+        raise DestinationConfigurationError("EGRESS_PROXY_BIND_HOST must be 0.0.0.0 or 127.0.0.1")
+    raw_port = environment.get("EGRESS_PROXY_BIND_PORT", "3128").strip() or "3128"
+    try:
+        port = int(raw_port)
+    except ValueError as exc:
+        raise DestinationConfigurationError("EGRESS_PROXY_BIND_PORT must be an integer") from exc
+    if not (1 <= port <= 65535):
+        raise DestinationConfigurationError("EGRESS_PROXY_BIND_PORT must be from 1 to 65535")
+    return host, port
+
+
 if __name__ == "__main__":
     try:
         if len(sys.argv) == 4 and sys.argv[1] == "--resolve":
@@ -301,7 +315,7 @@ if __name__ == "__main__":
                 raise Denied("invalid address set")
             print(json.dumps(answers))
             raise SystemExit(0)
-        with Server(("0.0.0.0", 3128), configured_destinations(os.environ)) as server:
+        with Server(_bind_address(os.environ), configured_destinations(os.environ)) as server:
             server.serve_forever()
     except DestinationConfigurationError as error:
         raise SystemExit(f"Egress proxy configuration invalid: {error}") from None
