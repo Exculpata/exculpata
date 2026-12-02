@@ -407,31 +407,57 @@ def test_gemini_preserves_thought_signature_through_case_assistant_loop():
     assert model_turns[0]["parts"][0]["thoughtSignature"] == "sig-gemini-3-thought-xyz"
 
 
-def test_cloud_generators_support_classify_source():
+def test_cloud_generators_support_classify_source(monkeypatch):
     from case_intelligence.cloud_generators import AnthropicGenerator, GeminiGenerator
-    from case_intelligence.generation import EvidenceItem
+    from case_intelligence.external_model_grants import configured_model_destination
+    from case_intelligence.generation import EvidenceItem, GroundedGenerationService
 
-    evidence = (EvidenceItem("S1", "memo.txt", "Page 1", "Synthetic wire memo.", "document", document_id="doc-1"),)
+    # Production configured_model_destination accepts both anthropic and gemini generation backends.
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_BACKEND", "anthropic")
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_SERVER", "anthropic")
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_URL", "https://api.anthropic.com")
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_MODEL", "claude-sonnet-4-20250514")
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_EGRESS_PINS", "")
+    dest_anth = configured_model_destination("generation")
+    assert dest_anth is not None
+    assert dest_anth.model == "claude-sonnet-4-20250514"
 
-    anth = AnthropicGenerator(
-        "https://api.anthropic.com",
-        "claude-sonnet-4-20250514",
-        api_key="synthetic-anth-key",
-        request_fn=lambda url, payload, **kw: {
-            "content": [{"type": "text", "text": json.dumps({"decision": "include", "rationale": "Matches.", "used_evidence_ids": ["S1"]})}]
-        },
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_BACKEND", "gemini")
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_SERVER", "gemini")
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_URL", "https://generativelanguage.googleapis.com")
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_MODEL", "gemini-2.5-pro")
+    dest_gem = configured_model_destination("generation")
+    assert dest_gem is not None
+    assert dest_gem.model == "gemini-2.5-pro"
+
+    evidence = (EvidenceItem("S1", "memo.txt", "Page 1", "Synthetic wire memo content 42.", "document", document_id="doc-1"),)
+    captured_prompts: list[str] = []
+
+    def _anth_req(url, payload, **kw):
+        captured_prompts.append(payload["messages"][0]["content"])
+        assert "evidence_ids" in payload["system"]
+        return {
+            "content": [{"type": "text", "text": json.dumps({"decision": "include", "rationale": "Matches wire memo.", "evidence_ids": ["S1"]})}]
+        }
+
+    anth = AnthropicGenerator("https://api.anthropic.com", "claude-sonnet-4-20250514", api_key="synthetic-anth-key", request_fn=_anth_req)
+    anth_decision = GroundedGenerationService(anth).classify_source(
+        criterion="Wire transfer", include_guidance="", exclude_guidance="", evidence=evidence,
     )
-    anth_out = anth.classify_source(criterion="Wire transfer", include_guidance="", exclude_guidance="", evidence=evidence)
-    assert anth_out["decision"] == "include"
-    assert anth_out["used_evidence_ids"] == ["S1"]
+    assert anth_decision.decision == "include"
+    assert anth_decision.used_evidence_ids == ("S1",)
+    assert "Synthetic wire memo content 42." in captured_prompts[0]
 
-    gem = GeminiGenerator(
-        "https://generativelanguage.googleapis.com",
-        "gemini-2.5-pro",
-        api_key="synthetic-gem-key",
-        request_fn=lambda url, payload, **kw: {
-            "candidates": [{"content": {"parts": [{"text": json.dumps({"decision": "not_identified", "rationale": "No match.", "used_evidence_ids": []})}]}}]
-        },
+    def _gem_req(url, payload, **kw):
+        captured_prompts.append(payload["contents"][0]["parts"][0]["text"])
+        assert "evidence_ids" in payload["systemInstruction"]["parts"][0]["text"]
+        return {
+            "candidates": [{"content": {"parts": [{"text": json.dumps({"decision": "not_identified", "rationale": "No match.", "evidence_ids": []})}]}}]
+        }
+
+    gem = GeminiGenerator("https://generativelanguage.googleapis.com", "gemini-2.5-pro", api_key="synthetic-gem-key", request_fn=_gem_req)
+    gem_decision = GroundedGenerationService(gem).classify_source(
+        criterion="Wire transfer", include_guidance="", exclude_guidance="", evidence=evidence,
     )
-    gem_out = gem.classify_source(criterion="Wire transfer", include_guidance="", exclude_guidance="", evidence=evidence)
-    assert gem_out["decision"] == "not_identified"
+    assert gem_decision.decision == "not_identified"
+    assert "Synthetic wire memo content 42." in captured_prompts[1]
