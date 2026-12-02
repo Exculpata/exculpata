@@ -275,3 +275,34 @@ def test_read_full_text_findings_populates_review_run_and_scoped_offsets():
     assert scoped["counts"]["included"] == 1
     assert scoped["omitted"] == 0
     assert scoped["has_more"] is False
+
+
+def test_compaction_preserves_grouped_query_table_receipts():
+    messages: list[dict[str, object]] = [
+        {"role": "system", "content": "System."},
+        {
+            "role": "tool",
+            "tool_call_id": "c-grp",
+            "name": "query_table",
+            "content": json.dumps({
+                "document_id": "doc-tbl",
+                "calculation": {"receipt_id": "calc-1", "operation": "sum", "result": "100", "unit": "USD"},
+                "groups": [
+                    {"group": "Vendor A", "count": 2, "calculation": {"receipt_id": "calc-1", "operation": "sum", "result": "100", "unit": "USD"}},
+                    {"group": "Vendor B", "count": 3, "calculation": {"receipt_id": "calc-2", "operation": "sum", "result": "250", "unit": "USD"}},
+                ],
+                "rows": [{"text": "z" * 2000}],
+            }),
+        },
+        *[
+            {"role": "tool", "tool_call_id": f"c-{i}", "name": "read_source", "content": "w" * 2000}
+            for i in range(4)
+        ],
+    ]
+    compacted = _compact_tool_messages(messages, keep_recent_tool_turns=4, char_budget=1000)
+    stub = json.loads(compacted[1]["content"])
+    assert stub["compacted"] is True
+    assert len(stub["groups"]) == 2
+    assert stub["groups"][1]["group"] == "Vendor B"
+    assert stub["groups"][1]["calculation"]["receipt_id"] == "calc-2"
+    assert stub["groups"][1]["calculation"]["result"] == "250"

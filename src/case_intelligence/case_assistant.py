@@ -909,6 +909,25 @@ def _compact_tool_payload(tool_name: str, raw_content: str) -> str:
         for k in ("receipt_id", "operation", "expression", "result", "unit"):
             if k in parsed and isinstance(parsed[k], (str, int, float)):
                 stub[k] = parsed[k]
+    groups = parsed.get("groups")
+    if isinstance(groups, Sequence) and not isinstance(groups, (str, bytes)):
+        compact_groups: list[dict[str, object]] = []
+        for grp in groups:
+            if not isinstance(grp, Mapping):
+                continue
+            g_entry: dict[str, object] = {}
+            for gk in ("group", "key", "label", "count"):
+                if gk in grp and isinstance(grp[gk], (str, int, float)):
+                    g_entry[gk] = grp[gk]
+            g_calc = grp.get("calculation")
+            if isinstance(g_calc, Mapping):
+                g_entry["calculation"] = {
+                    k: g_calc[k] for k in ("receipt_id", "operation", "result", "unit") if k in g_calc
+                }
+            if g_entry:
+                compact_groups.append(g_entry)
+        if compact_groups:
+            stub["groups"] = compact_groups
     refs: list[dict[str, object]] = []
     for bucket in ("source_refs", "hits", "pages", "sources"):
         items = parsed.get(bucket)
@@ -1152,6 +1171,7 @@ class CaseAssistant:
                                 key = (doc_id, loc, ver)
                                 inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + cited_label).strip()
                 elif call.name == "cross_reference_entity":
+                    unavailable_count = max(unavailable_count, int(result.get("excluded_unavailable_count") or 0))
                     for hit in result.get("hits") or ():
                         if not isinstance(hit, Mapping):
                             continue

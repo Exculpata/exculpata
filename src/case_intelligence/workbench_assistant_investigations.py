@@ -195,7 +195,14 @@ def list_witness_inconsistencies(
         matched_items.append(dict(item))
     items = matched_items[:limit]
     slice_omitted = max(0, len(matched_items) - len(items))
-    total_omitted = slice_omitted + upstream_not_shown
+    if document_ids is not None:
+        total_out = len(matched_items)
+        omitted_out = slice_omitted
+        has_more_out = slice_omitted > 0
+    else:
+        total_out = len(matched_items) + upstream_not_shown
+        omitted_out = slice_omitted + upstream_not_shown
+        has_more_out = omitted_out > 0
     source_refs: list[dict[str, object]] = []
     seen_ref_keys: set[tuple[str, str, str]] = set()
     for item in items:
@@ -225,10 +232,11 @@ def list_witness_inconsistencies(
                 source_refs.append(ref)
     return {
         "count": len(items),
-        "total": len(matched_items) + upstream_not_shown,
-        "omitted": total_omitted,
+        "total": total_out,
+        "omitted": omitted_out,
         "upstream_not_shown": upstream_not_shown,
-        "has_more": total_omitted > 0,
+        "scoped_coverage_incomplete": document_ids is not None and upstream_not_shown > 0,
+        "has_more": has_more_out,
         "inconsistencies": items,
         "source_refs": source_refs,
     }
@@ -376,22 +384,26 @@ def cross_reference_entity(
                     terms.append(val)
     elif name_query.strip():
         terms.append(name_query.strip())
-    terms = terms[:6]
     if not terms:
         return {
             "found": False, "entity_id": target_id, "terms_searched": [],
-            "hits": [], "total": 0, "omitted": 0, "has_more": False, "source_refs": [],
+            "hits": [], "total": 0, "omitted": 0, "upstream_omitted": 0,
+            "excluded_unavailable_count": 0, "has_more": False, "source_refs": [],
         }
 
     deduped: list[dict[str, object]] = []
     seen_keys: set[tuple[str, str, str]] = set()
     upstream_omitted = 0
+    excluded_unavailable_count = 0
     max_per_term = 1_000
     for term in terms:
         s_offset = 0
         while s_offset < max_per_term:
             resp = backend.search_discovery(
                 matter_id, term, mode="exact", limit=50, offset=s_offset, document_ids=document_ids,
+            )
+            excluded_unavailable_count = max(
+                excluded_unavailable_count, int(getattr(resp, "excluded_unavailable_count", 0) or 0),
             )
             for hit in resp.hits:
                 if document_ids is not None and hit.document_id not in document_ids:
@@ -435,6 +447,7 @@ def cross_reference_entity(
         "total": len(deduped) + upstream_omitted,
         "omitted": omitted,
         "upstream_omitted": upstream_omitted,
+        "excluded_unavailable_count": excluded_unavailable_count,
         "has_more": omitted > 0,
         "source_refs": source_refs,
     }
