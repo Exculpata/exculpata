@@ -31,7 +31,7 @@ _GEMINI_GENERATE_RE = re.compile(r"/v1beta/models/([A-Za-z0-9._-]{1,200}):genera
 
 
 def _resolve_generation_destination(parsed, model):
-    for route in ("/api/chat", "/v1/chat/completions", "/v1/messages", "/tokenize"):
+    for route in ("/api/chat", "/v1/chat/completions", "/v1/responses", "/v1/messages", "/tokenize"):
         if parsed.path.endswith(route):
             base_url = parsed._replace(path=parsed.path.removesuffix(route)).geturl()
             return model_destination("generation", base_url, model)

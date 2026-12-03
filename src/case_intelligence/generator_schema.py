@@ -181,6 +181,73 @@ def openai_response_format(
     }
 
 
+def openai_responses_text_format(
+    name: str,
+    schema: Mapping[str, object],
+    *,
+    server: str = "openai",
+) -> dict[str, object]:
+    """Native OpenAI Responses API text.format structured-output configuration."""
+
+    dialect = openai_wire_dialect(server)
+    wire_schema = (
+        _portable_strict_schema(schema) if dialect.strip_strict_schema_bounds else dict(schema)
+    )
+    return {
+        "format": {
+            "type": "json_schema",
+            "name": name,
+            "strict": True,
+            "schema": wire_schema,
+        },
+    }
+
+
+_OPENAI_RESPONSES_MODEL_PREFIXES = (
+    "gpt-5", "gpt-6", "o1", "o3", "o4", "codex-",
+)
+
+
+def openai_assistant_api(
+    server: str,
+    model: str,
+    *,
+    endpoint: str = "",
+    api_override: str | None = None,
+) -> str:
+    """Select 'responses' or 'chat_completions' by provider, endpoint, and model capabilities.
+
+    Local/compatible servers (vllm, llamacpp, lmstudio) always use Chat Completions.
+    Hosted OpenAI (api.openai.com) and Responses-required OpenAI models use the
+    Responses API unless explicitly configured otherwise via api_override or
+    CASE_INTELLIGENCE_OPENAI_ASSISTANT_API. Unknown overrides fail closed.
+    """
+    import os
+    from urllib.parse import urlsplit
+
+    dialect = openai_wire_dialect(server)
+    if dialect.server != "openai":
+        return "chat_completions"
+    raw_override = (
+        api_override if api_override is not None
+        else os.getenv("CASE_INTELLIGENCE_OPENAI_ASSISTANT_API", "")
+    ).strip().casefold()
+    if raw_override:
+        if raw_override in {"responses", "chat_completions"}:
+            return raw_override
+        raise ValueError(
+            f"Unsupported CASE_INTELLIGENCE_OPENAI_ASSISTANT_API '{raw_override}'; "
+            "choose 'responses' or 'chat_completions'."
+        )
+    host = (urlsplit((endpoint or "").strip()).hostname or "").casefold()
+    if host == "api.openai.com":
+        return "responses"
+    norm_model = (model or "").strip().casefold()
+    if any(norm_model.startswith(prefix) for prefix in _OPENAI_RESPONSES_MODEL_PREFIXES):
+        return "responses"
+    return "chat_completions"
+
+
 def schema_chat_request(
     server: str,
     *,
