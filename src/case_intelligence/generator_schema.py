@@ -25,9 +25,11 @@ class ToolRequestRefused(RuntimeError):
 
 
 def refuse_tool_request(payload: Mapping[str, object]) -> None:
-    """Refuse tool-capable requests before serialization or transport."""
+    """Refuse tool-capable or provider-stored requests before serialization or transport."""
     if FORBIDDEN_REQUEST_KEYS.intersection(payload):
         raise ToolRequestRefused("Generator tool requests are refused.")
+    if payload.get("store") is True:
+        raise ToolRequestRefused("Provider-stored generator requests are refused.")
     messages = payload.get("messages", ())
     if isinstance(messages, (list, tuple)):
         for message in messages:
@@ -38,6 +40,11 @@ def refuse_tool_request(payload: Mapping[str, object]) -> None:
                 isinstance(role, str) and role.strip().casefold() in ("tool", "function")
                 or "tool_calls" in message or "function_call" in message
             ):
+                raise ToolRequestRefused("Generator tool requests are refused.")
+    input_items = payload.get("input", ())
+    if isinstance(input_items, (list, tuple)):
+        for item in input_items:
+            if isinstance(item, Mapping) and str(item.get("type") or "").strip() in {"function_call", "function_call_output"}:
                 raise ToolRequestRefused("Generator tool requests are refused.")
 
 
@@ -250,8 +257,9 @@ def schema_chat_request(
     name: str,
     max_tokens: int = 64,
     thinking: bool = False,
+    endpoint: str = "",
 ) -> tuple[str, dict[str, object]]:
-    """Return the path and body for one strict-schema chat request."""
+    """Return the path and body for one strict-schema request."""
 
     kind = _server(server)
     if kind == "ollama":
@@ -262,6 +270,14 @@ def schema_chat_request(
             "format": dict(schema),
             "messages": [{"role": "user", "content": prompt}],
             "options": {"temperature": 0, "num_predict": max_tokens},
+        }
+    if kind == "openai" and openai_assistant_api(kind, model, endpoint=endpoint) == "responses":
+        return "/v1/responses", {
+            "model": model,
+            "input": [{"role": "user", "content": prompt}],
+            "store": False,
+            "max_output_tokens": max_tokens,
+            "text": openai_responses_text_format(name, schema, server=kind),
         }
     dialect = openai_wire_dialect(kind)
     body: dict[str, object] = {
@@ -315,6 +331,7 @@ def probe_schema_enforcement(
             kind, model=model, schema=PROBE_SCHEMA, prompt=prompt, name=PROBE_NAME,
             thinking=thinking,
             max_tokens=64 + (PROBE_REASONING_TOKENS if reserve_reasoning else 0),
+            endpoint=origin,
         )
         try:
             payload = sender(origin + path, body, header_map)
@@ -379,12 +396,24 @@ def _message_content(payload: Mapping[str, object], server: str) -> object:
             return message.get("content")
         return None
     choices = payload.get("choices")
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        return None
-    message = choices[0].get("message")
-    if not isinstance(message, dict):
-        return None
-    return message.get("content")
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        message = choices[0].get("message")
+        if isinstance(message, dict):
+            return message.get("content")
+    output = payload.get("output")
+    if isinstance(output, list):
+        chunks: list[str] = []
+        for item in output:
+            if not isinstance(item, Mapping) or item.get("type") != "message":
+                continue
+            for block in item.get("content") or ():
+                if isinstance(block, Mapping) and block.get("type") in {"output_text", "text"} and block.get("text"):
+                    chunks.append(str(block["text"]))
+        if chunks:
+            return "\n".join(chunks)
+    if isinstance(payload.get("output_text"), str) and payload["output_text"]:
+        return payload["output_text"]
+    return None
 
 
 def _server(value: str) -> str:

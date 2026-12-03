@@ -45,7 +45,7 @@ from .generation_errors import (
     fail_generator_request, note_availability_failure,
 )
 from .generation_matter import _evaluation_request_options, require_generation_grant
-from .generator_schema import openai_response_format, openai_wire_dialect, refuse_tool_request
+from .generator_schema import openai_wire_dialect, refuse_tool_request
 from .model_qualification import UNVALIDATED_MODEL_LABEL, qualification_label
 from .service_endpoints import validate_service_endpoint
 
@@ -290,9 +290,9 @@ def _bounded_json_request(
     except urllib.error.HTTPError as exc:
         raise fail_generator_request("The answer service is temporarily unavailable.", http_error=exc) from exc
     except (ValueError, OSError, urllib.error.URLError, TimeoutError) as exc:
-        raise fail_generator_request("The answer service is temporarily unavailable.") from exc
+        raise fail_generator_request("The answer service is temporarily unavailable.", transport_error=exc) from exc
     if len(raw) > MAX_RESPONSE_BYTES:
-        raise fail_generator_request("The answer service returned too much data.", category="response_validation")
+        raise fail_generator_request("The answer service returned too much data.", category="response_validation", detail_code="oversized_response")
     try:
         value = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -326,15 +326,15 @@ def _bounded_json_get(
         with open_request(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
         if len(raw) > MAX_RESPONSE_BYTES:
-            return note_availability_failure(category="response_validation", log=False)
+            return note_availability_failure(category="response_validation", detail_code="oversized_response", log=False)
         value = json.loads(raw.decode("utf-8"))
         return value if isinstance(value, dict) else note_availability_failure(category="response_validation", log=False)
     except urllib.error.HTTPError as exc:
         return note_availability_failure(http_error=exc)
     except (UnicodeDecodeError, json.JSONDecodeError):
         return note_availability_failure(category="response_validation")
-    except (ValueError, OSError, urllib.error.URLError, TimeoutError):
-        return note_availability_failure(category="gateway_transport")
+    except (ValueError, OSError, urllib.error.URLError, TimeoutError) as exc:
+        return note_availability_failure(category="gateway_transport", transport_error=exc)
 
 
 def _prompt(
@@ -734,48 +734,51 @@ class OpenAICompatibleGenerator:
         thinking: bool | None = None,
         recorded_dispatch=None,
     ) -> Mapping[str, object]:
+        from .generator_responses import (
+            build_openai_structured_request, parse_responses_message, uses_openai_responses,
+        )
+
         thinking = _request_thinking(self, thinking, default=True)
         dialect = openai_wire_dialect(self.schema_server)
         token_thinking = thinking or dialect.always_reserve_reasoning_tokens
+        max_tokens = _completion_token_limit(DEFAULT_REVIEW_BUDGET.output_tokens, token_thinking)
         system, user = _prompt(
             question, evidence, history, working_context, grounding_repair=grounding_repair,
             recorded_context=recorded_dispatch is not None,
         )
-        messages = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ]
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
-        def build(attempt: int) -> dict[str, object]:
-            request: dict[str, object] = {
-                "model": self.model,
-                dialect.token_limit_field: _completion_token_limit(DEFAULT_REVIEW_BUDGET.output_tokens, token_thinking),
-                "messages": _repair_message(messages, attempt),
-                "response_format": openai_response_format("case_answer", ANSWER_SCHEMA, server=self.schema_server),
-            }
-            if dialect.send_temperature:
-                request["temperature"] = 0.1
-            if dialect.send_chat_template_kwargs:
-                request["chat_template_kwargs"] = {"enable_thinking": thinking}
-            return _observe_request(request)
+        def build(attempt: int) -> tuple[str, dict[str, object]]:
+            url, request = build_openai_structured_request(
+                endpoint=self.endpoint, model=self.model, schema_server=self.schema_server,
+                messages=_repair_message(messages, attempt), schema_name="case_answer",
+                schema=ANSWER_SCHEMA, max_tokens=max_tokens, thinking=thinking, temperature=0.1,
+            )
+            return url, _observe_request(request)
 
         if recorded_dispatch is not None:
             if self._opener is not None:
                 raise ValueError("Recorded dispatch does not support an injected HTTP opener.")
             return _complete_structured(
-                self, lambda attempt: recorded_dispatch.send(self, build(attempt), grounding_repair or attempt > 0),
+                self, lambda attempt: recorded_dispatch.send(self, build(attempt)[1], grounding_repair or attempt > 0),
                 _openai_message, ANSWER_SCHEMA, thinking=thinking,
             )
 
+        parser = (
+            (lambda resp: parse_responses_message(resp, parse_content=_parse_model_content))
+            if uses_openai_responses(self.schema_server, self.model, self.endpoint)
+            else _openai_message
+        )
+
         def send(attempt: int) -> Mapping[str, object]:
+            url, payload = build(attempt)
             return _bounded_json_request(
-                f"{self.endpoint}/v1/chat/completions", build(attempt),
-                timeout=self.timeout, headers=self._headers,
+                url, payload, timeout=self.timeout, headers=self._headers,
                 **_evaluation_request_options(self),
                 **({"opener": self._opener} if self._opener is not None else {}),
             )
 
-        return _complete_structured(self, send, _openai_message, ANSWER_SCHEMA, thinking=thinking)
+        return _complete_structured(self, send, parser, ANSWER_SCHEMA, thinking=thinking)
 
     def classify_source(
         self,
@@ -787,37 +790,34 @@ class OpenAICompatibleGenerator:
         output_tokens: int = 400,
         thinking: bool | None = None,
     ) -> Mapping[str, object]:
+        from .generator_responses import (
+            build_openai_structured_request, parse_responses_message, uses_openai_responses,
+        )
+
         thinking = False
         dialect = openai_wire_dialect(self.schema_server)
         token_thinking = thinking or dialect.always_reserve_reasoning_tokens
-        system, user = _review_prompt(
-            criterion, include_guidance, exclude_guidance, evidence
+        max_tokens = _completion_token_limit(_classification_token_limit(output_tokens), token_thinking)
+        system, user = _review_prompt(criterion, include_guidance, exclude_guidance, evidence)
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        parser = (
+            (lambda resp: parse_responses_message(resp, parse_content=_parse_model_content))
+            if uses_openai_responses(self.schema_server, self.model, self.endpoint)
+            else _openai_message
         )
-        messages = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ]
 
         def send(attempt: int) -> Mapping[str, object]:
-            request: dict[str, object] = {
-                "model": self.model,
-                dialect.token_limit_field: _completion_token_limit(_classification_token_limit(output_tokens), token_thinking),
-                "messages": _repair_message(messages, attempt),
-                "response_format": openai_response_format("source_review_decision", REVIEW_SCHEMA, server=self.schema_server),
-            }
-            if dialect.send_temperature:
-                request["temperature"] = 0.0
-            if dialect.send_chat_template_kwargs:
-                request["chat_template_kwargs"] = {"enable_thinking": thinking}
+            url, request = build_openai_structured_request(
+                endpoint=self.endpoint, model=self.model, schema_server=self.schema_server,
+                messages=_repair_message(messages, attempt), schema_name="source_review_decision",
+                schema=REVIEW_SCHEMA, max_tokens=max_tokens, thinking=thinking, temperature=0.0,
+            )
             return _bounded_json_request(
-                f"{self.endpoint}/v1/chat/completions",
-                request,
-                timeout=self.timeout,
-                headers=self._headers,
+                url, request, timeout=self.timeout, headers=self._headers,
                 **({"opener": self._opener} if self._opener is not None else {}),
             )
 
-        return _complete_structured(self, send, _openai_message, REVIEW_SCHEMA, thinking=thinking)
+        return _complete_structured(self, send, parser, REVIEW_SCHEMA, thinking=thinking)
 
 
     def draft_questions(self, *, purpose: str, topic: str, evidence: Sequence[EvidenceItem]) -> Mapping[str, object]:

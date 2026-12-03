@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 import logging
 import re
+import ssl
 from typing import Mapping
 import urllib.error
 
@@ -21,6 +22,17 @@ _CATEGORY_LABELS: Mapping[str, str] = {
     "gateway_transport": "provider gateway or network transport error",
     "response_validation": "provider response failed validation",
 }
+_DETAIL_CODES = frozenset({
+    "",
+    "timeout",
+    "tunnel_rejected",
+    "tls_error",
+    "destination_rejected",
+    "network_error",
+    "schema_refused",
+    "model_not_listed",
+    "oversized_response",
+})
 
 
 def sanitize_request_id(headers: Mapping[str, str] | None) -> str:
@@ -52,13 +64,39 @@ def classify_http_status(status_code: int) -> str:
     return "gateway_transport"
 
 
+def classify_transport_error(exc: BaseException) -> str:
+    """Map a transport/egress exception to a fixed closed-vocabulary detail code without leaking raw text."""
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if type(cur).__name__ == "DestinationRejected":
+            return "destination_rejected"
+        if isinstance(cur, TimeoutError):
+            return "timeout"
+        if isinstance(cur, ssl.SSLError):
+            return "tls_error"
+        reason = getattr(cur, "reason", None)
+        if isinstance(reason, BaseException):
+            cur = reason
+            continue
+        msg = str(cur).casefold()
+        if "tunnel connection failed" in msg:
+            return "tunnel_rejected"
+        if "timed out" in msg:
+            return "timeout"
+        cur = getattr(cur, "__cause__", None) or getattr(cur, "__context__", None)
+    return "network_error"
+
+
 @dataclass(frozen=True)
 class GeneratorFailureDiagnostic:
-    """Sanitized failure classification containing only status, category, and safe request ID."""
+    """Sanitized failure classification containing only status, category, safe detail code, and safe request ID."""
 
     category: str
     status_code: int | None = None
     request_id: str = ""
+    detail_code: str = ""
 
     def __post_init__(self) -> None:
         if self.category not in _CATEGORY_LABELS:
@@ -67,9 +105,14 @@ class GeneratorFailureDiagnostic:
             object.__setattr__(self, "status_code", None)
         if self.request_id and not _SAFE_REQUEST_ID.fullmatch(self.request_id):
             object.__setattr__(self, "request_id", "")
+        if self.detail_code not in _DETAIL_CODES:
+            object.__setattr__(self, "detail_code", "")
 
     def summary(self) -> str:
-        parts = [_CATEGORY_LABELS[self.category]]
+        label = _CATEGORY_LABELS[self.category]
+        if self.detail_code:
+            label = f"{label} ({self.detail_code})"
+        parts = [label]
         if self.status_code is not None:
             parts.append(f"HTTP {self.status_code}")
         if self.request_id:
@@ -100,9 +143,10 @@ def record_availability_diagnostic(diagnostic: GeneratorFailureDiagnostic) -> No
 
 def log_generator_diagnostic(operation: str, diagnostic: GeneratorFailureDiagnostic) -> None:
     _GENERATOR_LOG.warning(
-        "Generator %s failed: category=%s status=%s request_id=%s",
+        "Generator %s failed: category=%s detail=%s status=%s request_id=%s",
         operation,
         diagnostic.category,
+        diagnostic.detail_code or "-",
         diagnostic.status_code if diagnostic.status_code is not None else "-",
         diagnostic.request_id or "-",
     )
@@ -120,11 +164,14 @@ def fail_generator_request(
     *,
     category: str = "gateway_transport",
     http_error: urllib.error.HTTPError | None = None,
+    detail_code: str = "",
+    transport_error: BaseException | None = None,
 ) -> GenerationUnavailable:
+    resolved_detail = detail_code or (classify_transport_error(transport_error) if transport_error is not None else "")
     diagnostic = (
         http_error_diagnostic(http_error)
         if http_error is not None
-        else GeneratorFailureDiagnostic(category=category)
+        else GeneratorFailureDiagnostic(category=category, detail_code=resolved_detail)
     )
     log_generator_diagnostic("request", diagnostic)
     return GenerationUnavailable(message, diagnostic=diagnostic)
@@ -134,12 +181,15 @@ def note_availability_failure(
     *,
     category: str = "gateway_transport",
     http_error: urllib.error.HTTPError | None = None,
+    detail_code: str = "",
+    transport_error: BaseException | None = None,
     log: bool = True,
 ) -> dict[str, object]:
+    resolved_detail = detail_code or (classify_transport_error(transport_error) if transport_error is not None else "")
     diagnostic = (
         http_error_diagnostic(http_error)
         if http_error is not None
-        else GeneratorFailureDiagnostic(category=category)
+        else GeneratorFailureDiagnostic(category=category, detail_code=resolved_detail)
     )
     if log:
         log_generator_diagnostic("availability", diagnostic)
