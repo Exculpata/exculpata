@@ -17,6 +17,10 @@ from .case_assistant_responses import OpenAIResponsesAssistantClient
 from .case_assistant_tools import (
     AssistantAccessError, AssistantToolError, MatterToolRuntime, SearchHit, SearchResponse, SourcePage, SourceReadResult, SourceSummary,
 )
+from .case_assistant_verification import (
+    WORKBENCH_OMISSION_REASONS, WORKBENCH_RECEIPT_DROP_REASONS,
+    build_verification_diagnostics_payload, log_workbench_diagnostics, new_reason_counts, source_ref_dict,
+)
 from .exact_search import match_positionals, tokenize_text
 from .exact_search_results import ExactSearchUnavailable
 from .cloud_generators import AnthropicGenerator, GeminiGenerator
@@ -852,8 +856,19 @@ class WorkbenchToolBackend:
                 if doc is None:
                     continue
                 units = list(enumerate(doc.iter_parsed_units(), 1))
+                header_units = [(ord_idx, u) for ord_idx, u in units if (u.location_label or "") == "Email headers"]
                 body_units = [(ord_idx, u) for ord_idx, u in units if (u.location_label or "") != "Email headers"]
                 chosen_units = body_units if body_units else units[:1]
+                header_span: dict[str, object] | None = None
+                if header_units:
+                    h_ord, h_unit = header_units[0]
+                    hwc = self._unit_citation(matter, store, doc, h_ord, h_unit)
+                    self._remember_citation(hwc)
+                    header_span = {
+                        "location": hwc.location, "page_number": h_ord, "source_version_id": doc.version_id,
+                        "excerpt_digest": hwc.excerpt_digest, "text": h_unit.text[:4_000],
+                        "source_ref": source_ref_dict(doc.document_id, doc.display_name, hwc.location, doc.version_id),
+                    }
                 body_spans: list[dict[str, object]] = []
                 msg_truncated = False
                 for ord_idx, unit in chosen_units:
@@ -864,15 +879,11 @@ class WorkbenchToolBackend:
                     span_truncated = full_len > len(snippet)
                     msg_truncated = msg_truncated or span_truncated
                     body_spans.append({
-                        "location": wc.location,
-                        "page_number": ord_idx,
-                        "source_version_id": doc.version_id,
-                        "excerpt_digest": wc.excerpt_digest,
-                        "text": snippet,
-                        "total_chars": full_len,
-                        "omitted_chars": full_len - len(snippet),
-                        "truncated": span_truncated,
+                        "location": wc.location, "page_number": ord_idx, "source_version_id": doc.version_id,
+                        "excerpt_digest": wc.excerpt_digest, "text": snippet, "total_chars": full_len,
+                        "omitted_chars": full_len - len(snippet), "truncated": span_truncated,
                         "next_char_offset": len(snippet) if span_truncated else None,
+                        "source_ref": source_ref_dict(doc.document_id, doc.display_name, wc.location, doc.version_id),
                     })
                 any_body_truncated = any_body_truncated or msg_truncated
                 primary = body_spans[0] if body_spans else {"location": "Section 1", "text": ""}
@@ -880,7 +891,7 @@ class WorkbenchToolBackend:
                     "document_id": doc.document_id, "source_name": doc.display_name,
                     "location": primary["location"],
                     "source_version_id": doc.version_id, "subject": node.message.subject,
-                    "body": primary["text"], "body_spans": body_spans,
+                    "body": primary["text"], "body_spans": body_spans, "header_span": header_span,
                     "truncated": msg_truncated, "weak_link": node.weak_link,
                 })
             has_more = (effective_offset + len(messages)) < total_messages
@@ -1083,12 +1094,13 @@ def _result_to_answer(bench, result: AssistantInvestigationResult, backend: Work
     used_citations: list[object] = []
     seen_tokens: set[str] = set()
     extra_omitted = 0
-
+    wb_omitted = new_reason_counts(WORKBENCH_OMISSION_REASONS)
+    wb_receipt_drops = new_reason_counts(WORKBENCH_RECEIPT_DROP_REASONS)
     for finding in result.findings:
         combined_refs = (*finding.citations, *_collect_calc_premise_refs(finding.calculation_ids, result.receipts))
         resolved_wcs = [backend.citation_for_ref(ref) for ref in combined_refs]
         if not resolved_wcs or any(wc is None for wc in resolved_wcs):
-            extra_omitted += 1
+            extra_omitted += 1; wb_omitted["unresolved_citation_projection"] += 1
             continue
         cite_rows: list[dict[str, object]] = []
         seen_claim_tokens: set[str] = set()
@@ -1102,14 +1114,10 @@ def _result_to_answer(bench, result: AssistantInvestigationResult, backend: Work
             seen_claim_tokens.add(wc.support_token)
             cite_rows.append(bench._saved_answer_citation_payload(wc))
         if not cite_rows:
-            extra_omitted += 1
+            extra_omitted += 1; wb_omitted["empty_citation_projection"] += 1
             continue
         retained_findings.append(finding)
-        claim_entry: dict[str, object] = {
-            "text": finding.text,
-            "citations": cite_rows,
-            "calculation_ids": list(finding.calculation_ids),
-        }
+        claim_entry: dict[str, object] = {"text": finding.text, "citations": cite_rows, "calculation_ids": list(finding.calculation_ids)}
         if getattr(finding, "visual_machine_derived", False):
             claim_entry["visual_machine_derived"] = True
             claim_entry["visual_image_digests"] = list(getattr(finding, "visual_image_digests", ()) or ())
@@ -1122,6 +1130,7 @@ def _result_to_answer(bench, result: AssistantInvestigationResult, backend: Work
         premise_refs = _collect_calc_premise_refs((receipt.receipt_id,), result.receipts)
         premise_wcs = [backend.citation_for_ref(ref) for ref in premise_refs]
         if not premise_wcs or any(wc is None for wc in premise_wcs):
+            wb_receipt_drops["unresolved_premise_projection"] += 1
             continue
         receipt_cites: list[dict[str, object]] = []
         seen_receipt_tokens: set[str] = set()
@@ -1217,22 +1226,26 @@ def _result_to_answer(bench, result: AssistantInvestigationResult, backend: Work
                 "date_label": prop.date_label, "calculation_ids": list(prop.calculation_ids),
                 "disclosure_note": prop.disclosure_note, "citations": prop_cites,
             })
+    log_workbench_diagnostics(wb_omitted, wb_receipt_drops)
+    diagnostics_payload = build_verification_diagnostics_payload(
+        verifier_omitted_findings=result.omitted_findings,
+        verifier_omitted_by_reason=getattr(result, "omitted_by_reason", None) or {},
+        verifier_receipts_dropped_by_reason=getattr(result, "receipts_dropped_by_reason", None) or {},
+        workbench_omitted_findings=extra_omitted,
+        workbench_omitted_by_reason=wb_omitted,
+        workbench_receipts_dropped_by_reason=wb_receipt_drops,
+    )
     supported = bool(result.answerable and claims_payload)
     intro = _VERIFIED_INTRO if supported else _ABSTENTION_INTRO
     payload: dict[str, object] = {
         "kind": "generated" if supported else "not-supported",
-        "answerable": supported,
-        "model_called": True,
-        "introduction": intro,
-        "claims": claims_payload,
-        "limitation": None,
-        "missing_information": "" if supported else _ABSTENTION_INTRO,
+        "answerable": supported, "model_called": True, "introduction": intro,
+        "claims": claims_payload, "limitation": None, "missing_information": "" if supported else _ABSTENTION_INTRO,
         "case_assistant": {
-            "receipts": receipt_rows, "gaps": verified_gaps,
-            "competing_accounts": verified_competing,
-            "proposals": proposals_payload,
-            "trace": trace_rows, "turns_used": result.turns_used,
+            "receipts": receipt_rows, "gaps": verified_gaps, "competing_accounts": verified_competing,
+            "proposals": proposals_payload, "trace": trace_rows, "turns_used": result.turns_used,
             "omitted_findings": result.omitted_findings + extra_omitted,
+            "verification_diagnostics": diagnostics_payload,
         },
     }
     text_parts = [f.text for f in retained_findings] if supported else [_ABSTENTION_INTRO]
