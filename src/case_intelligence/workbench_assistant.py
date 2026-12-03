@@ -1092,17 +1092,11 @@ def _verified_receipt_unit(receipt, premise_wcs: Sequence[object]) -> str:
 
 
 def _result_to_answer(
-    bench,
-    result: AssistantInvestigationResult,
-    backend: WorkbenchToolBackend,
-    source_fingerprint: str,
-    *,
-    search_leads: Sequence[Mapping[str, object]] = (),
-    search_coverage: Mapping[str, object] | None = None,
-    search_subqueries: Sequence[Mapping[str, object]] = (),
-    lead_citations: Sequence[object] = (),
+    bench, result: AssistantInvestigationResult, backend: WorkbenchToolBackend, source_fingerprint: str,
+    *, search_leads: Sequence[Mapping[str, object]] = (), search_coverage: Mapping[str, object] | None = None,
+    search_subqueries: Sequence[Mapping[str, object]] = (), lead_citations: Sequence[object] = (),
 ) -> AnswerResult:
-    from .answer_payload_budget import compact_answer_payload, deduplicate_leads
+    from .workbench_search import attach_leads_and_compact
 
     claims_payload: list[dict[str, object]] = []
     retained_findings: list[object] = []
@@ -1253,7 +1247,6 @@ def _result_to_answer(
     )
     supported = bool(result.answerable and claims_payload)
     intro = _VERIFIED_INTRO if supported else _ABSTENTION_INTRO
-    deduped_leads = deduplicate_leads(search_leads)
     for wc in lead_citations:
         if getattr(wc, "support_token", "") and wc.support_token not in seen_tokens:
             seen_tokens.add(wc.support_token)
@@ -1269,27 +1262,12 @@ def _result_to_answer(
             "verification_diagnostics": diagnostics_payload,
         },
     }
-    if deduped_leads:
-        payload["search_leads"] = deduped_leads
-        if not supported:
-            payload["source_matches"] = [
-                bench._saved_answer_citation_payload(wc) for wc in lead_citations[:25]
-            ]
-    if search_coverage is not None:
-        payload["search_coverage"] = dict(search_coverage)
-    if search_subqueries:
-        payload["search_subqueries"] = [dict(sq) for sq in search_subqueries[:6]]
-    text_parts = [f.text for f in retained_findings] if supported else [_ABSTENTION_INTRO]
-    raw_content = "\n".join(p for p in text_parts if p)
-    safe_content, compacted_payload, _ = compact_answer_payload(
-        raw_content,
-        payload,
-        fallback_leads=deduped_leads,
-        fallback_coverage=search_coverage,
-        fallback_subqueries=search_subqueries,
+    raw_content = "\n".join(p for p in ([f.text for f in retained_findings] if supported else [_ABSTENTION_INTRO]) if p)
+    safe_content, compacted_payload = attach_leads_and_compact(
+        bench, payload, raw_content, supported=supported, search_leads=search_leads,
+        search_coverage=search_coverage, search_subqueries=search_subqueries, lead_citations=lead_citations,
     )
-    return AnswerResult(safe_content, compacted_payload, tuple(used_citations),
-                        retrieval_source_fingerprint=source_fingerprint)
+    return AnswerResult(safe_content, compacted_payload, tuple(used_citations), retrieval_source_fingerprint=source_fingerprint)
 
 
 class _AdmittedAssistantClient:
@@ -1299,12 +1277,7 @@ class _AdmittedAssistantClient:
         self._inner = inner
         self._service = service
 
-    def complete_turn(
-        self,
-        messages: Sequence[Mapping[str, object]],
-        *,
-        tools: Sequence[Mapping[str, object]],
-    ) -> AssistantTurn:
+    def complete_turn(self, messages: Sequence[Mapping[str, object]], *, tools: Sequence[Mapping[str, object]]) -> AssistantTurn:
         admission = getattr(self._service, "_admission", None)
         if admission is None:
             return self._inner.complete_turn(messages, tools=tools)
@@ -1324,30 +1297,7 @@ class _AdmittedAssistantClient:
             admission.release()
 
 
-def assistant_max_turns(client: object | None = None) -> int:
-    """Return bounded investigative turn budget (18 default for hosted cloud APIs, 12 for local)."""
-    raw = os.getenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "").strip()
-    if raw:
-        try:
-            return min(max(int(raw), 4), 32)
-        except ValueError:
-            pass
-    if getattr(client, "schema_server", "") in {"openai", "anthropic", "gemini"}:
-        return 18
-    return 12
-
-
-def assistant_max_calls(client: object | None = None) -> int:
-    """Return bounded tool-call budget (80 default for hosted cloud APIs, 40 for local)."""
-    raw = os.getenv("CASE_INTELLIGENCE_ASSISTANT_MAX_CALLS", "").strip()
-    if raw:
-        try:
-            return min(max(int(raw), 10), 120)
-        except ValueError:
-            pass
-    if getattr(client, "schema_server", "") in {"openai", "anthropic", "gemini"}:
-        return 80
-    return 40
+from .workbench_search import assistant_max_calls, assistant_max_turns  # noqa: E402,F401
 
 
 def run_workbench_assistant_job(
@@ -1357,25 +1307,12 @@ def run_workbench_assistant_job(
 ) -> AnswerResult:
     """Execute one AnswerJobRecord through evidence-first search followed by CaseAssistant."""
     import hashlib
-    from .answer_payload_budget import compact_answer_payload, deduplicate_leads
+    from .workbench_search import build_unavailable_leads_answer, safe_evidence_search_payload
 
-    # Step 1: Retrieve ranked leads locally BEFORE invoking the model so leads survive abstention/timeout/overflow.
     report_stage("retrieving", "Searching discovery for ranked leads...")
-    lead_rows: list[dict[str, object]] = []
-    lead_citations: list[object] = []
-    search_coverage: dict[str, object] | None = None
-    search_subqueries: list[dict[str, object]] = []
-    if hasattr(bench, "evidence_search_payload"):
-        try:
-            lead_rows, search_coverage, search_subqueries, lead_citations = bench.evidence_search_payload(
-                matter,
-                job.question,
-                document_ids=scoped_document_ids,
-                conversation_id=job.conversation_id,
-            )
-        except Exception:
-            lead_rows, search_coverage, search_subqueries, lead_citations = [], None, [], []
-
+    lead_rows, search_coverage, search_subqueries, lead_citations = safe_evidence_search_payload(
+        bench, matter, job.question, document_ids=scoped_document_ids, conversation_id=job.conversation_id,
+    )
     cache_key = "exculpata-" + hashlib.sha256(matter.matter_id.encode("utf-8")).hexdigest()[:32]
     raw_client, tool_style = assistant_client_from_generator(
         getattr(bench.generator, "client", None), prompt_cache_key=cache_key
@@ -1392,70 +1329,29 @@ def run_workbench_assistant_job(
     )
 
     def stage_bridge(stage_key: str, message: str) -> None:
-        persisted = "verifying" if stage_key == "verifying" else "generating"
-        report_stage(persisted, message)
+        report_stage("verifying" if stage_key == "verifying" else "generating", message)
 
     try:
         with generation_matter_scope(bench.workspace, job.matter_id):
             result = CaseAssistant(client, tool_style=tool_style).investigate(
-                job.question,
-                runtime,
-                history=history,
-                max_turns=assistant_max_turns(raw_client),
-                stage_callback=stage_bridge,
-                cancelled=cancelled,
+                job.question, runtime, history=history, max_turns=assistant_max_turns(raw_client),
+                stage_callback=stage_bridge, cancelled=cancelled,
             )
     except AssistantAccessError as exc:
         raise AnswerJobFailure("Access to this matter was removed before the answer completed.") from exc
-    except (GenerationUnavailable, TimeoutError) as exc:
+    except (GenerationUnavailable, TimeoutError):
         if not backend.authorize(job.matter_id, job.actor_id):
-            raise AnswerJobFailure("Access to this matter was removed before the answer completed.") from exc
+            raise AnswerJobFailure("Access to this matter was removed before the answer completed.")
         if lead_rows:
-            fallback_notice = (
-                "Model synthesis did not complete (the model timed out or was unavailable). "
-                "Retrieved search leads and source links are preserved below for direct review."
-            )
-            deduped = deduplicate_leads(lead_rows)
-            fallback_payload: dict[str, object] = {
-                "kind": "not-supported",
-                "answerable": False,
-                "model_called": True,
-                "introduction": fallback_notice,
-                "claims": [],
-                "limitation": None,
-                "missing_information": fallback_notice,
-                "search_leads": deduped,
-                "source_matches": [bench._saved_answer_citation_payload(wc) for wc in lead_citations[:25]],
-            }
-            if search_coverage is not None:
-                fallback_payload["search_coverage"] = dict(search_coverage)
-            if search_subqueries:
-                fallback_payload["search_subqueries"] = list(search_subqueries[:6])
-            safe_content, compacted_payload, _ = compact_answer_payload(
-                fallback_notice,
-                fallback_payload,
-                fallback_leads=deduped,
-                fallback_coverage=search_coverage,
-                fallback_subqueries=search_subqueries,
-            )
-            return AnswerResult(
-                safe_content,
-                compacted_payload,
-                tuple(lead_citations[:25]),
-                retrieval_source_fingerprint=fingerprint,
+            return build_unavailable_leads_answer(
+                bench, lead_rows, search_coverage, search_subqueries, lead_citations, fingerprint,
             )
         raise
     if not backend.authorize(job.matter_id, job.actor_id):
         raise AnswerJobFailure("Access to this matter was removed before the answer completed.")
     return _result_to_answer(
-        bench,
-        result,
-        backend,
-        fingerprint,
-        search_leads=lead_rows,
-        search_coverage=search_coverage,
-        search_subqueries=search_subqueries,
-        lead_citations=lead_citations,
+        bench, result, backend, fingerprint, search_leads=lead_rows,
+        search_coverage=search_coverage, search_subqueries=search_subqueries, lead_citations=lead_citations,
     )
 
 

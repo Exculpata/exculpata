@@ -2664,225 +2664,22 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
             )
 
     def search(
-        self,
-        matter: MatterRecord,
-        query: str,
-        *,
-        limit: int = 12,
-        stage_callback: Callable[[str], None] | None = None,
-        document_ids: frozenset[str] | None = None,
+        self, matter: MatterRecord, query: str, *, limit: int = 12,
+        stage_callback: Callable[[str], None] | None = None, document_ids: frozenset[str] | None = None,
     ) -> tuple[WorkbenchCitation, ...]:
-        value = " ".join((query or "").split()).strip()
-        if not value:
-            return ()
-        if len(value) > MAX_SEARCH_CHARS:
-            raise WorkspaceProblem("Search is too long.")
-        try:
-            candidates = self._retriever(matter, document_ids).search(
-                matter.matter_id,
-                value,
-                limit=limit,
-                stage_callback=stage_callback,
-            )
-        except Exception as exc:
-            raise RetrievalUnavailable("matter search could not run") from exc
-        if not self._validate_candidates(matter, candidates):
-            raise RetrievalUnavailable("matter search returned invalid support")
-        return tuple(self._citation(matter, item) for item in candidates)
-
-    def _local_semantic_embedder(self, matter: MatterRecord):
-        embedder = self._matter_embedding(matter.matter_id)
-        if embedder is not None:
-            return embedder, f"configured:{type(embedder).__name__}"
-        if os.getenv("CASE_REVIEW_ENABLE_MODELS") == "1":
-            from .review_bench_v2 import LazySentenceTransformerEmbedding
-
-            cached = getattr(self, "_local_st_embedder", None)
-            if cached is None:
-                cached = LazySentenceTransformerEmbedding.from_environment()
-                self._local_st_embedder = cached
-            if cached.available:
-                return cached, f"local:{cached._model_name}"
-        return None, ""
-
-    def evidence_search(
-        self,
-        matter: MatterRecord,
-        query: str,
-        *,
-        limit: int = 25,
-        max_subqueries: int = 4,
-        document_ids: frozenset[str] | None = None,
-        conversation_id: str = "",
-        retrieval_mode: str | None = None,
-        return_to: str = "",
-    ):
-        """Run local-first evidence search returning ranked leads, sub-queries, and explicit coverage."""
-        from dataclasses import replace as dc_replace
-        from .matter_search import SearchBudget
-
-        value = " ".join((query or "").split()).strip()
-        if len(value) > MAX_SEARCH_CHARS:
-            raise WorkspaceProblem("Search is too long.")
-        store = self.source_store(matter)
-        fingerprint = self.workspace.source_availability_fingerprint(matter.matter_id)
-        embedder, embedder_key = (None, "")
-        requested_mode = (retrieval_mode or os.getenv("CASE_INTELLIGENCE_SEARCH_MODE", "").strip().casefold() or "exact_fts")
-        if requested_mode in {"hybrid", "semantic"}:
-            embedder, embedder_key = self._local_semantic_embedder(matter)
-            effective_mode = requested_mode if embedder is not None else "exact_fts"
-        else:
-            effective_mode = "exact_fts"
-
-        unit_cache: dict[tuple[str, int], WorkbenchCitation] = {}
-
-        def _enrich(passage, lead):
-            cache_key = (passage.document_id, passage.unit_ordinal)
-            wc = unit_cache.get(cache_key)
-            if wc is None:
-                try:
-                    doc = store.get(passage.document_id)
-                    units = doc.parsed_units()
-                    unit = units[passage.unit_ordinal - 1]
-                    cand = self._candidate(matter, doc, unit, passage.unit_ordinal)
-                    wc = self._citation(matter, cand, store=store)
-                    unit_cache[cache_key] = wc
-                except (KeyError, IndexError):
-                    wc = None
-            token = wc.support_token if wc is not None else ""
-            bates = wc.bates_label if wc is not None else ""
-            support_href = (
-                _query_url(
-                    f"/matters/{matter.slug}",
-                    support=token,
-                    conversation=conversation_id,
-                    play="1" if lead.evidence_kind == "transcript" else "",
-                    entity_return_to=return_to,
-                ) + "#support-pane"
-                if token
-                else ""
-            )
-            if lead.attachment_name:
-                open_href = _query_url(
-                    f"/matters/{matter.slug}/sources/{lead.action_token}",
-                    attachment=lead.attachment_name,
-                    q=lead.find_hint,
-                    entity_return_to=return_to,
-                )
-            elif lead.evidence_kind == "transcript":
-                open_href = _query_url(
-                    f"/matters/{matter.slug}/sources/{lead.action_token}",
-                    unit=str(lead.unit_ordinal),
-                    q=lead.find_hint,
-                    entity_return_to=return_to,
-                )
-            else:
-                open_href = _query_url(
-                    f"/matters/{matter.slug}/sources/{lead.action_token}",
-                    unit=str(lead.unit_ordinal),
-                    q=lead.find_hint,
-                    entity_return_to=return_to,
-                )
-            return dc_replace(
-                lead,
-                support_token=token,
-                open_href=open_href,
-                support_href=support_href,
-                bates_label=bates,
-            )
-
-        return self.matter_search.search(
-            matter.matter_id,
-            store,
-            value,
-            budget=SearchBudget(
-                max_subqueries=min(max(int(max_subqueries), 1), 6),
-                max_results=min(max(int(limit), 1), 50),
-            ),
-            document_ids=document_ids,
-            fingerprint=fingerprint,
-            retrieval_mode=effective_mode,
-            embedder=embedder,
-            embedder_key=embedder_key,
-            enrich_lead=_enrich,
+        from .workbench_search import run_legacy_search
+        return run_legacy_search(
+            self, matter, query, limit=limit, stage_callback=stage_callback,
+            document_ids=document_ids, retrieval_unavailable_exc=RetrievalUnavailable,
         )
 
-    def evidence_search_payload(
-        self,
-        matter: MatterRecord,
-        query: str,
-        *,
-        limit: int = 25,
-        document_ids: frozenset[str] | None = None,
-        conversation_id: str = "",
-    ) -> tuple[list[dict[str, object]], dict[str, object], list[dict[str, object]], list[WorkbenchCitation]]:
-        """Serialize bounded evidence-first search leads, coverage, sub-queries, and citations."""
-        from dataclasses import asdict as dc_asdict
+    def evidence_search(self, matter: MatterRecord, query: str, **kwargs):
+        from .workbench_search import run_evidence_search
+        return run_evidence_search(self, matter, query, **kwargs)
 
-        result = self.evidence_search(
-            matter,
-            query[:MAX_SEARCH_CHARS],
-            limit=limit,
-            document_ids=document_ids,
-            conversation_id=conversation_id,
-        )
-        store = self.source_store(matter)
-        lead_rows: list[dict[str, object]] = []
-        lead_citations: list[WorkbenchCitation] = []
-        seen_wc: set[str] = set()
-        for lead in result.leads:
-            lead_rows.append({
-                "rank": lead.rank,
-                "document_id": lead.document_id,
-                "source_version_id": lead.source_version_id,
-                "source_name": lead.source_name,
-                "location": lead.location,
-                "excerpt": lead.excerpt,
-                "href": lead.open_href or lead.support_href,
-                "open_href": lead.open_href,
-                "support_href": lead.support_href,
-                "unit_support_token": lead.support_token,
-                "excerpt_digest": lead.excerpt_digest,
-                "chunk_id": f"chunk-{lead.unit_ordinal}",
-                "unit_number": lead.page_number,
-                "evidence_kind": lead.evidence_kind,
-                "bates_label": lead.bates_label,
-                "attachment_name": lead.attachment_name,
-                "matched_signals": list(lead.matched_signals),
-            })
-            if lead.support_token and lead.support_token not in seen_wc:
-                try:
-                    doc = store.get(lead.document_id)
-                    unit = doc.parsed_units()[lead.unit_ordinal - 1]
-                    wc = self._citation(matter, self._candidate(matter, doc, unit, lead.unit_ordinal), store=store)
-                    seen_wc.add(wc.support_token)
-                    lead_citations.append(wc)
-                except (KeyError, IndexError):
-                    pass
-        cov = result.coverage
-        coverage_dict: dict[str, object] = {
-            "outcome": result.outcome,
-            "notice": result.notice,
-            "searched_source_count": cov.searched_source_count,
-            "total_source_count": cov.total_source_count,
-            "searched_passage_count": cov.searched_passage_count,
-            "extracted_attachment_count": cov.extracted_attachment_count,
-            "indexed_row_count": cov.indexed_row_count,
-            "unsearched_items": [dc_asdict(u) for u in cov.unsearched_items[:20]],
-            "unsearched_count": len(cov.unsearched_items),
-            "truncated_items": list(cov.truncated_items[:10]),
-            "subqueries_executed": cov.subqueries_executed,
-            "subquery_budget": cov.subquery_budget,
-            "results_returned": cov.results_returned,
-            "total_candidate_matches": cov.total_candidate_matches,
-            "results_capped": cov.results_capped,
-            "time_budget_hit": cov.time_budget_hit,
-            "retrieval_mode": cov.retrieval_mode,
-            "semantic_active": cov.semantic_active,
-            "elapsed_ms": result.elapsed_ms,
-        }
-        subqueries_list = [dc_asdict(sq) for sq in result.subqueries]
-        return lead_rows, coverage_dict, subqueries_list, lead_citations
+    def evidence_search_payload(self, matter: MatterRecord, query: str, **kwargs):
+        from .workbench_search import build_evidence_search_payload
+        return build_evidence_search_payload(self, matter, query, **kwargs)
 
     def _answer_source_boundary(
         self, matter: MatterRecord, source_set_id: str | None,
@@ -3201,13 +2998,6 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         elif unit.line_start is not None:
             location = unit.location
             position = location
-            source_review_href = _query_url(
-                f"/matters/{matter.slug}/sources/{action_token}",
-                unit=str(index + 1),
-            )
-        elif unit.location_label:
-            location = unit.location_label
-            position = f"{unit.location_label} (section {index + 1} of {len(units)})"
             source_review_href = _query_url(
                 f"/matters/{matter.slug}/sources/{action_token}",
                 unit=str(index + 1),
@@ -5277,32 +5067,14 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                         for item in notebook_items
                     ],
                 }
-            from .answer_payload_budget import compact_answer_payload
+            from .workbench_search import attach_leads_and_compact, safe_evidence_search_payload
 
-            lead_rows: list[dict[str, object]] = []
-            search_cov: dict[str, object] | None = None
-            search_subq: list[dict[str, object]] = []
-            try:
-                lead_rows, search_cov, search_subq, _ = self.evidence_search_payload(
-                    matter,
-                    job.question,
-                    document_ids=scoped_document_ids,
-                    conversation_id=job.conversation_id,
-                )
-            except Exception:
-                lead_rows, search_cov, search_subq = [], None, []
-            if lead_rows:
-                payload["search_leads"] = lead_rows
-            if search_cov is not None:
-                payload["search_coverage"] = search_cov
-            if search_subq:
-                payload["search_subqueries"] = search_subq
-            safe_content, compacted_payload, _ = compact_answer_payload(
-                answer.text,
-                payload,
-                fallback_leads=lead_rows,
-                fallback_coverage=search_cov,
-                fallback_subqueries=search_subq,
+            lead_rows, search_cov, search_subq, _ = safe_evidence_search_payload(
+                self, matter, job.question, document_ids=scoped_document_ids, conversation_id=job.conversation_id,
+            )
+            safe_content, compacted_payload = attach_leads_and_compact(
+                self, payload, answer.text, supported=bool(answer.answerable),
+                search_leads=lead_rows, search_coverage=search_cov, search_subqueries=search_subq,
             )
             return AnswerResult(safe_content, compacted_payload, tuple(citations),
                 retrieval_source_fingerprint=retrieval_boundary.get("source_fingerprint", ""),
@@ -11537,69 +11309,11 @@ def create_workbench_app(
                 "previews": {item.document_id: item.previews for item in results.items} if results else {},
             })
 
-    @app.get("/matters/{slug}/search")
-    def matter_evidence_search(
-        request: Request,
-        slug: str,
-        q: str = Query("", max_length=MAX_SEARCH_CHARS),
-        limit: int = Query(25, ge=1, le=50),
-        source_set: str = Query("", max_length=80),
-        retrieval_mode: str = Query("", pattern="^(|auto|exact_fts|semantic|hybrid)$"),
-    ):
-        from dataclasses import asdict as dc_asdict
-
-        context = auth_context(request)
-        try:
-            matter = authorized_matter(request, slug)
-            readiness = matter_readiness_projection(matter)
-            scoped_ids = (
-                bench.workspace.source_set_document_ids(matter.matter_id, source_set)
-                if source_set
-                else None
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Matter or source set not found") from exc
-        if "application/json" not in request.headers.get("accept", ""):
-            dest = _query_url(f"/matters/{slug}", mode="search", q=q, source_set=source_set)
-            return RedirectResponse(dest, status_code=303)
-        if not readiness["can_query"]:
-            raise HTTPException(409, f"{readiness['headline']}. {readiness['guidance']}")
-        if not q.strip():
-            raise HTTPException(400, "Enter a search query.")
-        try:
-            result = bench.evidence_search(
-                matter,
-                q,
-                limit=limit,
-                document_ids=scoped_ids,
-                retrieval_mode=retrieval_mode or None,
-            )
-        except WorkspaceProblem as exc:
-            raise HTTPException(400, str(exc)) from exc
-        audit(
-            request,
-            "search.evidence_run",
-            "success",
-            context=context,
-            matter=matter,
-            details={
-                "result_count": len(result.leads),
-                "capped": bool(result.coverage.results_capped),
-            },
-        )
-        return JSONResponse({
-            "matter_id": matter.matter_id,
-            "query": result.query,
-            "outcome": result.outcome,
-            "notice": result.notice,
-            "elapsed_ms": result.elapsed_ms,
-            "leads": [
-                {k: v for k, v in dc_asdict(lead).items() if k != "full_text"}
-                for lead in result.leads
-            ],
-            "subqueries": [dc_asdict(sq) for sq in result.subqueries],
-            "coverage": dc_asdict(result.coverage),
-        })
+    from .workbench_search import register_evidence_search_route
+    register_evidence_search_route(
+        app, bench=bench, auth_context=auth_context, authorized_matter=authorized_matter,
+        matter_readiness_projection=matter_readiness_projection, audit=audit,
+    )
 
     @app.get("/matters/{slug}", response_class=HTMLResponse)
     def workspace(
@@ -11678,55 +11392,18 @@ def create_workbench_app(
             )
         action_error = error
         search_results: tuple[WorkbenchCitation, ...] = ()
-        evidence_search_result = None
-        if q.strip():
-            if not readiness["can_query"]:
-                mode = "search"
-                action_error = (
-                    f"{readiness['headline']}. {readiness['guidance']}"
-                )
-                audit(
-                    request,
-                    "search.execute",
-                    "failure",
-                    context=context,
-                    matter=matter,
-                    details={"state": str(readiness["state"])},
-                )
-            else:
-                try:
-                    scoped_ids = (
-                        bench.workspace.source_set_document_ids(matter.matter_id, selected_source_set_id)
-                        if selected_source_set_id
-                        else None
-                    )
-                    return_here = request.url.path + ("?" + request.url.query if request.url.query else "") + "#search-results"
-                    evidence_search_result = bench.evidence_search(
-                        matter,
-                        q,
-                        limit=25,
-                        document_ids=scoped_ids,
-                        conversation_id=active_conversation.conversation_id,
-                        return_to=return_here,
-                    )
-                    mode = "search"
-                    audit(
-                        request,
-                        "search.execute",
-                        "success",
-                        context=context,
-                        matter=matter,
-                        details={"result_count": len(evidence_search_result.leads)},
-                    )
-                except (RetrievalUnavailable, WorkspaceProblem):
-                    action_error = "Search could not run. Your sources are still saved; try again in a moment."
-                    audit(
-                        request,
-                        "search.execute",
-                        "failure",
-                        context=context,
-                        matter=matter,
-                    )
+        from .workbench_search import run_workspace_search_step
+        mode, action_error, evidence_search_result, search_audit_kind, search_audit_details = run_workspace_search_step(
+            request=request, bench=bench, matter=matter, q=q, mode=mode, action_error=action_error,
+            readiness=readiness, selected_source_set_id=selected_source_set_id,
+            conversation_id=active_conversation.conversation_id, retrieval_unavailable_exc=RetrievalUnavailable,
+        )
+        if search_audit_kind == "not_ready":
+            audit(request, "search.execute", "failure", context=context, matter=matter, details=search_audit_details)
+        elif search_audit_kind == "success":
+            audit(request, "search.execute", "success", context=context, matter=matter, details=search_audit_details)
+        elif search_audit_kind == "error":
+            audit(request, "search.execute", "failure", context=context, matter=matter)
         support_view = None
         if support:
             try:
@@ -13166,20 +12843,8 @@ def create_workbench_app(
             with bench.source_store(matter).mutation_guard(), bench.workspace._lock:
                 source = bench.source_review(matter, token, unit_number=unit or 1)
                 source_note_basis = bench.source_note_basis(source.document)
-                email_attachment = None
-                if attachment.strip() and source.document.media_type in EMAIL_MEDIA_TYPES and source.document.stored_name:
-                    from .extended_extract import extract_email_attachments
-
-                    try:
-                        verified_eml = bench.source_store(matter).source_path(source.document.document_id, verify_digest=True)
-                        att_extraction = extract_email_attachments(verified_eml)
-                        target_att = attachment.strip().casefold()
-                        email_attachment = next(
-                            (item for item in att_extraction.attachments if item.filename.casefold() == target_att),
-                            None,
-                        )
-                    except Exception:
-                        email_attachment = None
+                from .workbench_search import resolve_email_attachment_for_review
+                email_attachment = resolve_email_attachment_for_review(bench, matter, source.document, attachment)
             if not administrator_override:
                 bench.workspace.record_matter_activity(
                     matter.matter_id,

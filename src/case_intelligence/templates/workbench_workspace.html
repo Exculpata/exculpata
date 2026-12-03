@@ -537,7 +537,8 @@
                       {% endfor %}
                     </ol>
                   </div>
-                  {% elif message.payload.source_matches %}
+                  {% endif %}
+                  {% if message.payload.source_matches %}
                   <div class="answer-source-matches">
                     <strong>Related source passages</strong>
                     <p>These retrieved passages need direct review; no generated answer is shown.</p>

@@ -98,8 +98,6 @@ class Candidate:
         if Path(self.source_name).suffix.casefold() in _MEDIA_SUFFIXES and self.line_start is not None:
             end = self.line_end if self.line_end is not None else self.line_start
             return f"{_media_timestamp(self.line_start)}–{_media_timestamp(end)}"
-        if self.location_label:
-            return self.location_label
         if self.line_start is not None:
             end = self.line_end or self.line_start
             return f"Lines {self.line_start}–{end}" if end != self.line_start else f"Line {self.line_start}"
@@ -298,19 +296,21 @@ class LazySentenceTransformerEmbedding:
 
                         if not torch.cuda.is_available():
                             kwargs["model_kwargs"] = {"dtype": torch.float32}
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        import logging
+
+                        logging.getLogger(__name__).debug("CPU dtype probe skipped (%s)", type(exc).__name__)
                 self._model = SentenceTransformer(self._model_name, **kwargs)
                 self._model.max_seq_length = min(int(getattr(self._model, "max_seq_length", 512) or 512), 512)
             except Exception as exc:
                 raise RuntimeError("model-backed meaning search is unavailable") from exc
-        values = self._model.encode(
-            [text[:2400] for text in texts],
-            normalize_embeddings=True,
-            batch_size=8,
-            show_progress_bar=False,
-        )
-        return tuple(tuple(float(value) for value in row) for row in values)
+        bounded = [text[:2400] for text in texts]
+        rows: list[tuple[float, ...]] = []
+        for start in range(0, len(bounded), 8):
+            chunk = bounded[start : start + 8]
+            values = self._model.encode(chunk, normalize_embeddings=True)
+            rows.extend(tuple(float(value) for value in row) for row in values)
+        return tuple(rows)
 
 
 class LazySentenceTransformerReranker:

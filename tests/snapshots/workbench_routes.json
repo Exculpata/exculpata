@@ -78,6 +78,7 @@
   [["GET"], "/matters/{slug}/full-review/{run_id}/export"],
   [["POST"], "/matters/{slug}/full-review/{run_id}/report"],
   [["GET"], "/matters/{slug}/exact-search"],
+  [["GET"], "/matters/{slug}/search"],
   [["GET"], "/matters/{slug}"],
   [["GET"], "/matters/{slug}/media-activity"],
   [["POST"], "/matters/{slug}/intake-receipts"],

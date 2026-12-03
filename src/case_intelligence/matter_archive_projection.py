@@ -95,16 +95,31 @@ changes changed_fields old new values value key label name type comparison sourc
 confidence_score low_confidence_segment_count overlap_segment_count segment_count
 support reference_count original_count original_characters characters_covered
 human machine automatic manually_added exported_at created_at updated_at
+search_leads search_coverage search_subqueries payload_compaction case_assistant
+receipts proposals trace competing_accounts verification_diagnostics
+rank bates_label attachment_name matched_signals unit_support_token
+searched_source_count total_source_count searched_passage_count extracted_attachment_count indexed_row_count
+unsearched_items unsearched_count truncated_items subqueries_executed subquery_budget
+results_returned total_candidate_matches results_capped time_budget_hit retrieval_mode semantic_active
+hit_count compacted final_chars trimmed_sections synthesis_fallback
+proposals_omitted_for_size trace_truncated inputs_truncated inputs_total input_count turns_used calculation_ids
+receipt_id operation expression unit inputs source_refs proposal_id category subtype detail
+call_id tool_name cited_count outcome
+verifier_omitted_findings verifier_omitted_by_reason verifier_receipts_dropped verifier_receipts_dropped_by_reason
+workbench_omitted_findings workbench_omitted_by_reason workbench_receipts_dropped workbench_receipts_dropped_by_reason
+invalid_finding_shape unresolved_source_ref missing_or_ungrounded_receipt unsupported_numeric_token
+unbacked_answerable_claim unverified_abstention_summary empty_inputs ungrounded_input_value
+unresolved_citation_projection empty_citation_projection unresolved_premise_projection
 '''.split()) | frozenset(column for table in SCHEMA if table not in EXCLUDED_TABLES for column in exported_columns(table))
 _DROP_KEYS = OPERATIONAL_COLUMNS | frozenset('''
-endpoint url base_url href workspace_url path absolute_path local_path root host hostname
+endpoint url base_url href open_href support_href workspace_url path absolute_path local_path root host hostname
 request request_json serialized_request_utf8 headers authorization credentials password secret
 api_key access_token refresh_token cookie cookies certificate token model_path configured_model
 session session_token request_token lease response_headers service_job_id external_id
 message error error_message warnings warning traceback details stderr stdout created_by_name updated_by_name login_name provider_subject provider application_roles auth_method next_path
 '''.split())
 # Portable support references remain useful but cannot serve as live capabilities.
-_REF_KEYS = REFERENCE_COLUMNS | {'support_token', 'action_token'}
+_REF_KEYS = REFERENCE_COLUMNS | {'support_token', 'unit_support_token', 'action_token'}
 _DYNAMIC_REFERENCE = re.compile(r'(?:[a-z][a-z_-]*-)?[0-9a-f]{32,64}|[SPLFR][0-9]+(?:C[0-9]+)?')
 
 

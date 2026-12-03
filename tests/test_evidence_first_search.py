@@ -370,3 +370,212 @@ def test_evidence_search_and_attachment_viewer_enforce_matter_access_and_safe_na
         assert "data-email-attachment-viewer" not in traversal.text
         assert "root:" not in traversal.text
 
+
+def _make_two_sheet_xlsx() -> bytes:
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pkg_rel = "http://schemas.openxmlformats.org/package/2006/relationships"
+    s1 = (
+        f'<worksheet xmlns="{ns}"><sheetData>'
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>Code</t></is></c><c r="B1" t="inlineStr"><is><t>Note</t></is></c></row>'
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>TX-7788</t></is></c><c r="B2" t="inlineStr"><is><t>Alpha wire release</t></is></c></row>'
+        "</sheetData></worksheet>"
+    )
+    s2 = (
+        f'<worksheet xmlns="{ns}"><sheetData>'
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>Code</t></is></c><c r="B1" t="inlineStr"><is><t>Note</t></is></c></row>'
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>TX-7788</t></is></c><c r="B2" t="inlineStr"><is><t>Beta reversal entry</t></is></c></row>'
+        "</sheetData></worksheet>"
+    )
+    wb = (
+        f'<workbook xmlns="{ns}" xmlns:r="{rel_ns}"><sheets>'
+        '<sheet name="WireSheet" sheetId="1" r:id="rId1"/>'
+        '<sheet name="ReversalSheet" sheetId="2" r:id="rId2"/>'
+        "</sheets></workbook>"
+    )
+    rels = (
+        f'<Relationships xmlns="{pkg_rel}">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>'
+        "</Relationships>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("xl/workbook.xml", wb)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels)
+        zf.writestr("xl/worksheets/sheet1.xml", s1)
+        zf.writestr("xl/worksheets/sheet2.xml", s2)
+    return buf.getvalue()
+
+
+def test_codex_round1_regressions_attachment_support_multisheet_small_semantic_eviction_timeout_and_archive(tmp_path, monkeypatch):
+    """Regressions for 1c059aa findings: attachment support identity, 2-sheet XLSX attachment dedupe, small-pop semantic, concurrent eviction, PDF attachment timeout isolation, and preservation archive projection."""
+    import subprocess
+    from case_intelligence import extended_extract
+    from case_intelligence.matter_archive import build_matter_archive
+    from case_intelligence.matter_search import MatterSearchService, SearchBudget
+
+    xlsx_att_eml = _make_eml_with_attachment(
+        subject="Attached dual-sheet workbook",
+        body="See attached multi-sheet workbook.",
+        attachment_name="dual_ledger.xlsx",
+        attachment_bytes=_make_two_sheet_xlsx(),
+        attachment_maintype="application",
+        attachment_subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    pdf_att_eml = _make_eml_with_attachment(
+        subject="Slow PDF attachment",
+        body="Routine parent email note.",
+        attachment_name="slow_scan.pdf",
+        attachment_bytes=b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n",
+        attachment_maintype="application",
+        attachment_subtype="pdf",
+    )
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug = _matter(client, "Codex Round 1 Regressions")
+        bench = app.state.workbench
+        matter = bench.matter(slug, ACTOR)
+        upload = client.post(
+            f"/matters/{slug}/uploads",
+            files=[
+                ("files", ("dual_workbook.eml", xlsx_att_eml, "message/rfc822")),
+                ("files", ("readable_memo.txt", b"Standalone readable memo confirming TX-7788 transfer.\n", "text/plain")),
+            ],
+        )
+        assert upload.status_code == 200
+
+        # 1 & 2: Two-sheet XLSX attachment retains BOTH Row 2 matches (no dedupe collision)
+        #        AND attachment leads omit misleading parent Email headers support_token/support_href.
+        res = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "TX-7788"},
+            headers={"Accept": "application/json"},
+        )
+        assert res.status_code == 200
+        leads = res.json()["leads"]
+        att_leads = [ld for ld in leads if ld["attachment_name"] == "dual_ledger.xlsx"]
+        assert len(att_leads) == 2
+        att_locs = {ld["location"] for ld in att_leads}
+        assert any("WireSheet, Row 2" in loc for loc in att_locs)
+        assert any("ReversalSheet, Row 2" in loc for loc in att_locs)
+        for ld in att_leads:
+            assert ld["support_token"] == ""
+            assert ld["support_href"] == ""
+            assert "attachment=dual_ledger.xlsx" in ld["open_href"]
+
+        # 3: Concurrent index eviction keeps an active reader's SQLite index alive until released.
+        store = bench.source_store(matter)
+        svc = MatterSearchService(max_cached_matters=2)
+        all_docs = list(store.documents.values())
+        idx_all = svc._get_index(matter.matter_id, store)
+        try:
+            # Building a scoped index for the same matter retires idx_all from cache while idx_all is held.
+            scoped = svc.search(
+                matter.matter_id,
+                store,
+                "TX-7788",
+                document_ids=frozenset({all_docs[0].document_id}),
+            )
+            assert scoped.leads
+            # idx_all must still serve FTS queries without ProgrammingError: Cannot operate on a closed database!
+            assert idx_all.fts_match('"TX"', limit=5)
+        finally:
+            idx_all.release()
+
+        # 4: Small-population (<7 passages) semantic search admits a cosine=1.0 match cleanly.
+        class _UnitEmbedder:
+            def embed(self, texts):
+                return tuple((1.0, 0.0, 0.0) for _ in texts)
+
+        single_doc_id = next(d.document_id for d in all_docs if d.display_name == "readable_memo.txt")
+        sem_res = svc.search(
+            matter.matter_id,
+            store,
+            "standalone transfer",
+            document_ids=frozenset({single_doc_id}),
+            retrieval_mode="semantic",
+            embedder=_UnitEmbedder(),
+            embedder_key="unit-test-embedder",
+            budget=SearchBudget(max_subqueries=1, max_results=5),
+        )
+        assert sem_res.coverage.semantic_active is True
+        assert sem_res.leads and sem_res.leads[0].source_name == "readable_memo.txt"
+
+        # 5: PDF attachment subprocess timeout is isolated to unsearched_items without breaking search of readable files.
+        store.store_stream("slow_pdf.eml", "message/rfc822", io.BytesIO(pdf_att_eml))
+        bench._sync_source_catalog(matter, list(store.documents.values()))
+        orig_run = extended_extract.subprocess.run
+
+        def _timeout_pdf_run(*args, **kwargs):
+            raise subprocess.TimeoutExpired(cmd=args[0], timeout=15)
+
+        monkeypatch.setattr(extended_extract.subprocess, "run", _timeout_pdf_run)
+        try:
+            isolated_res = client.get(
+                f"/matters/{slug}/search",
+                params={"q": "TX-7788"},
+                headers={"Accept": "application/json"},
+            )
+            assert isolated_res.status_code == 200
+            body = isolated_res.json()
+            assert body["leads"]
+            unsearched_names = [u["source_name"] for u in body["coverage"]["unsearched_items"]]
+            assert any("slow_scan.pdf" in name for name in unsearched_names)
+        finally:
+            monkeypatch.setattr(extended_extract.subprocess, "run", orig_run)
+
+        # 6: Preservation archive projection accepts saved answers carrying search_leads/search_coverage/search_subqueries
+        #    while scrubbing open_href/support_href and pseudonymizing unit_support_token.
+        bench.answers.close()
+        conv = bench.workspace.get_conversation(matter.matter_id)
+        lead_rows, cov_dict, subqs, _ = bench.evidence_search_payload(matter, "TX-7788")
+        job, _ = bench.workspace.queue_answer_job(
+            matter.matter_id, conv.conversation_id, ACTOR, "What does TX-7788 show?", "answer-request-" + "c" * 32
+        )
+        claimed = bench.workspace.claim_answer_job("synthetic-worker")
+        assert claimed is not None and claimed.job_id == job.job_id
+        bench.workspace.finish_answer_job(
+            job.job_id,
+            content="No verified summary.",
+            payload={
+                "kind": "not-supported",
+                "answerable": False,
+                "model_called": False,
+                "introduction": "Direct leads.",
+                "claims": [],
+                "limitation": None,
+                "missing_information": "Direct leads.",
+                "search_leads": lead_rows,
+                "search_coverage": cov_dict,
+                "search_subqueries": subqs,
+            },
+        )
+        from datetime import timedelta
+        import hashlib as _hashlib
+        import uuid as _uuid
+        from case_intelligence.matter_archive import cleanup_archive
+
+        expires = bench.workspace._timestamp(bench.workspace.current_time() + timedelta(hours=1))
+        sess = bench.workspace.create_session(ACTOR, _hashlib.sha256(_uuid.uuid4().bytes).hexdigest(), "test", expires, expires)
+        bench.workspace.case_lifecycle.begin_exit(matter.slug, ACTOR, session_id=sess.session_id)
+        artifact = build_matter_archive(bench, matter, ACTOR, source_store=store)
+        try:
+            assert artifact.path.is_file()
+            with zipfile.ZipFile(artifact.path) as zf:
+                msg_member = next(name for name in zf.namelist() if name.endswith("workbench_message.jsonl"))
+                messages_blob = zf.read(msg_member).decode("utf-8")
+                assert "search_leads" in messages_blob
+                assert "open_href" not in messages_blob
+                assert "support_href" not in messages_blob
+        finally:
+            cleanup_archive(artifact)
+
+

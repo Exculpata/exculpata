@@ -355,12 +355,15 @@ def _extract_pdf_attachment_sections(path: Path) -> tuple[ExtractedSection, ...]
     import json
     import sys
 
-    completed = subprocess.run(
-        [sys.executable, str(Path(__file__).with_name("pdf_extract_helper.py")), str(path)],
-        capture_output=True,
-        check=False,
-        timeout=15,
-    )
+    try:
+        completed = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("pdf_extract_helper.py")), str(path)],
+            capture_output=True,
+            check=False,
+            timeout=15,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        raise ValueError("PDF attachment text extraction timed out or could not run.") from exc
     if completed.returncode != 0 or len(completed.stdout) > 16 * 1024 * 1024:
         raise ValueError("PDF attachment could not be extracted.")
     payload = json.loads(completed.stdout.decode("utf-8"))

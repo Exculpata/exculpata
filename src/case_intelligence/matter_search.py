@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 import hashlib
+import logging
 import math
 from pathlib import PurePosixPath
 import re
@@ -15,6 +16,8 @@ from typing import Callable, Mapping, Sequence
 
 from .extended_extract import extract_email_attachments
 from .pilot_uploads import EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, PilotDocument, PilotStore, is_media_type
+
+LOGGER = logging.getLogger(__name__)
 
 MAX_INDEXED_ROWS_PER_SOURCE = 20_000
 MAX_PARAGRAPH_CHARS = 780
@@ -489,6 +492,10 @@ class _MatterSearchIndex:
         self._time_postings: dict[str, list[int]] = {}
         self._embeddings_key: str = ""
         self._embeddings: object | None = None
+        self._state_lock = threading.Lock()
+        self._refcount: int = 0
+        self._retired: bool = False
+        self._closed: bool = False
 
         rows_to_insert = []
         for idx, passage in enumerate(passages):
@@ -557,12 +564,39 @@ class _MatterSearchIndex:
             # Iterate cursor directly (zero raw .fetchall() calls).
             return [(int(row[0]), max(float(row[1]), 0.01)) for row in cursor]
 
-    def close(self) -> None:
+    def acquire(self) -> None:
+        with self._state_lock:
+            self._refcount += 1
+
+    def release(self) -> None:
+        should_close = False
+        with self._state_lock:
+            self._refcount = max(self._refcount - 1, 0)
+            if self._retired and self._refcount == 0 and not self._closed:
+                self._closed = True
+                should_close = True
+        if should_close:
+            self._close_conn()
+
+    def retire(self) -> None:
+        should_close = False
+        with self._state_lock:
+            self._retired = True
+            if self._refcount == 0 and not self._closed:
+                self._closed = True
+                should_close = True
+        if should_close:
+            self._close_conn()
+
+    def _close_conn(self) -> None:
         with self._lock:
             try:
                 self._conn.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                LOGGER.debug("SQLite FTS5 index close failed (%s)", type(exc).__name__)
+
+    def close(self) -> None:
+        self.retire()
 
 
 def build_matter_search_index(
@@ -696,7 +730,7 @@ def build_matter_search_index(
                             att_suffix = PurePosixPath(att.filename.replace("\\", "/")).suffix.casefold()
                             is_att_table = att_suffix in {".csv", ".tsv", ".xlsx"}
                             att_headers: dict[str, dict[str, str]] = {}
-                            for sec in att.sections:
+                            for sec_idx, sec in enumerate(att.sections, 1):
                                 if is_att_table:
                                     s_name, parsed_rows = _parse_tabular_unit_rows(
                                         sec.text, sec.label, att_headers, is_xlsx=(att_suffix == ".xlsx"),
@@ -705,13 +739,14 @@ def build_matter_search_index(
                                         for row_num, row_text, hint in parsed_rows[:MAX_INDEXED_ROWS_PER_SOURCE]:
                                             indexed_rows += 1
                                             loc = f"Attachment: {att.filename} · {s_name}, Row {row_num}"
-                                            pkey = f"{doc.document_id}:att:{att.filename}:r{row_num}"
+                                            pkey = f"{doc.document_id}:att:{att.filename}:s{sec_idx}:{s_name}:r{row_num}"
+                                            att_digest = hashlib.sha256(row_text.encode("utf-8")).hexdigest()
                                             passages.append(_make_passage(
                                                 passage_key=pkey, dedupe_key=pkey, matter_id=matter_id,
                                                 doc=doc, action_token=action_token, unit_ordinal=1,
                                                 page_number=first_unit.number,
-                                                line_start=first_unit.line_start, line_end=first_unit.line_end,
-                                                excerpt_digest=first_unit.excerpt_digest,
+                                                line_start=None, line_end=None,
+                                                excerpt_digest=att_digest,
                                                 evidence_kind="document",
                                                 location=loc, text=row_text, raw_text=row_text,
                                                 attachment_name=att.filename, row_number=row_num,
@@ -719,15 +754,16 @@ def build_matter_search_index(
                                             ))
                                         continue
                                 loc = f"Attachment: {att.filename} · {sec.label}"
-                                base_att = f"{doc.document_id}:att:{att.filename}:s{sec.number}"
+                                base_att = f"{doc.document_id}:att:{att.filename}:s{sec_idx}:{sec.number}"
+                                att_sec_digest = hashlib.sha256(sec.text.encode("utf-8")).hexdigest()
                                 for w_idx, window_text in enumerate(_split_long_text(sec.text)):
                                     pkey = f"{base_att}:w{w_idx}"
                                     passages.append(_make_passage(
                                         passage_key=pkey, dedupe_key=base_att, matter_id=matter_id,
                                         doc=doc, action_token=action_token, unit_ordinal=1,
                                         page_number=first_unit.number,
-                                        line_start=first_unit.line_start, line_end=first_unit.line_end,
-                                        excerpt_digest=first_unit.excerpt_digest,
+                                        line_start=None, line_end=None,
+                                        excerpt_digest=att_sec_digest,
                                         evidence_kind="document",
                                         location=loc, text=window_text, raw_text=sec.text,
                                         attachment_name=att.filename,
@@ -889,20 +925,27 @@ class MatterSearchService:
         with self._lock:
             existing = self._cache.get(cache_key)
             if existing is not None:
+                existing.acquire()
                 return existing
         built = build_matter_search_index(matter_id, store, document_ids=document_ids, fingerprint=fingerprint)
         with self._lock:
-            # Drop stale entries for the same matter
+            existing = self._cache.get(cache_key)
+            if existing is not None:
+                existing.acquire()
+                built.retire()
+                return existing
+            # Retire stale entries for the same matter only after active readers finish
             stale = [k for k in self._cache if k[0] == matter_id and k != cache_key]
             for k in stale:
                 old = self._cache.pop(k, None)
                 if old is not None:
-                    old.close()
+                    old.retire()
             while len(self._cache) >= self._max_cached:
                 oldest_key = next(iter(self._cache))
                 old = self._cache.pop(oldest_key, None)
                 if old is not None:
-                    old.close()
+                    old.retire()
+            built.acquire()
             self._cache[cache_key] = built
         return built
 
@@ -1033,6 +1076,7 @@ class MatterSearchService:
                     for row in doc_vecs
                 ]
             if sims:
+                small_pop = len(sims) < 8
                 mean_sim = sum(sims) / len(sims)
                 var_sim = sum((s - mean_sim) ** 2 for s in sims) / max(len(sims), 1)
                 std_sim = math.sqrt(var_sim) or 1e-6
@@ -1040,8 +1084,8 @@ class MatterSearchService:
                 for idx in top_order:
                     sim = sims[idx]
                     z = (sim - mean_sim) / std_sim
-                    # Calibrated semantic relevance: requires both cosine floor and clear peak above background
-                    if sim >= 0.72 and z >= 1.65:
+                    # Calibrated semantic relevance: population z-score for larger matters, direct cosine floor when n < 8
+                    if (small_pop and sim >= 0.74) or (not small_pop and sim >= 0.72 and z >= 1.65):
                         sem_hits[idx] = sim
                         sem_z_scores[idx] = z
                         signals.setdefault(idx, set()).add("semantic")
@@ -1049,12 +1093,15 @@ class MatterSearchService:
         if retrieval_mode == "exact_fts":
             scores = dict(lex_hits)
         elif retrieval_mode == "semantic":
-            # Strictly semantic-only with calibrated z-score peak gate for honest no-hit handling
+            # Strictly semantic-only with small-population cosine fallback and z-score peak gate
+            small_pop = len(index.passages) < 8
             for idx, sim in sem_hits.items():
-                if sem_z_scores.get(idx, 0.0) >= 2.25 and sim >= 0.75:
-                    scores[idx] = sim + 0.05 * sem_z_scores[idx]
+                z = sem_z_scores.get(idx, 0.0)
+                if (small_pop and sim >= 0.78) or (not small_pop and z >= 2.25 and sim >= 0.75):
+                    scores[idx] = sim + 0.05 * max(z, 0.0)
         else:
             # Hybrid fusion: preserve exact/lexical precision while letting strong semantic peaks rescue paraphrases
+            small_pop = len(index.passages) < 8
             lex_ranked = sorted(lex_hits, key=lambda i: (-lex_hits[i], i))
             sem_ranked = sorted(sem_hits, key=lambda i: (-sem_hits[i], i))
             lex_rank_map = {idx: r for r, idx in enumerate(lex_ranked, 1)}
@@ -1064,8 +1111,9 @@ class MatterSearchService:
                 in_lex = idx in lex_rank_map
                 z = sem_z_scores.get(idx, 0.0)
                 sim = sem_hits.get(idx, 0.0)
-                # Semantic-only rescue requires a strong outlier peak (protects no-hit queries)
-                if not in_lex and not (z >= 2.35 and sim >= 0.76):
+                # Semantic-only rescue requires a strong peak (or high cosine in small populations)
+                sem_rescue_ok = (small_pop and sim >= 0.78) or (not small_pop and z >= 2.35 and sim >= 0.76)
+                if not in_lex and not sem_rescue_ok:
                     continue
                 rrf = 0.0
                 if in_lex:
@@ -1101,9 +1149,35 @@ class MatterSearchService:
         embedder_key: str = "",
         enrich_lead: Callable[[IndexedPassage, SearchLead], SearchLead] | None = None,
     ) -> MatterSearchResult:
+        index = self._get_index(matter_id, store, document_ids=document_ids, fingerprint=fingerprint)
+        try:
+            return self._search_with_index(
+                index,
+                matter_id,
+                query,
+                budget=budget,
+                retrieval_mode=retrieval_mode,
+                embedder=embedder,
+                embedder_key=embedder_key,
+                enrich_lead=enrich_lead,
+            )
+        finally:
+            index.release()
+
+    def _search_with_index(
+        self,
+        index: _MatterSearchIndex,
+        matter_id: str,
+        query: str,
+        *,
+        budget: SearchBudget,
+        retrieval_mode: str,
+        embedder=None,
+        embedder_key: str = "",
+        enrich_lead: Callable[[IndexedPassage, SearchLead], SearchLead] | None = None,
+    ) -> MatterSearchResult:
         started = time.perf_counter()
         cleaned_query = " ".join((query or "").split()).strip()
-        index = self._get_index(matter_id, store, document_ids=document_ids, fingerprint=fingerprint)
         if index.matter_id != matter_id:
             raise PermissionError("Matter search isolation boundary violation.")
 

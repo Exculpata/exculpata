@@ -76,30 +76,35 @@ Directly advances [VISION.md](../VISION.md) and [IDEAL.md](../docs/IDEAL.md): im
 
 ## Verification scorecard and recommendation
 
-### 1. Blind 77-file synthetic corpus (10 held-out queries, 18 must-find passages)
+### 1. First blind 77-file synthetic corpus (10 held-out queries, 18 must-find passages)
 
 Authored independently from the implementation without revealing needle wording or distractors (`75` ready files + `2` unreadable files: `SYN-000031_damaged_vault_inspection_scan.pdf`, `SYN-000076_corrupted_scalehouse_export.txt`). All retrieval ran 100% locally offline (`ibm-granite/granite-embedding-english-r2`, rev `47ea694b257b703fee9253d75c2b1f2985180498`, CPU).
 
-| Mode | Corpus units | Index build | Avg query ms | Top-10 | Top-25 | Misses (<=25) | Honest no-hit (`Q06`) |
+| Mode | Corpus units | Index build | Avg query ms | Exact passages Top-10 | Exact passages Top-25 | Misses (exact passage <=25) | Honest no-hit (`Q06`) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Baseline `b16801a` (coarse) | 129 | — | 123.1 ms | 13 / 18 | 16 / 18 (12 displayed) | 5 (1 intake, 1 ranking, 3 display) | No (25 false hits) |
+| Baseline `b16801a` (coarse) | 129 | — | 123.1 ms | 13 / 18 | 16 / 18 *(12 displayed)* | 5 (1 intake, 1 ranking, 3 display) | No (25 false hits) |
 | Coarse FTS5 + exact (`b16801a` units) | 129 | 131 ms | 2.0 ms | 14 / 18 | 17 / 18 | 1 (intake) | No (25 false hits) |
 | Coarse Granite semantic-only | 129 | 63.3 s (CPU) | 116.1 ms | 8 / 18 | 13 / 18 | 5 (1 intake, 4 ranking) | No (25 false hits) |
 | Coarse Hybrid RRF | 129 | 63.3 s (CPU) | 152.6 ms | 13 / 18 | 17 / 18 | 1 (intake) | No (25 false hits) |
-| **New structured `exact_fts` (default)** | **1,223** | **484 ms** | **8.9 ms** | **15 / 18** | **16 / 18** (17/18 opened unit) | **2** (`Q01/P01` ranking; `Q05/P05B` passage-split) | **Yes (0 hits)** |
+| **New structured `exact_fts` (default)** | **1,223** | **484 ms** | **8.9 ms** | **15 / 18** | **16 / 18** | **2** (`Q01/P01` ranking; `Q05/P05B` retrieval) | **Yes (0 hits)** |
 | New structured Granite `semantic` | 1,223 | 329.1 s (CPU) | 3,127 ms (cold CPU) | 11 / 18 | 11 / 18 | 7 | Yes (0 hits) |
-| New structured `hybrid` | 1,223 | 329.1 s (CPU) | ~1.4–3.1 s cold / 11.2 ms warm | 16 / 18 | 16 / 18 | 2 (`Q01/P01`, `Q05/P05B`) | Yes (0 hits) |
+| New structured `hybrid` (opt-in) | 1,223 | 329.1 s (CPU) | ~1.4–3.1 s cold / 11.2 ms warm | 16 / 18 | 16 / 18 | 2 (`Q01/P01`, `Q05/P05B`) | Yes (0 hits) |
 
-### 2. End-to-end HTTP verification (Model-OFF and Model-ON)
+- **Exact passages retrieved vs. opened larger unit (kept strictly separate):** On `exact_fts`, **16/18** exact passages were directly retrieved (`Q05/P05B` was a passage-level retrieval miss); **17/18** became visible only after opening the larger parent text unit (`Lines 1–18`) via Lead #2.
 
-- **Model-OFF (`/matters/{slug}?mode=search&q=...` and `/matters/{slug}/search`):** 17/18 must-find passages rendered in HTML with `"Lead #N"` labels and working one-click `open_href` links returning HTTP `200` with verified content (including `Attachment: june_2034_client_entertainment_log.csv · Delimited table, Row 10`, `Delimited table, Row 112`, `Subcontractor_Ledger, Row 164`, `Delimited table, Row 187`, `Delimited table, Row 158`); `Q06` showed `"No hits in the searched material"` with 0 leads; `Q05` disclosed both unreadable files in the coverage panel.
-- **Model-ON (`/matters/{slug}/ask`, blind corpus `Q02`):**
-  - `model_abstention`: `succeeded`, `39,947` chars (`<= 100,000`), `25` saved leads, `2/2` must-find links verified after page reload, `0` leaked evidence strings in payload-budget logs.
-  - `model_timeout`: `succeeded`, `39,231` chars (`<= 100,000`), `25` saved leads, `2/2` must-find links verified after page reload, `0` leaked evidence strings.
-  - `model_oversized_synthesis` (forced `>100,000`-char synthesis): `succeeded`, `synthesis_fallback=true`, `29,181` chars (`<= 100,000`), `25` saved leads, `2/2` must-find links verified after page reload, `0` leaked evidence strings.
+### 2. Fresh sealed 96-file synthetic corpus on frozen branch `1c059aa` (10 held-out queries, 18 must-find passages)
 
-### 3. Recommendation
+Authored independently as a completely disjoint sealed set (`93` ready + `3` unreadable files, `6` buried named MIME attachments across `.csv`/`.txt`/`.pdf`, `8` CSVs up to 340 rows, `6` multi-sheet XLSXs, `6,451` indexed structured passages, `6,241` table rows) and run unmodified against frozen `1c059aa` (`exact_fts`, index build `2.71 s`, avg query `15.4 ms`):
+- **Exact passages retrieved:** **15 / 18 in top-10, 15 / 18 in top-25** (`S01` 1/1 #5; `S02` 2/2 #1 Row 185 & #2 Page 4, 0 distractors; `S03` 2/2 #1 & #4 buried CSV attachment Row 49; `S04` 2/2 #1 & #2 `Core_Credit_Ledger, Row 187`, 0 distractors; `S05` 1/1 #1 + 3/3 unreadable files disclosed; `S07` 2/2 #1 & #2 Row 212, 0 distractors; `S09` 4/4 all top-6 across email, buried PDF attachment, CSV Row 239, and memo).
+- **Misses called out explicitly:** `S08/S08-P1` (`date_precision`, retrieval miss), `S10/S10-P1` & `S10-P2` (`paraphrase_jargon`, retrieval misses), and `S06` (`genuine_no_hit`, `no_hit_honest=False` — returned 25 false hits across a 2-subquery decomposition).
 
-1. **Ship structured SQLite FTS5 + exact canonical matching as the default local-first discovery search path ahead of further synthesis work.** Structure preservation (named email attachments + per-row spreadsheet indexing with column headers + exact dollar/ID/date/time matching + calibrated no-hit gating) delivered the decisive improvement at `484 ms` index build and `8.9 ms` average query time, with zero new database dependencies.
-2. **Do not enable local CPU Granite-r2 hybrid search by default yet.** On CPU, embedding 1,223 structured passages (1,098 of which are tabular rows where FTS5+exact already hits `#1–#3` with 0 distractors) cost `329.1 s` (5.5 minutes) plus multi-second cold query latency, improved only one query (`Q10`: `#18 -> #6`, lifting top-10 from `15/18` to `16/18`), and still missed the zero-lexical-overlap paraphrase (`Q01/P01`). Keep semantic/hybrid opt-in until either hardware acceleration is available or semantic indexing is scoped selectively to narrative prose passages (excluding tabular rows) and paired with query-side paraphrase expansion or a lighter encoder.
+### 3. Real browser check (generation OFF) & Model-ON reload verification
+
+- **Real browser click-through (`UnavailableGenerator`, local HTTP):** Verified clicking `Open attachment` into `Attachment: gate_badge_override_log.csv · Delimited table, Row 9` (`BADGE-7741`, `Vault-4`, `03:12 UTC`), clicking `Open exact row` into `wire_ledger.csv` Row 166 (`$185,000.00` beating near-matches `184950.00`/`185050.00`) and `subcontractor_audit.xlsx` `Audit_Log, Row 135` (`REV-8821`), and honest zero-hit + unreadable-PDF disclosure on a genuine no-hit query.
+- **Model-ON (`/matters/{slug}/ask`, blind corpus `Q02`):** `model_abstention` (`39,947` chars), `model_timeout` (`39,231` chars), and forced `>100,000`-char `model_oversized_synthesis` (`29,181` chars, `synthesis_fallback=true`) all succeeded under the 100,000-char cap, survived reload with `2/2` must-find links opening cleanly, and emitted count-only budget logs with zero leaked evidence.
+
+### 4. Recommendation and scope boundary
+
+1. **Ship structured SQLite FTS5 + exact canonical matching (`exact_fts`) as the default local-first discovery search path ahead of further synthesis work.** Keep local CPU Granite-r2 `hybrid` opt-in (`CASE_INTELLIGENCE_SEARCH_MODE=hybrid` / `?retrieval_mode=hybrid`) until hardware acceleration or prose-only semantic indexing earns its keep.
+2. **Scope boundary:** The 77-file and 96-file synthetic tests earn this search slice a larger realistic trial; they do **not** claim readiness for a 100 GB production case (in-memory per-matter FTS5 build time scales with indexed row count — `484 ms` for 1,223 passages vs. `2.71 s` for 6,451 passages — and genuine no-hit gating on multi-subquery decompositions still needs hardening as exposed by `S06`).
 
