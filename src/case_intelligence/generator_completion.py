@@ -134,7 +134,8 @@ def schema_refused(client: object, *, thinking: bool = True) -> None:
 
 def generator_available(client: object, *, thinking: bool, use_client_availability: bool = False) -> bool:
     from .generation import (
-        GenerationUnavailable, OllamaGenerator, OpenAICompatibleGenerator, _bounded_json_get,
+        GenerationUnavailable, OllamaGenerator, OpenAICompatibleGenerator,
+        _bounded_json_get, _capture_availability_diagnostics,
     )
     from .generation_errors import GeneratorFailureDiagnostic
 
@@ -156,12 +157,11 @@ def generator_available(client: object, *, thinking: bool, use_client_availabili
     availability_timeout = (
         min(float(client.timeout), 10.0) if client.endpoint.startswith("https://") else 2.0
     )
-    diagnostics: list[GeneratorFailureDiagnostic] = []
-    payload = _bounded_json_get(
-        f"{client.endpoint}{path}", timeout=availability_timeout, headers=client._headers,
-        diagnostic_sink=diagnostics,
-        **({"opener": client._opener} if client._opener is not None else {}),
-    )
+    with _capture_availability_diagnostics() as diagnostics:
+        payload = _bounded_json_get(
+            f"{client.endpoint}{path}", timeout=availability_timeout, headers=client._headers,
+            **({"opener": client._opener} if client._opener is not None else {}),
+        )
     found = any(isinstance(item, dict) and item.get(identifier) == client.model
                 for item in payload.get(collection, []))
     if found:

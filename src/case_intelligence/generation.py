@@ -351,10 +351,33 @@ def _bounded_assistant_request(
     )
 
 
+from contextlib import contextmanager as _contextmanager
+from contextvars import ContextVar as _ContextVar
+
+_AVAILABILITY_DIAGNOSTIC_SINK: _ContextVar[list[GeneratorFailureDiagnostic] | None] = _ContextVar(
+    "generator_availability_diagnostic_sink", default=None
+)
+
+
+@_contextmanager
+def _capture_availability_diagnostics():
+    sink: list[GeneratorFailureDiagnostic] = []
+    token = _AVAILABILITY_DIAGNOSTIC_SINK.set(sink)
+    try:
+        yield sink
+    finally:
+        _AVAILABILITY_DIAGNOSTIC_SINK.reset(token)
+
+
+def _record_availability_diagnostic(diagnostic: GeneratorFailureDiagnostic) -> None:
+    sink = _AVAILABILITY_DIAGNOSTIC_SINK.get()
+    if sink is not None:
+        sink.append(diagnostic)
+
+
 def _bounded_json_get(
     url: str, *, timeout: float, headers: Mapping[str, str] | None = None,
     opener: urllib.request.OpenerDirector | None = None,
-    diagnostic_sink: list[GeneratorFailureDiagnostic] | None = None,
 ) -> Mapping[str, object]:
     request = urllib.request.Request(url, headers={"Accept": "application/json", **dict(headers or {})})
     try:
@@ -367,32 +390,27 @@ def _bounded_json_get(
         with open_request(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
         if len(raw) > MAX_RESPONSE_BYTES:
-            if diagnostic_sink is not None:
-                diagnostic_sink.append(GeneratorFailureDiagnostic(category="response_validation"))
+            _record_availability_diagnostic(GeneratorFailureDiagnostic(category="response_validation"))
             return {}
         value = json.loads(raw.decode("utf-8"))
         if not isinstance(value, dict):
-            if diagnostic_sink is not None:
-                diagnostic_sink.append(GeneratorFailureDiagnostic(category="response_validation"))
+            _record_availability_diagnostic(GeneratorFailureDiagnostic(category="response_validation"))
             return {}
         return value
     except urllib.error.HTTPError as exc:
         diagnostic = _http_error_diagnostic(exc)
         _log_generator_diagnostic("availability", diagnostic)
-        if diagnostic_sink is not None:
-            diagnostic_sink.append(diagnostic)
+        _record_availability_diagnostic(diagnostic)
         return {}
     except (UnicodeDecodeError, json.JSONDecodeError):
         diagnostic = GeneratorFailureDiagnostic(category="response_validation")
         _log_generator_diagnostic("availability", diagnostic)
-        if diagnostic_sink is not None:
-            diagnostic_sink.append(diagnostic)
+        _record_availability_diagnostic(diagnostic)
         return {}
     except (ValueError, OSError, urllib.error.URLError, TimeoutError):
         diagnostic = GeneratorFailureDiagnostic(category="gateway_transport")
         _log_generator_diagnostic("availability", diagnostic)
-        if diagnostic_sink is not None:
-            diagnostic_sink.append(diagnostic)
+        _record_availability_diagnostic(diagnostic)
         return {}
 
 
