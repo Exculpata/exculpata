@@ -98,6 +98,8 @@ class Candidate:
         if Path(self.source_name).suffix.casefold() in _MEDIA_SUFFIXES and self.line_start is not None:
             end = self.line_end if self.line_end is not None else self.line_start
             return f"{_media_timestamp(self.line_start)}–{_media_timestamp(end)}"
+        if self.location_label:
+            return self.location_label
         if self.line_start is not None:
             end = self.line_end or self.line_start
             return f"Lines {self.line_start}–{end}" if end != self.line_start else f"Line {self.line_start}"
@@ -280,15 +282,34 @@ class LazySentenceTransformerEmbedding:
             except ImportError as exc:
                 raise RuntimeError("model-backed meaning search is unavailable") from exc
             try:
-                self._model = SentenceTransformer(
-                    self._model_name,
-                    local_files_only=self._local_only,
-                    trust_remote_code=False,
+                kwargs: dict[str, object] = {
+                    "local_files_only": self._local_only,
+                    "trust_remote_code": False,
                     **_in_process_device(),
-                )
+                }
+                if not Path(self._model_name).exists():
+                    from .embedding_index import DEFAULT_EMBEDDING_REVISION
+
+                    if self._model_name == DEFAULT_EMBEDDING_MODEL:
+                        kwargs["revision"] = DEFAULT_EMBEDDING_REVISION
+                if kwargs.get("device") == "cpu" or not kwargs.get("device"):
+                    try:
+                        import torch
+
+                        if not torch.cuda.is_available():
+                            kwargs["model_kwargs"] = {"dtype": torch.float32}
+                    except Exception:
+                        pass
+                self._model = SentenceTransformer(self._model_name, **kwargs)
+                self._model.max_seq_length = min(int(getattr(self._model, "max_seq_length", 512) or 512), 512)
             except Exception as exc:
                 raise RuntimeError("model-backed meaning search is unavailable") from exc
-        values = self._model.encode(list(texts), normalize_embeddings=True)
+        values = self._model.encode(
+            [text[:2400] for text in texts],
+            normalize_embeddings=True,
+            batch_size=8,
+            show_progress_bar=False,
+        )
         return tuple(tuple(float(value) for value in row) for row in values)
 
 

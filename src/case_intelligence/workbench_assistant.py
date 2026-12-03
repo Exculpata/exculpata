@@ -1,7 +1,7 @@
 """App-shell adapter wiring CaseAssistant and MatterToolRuntime into WorkbenchService."""
 from __future__ import annotations
 
-from dataclasses import asdict, replace
+from dataclasses import replace
 import os
 from typing import Callable, Mapping, Sequence
 
@@ -1091,7 +1091,19 @@ def _verified_receipt_unit(receipt, premise_wcs: Sequence[object]) -> str:
     return raw_unit if raw_unit.casefold() in premise_text.casefold() else ""
 
 
-def _result_to_answer(bench, result: AssistantInvestigationResult, backend: WorkbenchToolBackend, source_fingerprint: str) -> AnswerResult:
+def _result_to_answer(
+    bench,
+    result: AssistantInvestigationResult,
+    backend: WorkbenchToolBackend,
+    source_fingerprint: str,
+    *,
+    search_leads: Sequence[Mapping[str, object]] = (),
+    search_coverage: Mapping[str, object] | None = None,
+    search_subqueries: Sequence[Mapping[str, object]] = (),
+    lead_citations: Sequence[object] = (),
+) -> AnswerResult:
+    from .answer_payload_budget import compact_answer_payload, deduplicate_leads
+
     claims_payload: list[dict[str, object]] = []
     retained_findings: list[object] = []
     used_citations: list[object] = []
@@ -1152,9 +1164,10 @@ def _result_to_answer(bench, result: AssistantInvestigationResult, backend: Work
             "result": receipt.result,
             "unit": _verified_receipt_unit(receipt, premise_wcs),
             "citations": receipt_cites,
+            "input_count": len(receipt.inputs),
             "inputs": [
-                {"value": inp.value, "source_refs": [asdict(sref) for sref in inp.source_refs]}
-                for inp in receipt.inputs
+                {"value": inp.value}
+                for inp in receipt.inputs[:16]
             ],
         })
     import re
@@ -1240,6 +1253,11 @@ def _result_to_answer(bench, result: AssistantInvestigationResult, backend: Work
     )
     supported = bool(result.answerable and claims_payload)
     intro = _VERIFIED_INTRO if supported else _ABSTENTION_INTRO
+    deduped_leads = deduplicate_leads(search_leads)
+    for wc in lead_citations:
+        if getattr(wc, "support_token", "") and wc.support_token not in seen_tokens:
+            seen_tokens.add(wc.support_token)
+            used_citations.append(wc)
     payload: dict[str, object] = {
         "kind": "generated" if supported else "not-supported",
         "answerable": supported, "model_called": True, "introduction": intro,
@@ -1251,8 +1269,26 @@ def _result_to_answer(bench, result: AssistantInvestigationResult, backend: Work
             "verification_diagnostics": diagnostics_payload,
         },
     }
+    if deduped_leads:
+        payload["search_leads"] = deduped_leads
+        if not supported:
+            payload["source_matches"] = [
+                bench._saved_answer_citation_payload(wc) for wc in lead_citations[:25]
+            ]
+    if search_coverage is not None:
+        payload["search_coverage"] = dict(search_coverage)
+    if search_subqueries:
+        payload["search_subqueries"] = [dict(sq) for sq in search_subqueries[:6]]
     text_parts = [f.text for f in retained_findings] if supported else [_ABSTENTION_INTRO]
-    return AnswerResult("\n".join(p for p in text_parts if p), payload, tuple(used_citations),
+    raw_content = "\n".join(p for p in text_parts if p)
+    safe_content, compacted_payload, _ = compact_answer_payload(
+        raw_content,
+        payload,
+        fallback_leads=deduped_leads,
+        fallback_coverage=search_coverage,
+        fallback_subqueries=search_subqueries,
+    )
+    return AnswerResult(safe_content, compacted_payload, tuple(used_citations),
                         retrieval_source_fingerprint=source_fingerprint)
 
 
@@ -1319,8 +1355,26 @@ def run_workbench_assistant_job(
     retrieval_boundary: Mapping[str, str], report_stage: Callable[[str, str], None],
     cancelled: Callable[[], bool], notebook_items: Sequence[object] | None = None,
 ) -> AnswerResult:
-    """Execute one AnswerJobRecord through the tool-using CaseAssistant."""
+    """Execute one AnswerJobRecord through evidence-first search followed by CaseAssistant."""
     import hashlib
+    from .answer_payload_budget import compact_answer_payload, deduplicate_leads
+
+    # Step 1: Retrieve ranked leads locally BEFORE invoking the model so leads survive abstention/timeout/overflow.
+    report_stage("retrieving", "Searching discovery for ranked leads...")
+    lead_rows: list[dict[str, object]] = []
+    lead_citations: list[object] = []
+    search_coverage: dict[str, object] | None = None
+    search_subqueries: list[dict[str, object]] = []
+    if hasattr(bench, "evidence_search_payload"):
+        try:
+            lead_rows, search_coverage, search_subqueries, lead_citations = bench.evidence_search_payload(
+                matter,
+                job.question,
+                document_ids=scoped_document_ids,
+                conversation_id=job.conversation_id,
+            )
+        except Exception:
+            lead_rows, search_coverage, search_subqueries, lead_citations = [], None, [], []
 
     cache_key = "exculpata-" + hashlib.sha256(matter.matter_id.encode("utf-8")).hexdigest()[:32]
     raw_client, tool_style = assistant_client_from_generator(
@@ -1353,9 +1407,56 @@ def run_workbench_assistant_job(
             )
     except AssistantAccessError as exc:
         raise AnswerJobFailure("Access to this matter was removed before the answer completed.") from exc
+    except (GenerationUnavailable, TimeoutError) as exc:
+        if not backend.authorize(job.matter_id, job.actor_id):
+            raise AnswerJobFailure("Access to this matter was removed before the answer completed.") from exc
+        if lead_rows:
+            fallback_notice = (
+                "Model synthesis did not complete (the model timed out or was unavailable). "
+                "Retrieved search leads and source links are preserved below for direct review."
+            )
+            deduped = deduplicate_leads(lead_rows)
+            fallback_payload: dict[str, object] = {
+                "kind": "not-supported",
+                "answerable": False,
+                "model_called": True,
+                "introduction": fallback_notice,
+                "claims": [],
+                "limitation": None,
+                "missing_information": fallback_notice,
+                "search_leads": deduped,
+                "source_matches": [bench._saved_answer_citation_payload(wc) for wc in lead_citations[:25]],
+            }
+            if search_coverage is not None:
+                fallback_payload["search_coverage"] = dict(search_coverage)
+            if search_subqueries:
+                fallback_payload["search_subqueries"] = list(search_subqueries[:6])
+            safe_content, compacted_payload, _ = compact_answer_payload(
+                fallback_notice,
+                fallback_payload,
+                fallback_leads=deduped,
+                fallback_coverage=search_coverage,
+                fallback_subqueries=search_subqueries,
+            )
+            return AnswerResult(
+                safe_content,
+                compacted_payload,
+                tuple(lead_citations[:25]),
+                retrieval_source_fingerprint=fingerprint,
+            )
+        raise
     if not backend.authorize(job.matter_id, job.actor_id):
         raise AnswerJobFailure("Access to this matter was removed before the answer completed.")
-    return _result_to_answer(bench, result, backend, fingerprint)
+    return _result_to_answer(
+        bench,
+        result,
+        backend,
+        fingerprint,
+        search_leads=lead_rows,
+        search_coverage=search_coverage,
+        search_subqueries=search_subqueries,
+        lead_citations=lead_citations,
+    )
 
 
 def _verify_original_integrity(bench, store, doc_id: str) -> None:

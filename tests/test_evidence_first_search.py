@@ -1,0 +1,310 @@
+"""Synthetic regressions for the evidence-first discovery search slice."""
+from __future__ import annotations
+
+from email.message import EmailMessage
+import html
+import io
+import re
+import time
+import zipfile
+
+from fastapi.testclient import TestClient
+
+from case_intelligence.case_assistant import AssistantTurn
+from case_intelligence.extended_extract import extract_email, extract_email_attachments
+from case_intelligence.generation_errors import GenerationUnavailable
+from case_intelligence.managed_storage import StoragePolicy
+from case_intelligence.matter_search import NO_HITS_NOTICE
+from case_intelligence.workbench import create_workbench_app
+from tests.test_review_tools import ACTOR, CleanScanner, _matter
+
+
+def _make_eml_with_attachment(
+    *,
+    subject: str,
+    body: str,
+    attachment_name: str,
+    attachment_bytes: bytes,
+    attachment_maintype: str = "text",
+    attachment_subtype: str = "plain",
+    message_id: str = "<msg-001@example.test>",
+    in_reply_to: str = "<msg-000@example.test>",
+) -> bytes:
+    msg = EmailMessage()
+    msg["From"] = "sender@example.test"
+    msg["To"] = "reviewer@example.test"
+    msg["Date"] = "Wed, 14 Mar 2035 16:48:00 +0000"
+    msg["Message-ID"] = message_id
+    msg["In-Reply-To"] = in_reply_to
+    msg["References"] = in_reply_to
+    msg["Subject"] = subject
+    msg.set_content(body)
+    msg.add_attachment(
+        attachment_bytes,
+        maintype=attachment_maintype,
+        subtype=attachment_subtype,
+        filename=attachment_name,
+    )
+    return msg.as_bytes()
+
+
+def _make_large_csv(target_row: int = 165) -> bytes:
+    lines = ["tx_date,vendor,account_code,amount_usd,status"]
+    for idx in range(1, 210):
+        if idx == target_row:
+            lines.append("2035-03-14,Harborline Advisory LLC,ACCT-9042,185000.00,single_terminal_override")
+        elif idx == 42:
+            lines.append("2035-03-14,Harborline Advisory LLC,ACCT-9043,185050.00,cancelled_draft")
+        elif idx == 88:
+            lines.append("2035-03-13,Harborline Advisory LLC,ACCT-9041,184950.00,routine_retainer")
+        else:
+            lines.append(f"2035-02-{(idx % 28) + 1:02d},Northwind Logistics LLC,ACCT-{1000 + idx},{12000 + idx * 10}.00,approved")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def _make_xlsx(rows: list[tuple[str, str, str]]) -> bytes:
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pkg_rel = "http://schemas.openxmlformats.org/package/2006/relationships"
+    row_xml = []
+    for r_idx, vals in enumerate(rows, 1):
+        cells = "".join(
+            f'<c r="{chr(65 + c_idx)}{r_idx}" t="inlineStr"><is><t>{html.escape(val)}</t></is></c>'
+            for c_idx, val in enumerate(vals)
+        )
+        row_xml.append(f'<row r="{r_idx}">{cells}</row>')
+    sheet_xml = f'<worksheet xmlns="{ns}"><sheetData>{"".join(row_xml)}</sheetData></worksheet>'
+    wb_xml = f'<workbook xmlns="{ns}" xmlns:r="{rel_ns}"><sheets><sheet name="WireLedger" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    rels_xml = f'<Relationships xmlns="{pkg_rel}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("xl/workbook.xml", wb_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    return buf.getvalue()
+
+
+def test_email_thread_headers_and_buried_attachment_searchable_and_openable(tmp_path):
+    """Buried named MIME attachment is indexed separately without leaking into parent email body."""
+    eml_bytes = _make_eml_with_attachment(
+        subject="Weekly dispatch note",
+        body="Routine schedule update with no mention of the vault key.",
+        attachment_name="gate_audit_addendum.txt",
+        attachment_bytes=b"Gate audit addendum: badge B-7741 opened Vault 4 at 03:12 UTC, contradicting the witness statement.\n",
+    )
+    eml_path = tmp_path / "thread_reply.eml"
+    eml_path.write_bytes(eml_bytes)
+
+    # Parent email extraction preserves thread headers and keeps attachment text out of parent body.
+    parent_sections = extract_email(eml_path)
+    parent_text = "\n".join(sec.text for sec in parent_sections)
+    assert "In-Reply-To: <msg-000@example.test>" in parent_text
+    assert "References: <msg-000@example.test>" in parent_text
+    assert "B-7741" not in parent_text
+
+    # Dedicated attachment extractor retrieves the buried named document attachment cleanly.
+    att_result = extract_email_attachments(eml_path)
+    assert len(att_result.attachments) == 1
+    assert att_result.attachments[0].filename == "gate_audit_addendum.txt"
+    assert "B-7741" in att_result.attachments[0].sections[0].text
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug = _matter(client, "Synthetic Buried Attachment Review")
+        resp = client.post(
+            f"/matters/{slug}/uploads",
+            files=[
+                ("files", ("thread_reply.eml", eml_bytes, "message/rfc822")),
+                ("files", ("witness_interview.txt", b"Witness claimed Vault 4 remained sealed all night.\n", "text/plain")),
+            ],
+        )
+        assert resp.status_code == 200
+        res = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "B-7741 Vault 4"},
+            headers={"Accept": "application/json"},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["outcome"] == "leads_found"
+        assert body["coverage"]["extracted_attachment_count"] == 1
+        top = body["leads"][0]
+        assert top["source_name"] == "thread_reply.eml"
+        assert top["attachment_name"] == "gate_audit_addendum.txt"
+        assert "Attachment: gate_audit_addendum.txt" in top["location"]
+        assert "B-7741" in top["excerpt"]
+
+        # One-click link opens the extracted attachment in the source viewer.
+        opened = client.get(top["open_href"])
+        assert opened.status_code == 200
+        assert "data-email-attachment-viewer" in opened.text
+        assert "gate_audit_addendum.txt" in opened.text
+        assert "B-7741" in opened.text
+
+
+def test_exact_wire_amount_buried_table_row_unreadable_and_honest_no_hit(tmp_path):
+    """Exact dollar amount beats near matches, buried row >100 keeps exact row location, unreadable is disclosed, and no-hit returns 0."""
+    csv_bytes = _make_large_csv(target_row=165)
+    xlsx_rows = [("Date", "Payee", "Notes")] + [(f"2035-01-{(i % 28) + 1:02d}", f"Vendor {i}", "Standard") for i in range(1, 130)]
+    xlsx_rows[119] = ("2035-03-14", "Harborline Advisory LLC", "Supplemental reversal code REV-8821")
+    xlsx_bytes = _make_xlsx(xlsx_rows)
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug = _matter(client, "Synthetic Ledger and Coverage")
+        bench = app.state.workbench
+        matter = bench.matter(slug, ACTOR)
+        store = bench.source_store(matter)
+        store.store_stream("wire_ledger.csv", "text/csv", io.BytesIO(csv_bytes))
+        store.store_stream(
+            "supplemental.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            io.BytesIO(xlsx_bytes),
+        )
+        store.store_stream(
+            "damaged_scan.pdf",
+            "application/pdf",
+            io.BytesIO(b"%PDF-1.4\ncorrupt body\n%%EOF\n"),
+            retain_extraction_failure=True,
+        )
+        bench._sync_source_catalog(matter, list(store.documents.values()))
+
+        # 1. Exact wire amount ($185,000.00 formatted with $ and commas matches 185000.00 at Row 166, beating near matches 185050/184950)
+        wire = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "March 14, 2035 $185,000.00 wire to Harborline Advisory"},
+            headers={"Accept": "application/json"},
+        )
+        assert wire.status_code == 200
+        wire_data = wire.json()
+        assert wire_data["outcome"] == "leads_found"
+        assert wire_data["leads"][0]["source_name"] == "wire_ledger.csv"
+        assert wire_data["leads"][0]["location"] == "Delimited table, Row 166"
+        assert "exact_amount" in wire_data["leads"][0]["matched_signals"]
+        assert any("damaged_scan.pdf" in item["source_name"] for item in wire_data["coverage"]["unsearched_items"])
+
+        # One-click open of exact row works
+        row_page = client.get(wire_data["leads"][0]["open_href"])
+        assert row_page.status_code == 200
+        assert "185000.00" in row_page.text
+
+        # 2. Buried XLSX row past row 100 reports exact sheet & row location
+        xlsx_hit = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "REV-8821 reversal"},
+            headers={"Accept": "application/json"},
+        )
+        assert xlsx_hit.status_code == 200
+        xlsx_data = xlsx_hit.json()
+        assert xlsx_data["leads"][0]["location"] == "WireLedger, Row 120"
+
+        # 3. Genuine no-hit query returns 0 hits with honest wording & unreadable disclosure
+        no_hit = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "Kowalski Helicopter Charter invoice $913,440.00"},
+            headers={"Accept": "application/json"},
+        )
+        assert no_hit.status_code == 200
+        nh_data = no_hit.json()
+        assert nh_data["outcome"] == "no_hits_in_searched_material"
+        assert nh_data["leads"] == []
+        assert NO_HITS_NOTICE in nh_data["notice"]
+        assert any("damaged_scan.pdf" in item["source_name"] for item in nh_data["coverage"]["unsearched_items"])
+
+        # HTML search page renders Leads badge, coverage, unreadable file, and honest no-hit wording
+        html_page = client.get(f"/matters/{slug}", params={"mode": "search", "q": "$185,000.00 Harborline"})
+        assert html_page.status_code == 200
+        assert "Lead #1" in html_page.text
+        assert "Delimited table, Row 166" in html_page.text
+        assert "damaged_scan.pdf" in html_page.text
+
+        # 4. Per-matter isolation: a second matter cannot see the first matter's search leads
+        other_slug = _matter(client, "Isolated Second Matter")
+        client.post(f"/matters/{other_slug}/uploads", files=[("files", ("other.txt", b"Unrelated parking ticket.\n", "text/plain"))])
+        isolated = client.get(
+            f"/matters/{other_slug}/search",
+            params={"q": "$185,000.00 Harborline REV-8821"},
+            headers={"Accept": "application/json"},
+        )
+        assert isolated.status_code == 200
+        assert isolated.json()["leads"] == []
+
+
+class _AbstainingAssistantModel:
+    available = True
+    schema_server = "openai"
+
+    def complete_turn(self, messages, *, tools):
+        return AssistantTurn(
+            content='{"answerable": false, "summary": "Insufficient verified basis.", "findings": [], "gaps": ["Missing signed form."], "competing_accounts": [], "proposals": []}'
+        )
+
+
+class _TimingOutAssistantModel:
+    available = True
+    schema_server = "openai"
+
+    def complete_turn(self, messages, *, tools):
+        raise GenerationUnavailable("Model request timed out after 30s.")
+
+
+def test_retrieved_leads_remain_visible_on_abstention_and_timeout_after_reload(tmp_path, monkeypatch):
+    """When the model abstains or times out, ranked search leads & source links persist across page reload."""
+    monkeypatch.setenv("CASE_INTELLIGENCE_CASE_ASSISTANT", "1")
+    for label, model in (("abstention", _AbstainingAssistantModel()), ("timeout", _TimingOutAssistantModel())):
+        app = create_workbench_app(
+            tmp_path / f"runtime-{label}",
+            generator=model,
+            auth_mode="test",
+            storage_policy=StoragePolicy(reserve_bytes=0),
+        )
+        with TestClient(app) as client:
+            slug = _matter(client, f"Synthetic Lead Survival {label}")
+            client.post(
+                f"/matters/{slug}/uploads",
+                files=[
+                    ("files", ("wire_notice.txt", b"Terminal T-09 wired $185,000.00 to Harborline Advisory LLC on 2035-03-14.\n", "text/plain")),
+                ],
+            )
+            page = client.get(f"/matters/{slug}")
+            conv_id = re.search(r'name="conversation" value="([^"]+)"', page.text).group(1)
+            ask = client.post(
+                f"/matters/{slug}/ask",
+                data={
+                    "conversation": conv_id,
+                    "question": "What does the record show about the $185,000.00 Harborline wire?",
+                    "request_key": "answer-request-" + ("a" if label == "abstention" else "b") * 32,
+                },
+                headers={"Accept": "application/json"},
+            )
+            assert ask.status_code == 202
+            status_url = ask.json()["status_url"]
+            deadline = time.monotonic() + 10
+            while True:
+                st = client.get(status_url).json()
+                if st["state"] in {"succeeded", "failed", "cancelled"}:
+                    break
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+            assert st["state"] == "succeeded", st
+
+            # Reload conversation page and verify retrieved leads + clickable links survived!
+            reloaded = client.get(f"/matters/{slug}", params={"conversation": conv_id})
+            assert reloaded.status_code == 200
+            assert "data-saved-search-leads" in reloaded.text
+            assert "not verified findings" in reloaded.text
+            assert "wire_notice.txt" in reloaded.text
+            assert "$185,000.00" in reloaded.text
+            assert 'data-answer-mode="generated"' not in reloaded.text

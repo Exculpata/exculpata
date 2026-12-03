@@ -8,12 +8,15 @@ from case_intelligence.legacy_names import (
 
 import hashlib
 import json
+import logging
 import random
 import re
 import sqlite3
 import threading
 import unicodedata
 import uuid
+
+_PAYLOAD_LOGGER = logging.getLogger("case_intelligence.workspace_store.payload_budget")
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from importlib import resources
@@ -7298,11 +7301,42 @@ class WorkspaceStore(ModelGrantStoreMixin, NotebookStoreMixin, ReportsStoreMixin
             content, label="Answer", maximum=20_000, multiline=True
         )
         encoded = json.dumps(dict(payload), ensure_ascii=False, separators=(",", ":"))
+        section_sizes: list[str] = []
+        for section_key in (
+            "claims",
+            "search_leads",
+            "source_matches",
+            "source_coverage",
+            "search_coverage",
+            "search_subqueries",
+            "review_scope",
+        ):
+            if section_key in payload and payload[section_key] is not None:
+                section_sizes.append(
+                    f"{section_key}={len(json.dumps(payload[section_key], ensure_ascii=False, separators=(',', ':')))}"
+                )
+        ca_section = payload.get("case_assistant")
+        if isinstance(ca_section, Mapping):
+            for sub_key in ("receipts", "proposals", "trace", "gaps", "competing_accounts", "verification_diagnostics"):
+                if sub_key in ca_section and ca_section[sub_key] is not None:
+                    section_sizes.append(
+                        f"case_assistant.{sub_key}={len(json.dumps(ca_section[sub_key], ensure_ascii=False, separators=(',', ':')))}"
+                    )
         if len(encoded) > 100_000:
+            _PAYLOAD_LOGGER.warning(
+                "finish_answer_job rejected oversized payload: total_chars=%d limit=100000 sections=[%s]",
+                len(encoded),
+                " ".join(section_sizes) if section_sizes else "unstructured",
+            )
             raise WorkspaceProblem(
                 "The answer and its source details exceed the save limit. "
                 "Ask a narrower question or select fewer sources; existing work is retained."
             )
+        _PAYLOAD_LOGGER.info(
+            "finish_answer_job payload size: total_chars=%d sections=[%s]",
+            len(encoded),
+            " ".join(section_sizes) if section_sizes else "unstructured",
+        )
         now = self._now()
         with self._lock, self.connection:
             job = self.connection.execute(

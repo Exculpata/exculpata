@@ -222,7 +222,7 @@ def extract_email(path: Path) -> tuple[ExtractedSection, ...]:
         if part.is_multipart():
             pending.extend(part.get_payload())
     header_lines = []
-    for label in ("From", "To", "Cc", "Date", "Subject", "Message-ID"):
+    for label in ("From", "To", "Cc", "Date", "Subject", "Message-ID", "In-Reply-To", "References"):
         value = " ".join(str(message.get(label, "")).split())
         if value:
             header_lines.append(f"{label}: {value[:20_000]}")
@@ -311,6 +311,232 @@ def extract_email(path: Path) -> tuple[ExtractedSection, ...]:
     if not sections:
         raise ValueError("The email contains no reviewable headers or body text.")
     return tuple(sections)
+
+
+@dataclass(frozen=True)
+class ExtractedEmailAttachment:
+    filename: str
+    media_type: str
+    sections: tuple[ExtractedSection, ...]
+
+
+@dataclass(frozen=True)
+class UnsearchedEmailAttachment:
+    filename: str
+    media_type: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class EmailAttachmentExtraction:
+    attachments: tuple[ExtractedEmailAttachment, ...]
+    unsearched: tuple[UnsearchedEmailAttachment, ...]
+
+
+_EXTRACTABLE_ATTACHMENT_TYPES: dict[str, str] = {
+    ".txt": "text/plain",
+    ".csv": "text/csv",
+    ".tsv": "text/tab-separated-values",
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+_EXTRACTABLE_MIME_TO_SUFFIX: dict[str, str] = {
+    "text/plain": ".txt",
+    "text/csv": ".csv",
+    "text/tab-separated-values": ".tsv",
+    "application/pdf": ".pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+}
+
+
+def _extract_pdf_attachment_sections(path: Path) -> tuple[ExtractedSection, ...]:
+    import json
+    import sys
+
+    completed = subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("pdf_extract_helper.py")), str(path)],
+        capture_output=True,
+        check=False,
+        timeout=15,
+    )
+    if completed.returncode != 0 or len(completed.stdout) > 16 * 1024 * 1024:
+        raise ValueError("PDF attachment could not be extracted.")
+    payload = json.loads(completed.stdout.decode("utf-8"))
+    if not isinstance(payload, dict) or payload.get("error"):
+        raise ValueError("PDF attachment is damaged, encrypted, or exceeds limits.")
+    pages = payload.get("pages")
+    if not isinstance(pages, list):
+        raise ValueError("PDF attachment returned invalid pages.")
+    sections: list[ExtractedSection] = []
+    for item in pages:
+        if not isinstance(item, dict):
+            continue
+        text = _bounded_text(str(item.get("text") or ""))
+        if text:
+            num = int(item.get("page_number") or (len(sections) + 1))
+            sections.append(ExtractedSection(num, f"Page {num}", text))
+    if not sections:
+        raise ValueError("PDF attachment contains no extractable text.")
+    return tuple(sections)
+
+
+def _extract_attachment_bytes(filename: str, media_type: str, raw: bytes) -> tuple[ExtractedSection, ...]:
+    import tempfile
+
+    suffix = PurePosixPath(filename.replace("\\", "/")).suffix.casefold()
+    resolved_suffix = suffix if suffix in _EXTRACTABLE_ATTACHMENT_TYPES else _EXTRACTABLE_MIME_TO_SUFFIX.get(media_type, "")
+    if not resolved_suffix:
+        raise ValueError("Unsupported attachment format.")
+    if len(raw) > MAX_EMAIL_BODY_BYTES:
+        raise ValueError("Attachment exceeds the supported review size limit.")
+    if resolved_suffix == ".txt":
+        if b"\x00" in raw or raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            raise ValueError("Text attachment contains binary or non-UTF-8 content.")
+        try:
+            decoded = raw.decode("utf-8-sig", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise ValueError("Text attachment is not valid UTF-8.") from exc
+        lines = decoded.splitlines()
+        sections: list[ExtractedSection] = []
+        for start in range(0, len(lines), 100):
+            text = _bounded_text("\n".join(lines[start : start + 100]))
+            if text:
+                sections.append(
+                    ExtractedSection(
+                        len(sections) + 1,
+                        f"Lines {start + 1}–{min(start + 100, len(lines))}",
+                        text,
+                    )
+                )
+        if not sections:
+            raise ValueError("Text attachment contains no searchable text.")
+        return tuple(sections)
+    with tempfile.TemporaryDirectory(prefix="ci-eml-att-") as tmp_dir:
+        staged = Path(tmp_dir) / f"attachment{resolved_suffix}"
+        staged.write_bytes(raw)
+        if resolved_suffix == ".csv":
+            return extract_delimited(staged, ",")
+        if resolved_suffix == ".tsv":
+            return extract_delimited(staged, "\t")
+        if resolved_suffix == ".xlsx":
+            return extract_xlsx(staged)
+        if resolved_suffix == ".docx":
+            from .docx_extract import extract_docx_sections
+
+            doc_sections = extract_docx_sections(staged)
+            if not doc_sections:
+                raise ValueError("DOCX attachment contains no searchable text.")
+            return tuple(
+                ExtractedSection(sec.section_number, f"Section {sec.section_number}", _bounded_text(sec.text))
+                for sec in doc_sections
+                if sec.text.strip()
+            )
+        if resolved_suffix == ".pdf":
+            return _extract_pdf_attachment_sections(staged)
+    raise ValueError("Unsupported attachment format.")
+
+
+def extract_email_attachments(path: Path) -> EmailAttachmentExtraction:
+    """Extract named document attachments separately from parent email text.
+
+    Parent email boundaries in ``extract_email`` remain unchanged. Encapsulated
+    ``message/*`` parts, inline ``multipart/related`` resources, and unnamed
+    binary parts are never mixed into search and are returned in ``unsearched``.
+    """
+    if path.stat().st_size > MAX_TEXT_CONTAINER_BYTES:
+        raise ValueError("The email exceeds the supported review limit.")
+    raw = path.read_bytes()
+    try:
+        message = BytesParser(policy=policy.default).parsebytes(raw)
+    except Exception as exc:
+        raise ValueError("That email is damaged or malformed.") from exc
+    pending_check = [message]
+    part_count = 0
+    while pending_check:
+        part = pending_check.pop()
+        part_count += 1
+        if part_count > MAX_EMAIL_PARTS:
+            raise ValueError("That email contains too many MIME parts.")
+        if part.defects:
+            raise ValueError("That email is damaged or malformed.")
+        if part.is_multipart():
+            pending_check.extend(part.get_payload())
+
+    extracted: list[ExtractedEmailAttachment] = []
+    unsearched: list[UnsearchedEmailAttachment] = []
+    total_att_bytes = 0
+    pending: list[tuple[object, str]] = [(message, "body")]
+    while pending:
+        part, role = pending.pop()
+        disposition = (part.get_content_disposition() or "").casefold()
+        supplied_filename = part.get_filename()
+        filename = " ".join((supplied_filename or "").split())[:240]
+        media_type = part.get_content_type().casefold()
+        report_data = role == "report_data"
+        is_attachment = role == "resource" or (part is not message and (
+            ((disposition == "attachment" or supplied_filename is not None) and role != "related_root") or
+            (part.get_content_maintype() == "message" and not report_data) or
+            (not report_data and not part.is_multipart()
+                and media_type not in {"text/plain", "text/html"})
+        ))
+        if is_attachment:
+            display_name = filename or "unnamed"
+            if role == "resource" or part.get_content_maintype() == "message" or part.is_multipart() or not filename:
+                unsearched.append(UnsearchedEmailAttachment(
+                    display_name, media_type, "Embedded resource, nested message, or unnamed part not extracted.",
+                ))
+                continue
+            suffix = PurePosixPath(filename.replace("\\", "/")).suffix.casefold()
+            if suffix not in _EXTRACTABLE_ATTACHMENT_TYPES and media_type not in _EXTRACTABLE_MIME_TO_SUFFIX:
+                unsearched.append(UnsearchedEmailAttachment(
+                    display_name, media_type, f"Unsupported attachment format ({media_type}).",
+                ))
+                continue
+            payload_bytes = part.get_payload(decode=True)
+            if payload_bytes is None:
+                unsearched.append(UnsearchedEmailAttachment(
+                    display_name, media_type, "Attachment payload could not be decoded.",
+                ))
+                continue
+            total_att_bytes += len(payload_bytes)
+            if total_att_bytes > MAX_TEXT_CONTAINER_BYTES:
+                unsearched.append(UnsearchedEmailAttachment(
+                    display_name, media_type, "Attachment total exceeds the supported review size limit.",
+                ))
+                continue
+            try:
+                att_sections = _extract_attachment_bytes(display_name, media_type, payload_bytes)
+            except ValueError as exc:
+                unsearched.append(UnsearchedEmailAttachment(display_name, media_type, str(exc)))
+                continue
+            extracted.append(ExtractedEmailAttachment(display_name, media_type, att_sections))
+            continue
+        if report_data:
+            continue
+        if part.is_multipart():
+            children = part.get_payload()
+            if media_type == "multipart/related":
+                start_id = part.get_param("start")
+                normalized_start = _email_content_id(start_id) if start_id is not None else None
+                if normalized_start is not None and not normalized_start:
+                    continue
+                roots = [child for child in children
+                    if _email_content_id(child.get("Content-ID", "")) == normalized_start] if normalized_start is not None else children[:1]
+                if len(roots) != 1:
+                    continue
+                pending.extend((child, "related_root" if child is roots[0] else "resource")
+                    for child in reversed(children))
+            elif media_type == "multipart/report":
+                report_type = str(part.get_param("report-type") or "").strip().casefold()
+                pending.extend((child, "report_data" if index == 1
+                    and child.get_content_maintype() == "message"
+                    and child.get_content_subtype().casefold() == report_type else "body")
+                    for index, child in reversed(tuple(enumerate(children))))
+            else:
+                pending.extend((child, "body") for child in reversed(children))
+    return EmailAttachmentExtraction(tuple(extracted), tuple(unsearched))
 
 
 def _cell_text(value: object) -> str:

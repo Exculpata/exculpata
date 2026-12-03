@@ -95,6 +95,21 @@
   {% endif %}
   {% endif %}
 
+  {% if email_attachment %}
+  <section class="extracted-reader" data-email-attachment-viewer aria-labelledby="email-attachment-heading">
+    <header>
+      <div>
+        <p class="eyebrow">Email attachment · {{ email_attachment.media_type }}</p>
+        <h2 id="email-attachment-heading">{{ email_attachment.filename }}</h2>
+      </div>
+    </header>
+    {% for section in email_attachment.sections %}
+    <h3>{{ section.label }}</h3>
+    <pre>{% if find_query %}{{ highlight_find(section.text, find_query) }}{% else %}{{ section.text }}{% endif %}</pre>
+    {% endfor %}
+  </section>
+  {% endif %}
+
   <section class="extracted-reader" aria-labelledby="extracted-reader-heading">
     <header>
       <div>
