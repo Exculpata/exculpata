@@ -8218,3 +8218,9 @@ path = "src/case_intelligence/solo_runtime.py"
 kind = "host"
 digest = "61ff97e6dbc79ac10aeeaaf1cf79c1a75aac683efe9a5ac49528997d5d1df65a"
 detail = "generativelanguage.googleapis.com"
+
+[[source]]
+path = "src/case_intelligence/generator_schema.py"
+kind = "host"
+digest = "934d38a346a7d76108a273a94c52797cfee5f360a01e9bfd1af0aca38a435a2b"
+detail = "api.openai.com"

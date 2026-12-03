@@ -13,6 +13,7 @@ from .case_assistant import (
     AnthropicAssistantClient, AssistantInvestigationResult, CaseAssistant,
     GeminiAssistantClient, OllamaAssistantClient, OpenAIAssistantClient,
 )
+from .case_assistant_responses import OpenAIResponsesAssistantClient
 from .case_assistant_tools import (
     AssistantAccessError, AssistantToolError, MatterToolRuntime, SearchHit, SearchResponse, SourcePage, SourceReadResult, SourceSummary,
 )
@@ -22,6 +23,7 @@ from .cloud_generators import AnthropicGenerator, GeminiGenerator
 from .generation import OllamaGenerator, OpenAICompatibleGenerator
 from .generation_errors import GenerationUnavailable
 from .generation_matter import generation_matter_scope
+from .generator_schema import openai_assistant_api
 from .matter_knowledge import MatterKnowledgeService
 from .review_bench_v2 import Candidate
 from .store_records import WorkspaceProblem
@@ -62,7 +64,9 @@ def assistant_client_from_generator(client: object, *, prompt_cache_key: str = "
     if isinstance(client, OpenAICompatibleGenerator):
         auth = client._headers.get("Authorization", "")
         key = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else ""
-        return OpenAIAssistantClient(
+        api_kind = openai_assistant_api(client.schema_server, client.model, endpoint=client.endpoint)
+        adapter_cls = OpenAIResponsesAssistantClient if api_kind == "responses" else OpenAIAssistantClient
+        return adapter_cls(
             client.endpoint,
             client.model,
             timeout=client.timeout,
