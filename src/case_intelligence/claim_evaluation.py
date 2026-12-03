@@ -474,6 +474,8 @@ def request_settings(payload, adapter):
         thinking, total = payload["chat_template_kwargs"]["enable_thinking"], payload["max_tokens"]
     elif "max_completion_tokens" in payload:
         thinking, total = True, payload["max_completion_tokens"]
+    elif "max_output_tokens" in payload:
+        thinking, total = True, payload["max_output_tokens"]
     else:
         raise ValueError("Capture request settings require thinking and token limit fields.")
     if type(thinking) is not bool or type(total) is not int:

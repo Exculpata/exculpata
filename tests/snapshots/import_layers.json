@@ -85,6 +85,7 @@
   "case_intelligence.generator_completion": "modules.answers",
   "case_intelligence.generator_config": "core.contracts",
   "case_intelligence.generator_doctor": "modules.answers",
+  "case_intelligence.generator_responses": "modules.answers",
   "case_intelligence.generator_schema": "core.contracts",
   "case_intelligence.generator_transport": "modules.answers",
   "case_intelligence.hardware_profile": "core.contracts",

@@ -314,6 +314,13 @@ def compile_report(kind: str, topic: str = "", materials: Sequence[CompilationMa
     classification_truncated_chars = 0
     truncated_review_ids: set[str] = set()
     if focused and not model_available and len(selected_work) > 1:
+        diag = getattr(getattr(generator, "client", None), "_last_availability_diagnostic", None)
+        if diag is not None:
+            from .generation_errors import log_generator_diagnostic
+            log_generator_diagnostic("report_compilation", diag)
+            raise CompilationProblem(
+                f"Topic relevance could not be checked. Try again when AI assistance is available or select one relevant saved item. {diag.summary()}."
+            )
         raise CompilationProblem("Topic relevance could not be checked. Try again when AI assistance is available or select one relevant saved item.")
     classification_queries = (
         (("Topic", f"Which saved review records relate specifically to this topic: {topic}? Include related disagreements and unresolved questions, but exclude unrelated notes. Return a separate supported statement for each relevant review record and cite its identifier."),)

@@ -109,24 +109,37 @@ def generate_question_draft(client, backend: str, *, purpose: str, topic: str, e
                            options={"temperature": 0.2, "num_ctx": profile.context_tokens,
                                     "num_predict": tokens})
         else:
+            from .generator_responses import (
+                build_responses_request,
+                responses_assistant_message,
+                responses_finish_reason,
+                uses_openai_responses,
+            )
             server = getattr(client, "schema_server", "vllm")
             dialect = openai_wire_dialect(server)
-            url = f"{client.endpoint}/v1/chat/completions"
             token_limit = (
                 tokens + PROBE_REASONING_TOKENS
                 if dialect.always_reserve_reasoning_tokens and not think
                 else tokens
             )
-            payload[dialect.token_limit_field] = token_limit
-            payload["response_format"] = openai_response_format(
-                "question_grounding" if stage.startswith("judge") else "drafted_questions",
-                copy.deepcopy(schema),
-                server=server,
-            )
-            if dialect.send_temperature:
-                payload["temperature"] = 0.2
-            if dialect.send_chat_template_kwargs:
-                payload["chat_template_kwargs"] = {"enable_thinking": think}
+            schema_name = "question_grounding" if stage.startswith("judge") else "drafted_questions"
+            use_responses = uses_openai_responses(server, client.model, client.endpoint)
+            if use_responses:
+                url = f"{client.endpoint}/v1/responses"
+                payload = build_responses_request(
+                    client.model, messages, schema_name=schema_name,
+                    schema=copy.deepcopy(schema), server=server, max_output_tokens=token_limit,
+                )
+            else:
+                url = f"{client.endpoint}/v1/chat/completions"
+                payload[dialect.token_limit_field] = token_limit
+                payload["response_format"] = openai_response_format(
+                    schema_name, copy.deepcopy(schema), server=server,
+                )
+                if dialect.send_temperature:
+                    payload["temperature"] = 0.2
+                if dialect.send_chat_template_kwargs:
+                    payload["chat_template_kwargs"] = {"enable_thinking": think}
         record = {"stage": stage, "thinking": think, "token_limit": tokens,
                   "context_tokens": profile.context_tokens, "timeout_seconds": timeout}
         calls.append(record)
@@ -137,6 +150,9 @@ def generate_question_draft(client, backend: str, *, purpose: str, topic: str, e
                 message = response.get("message")
                 record.update(finish_reason=response.get("done_reason"),
                               output_tokens=response.get("eval_count"), prompt_tokens=response.get("prompt_eval_count"))
+            elif use_responses:
+                message = responses_assistant_message(response)
+                record.update(finish_reason=responses_finish_reason(response), usage=response.get("usage"))
             else:
                 choices = response.get("choices")
                 choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
