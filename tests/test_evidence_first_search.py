@@ -308,3 +308,65 @@ def test_retrieved_leads_remain_visible_on_abstention_and_timeout_after_reload(t
             assert "wire_notice.txt" in reloaded.text
             assert "$185,000.00" in reloaded.text
             assert 'data-answer-mode="generated"' not in reloaded.text
+
+
+def test_evidence_search_and_attachment_viewer_enforce_matter_access_and_safe_names(tmp_path):
+    """Non-members cannot search or open email attachments; traversal names fail closed."""
+    eml_bytes = _make_eml_with_attachment(
+        subject="Dispatch update",
+        body="See attached ledger note.",
+        attachment_name="ledger_note.txt",
+        attachment_bytes=b"Attachment ledger note referencing badge B-9912.\n",
+    )
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        bench = app.state.workbench
+        # Create a matter owned solely by another principal (current test actor is not a member).
+        other_principal = bench.workspace.upsert_principal(
+            "local", "synthetic-other-counsel", "Other Counsel", "other-counsel@example.test",
+        )
+        private_matter = bench.create_matter("Private Counsel Matter", "", other_principal.principal_id)
+        private_store = bench.source_store(private_matter)
+        private_doc, _ = private_store.store_stream("private_thread.eml", "message/rfc822", io.BytesIO(eml_bytes))
+        bench._sync_source_catalog(private_matter, [private_doc])
+        private_token = private_store.action_token(private_doc)
+
+        denied_search = client.get(
+            f"/matters/{private_matter.slug}/search",
+            params={"q": "B-9912"},
+            headers={"Accept": "application/json"},
+        )
+        assert denied_search.status_code == 404
+
+        denied_att = client.get(
+            f"/matters/{private_matter.slug}/sources/{private_token}",
+            params={"attachment": "ledger_note.txt"},
+        )
+        assert denied_att.status_code == 404
+
+        # On an authorized matter, path-traversal attachment values fail closed without rendering an attachment viewer.
+        own_slug = _matter(client, "Authorized Attachment Traversal Check")
+        upload = client.post(
+            f"/matters/{own_slug}/uploads",
+            files=[("files", ("own_thread.eml", eml_bytes, "message/rfc822"))],
+        )
+        assert upload.status_code == 200
+        res = client.get(
+            f"/matters/{own_slug}/search",
+            params={"q": "B-9912"},
+            headers={"Accept": "application/json"},
+        )
+        assert res.status_code == 200
+        lead = res.json()["leads"][0]
+        base_source_url = lead["open_href"].split("?", 1)[0]
+        traversal = client.get(base_source_url, params={"attachment": "../../etc/passwd"})
+        assert traversal.status_code == 200
+        assert "data-email-attachment-viewer" not in traversal.text
+        assert "root:" not in traversal.text
+
