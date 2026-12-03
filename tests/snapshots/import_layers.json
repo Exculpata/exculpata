@@ -27,6 +27,7 @@
   "case_intelligence.case_assistant_proposals": "modules.answers",
   "case_intelligence.case_assistant_responses": "modules.answers",
   "case_intelligence.case_assistant_tools": "modules.answers",
+  "case_intelligence.case_assistant_verification": "modules.answers",
   "case_intelligence.case_downloads": "modules.deliverables",
   "case_intelligence.case_lifecycle": "core.lifecycle",
   "case_intelligence.case_lifecycle_authority": "core.lifecycle",
