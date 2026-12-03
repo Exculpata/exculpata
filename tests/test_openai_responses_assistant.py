@@ -61,7 +61,8 @@ def test_openai_assistant_api_selection_and_local_server_isolation(monkeypatch):
     assert openai_assistant_api("openai", "gpt-6.1-sol", endpoint="https://api.openai.com") == "responses"
     assert openai_assistant_api("openai", "gpt-4o", endpoint="https://api.openai.com") == "responses"
     assert openai_assistant_api("openai", "custom-model", endpoint="https://compat.example.test") == "chat_completions"
-    assert openai_assistant_api("openai", "gpt-6.1-sol", endpoint="https://compat.example.test") == "responses"
+    assert openai_assistant_api("openai", "gpt-6.1-sol", endpoint="https://compat.example.test") == "chat_completions"
+    assert openai_assistant_api("openai", "gpt-6.1-sol", endpoint="https://compat.example.test", api_override="responses") == "responses"
 
     for local_server in ("vllm", "llamacpp", "lmstudio"):
         assert openai_assistant_api(local_server, "gpt-6.1-sol", endpoint="https://api.openai.com") == "chat_completions"

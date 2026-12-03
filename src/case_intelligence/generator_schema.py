@@ -203,11 +203,6 @@ def openai_responses_text_format(
     }
 
 
-_OPENAI_RESPONSES_MODEL_PREFIXES = (
-    "gpt-5", "gpt-6", "o1", "o3", "o4", "codex-",
-)
-
-
 def openai_assistant_api(
     server: str,
     model: str,
@@ -215,12 +210,13 @@ def openai_assistant_api(
     endpoint: str = "",
     api_override: str | None = None,
 ) -> str:
-    """Select 'responses' or 'chat_completions' by provider, endpoint, and model capabilities.
+    """Select 'responses' or 'chat_completions' by provider, endpoint, and explicit override.
 
     Local/compatible servers (vllm, llamacpp, lmstudio) always use Chat Completions.
-    Hosted OpenAI (api.openai.com) and Responses-required OpenAI models use the
-    Responses API unless explicitly configured otherwise via api_override or
-    CASE_INTELLIGENCE_OPENAI_ASSISTANT_API. Unknown overrides fail closed.
+    Hosted OpenAI (api.openai.com) defaults to the Responses API unless explicitly
+    overridden via api_override or CASE_INTELLIGENCE_OPENAI_ASSISTANT_API. Custom
+    OpenAI-compatible hosts default to Chat Completions and require an explicit
+    override to opt into Responses. Unknown overrides fail closed.
     """
     import os
     from urllib.parse import urlsplit
@@ -241,9 +237,6 @@ def openai_assistant_api(
         )
     host = (urlsplit((endpoint or "").strip()).hostname or "").casefold()
     if host == "api.openai.com":
-        return "responses"
-    norm_model = (model or "").strip().casefold()
-    if any(norm_model.startswith(prefix) for prefix in _OPENAI_RESPONSES_MODEL_PREFIXES):
         return "responses"
     return "chat_completions"
 
