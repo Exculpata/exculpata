@@ -8,6 +8,7 @@ import urllib.error
 
 import pytest
 
+from case_intelligence import claim_evaluation
 from case_intelligence.generation import (
     EvidenceItem,
     GenerationSchemaRejected,
@@ -21,6 +22,7 @@ from case_intelligence.generator_schema import (
     refuse_tool_request,
     schema_chat_request,
 )
+from case_intelligence.question_output_policy import question_outcome
 from case_intelligence.report_compilation import (
     CompilationMaterial,
     CompilationProblem,
@@ -63,11 +65,15 @@ class _ResponsesOnlyOpener:
         list_models: list[dict[str, object]] | None = None,
         single_model_status: int = 200,
         answer_override: dict[str, object] | None = None,
+        response_status: str = "completed",
+        incomplete_details: dict[str, object] | None = None,
     ) -> None:
         self.model = model
         self.list_models = list_models if list_models is not None else [{"id": model}]
         self.single_model_status = single_model_status
         self.answer_override = answer_override
+        self.response_status = response_status
+        self.incomplete_details = incomplete_details
         self.requests: list[tuple[str, str, dict[str, object]]] = []
 
     def open(self, request, timeout=None):
@@ -117,8 +123,9 @@ class _ResponsesOnlyOpener:
                         {"text": "Did Dorian Vale cross the 10% threshold on 2035-02-18?", "evidence_ids": ["S1"]},
                     ]
                 }
-            return _response_bytes({
+            payload: dict[str, object] = {
                 "id": "resp_synth_1",
+                "status": self.response_status,
                 "output": [
                     {
                         "id": "msg_1",
@@ -128,7 +135,10 @@ class _ResponsesOnlyOpener:
                     }
                 ],
                 "usage": {"input_tokens": 50, "output_tokens": 25},
-            })
+            }
+            if self.incomplete_details is not None:
+                payload["incomplete_details"] = self.incomplete_details
+            return _response_bytes(payload)
         raise urllib.error.HTTPError(url, 404, "Unknown route", None, io.BytesIO(b""))
 
 
@@ -349,3 +359,92 @@ def test_availability_single_model_fallback_and_sanitized_report_guard_diagnosti
     assert "proxy-sentinel.example" not in msg
     assert "proxy-sentinel.example" not in caplog.text
     assert "detail=tunnel_rejected" in caplog.text
+
+
+def test_responses_incomplete_question_draft_preserves_incomplete_outcome(monkeypatch):
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_ALLOWED_HOSTS", "127.0.0.1")
+    monkeypatch.setenv("CASE_INTELLIGENCE_OPENAI_ASSISTANT_API", "responses")
+    opener = _ResponsesOnlyOpener(
+        model="gpt-6.1-sol",
+        response_status="incomplete",
+        incomplete_details={"reason": "max_output_tokens"},
+    )
+    client = OpenAICompatibleGenerator(
+        "http://127.0.0.1:8799",
+        "gpt-6.1-sol",
+        opener=opener,
+        schema_server="openai",
+        schema_mode="verified",
+    )
+    evidence = (
+        EvidenceItem(
+            "S1",
+            "DEF-000003_shareholder_ledger.csv",
+            "Page 1",
+            "On 2035-02-18, Dorian Vale held 120,000 of 1,250,000 shares.",
+        ),
+    )
+
+    drafted = client.draft_questions(purpose="discovery", topic="Ownership", evidence=evidence)
+    assert drafted["calls"]
+    assert drafted["calls"][0]["finish_reason"] == "length"
+
+    outcome = question_outcome(drafted, evidence)
+    assert outcome["generation_complete"] is False
+    assert outcome["status"] == "generation_incomplete"
+    assert "incomplete_model_response" in outcome["problems"]
+    assert outcome["shown_questions"] > 0
+
+
+def test_claim_evaluation_capture_reads_responses_max_output_tokens(monkeypatch):
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_ALLOWED_HOSTS", "127.0.0.1")
+    monkeypatch.setenv("CASE_INTELLIGENCE_OPENAI_ASSISTANT_API", "responses")
+    opener = _ResponsesOnlyOpener(
+        model="gpt-6.1-sol",
+        answer_override={
+            "answerable": False,
+            "claims": [],
+            "limitation": "Insufficient grounded evidence.",
+            "missing_information": "Additional records required.",
+        },
+    )
+    client = OpenAICompatibleGenerator(
+        "http://127.0.0.1:8799",
+        "gpt-6.1-sol",
+        opener=opener,
+        schema_server="openai",
+        schema_mode="verified",
+    )
+    generator = claim_evaluation.model_records("portable", generator_exercised=False)["components"][0]
+    runtime = {
+        "runtime_name": "synthetic-openai-responses",
+        "runtime_version": "1.0",
+        "accelerator": "none",
+        "accelerator_memory_gib": 0,
+        "driver": "none",
+        "model_artifact_sha256": "a" * 64,
+        "offline_readiness": "not_exercised",
+        "offline_evidence_sha256": None,
+        "upstream_model_id": generator["model_id"],
+        "upstream_revision": generator["revision"],
+        "license": generator["license"],
+    }
+
+    def snapshot():
+        return {"method": "api_model_id_snapshots", "model": client.model, "artifact_sha256": None}
+
+    receipt = claim_evaluation.capture(
+        client,
+        profile="portable",
+        runtime=runtime,
+        repetitions=1,
+        identity_check=snapshot,
+    )
+    assert receipt["results"]
+    for row in receipt["results"]:
+        assert row["request_settings"] == {
+            "thinking": True,
+            "output_tokens": 1200,
+            "reasoning_tokens": 4096,
+        }
+

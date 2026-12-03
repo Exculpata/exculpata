@@ -110,7 +110,10 @@ def generate_question_draft(client, backend: str, *, purpose: str, topic: str, e
                                     "num_predict": tokens})
         else:
             from .generator_responses import (
-                build_responses_request, responses_assistant_message, uses_openai_responses,
+                build_responses_request,
+                responses_assistant_message,
+                responses_finish_reason,
+                uses_openai_responses,
             )
             server = getattr(client, "schema_server", "vllm")
             dialect = openai_wire_dialect(server)
@@ -149,7 +152,7 @@ def generate_question_draft(client, backend: str, *, purpose: str, topic: str, e
                               output_tokens=response.get("eval_count"), prompt_tokens=response.get("prompt_eval_count"))
             elif use_responses:
                 message = responses_assistant_message(response)
-                record.update(finish_reason="stop", usage=response.get("usage"))
+                record.update(finish_reason=responses_finish_reason(response), usage=response.get("usage"))
             else:
                 choices = response.get("choices")
                 choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}

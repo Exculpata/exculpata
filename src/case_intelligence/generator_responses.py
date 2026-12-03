@@ -93,6 +93,22 @@ def responses_assistant_message(response: Mapping[str, object]) -> dict[str, obj
     return {"role": "assistant", "content": text}
 
 
+def responses_finish_reason(response: Mapping[str, object]) -> str:
+    """Map OpenAI Responses status and incomplete_details to a normalized finish_reason."""
+    status = str(response.get("status") or "").strip().casefold()
+    if not status or status == "completed":
+        return "stop"
+    if status == "incomplete":
+        details = response.get("incomplete_details")
+        reason = str(details.get("reason") or "").strip().casefold() if isinstance(details, Mapping) else ""
+        if reason == "max_output_tokens":
+            return "length"
+        if reason == "content_filter":
+            return "content_filter"
+        return reason or "incomplete"
+    return status
+
+
 def build_openai_structured_request(
     *,
     endpoint: str,
