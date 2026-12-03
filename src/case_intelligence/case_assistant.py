@@ -113,7 +113,9 @@ class AssistantModelCall:
 
 @dataclass(frozen=True)
 class AssistantTurn:
-    content: str = ""; tool_calls: tuple[AssistantModelCall, ...] = ()
+    content: str = ""
+    tool_calls: tuple[AssistantModelCall, ...] = ()
+    provider_state: Mapping[str, object] | None = None
 
 @dataclass(frozen=True)
 class AssistantFinding:
@@ -140,6 +142,8 @@ def validate_assistant_tool_payload(payload: Mapping[str, object]) -> None:
         raise ToolRequestRefused("Assistant request payload must be a JSON object.")
     if _LEGACY_TOOL_KEYS.intersection(payload):
         raise ToolRequestRefused("Deprecated or disallowed tool keys are refused.")
+    if payload.get("store") is True:
+        raise ToolRequestRefused("Provider-stored conversation state is refused.")
     tools = payload.get("tools")
     if tools is not None:
         if not isinstance(tools, Sequence) or isinstance(tools, (str, bytes)):
@@ -158,6 +162,9 @@ def validate_assistant_tool_payload(payload: Mapping[str, object]) -> None:
             elif "input_schema" in entry and "type" not in entry:
                 name = entry.get("name")
                 if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                    raise ToolRequestRefused("Non-allowlisted tool requested.")
+            elif entry.get("type") == "function" and "function" not in entry and isinstance(entry.get("name"), str):
+                if entry["name"] not in ALLOWED_TOOLS:
                     raise ToolRequestRefused("Non-allowlisted tool requested.")
             else:
                 func = entry.get("function")
@@ -186,6 +193,13 @@ def validate_assistant_tool_payload(payload: Mapping[str, object]) -> None:
                         name = block.get("name")
                         if not isinstance(name, str) or name not in ALLOWED_TOOLS:
                             raise ToolRequestRefused("Non-allowlisted tool call in message history.")
+    input_items = payload.get("input", ())
+    if isinstance(input_items, Sequence) and not isinstance(input_items, (str, bytes)):
+        for item in input_items:
+            if isinstance(item, Mapping) and item.get("type") == "function_call":
+                name = item.get("name")
+                if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+                    raise ToolRequestRefused("Non-allowlisted tool call in message history.")
     contents = payload.get("contents", ())
     if isinstance(contents, Sequence) and not isinstance(contents, (str, bytes)):
         for msg in contents:
@@ -236,6 +250,7 @@ def _serialize_messages_for_provider(messages: Sequence[Mapping[str, object]], *
                     out_call["function"] = {**dict(func), "arguments": str_args}
                     out_calls.append(out_call)
             copied["tool_calls"] = out_calls
+        copied.pop("_provider_state", None)
         image_att = copied.pop("_image_attachment", None)
         if provider == "ollama" and copied.get("role") == "tool":
             copied.pop("tool_call_id", None)
@@ -422,6 +437,15 @@ class AnthropicAssistantClient(_BaseAssistantClient):
                 continue
             flush_tool_results()
             if role == "assistant":
+                state = msg.get("_provider_state")
+                if (
+                    isinstance(state, Mapping)
+                    and state.get("provider") == "anthropic"
+                    and isinstance(state.get("content"), list)
+                    and state["content"]
+                ):
+                    anth_messages.append({"role": "assistant", "content": [dict(b) for b in state["content"] if isinstance(b, Mapping)]})
+                    continue
                 blocks: list[dict[str, object]] = []
                 text = str(msg.get("content") or "")
                 if text:
@@ -482,6 +506,7 @@ class AnthropicAssistantClient(_BaseAssistantClient):
             raise GenerationUnavailable("The assistant service returned an invalid response.")
         text_chunks: list[str] = []
         calls: list[AssistantModelCall] = []
+        preserved_blocks = [dict(b) for b in blocks_out if isinstance(b, Mapping)]
         for idx, block in enumerate(blocks_out, 1):
             if not isinstance(block, Mapping):
                 continue
@@ -494,7 +519,11 @@ class AnthropicAssistantClient(_BaseAssistantClient):
                     str(block.get("name") or ""),
                     _parse_args(block.get("input")),
                 ))
-        return AssistantTurn(content="\n".join(c for c in text_chunks if c), tool_calls=tuple(calls))
+        return AssistantTurn(
+            content="\n".join(c for c in text_chunks if c),
+            tool_calls=tuple(calls),
+            provider_state={"provider": "anthropic", "content": preserved_blocks} if preserved_blocks else None,
+        )
 
 
 _GEMINI_MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,200}$")
@@ -544,12 +573,14 @@ class GeminiAssistantClient(_BaseAssistantClient):
                     resp_obj = parsed if isinstance(parsed, dict) else {"result": parsed}
                 except json.JSONDecodeError:
                     resp_obj = {"result": raw_content}
-                pending_responses.append({
-                    "functionResponse": {
-                        "name": str(msg.get("name") or ""),
-                        "response": resp_obj,
-                    }
-                })
+                fn_resp: dict[str, object] = {
+                    "name": str(msg.get("name") or ""),
+                    "response": resp_obj,
+                }
+                call_id = str(msg.get("tool_call_id") or "").strip()
+                if call_id and not call_id.startswith("gemini-call-"):
+                    fn_resp["id"] = call_id
+                pending_responses.append({"functionResponse": fn_resp})
                 image_att = msg.get("_image_attachment")
                 if isinstance(image_att, Mapping) and image_att.get("base64"):
                     pending_responses.append({
@@ -561,6 +592,15 @@ class GeminiAssistantClient(_BaseAssistantClient):
                 continue
             flush_tool_responses()
             if role == "assistant":
+                state = msg.get("_provider_state")
+                if (
+                    isinstance(state, Mapping)
+                    and state.get("provider") == "gemini"
+                    and isinstance(state.get("parts"), list)
+                    and state["parts"]
+                ):
+                    contents.append({"role": "model", "parts": [dict(p) for p in state["parts"] if isinstance(p, Mapping)]})
+                    continue
                 parts: list[dict[str, object]] = []
                 text = str(msg.get("content") or "")
                 if text:
@@ -569,12 +609,14 @@ class GeminiAssistantClient(_BaseAssistantClient):
                     if not isinstance(call, Mapping):
                         continue
                     func = call.get("function") if isinstance(call.get("function"), Mapping) else {}
-                    part_entry: dict[str, object] = {
-                        "functionCall": {
-                            "name": str(func.get("name") or ""),
-                            "args": _parse_args(func.get("arguments")),
-                        }
+                    fc_body: dict[str, object] = {
+                        "name": str(func.get("name") or ""),
+                        "args": _parse_args(func.get("arguments")),
                     }
+                    cid = str(call.get("id") or "").strip()
+                    if cid and not cid.startswith("gemini-call-"):
+                        fc_body["id"] = cid
+                    part_entry: dict[str, object] = {"functionCall": fc_body}
                     sig = str(call.get("thought_signature") or "").strip()
                     if sig:
                         part_entry["thoughtSignature"] = sig
@@ -621,6 +663,7 @@ class GeminiAssistantClient(_BaseAssistantClient):
             raise GenerationUnavailable("The assistant service returned an invalid response.")
         text_chunks: list[str] = []
         calls: list[AssistantModelCall] = []
+        preserved_parts = [dict(p) for p in parts_out if isinstance(p, Mapping)]
         for idx, part in enumerate(parts_out, 1):
             if not isinstance(part, Mapping):
                 continue
@@ -629,12 +672,16 @@ class GeminiAssistantClient(_BaseAssistantClient):
             fc = part.get("functionCall")
             if isinstance(fc, Mapping):
                 calls.append(AssistantModelCall(
-                    f"gemini-call-{idx}",
+                    str(fc.get("id") or f"gemini-call-{idx}"),
                     str(fc.get("name") or ""),
                     _parse_args(fc.get("args")),
                     thought_signature=str(part.get("thoughtSignature") or ""),
                 ))
-        return AssistantTurn(content="\n".join(c for c in text_chunks if c), tool_calls=tuple(calls))
+        return AssistantTurn(
+            content="\n".join(c for c in text_chunks if c),
+            tool_calls=tuple(calls),
+            provider_state={"provider": "gemini", "parts": preserved_parts} if preserved_parts else None,
+        )
 
 
 def _norm_num(token: str) -> str:
@@ -1083,14 +1130,22 @@ class CaseAssistant:
             turns_used, turn = turn_idx, self.client.complete_turn(turn_messages, tools=self.tool_schemas)
             if not turn.tool_calls:
                 final_content = turn.content; break
-            messages.append({"role": "assistant", "content": turn.content, "tool_calls": [
-                {
-                    "id": c.call_id,
-                    "type": "function",
-                    "function": {"name": c.name, "arguments": dict(c.arguments)},
-                    **({"thought_signature": c.thought_signature} if c.thought_signature else {}),
-                }
-                for c in turn.tool_calls]})
+            assistant_msg: dict[str, object] = {
+                "role": "assistant",
+                "content": turn.content,
+                "tool_calls": [
+                    {
+                        "id": c.call_id,
+                        "type": "function",
+                        "function": {"name": c.name, "arguments": dict(c.arguments)},
+                        **({"thought_signature": c.thought_signature} if c.thought_signature else {}),
+                    }
+                    for c in turn.tool_calls
+                ],
+            }
+            if turn.provider_state is not None:
+                assistant_msg["_provider_state"] = dict(turn.provider_state)
+            messages.append(assistant_msg)
             for call in turn.tool_calls:
                 if cancelled and cancelled(): raise RuntimeError("Assistant investigation cancelled.")
                 if stage_callback: stage_callback("investigating", _TOOL_STAGE_LABELS.get(call.name, f"Inspecting discovery ({call.name})..."))
