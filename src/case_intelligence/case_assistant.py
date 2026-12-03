@@ -305,7 +305,11 @@ class OpenAIAssistantClient(_BaseAssistantClient):
         choices = response.get("choices")
         message = choices[0].get("message") if isinstance(choices, list) and choices and isinstance(choices[0], dict) else None
         if not isinstance(message, dict):
-            raise GenerationUnavailable("The assistant service returned an invalid response.")
+            from .generation_errors import GeneratorFailureDiagnostic
+            raise GenerationUnavailable(
+                "The assistant service returned an invalid response.",
+                diagnostic=GeneratorFailureDiagnostic(category="response_validation"),
+            )
         calls = tuple(
             AssistantModelCall(str(c.get("id") or f"call-{i}"), str((c.get("function") or {}).get("name", "")),
                                _parse_args((c.get("function") or {}).get("arguments")))

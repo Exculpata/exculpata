@@ -21,9 +21,15 @@ export OPENAI_API_KEY="sk-..."
 What happens automatically:
 - Starts an isolated, loopback-only CONNECT egress relay scoped strictly to `api.openai.com` (the relay never sees `OPENAI_API_KEY`).
 - Boots the native SQLite Solo workspace on `http://127.0.0.1:8786`.
-- Seeds the **Meridian Coastal Holdings** synthetic matter (if no matters exist yet in the Solo data directory) with 13 records across pleadings, board minutes, CSV ledgers, email threads, witness interviews, a Brady/Giglio forensic memo, a timestamped transcript, an intentional missing Bates gap (`DEF-000011`–`DEF-000012`), and one deliberately unreadable file (`DEF-000015`).
+- Seeds the **Meridian Coastal Holdings** synthetic matter (if no matters exist yet in the Solo data directory) with **14 items** (13 case records plus 1 DAT production index): pleadings, board minutes, CSV ledgers, email threads, witness interviews, a Brady/Giglio forensic memo, a timestamped transcript, an intentional missing Bates gap (`DEF-000011`–`DEF-000012`), and one deliberately unreadable file (`DEF-000015`). The UI reports **12 searchable** sources because the damaged attachment and stored DAT index are excluded from text search.
 
-Sign in as **Taylor Morgan** (preview sign-in), open the **Meridian Coastal Holdings** matter, and approve the **per-matter external model grant** in **Matter Settings** for `api.openai.com` and your model.
+> **Laptop disk-space note:** The default production storage reserve is 100 GiB. On a laptop with less than 100 GiB free, set the evaluation storage profile and an explicit reserve before launching:
+> ```bash
+> export CASE_INTELLIGENCE_STORAGE_PROFILE=evaluation
+> export CASE_INTELLIGENCE_STORAGE_RESERVE_GIB=20
+> ```
+
+Sign in as **Taylor Morgan** (preview sign-in), open the **Meridian Coastal Holdings** matter, go to **Matter Setup** (`/matters/{slug}/setup#model-grants`, below **Case team**), and click **Approve for this matter** under **External model permissions** for `api.openai.com` and your model.
 
 ## 2. Walkthrough beats (recommended recording flow)
 
@@ -54,7 +60,7 @@ Ask the **Case Assistant**:
 > What potential exculpatory or impeachment (Brady/Giglio) material appears in this production, and what follow-up discovery requests should the defense team make?
 
 - Surfaces `DEF-000013_forensic_accounting_memo.txt` (denominator error + Holt prior inconsistent statement) and proposes reviewer-gated case-memory / disclosure entries.
-- Open **Disclosure review** to confirm/flag the candidate and accept a proposed case-memory entry.
+- Use the assistant's proposed case-memory controls directly on the conversation view to accept or dismiss a proposed disclosure/memory entry for the matter.
 
 ### Beat 5 — Air-Gapped Offline Courtroom Binder Export (~2 min)
-- Save the key findings into a **Report**, then export the **Air-Gapped Offline Courtroom Binder** so counsel can bring cited originals, receipts, and notes into a courtroom with zero network access.
+- Save the key findings into a **Report**, then open **Case file** (or **Check export**) and click **Export Offline Courtroom Binder** (`/matters/{slug}/courtroom-binder`). Unlike the regular work-product bundle, the Offline Courtroom Binder packages verified retained originals alongside saved work product and an offline HTML index so counsel can review cited originals and receipts in a courtroom with zero network access.

@@ -5,10 +5,12 @@ adds the disclosed admission subset, inert-content checks and safe diagnostics.
 """
 from __future__ import annotations
 
+import io
 import os
 import hashlib
 import re
 import stat
+import sys
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -705,6 +707,78 @@ def _check_records(path: Path, suffix: str) -> None:
         raise LoadFileAdmissionError("missing_records")
 
 
+class _PositionalDescriptorReader(io.RawIOBase):
+    """Independent positional reader over a held, verified file descriptor."""
+
+    def __init__(self, descriptor: int) -> None:
+        self._descriptor = descriptor
+        self._offset = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def fileno(self) -> int:
+        return self._descriptor
+
+    def readinto(self, buffer) -> int:
+        if self.closed:
+            raise ValueError("I/O operation on closed file.")
+        view = memoryview(buffer).cast("B")
+        if not view:
+            return 0
+        chunk = os.pread(self._descriptor, len(view), self._offset)
+        count = len(chunk)
+        view[:count] = chunk
+        self._offset += count
+        return count
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        if self.closed:
+            raise ValueError("I/O operation on closed file.")
+        if whence == io.SEEK_SET:
+            target = offset
+        elif whence == io.SEEK_CUR:
+            target = self._offset + offset
+        elif whence == io.SEEK_END:
+            target = os.fstat(self._descriptor).st_size + offset
+        else:
+            raise ValueError(f"Unsupported whence: {whence}")
+        if target < 0:
+            raise OSError("Invalid negative seek offset.")
+        self._offset = target
+        return self._offset
+
+    def tell(self) -> int:
+        if self.closed:
+            raise ValueError("I/O operation on closed file.")
+        return self._offset
+
+
+class _BoundDescriptorSource:
+    """Descriptor-bound read-only handle for platforms without Linux /proc/self/fd."""
+
+    def __init__(self, descriptor: int, display_path: str) -> None:
+        self._descriptor = descriptor
+        self._display_path = display_path
+
+    def stat(self) -> os.stat_result:
+        return os.fstat(self._descriptor)
+
+    def open(self, mode: str = "r", encoding: str | None = None, errors: str | None = None, newline: str | None = None):
+        if mode not in {"r", "rb"}:
+            raise ValueError(f"Unsupported mode: {mode}")
+        buffered = io.BufferedReader(_PositionalDescriptorReader(self._descriptor))
+        if "b" in mode:
+            return buffered
+        return io.TextIOWrapper(buffered, encoding=encoding, errors=errors, newline=newline)
+
+    def __str__(self) -> str:
+        return self._display_path
+
+
 def validate_load_file(path: str | os.PathLike[str], *, suffix: str, read_validated=None):
     """Exhaust the staged file under its owner's mutation guard without changing it.
 
@@ -712,8 +786,9 @@ def validate_load_file(path: str | os.PathLike[str], *, suffix: str, read_valida
     opened descriptor and pathname must retain the same regular-file identity
     throughout signature and parser reads. Optional inspection reads the same
     verified descriptor. Supplied paths in records stay inert.
-    Decoder reopens require Linux procfs descriptor paths; unavailable procfs
-    fails closed with read_error rather than validating an unbound pathname.
+    On Linux, decoder reopens bind to procfs descriptor paths and unavailable
+    procfs fails closed with read_error. On macOS (Darwin), decoder reads use
+    independent positional reads against the held, verified descriptor.
     """
     suffix = suffix.casefold()
     if suffix not in LOAD_FILE_SUFFIXES:
@@ -733,8 +808,13 @@ def validate_load_file(path: str | os.PathLike[str], *, suffix: str, read_valida
             raise LoadFileAdmissionError("binary_signature", format_group=format_group)
         # Bind every decoder reopen to the descriptor already checked above.
         # Renaming a parent directory cannot make a different file validate in
-        # place of the held staged original. Unavailable proc access fails closed.
-        bound = Path(f"/proc/self/fd/{descriptor}")
+        # place of the held staged original. On Linux unavailable proc access
+        # fails closed; on Darwin use positional reads on the held descriptor.
+        bound = (
+            _BoundDescriptorSource(descriptor, str(path))
+            if sys.platform == "darwin"
+            else Path(f"/proc/self/fd/{descriptor}")
+        )
         if _identity(bound.stat()) != _identity(opened):
             raise LoadFileAdmissionError("changed_file", format_group=format_group)
         if format_group == "LFP/DII":

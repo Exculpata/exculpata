@@ -42,6 +42,7 @@ from .generation_errors import (
     GenerationUnavailable, GenerationSchemaRejected as GenerationSchemaRejected,
     GenerationInvalidContent as GenerationInvalidContent,
     GenerationRejected, GenerationGroundingRejected,
+    fail_generator_request, note_availability_failure,
 )
 from .generation_matter import _evaluation_request_options, require_generation_grant
 from .generator_schema import openai_response_format, openai_wire_dialect, refuse_tool_request
@@ -267,19 +268,14 @@ def _validate_endpoint(endpoint: str) -> str:
 
 
 def _bounded_json_request(
-    url: str,
-    payload: Mapping[str, object],
-    *,
-    timeout: float,
-    headers: Mapping[str, str] | None = None,
-    evaluation_client=None,
+    url: str, payload: Mapping[str, object], *, timeout: float,
+    headers: Mapping[str, str] | None = None, evaluation_client=None,
     opener: urllib.request.OpenerDirector | None = None,
     _payload_validator: Callable[[Mapping[str, object]], None] = refuse_tool_request,
 ) -> Mapping[str, object]:
     _payload_validator(payload)
     body = _serialize_json(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    request_headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    request_headers.update(dict(headers or {}))
+    request_headers = {"Content-Type": "application/json", "Accept": "application/json", **dict(headers or {})}
     request = urllib.request.Request(url, data=body, headers=request_headers, method="POST")
     try:
         if urlparse(url).port == 0:
@@ -291,16 +287,18 @@ def _bounded_json_request(
             open_request = lambda request, **kwargs: open_generator_request(request, opener=opener, **kwargs)
         with open_request(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        raise fail_generator_request("The answer service is temporarily unavailable.", http_error=exc) from exc
     except (ValueError, OSError, urllib.error.URLError, TimeoutError) as exc:
-        raise GenerationUnavailable("The answer service is temporarily unavailable.") from exc
+        raise fail_generator_request("The answer service is temporarily unavailable.") from exc
     if len(raw) > MAX_RESPONSE_BYTES:
-        raise GenerationUnavailable("The answer service returned too much data.")
+        raise fail_generator_request("The answer service returned too much data.", category="response_validation")
     try:
         value = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise GenerationUnavailable("The answer service returned an unreadable response.") from exc
+        raise fail_generator_request("The answer service returned an unreadable response.", category="response_validation") from exc
     if not isinstance(value, dict):
-        raise GenerationUnavailable("The answer service returned an invalid response.")
+        raise fail_generator_request("The answer service returned an invalid response.", category="response_validation")
     return value
 
 
@@ -309,11 +307,8 @@ def _bounded_assistant_request(
     payload_validator: Callable[[Mapping[str, object]], None],
     headers: Mapping[str, str] | None = None, evaluation_client=None, opener=None,
 ) -> Mapping[str, object]:
-    return _bounded_json_request(
-        url, payload, timeout=timeout, headers=headers,
-        evaluation_client=evaluation_client, opener=opener,
-        _payload_validator=payload_validator,
-    )
+    return _bounded_json_request(url, payload, timeout=timeout, headers=headers,
+        evaluation_client=evaluation_client, opener=opener, _payload_validator=payload_validator)
 
 
 def _bounded_json_get(
@@ -331,11 +326,15 @@ def _bounded_json_get(
         with open_request(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
         if len(raw) > MAX_RESPONSE_BYTES:
-            return {}
+            return note_availability_failure(category="response_validation", log=False)
         value = json.loads(raw.decode("utf-8"))
-        return value if isinstance(value, dict) else {}
-    except (ValueError, OSError, urllib.error.URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError):
-        return {}
+        return value if isinstance(value, dict) else note_availability_failure(category="response_validation", log=False)
+    except urllib.error.HTTPError as exc:
+        return note_availability_failure(http_error=exc)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return note_availability_failure(category="response_validation")
+    except (ValueError, OSError, urllib.error.URLError, TimeoutError):
+        return note_availability_failure(category="gateway_transport")
 
 
 def _prompt(
@@ -1046,7 +1045,8 @@ class GroundedGenerationService:
             raise ValueError("evidence packet is too large")
         if not self.available:
             raise GenerationUnavailable(
-                "Answering is temporarily unavailable. Search and source review still work."
+                "Answering is temporarily unavailable. Search and source review still work.",
+                diagnostic=getattr(self.client, "_last_availability_diagnostic", None),
             )
         if stage_callback is not None:
             stage_callback("generating")

@@ -25,10 +25,10 @@
     <p>Remaining bundle checks did not finish. Review the problem and check again.</p>
     {% endif %}
     {% endif %}
-    <p>This check reflects saved work at the time of inspection. Work still running or later edits can change what is ready. Original source files are not included in the bundle.</p>
+    <p>This check reflects saved work at the time of inspection. Work still running or later edits can change what is ready. Original source files are not included in the bundle. To export an air-gapped package that includes verified retained originals alongside saved work product, use Export Offline Courtroom Binder.</p>
     <p>This work-product bundle is not a backup or a reopenable matter package.</p>
     <div class="close-matter-actions">
-      {% if check.ready %}<a class="button button-primary" href="{{ check.download_url }}" data-download>Download matter bundle</a>{% endif %}
+      {% if check.ready %}<a class="button button-primary" href="{{ check.download_url }}" data-download>Download matter bundle</a><a class="button button-secondary" href="/matters/{{ matter.slug }}/courtroom-binder" data-download>Export Offline Courtroom Binder</a>{% endif %}
       <a class="button button-secondary" href="/matters/{{ matter.slug }}/export-readiness">Check again</a>
       <a class="button button-secondary" href="{{ return_url }}">{{ return_label }}</a>
     </div>
