@@ -761,6 +761,60 @@ def _answer_blocks(message: MessageRecord) -> list[ExportBlock]:
                 blocks.append(ExportBlock(f"{prefix}{rendered}{suffix}".strip(), "note"))
                 for citation in _citations(receipt.get("citations")):
                     blocks.append(ExportBlock(f"Source: {citation}", "citation"))
+    search_leads = payload.get("search_leads")
+    if isinstance(search_leads, list) and search_leads:
+        blocks.append(
+            ExportBlock(
+                "Saved search leads (direct review — leads, not verified findings):",
+                "note",
+            )
+        )
+        for item in search_leads[:25]:
+            if not isinstance(item, Mapping):
+                continue
+            src = _plain(item.get("source_name"))
+            loc = _plain(item.get("location"))
+            excerpt = _plain(item.get("excerpt"))
+            bates = _plain(item.get("bates_label"))
+            if not (src or loc or excerpt):
+                continue
+            head_parts = [part for part in (src, loc, f"Bates {bates}" if bates else "") if part]
+            rendered_lead = " — ".join(head_parts)
+            if excerpt:
+                rendered_lead = f"{rendered_lead}: {excerpt}" if rendered_lead else excerpt
+            blocks.append(ExportBlock(f"Search lead: {rendered_lead}", "citation"))
+    search_cov = payload.get("search_coverage")
+    if isinstance(search_cov, Mapping):
+        searched = int(search_cov.get("searched_source_count") or 0)
+        total = int(search_cov.get("total_source_count") or 0)
+        cov_notice = _plain(search_cov.get("notice"))
+        if total > 0 or cov_notice:
+            summary_bits = []
+            if total > 0:
+                summary_bits.append(f"Searched {searched} of {total} sources")
+            if search_cov.get("results_capped"):
+                summary_bits.append("results capped")
+            if search_cov.get("time_budget_hit"):
+                summary_bits.append("time budget reached")
+            if cov_notice:
+                summary_bits.append(cov_notice)
+            blocks.append(ExportBlock("Search coverage: " + "; ".join(summary_bits), "note"))
+        unsearched = search_cov.get("unsearched_items")
+        if isinstance(unsearched, list):
+            for u_item in unsearched[:20]:
+                if not isinstance(u_item, Mapping):
+                    continue
+                u_name = _plain(u_item.get("source_name"))
+                u_reason = _plain(u_item.get("reason"))
+                if u_name or u_reason:
+                    detail = f"{u_name} — {u_reason}" if (u_name and u_reason) else (u_name or u_reason)
+                    blocks.append(ExportBlock(f"Unsearched or limited content: {detail}", "note"))
+        truncated = search_cov.get("truncated_items")
+        if isinstance(truncated, list):
+            for t_item in truncated[:10]:
+                t_text = _plain(t_item)
+                if t_text:
+                    blocks.append(ExportBlock(f"Search truncation notice: {t_text}", "note"))
     if not blocks:
         blocks.append(ExportBlock(message.content))
     return blocks
@@ -1776,7 +1830,7 @@ def _portable_message(message: MessageRecord) -> dict[str, object]:
                 else [],
                 "notice": _plain(modality_coverage_notice(modality_coverage.get("notice"))),
             }
-        result["answer"] = {
+        answer_obj: dict[str, object] = {
             "review_notice": GENERATED_REVIEW_NOTICE if payload.get("kind") == "generated" else "",
             "kind": payload.get("kind") if payload.get("kind") in {"generated", "not-supported", "error"} else "saved",
             "introduction": answer_introduction(_plain(payload.get("introduction"))),
@@ -1801,6 +1855,68 @@ def _portable_message(message: MessageRecord) -> dict[str, object]:
             "requested_source_coverage": portable_modality,
             "context_supplied": payload.get("context_supplied"),
         }
+        raw_leads = payload.get("search_leads")
+        if isinstance(raw_leads, list) and raw_leads:
+            portable_leads: list[dict[str, object]] = []
+            for item in raw_leads[:25]:
+                if not isinstance(item, Mapping):
+                    continue
+                entry: dict[str, object] = {
+                    "rank": int(item.get("rank") or (len(portable_leads) + 1)),
+                    "source_name": _plain(item.get("source_name")),
+                    "location": _plain(item.get("location")),
+                    "excerpt": _plain(item.get("excerpt")),
+                    "evidence_kind": _plain(item.get("evidence_kind")) or "document",
+                }
+                bates = _plain(item.get("bates_label"))
+                if bates:
+                    entry["bates_label"] = bates
+                att_name = _plain(item.get("attachment_name"))
+                if att_name:
+                    entry["attachment_name"] = att_name
+                if item.get("attachment_part_index"):
+                    entry["attachment_part_index"] = int(item["attachment_part_index"])
+                signals = item.get("matched_signals")
+                if isinstance(signals, list) and signals:
+                    entry["matched_signals"] = [_plain(s) for s in signals[:5] if _plain(s)]
+                portable_leads.append(entry)
+            if portable_leads:
+                answer_obj["search_leads"] = portable_leads
+        raw_search_cov = payload.get("search_coverage")
+        if isinstance(raw_search_cov, Mapping):
+            portable_unsearched: list[dict[str, str]] = []
+            if isinstance(raw_search_cov.get("unsearched_items"), list):
+                for u_item in raw_search_cov["unsearched_items"][:20]:
+                    if not isinstance(u_item, Mapping):
+                        continue
+                    portable_unsearched.append({
+                        "source_name": _plain(u_item.get("source_name")),
+                        "kind": _plain(u_item.get("kind")),
+                        "reason": _plain(u_item.get("reason")),
+                    })
+            portable_truncated = [
+                _plain(t)
+                for t in (raw_search_cov.get("truncated_items") or ())[:10]
+                if _plain(t)
+            ] if isinstance(raw_search_cov.get("truncated_items"), list) else []
+            answer_obj["search_coverage"] = {
+                "outcome": _plain(raw_search_cov.get("outcome")),
+                "notice": _plain(raw_search_cov.get("notice")),
+                "searched_source_count": int(raw_search_cov.get("searched_source_count") or 0),
+                "total_source_count": int(raw_search_cov.get("total_source_count") or 0),
+                "searched_passage_count": int(raw_search_cov.get("searched_passage_count") or 0),
+                "extracted_attachment_count": int(raw_search_cov.get("extracted_attachment_count") or 0),
+                "indexed_row_count": int(raw_search_cov.get("indexed_row_count") or 0),
+                "results_returned": int(raw_search_cov.get("results_returned") or 0),
+                "total_candidate_matches": int(raw_search_cov.get("total_candidate_matches") or 0),
+                "results_capped": bool(raw_search_cov.get("results_capped")),
+                "time_budget_hit": bool(raw_search_cov.get("time_budget_hit")),
+                "retrieval_mode": _plain(raw_search_cov.get("retrieval_mode")),
+                "semantic_active": bool(raw_search_cov.get("semantic_active")),
+                "unsearched_items": portable_unsearched,
+                "truncated_items": portable_truncated,
+            }
+        result["answer"] = answer_obj
     return result
 
 

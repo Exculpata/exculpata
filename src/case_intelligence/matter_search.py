@@ -551,9 +551,22 @@ class _MatterSearchIndex:
             try:
                 import numpy as np
 
-                self._embeddings = np.asarray(vectors, dtype=np.float32)
+                mat = np.asarray(vectors, dtype=np.float32)
+                if mat.ndim == 2 and mat.shape[0] > 0:
+                    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+                    safe_norms = np.where(norms > 1e-12, norms, 1.0)
+                    mat = np.where(norms > 1e-12, mat / safe_norms, 0.0)
+                self._embeddings = mat
             except ImportError:
-                self._embeddings = tuple(tuple(float(v) for v in row) for row in vectors)
+                normalized_rows = []
+                for row in vectors:
+                    vals = [float(v) for v in row]
+                    norm = math.sqrt(sum(v * v for v in vals))
+                    if norm > 1e-12:
+                        normalized_rows.append(tuple(v / norm for v in vals))
+                    else:
+                        normalized_rows.append(tuple(0.0 for _ in vals))
+                self._embeddings = tuple(normalized_rows)
             self._embeddings_key = embedder_key
             return self._embeddings
 
@@ -1101,13 +1114,28 @@ class MatterSearchService:
                 import numpy as np
 
                 qv = np.asarray(q_vec, dtype=np.float32)
-                sims_arr = doc_vecs @ qv
-                sims = [float(x) for x in sims_arr]
+                q_norm = float(np.linalg.norm(qv))
+                if q_norm > 1e-12:
+                    qv = qv / q_norm
+                    sims_arr = doc_vecs @ qv
+                    sims = [float(x) for x in sims_arr]
+                else:
+                    sims = [0.0 for _ in range(len(index.passages))]
             except Exception:
-                sims = [
-                    sum(a * b for a, b in zip(row, q_vec))
-                    for row in doc_vecs
-                ]
+                q_vals = [float(v) for v in q_vec]
+                q_norm = math.sqrt(sum(v * v for v in q_vals))
+                if q_norm > 1e-12:
+                    q_unit = [v / q_norm for v in q_vals]
+                    sims = []
+                    for row in doc_vecs:
+                        r_vals = [float(v) for v in row]
+                        r_norm = math.sqrt(sum(v * v for v in r_vals))
+                        if r_norm > 1e-12:
+                            sims.append(sum((a / r_norm) * b for a, b in zip(r_vals, q_unit)))
+                        else:
+                            sims.append(0.0)
+                else:
+                    sims = [0.0 for _ in range(len(index.passages))]
             if sims:
                 small_pop = len(sims) < 8
                 mean_sim = sum(sims) / len(sims)
@@ -1276,13 +1304,15 @@ class MatterSearchService:
         )
 
         leads: list[SearchLead] = []
-        for rank, (idx, sc) in enumerate(ranked_pairs[: budget.max_results], 1):
+        for idx, sc in ranked_pairs:
+            if len(leads) >= budget.max_results:
+                break
             p = index.passages[idx]
             if p.matter_id != matter_id:
                 raise PermissionError("Matter search isolation boundary violation.")
             snippet = _short_excerpt(p.text, cleaned_query, exact_targets)
             lead = SearchLead(
-                rank=rank,
+                rank=len(leads) + 1,
                 document_id=p.document_id,
                 source_version_id=p.source_version_id,
                 source_name=p.source_name,
@@ -1306,7 +1336,10 @@ class MatterSearchService:
                 full_text=p.text,
             )
             if enrich_lead is not None:
-                lead = enrich_lead(p, lead)
+                enriched = enrich_lead(p, lead)
+                if enriched is None:
+                    continue
+                lead = enriched
             leads.append(lead)
 
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)

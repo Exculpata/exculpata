@@ -318,15 +318,14 @@ def compact_answer_payload(
         if "case_assistant.trace" not in trimmed_sections:
             trimmed_sections.append("case_assistant.trace")
 
-    # Step 3: Trim optional proposal details, then drop optional proposals if still over cap
+    # Step 3: Trim optional proposal details, then drop whole proposals if still over cap
+    # (never discard distinct citations from a retained proposal).
     if current_size() > target and isinstance(ca, dict) and isinstance(ca.get("proposals"), list) and ca["proposals"]:
         for prop in ca["proposals"]:
             if isinstance(prop, dict):
                 detail = str(prop.get("detail") or "")
                 if len(detail) > MAX_STORED_PROPOSAL_DETAIL_CHARS:
                     prop["detail"] = detail[: MAX_STORED_PROPOSAL_DETAIL_CHARS - 1].rstrip() + "…"
-                if isinstance(prop.get("citations"), list) and len(prop["citations"]) > 3:
-                    prop["citations"] = prop["citations"][:3]
         trimmed_sections.append("case_assistant.proposals")
         if current_size() > target:
             ca["proposals_omitted_for_size"] = len(ca["proposals"])

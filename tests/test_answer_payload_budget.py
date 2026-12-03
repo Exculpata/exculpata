@@ -254,3 +254,69 @@ def test_compaction_never_drops_distinct_citations_from_retained_claims() -> Non
     assert compacted_b["claims"] == []
     assert compacted_b["search_leads"]
 
+
+def test_compaction_never_drops_distinct_citations_from_retained_proposals() -> None:
+    """Codex Round 3 P1 regression on 4226464: retained proposals must never drop distinct citations."""
+    five_citations = [
+        {
+            "support_token": f"ptok-{i}",
+            "source_name": f"exhibit_{i}.txt",
+            "location": f"Page {i}",
+        }
+        for i in range(1, 6)
+    ]
+    # Case A: Proposals fit after trimming long detail + trace -> all 5 distinct citations survive intact.
+    payload_fit = {
+        "kind": "supported",
+        "answerable": True,
+        "introduction": "Supported answer.",
+        "claims": [{"text": "Supported claim.", "citations": [five_citations[0]]}],
+        "case_assistant": {
+            "trace": [{"tool_name": "read", "status": "ok", "error": "e" * 300} for _ in range(80)],
+            "proposals": [
+                {
+                    "title": f"Proposal {j}",
+                    "detail": "d" * 4_500,
+                    "citations": list(five_citations),
+                }
+                for j in range(18)
+            ],
+        },
+        "search_leads": [{"document_id": "d1", "source_name": "exhibit_1.txt", "location": "Page 1", "excerpt": "Lead"}],
+    }
+    _, compacted_a, _ = compact_answer_payload("Supported answer.", payload_fit)
+    assert compacted_a["payload_compaction"]["synthesis_fallback"] is False
+    retained_props = compacted_a["case_assistant"]["proposals"]
+    assert len(retained_props) == 18
+    assert all(len(prop["citations"]) == 5 for prop in retained_props)
+
+    # Case B: Proposals still exceed budget even after detail trim -> omit whole proposals cleanly instead of dropping citations.
+    payload_drop = {
+        "kind": "supported",
+        "answerable": True,
+        "introduction": "Supported answer.",
+        "claims": [{"text": "Supported claim.", "citations": [five_citations[0]]}],
+        "case_assistant": {
+            "proposals": [
+                {
+                    "title": f"Proposal {j}",
+                    "detail": "d" * 600,
+                    "citations": [
+                        {
+                            "support_token": f"ptok-{j}-{i}",
+                            "source_name": f"exhibit_{i}.txt",
+                            "location": f"Page {i}",
+                        }
+                        for i in range(1, 15)
+                    ],
+                }
+                for j in range(60)
+            ],
+        },
+        "search_leads": [{"document_id": "d1", "source_name": "exhibit_1.txt", "location": "Page 1", "excerpt": "Lead"}],
+    }
+    _, compacted_b, _ = compact_answer_payload("Supported answer.", payload_drop)
+    assert compacted_b["case_assistant"]["proposals"] == []
+    assert compacted_b["case_assistant"]["proposals_omitted_for_size"] == 60
+
+

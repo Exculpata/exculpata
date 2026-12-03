@@ -761,4 +761,165 @@ def test_codex_round2_regressions_attachments_pdf_images_embedder_and_fts_cap(tm
             monkeypatch.setattr(extended_extract.subprocess, "run", orig_run)
 
 
+def test_codex_round3_regressions_stale_passage_exports_and_vector_norm(tmp_path: Path, monkeypatch) -> None:
+    """Synthetic regressions for Codex Round 3 findings on commit 4226464."""
+    from dataclasses import replace as _replace
+    from case_intelligence.matter_search import MatterSearchService, SearchBudget
+    from case_intelligence.work_product_exports import _answer_blocks, _portable_message
+    from case_intelligence.workspace_store import MessageRecord
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug = _matter(client, "Codex Round 3 Regressions")
+        bench = app.state.workbench
+        matter = bench.matter(slug, ACTOR)
+        upload = client.post(
+            f"/matters/{slug}/uploads",
+            files=[
+                ("files", ("transcript_note.txt", b"Original line reporting EVT-4821 at dock four.\n", "text/plain")),
+            ],
+        )
+        assert upload.status_code == 200
+        store = bench.source_store(matter)
+        doc = next(iter(store.documents.values()))
+
+        # 1: Non-unit embedding vectors (0.1 scale) match via cosine similarity; zero query vector fails closed cleanly.
+        svc = MatterSearchService(max_cached_matters=2)
+
+        class _ScaledEmbedder:
+            def embed(self, texts):
+                return tuple((0.1, 0.0, 0.0) for _ in texts)
+
+        scaled_res = svc.search(
+            matter.matter_id,
+            store,
+            "dock four event",
+            retrieval_mode="semantic",
+            embedder=_ScaledEmbedder(),
+            embedder_key="scaled-0.1",
+            budget=SearchBudget(max_subqueries=1, max_results=5),
+        )
+        assert scaled_res.coverage.semantic_active is True
+        assert scaled_res.leads and scaled_res.leads[0].source_name == "transcript_note.txt"
+
+        class _ZeroQueryEmbedder:
+            def __init__(self):
+                self.calls = 0
+
+            def embed(self, texts):
+                self.calls += 1
+                if self.calls == 1:
+                    return tuple((0.2, 0.0, 0.0) for _ in texts)
+                return tuple((0.0, 0.0, 0.0) for _ in texts)
+
+        zero_res = svc.search(
+            matter.matter_id,
+            store,
+            "dock four event",
+            retrieval_mode="semantic",
+            embedder=_ZeroQueryEmbedder(),
+            embedder_key="zero-query",
+            budget=SearchBudget(max_subqueries=1, max_results=5),
+        )
+        assert zero_res.outcome == "no_hits_in_searched_material"
+        assert zero_res.leads == ()
+
+        # 2: Concurrent in-place unit correction between index build and lead enrichment discards stale lead
+        #    instead of pairing old EVT-4821 excerpt with a mutated EVT-9999 support citation.
+        orig_search_with_index = bench.matter_search._search_with_index
+
+        def _mutate_during_search(index, matter_id, query, **kwargs):
+            from dataclasses import asdict as _asdict
+
+            with store.mutation_guard():
+                cur = store.get(doc.document_id)
+                old_unit = cur.parsed_units()[0]
+                mutated_text = "Corrected line reporting EVT-9999 at dock four."
+                mutated_unit = _replace(old_unit, text=mutated_text, excerpt_digest="mutated-digest-9999")
+                cur.units = [_asdict(mutated_unit)]
+            return orig_search_with_index(index, matter_id, query, **kwargs)
+
+        monkeypatch.setattr(bench.matter_search, "_search_with_index", _mutate_during_search)
+        try:
+            lead_rows, _, _, lead_citations = bench.evidence_search_payload(matter, "EVT-4821")
+            assert lead_rows == []
+            assert lead_citations == []
+        finally:
+            monkeypatch.setattr(bench.matter_search, "_search_with_index", orig_search_with_index)
+
+    # 3: Work-product exports (_answer_blocks and _portable_message) carry saved attachment-only leads
+    #    and unsearched-content limitations even when source_matches is empty.
+    msg = MessageRecord(
+        message_id="msg-export-r3",
+        conversation_id="conv-export-r3",
+        ordinal=2,
+        role="assistant",
+        content="Model synthesis exceeded saved payload limits.",
+        created_at="2035-03-17T10:00:00Z",
+        payload={
+            "kind": "not-supported",
+            "answerable": False,
+            "introduction": "Model synthesis exceeded saved payload limits.",
+            "claims": [],
+            "missing_information": "Model synthesis exceeded saved payload limits; search leads preserved.",
+            "source_matches": [],
+            "search_leads": [
+                {
+                    "rank": 1,
+                    "source_name": "dispatch_thread.eml",
+                    "location": "Attachment: gate_log.csv · Delimited table, Row 9",
+                    "excerpt": "BADGE-7741 override logged at 03:12 UTC.",
+                    "attachment_name": "gate_log.csv",
+                    "attachment_part_index": 2,
+                    "open_href": "/matters/demo/sources/tok?attachment=gate_log.csv&attachment_part=2",
+                    "evidence_kind": "document",
+                }
+            ],
+            "search_coverage": {
+                "outcome": "leads_found",
+                "notice": "Showing 1 ranked lead for direct review (not verified findings).",
+                "searched_source_count": 3,
+                "total_source_count": 4,
+                "searched_passage_count": 42,
+                "extracted_attachment_count": 1,
+                "indexed_row_count": 12,
+                "results_returned": 1,
+                "total_candidate_matches": 1,
+                "results_capped": False,
+                "time_budget_hit": False,
+                "retrieval_mode": "exact_fts",
+                "semantic_active": False,
+                "unsearched_items": [
+                    {
+                        "source_name": "damaged_scan.pdf",
+                        "kind": "unreadable_source",
+                        "reason": "File is damaged and could not be extracted.",
+                    }
+                ],
+                "truncated_items": [],
+            },
+        },
+    )
+    blocks = _answer_blocks(msg)
+    rendered = "\n".join(b.text for b in blocks)
+    assert "dispatch_thread.eml" in rendered
+    assert "gate_log.csv" in rendered
+    assert "BADGE-7741" in rendered
+    assert "damaged_scan.pdf" in rendered
+
+    portable = _portable_message(msg)
+    ans = portable["answer"]
+    assert ans["search_leads"] and ans["search_leads"][0]["attachment_name"] == "gate_log.csv"
+    assert ans["search_leads"][0]["attachment_part_index"] == 2
+    assert "open_href" not in ans["search_leads"][0]
+    assert ans["search_coverage"]["unsearched_items"][0]["source_name"] == "damaged_scan.pdf"
+
+
+
 

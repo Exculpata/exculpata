@@ -80,8 +80,14 @@ def run_evidence_search(
     def _enrich(passage, lead):
         if lead.attachment_name:
             # Attachment passages do not share the parent email header unit's support identity;
-            # link directly to the verified attachment viewer (disambiguated by MIME part_index)
-            # and omit misleading parent support links.
+            # verify the parent email version still matches under mutation_guard before returning the lead.
+            with store.mutation_guard():
+                try:
+                    doc = store.get(passage.document_id)
+                except KeyError:
+                    return None
+                if doc.version_id != passage.source_version_id:
+                    return None
             open_href = _query_url(
                 f"/matters/{matter.slug}/sources/{lead.action_token}",
                 attachment=lead.attachment_name,
@@ -112,17 +118,27 @@ def run_evidence_search(
             )
 
         cache_key = (passage.document_id, passage.unit_ordinal)
-        wc = unit_cache.get(cache_key)
-        if wc is None:
+        wc = None
+        with store.mutation_guard():
             try:
                 doc = store.get(passage.document_id)
                 units = doc.parsed_units()
                 unit = units[passage.unit_ordinal - 1]
+            except (KeyError, IndexError):
+                return None
+            if (
+                doc.version_id != passage.source_version_id
+                or unit.number != passage.page_number
+                or unit.excerpt_digest != passage.excerpt_digest
+            ):
+                return None
+            cached = unit_cache.get(cache_key)
+            if cached is not None and cached[0] == (doc.version_id, unit.number, unit.excerpt_digest):
+                wc = cached[1]
+            else:
                 cand = bench._candidate(matter, doc, unit, passage.unit_ordinal)
                 wc = bench._citation(matter, cand, store=store)
-                unit_cache[cache_key] = wc
-            except (KeyError, IndexError):
-                wc = None
+                unit_cache[cache_key] = ((doc.version_id, unit.number, unit.excerpt_digest), wc)
         token = getattr(wc, "support_token", "") if wc is not None else ""
         bates = getattr(wc, "bates_label", "") if wc is not None else ""
         support_href = (
@@ -190,8 +206,25 @@ def build_evidence_search_payload(
     lead_citations: list[object] = []
     seen_wc: set[str] = set()
     for lead in result.leads:
+        wc = None
+        if lead.support_token and not lead.attachment_name:
+            with store.mutation_guard():
+                try:
+                    doc = store.get(lead.document_id)
+                    unit = doc.parsed_units()[lead.unit_ordinal - 1]
+                except (KeyError, IndexError):
+                    continue
+                if (
+                    doc.version_id != lead.source_version_id
+                    or unit.number != lead.page_number
+                    or unit.excerpt_digest != lead.excerpt_digest
+                ):
+                    continue
+                wc = bench._citation(
+                    matter, bench._candidate(matter, doc, unit, lead.unit_ordinal), store=store
+                )
         row: dict[str, object] = {
-            "rank": lead.rank,
+            "rank": len(lead_rows) + 1,
             "document_id": lead.document_id,
             "source_version_id": lead.source_version_id,
             "source_name": lead.source_name,
@@ -210,18 +243,12 @@ def build_evidence_search_payload(
         }
         if lead.attachment_part_index:
             row["attachment_part_index"] = lead.attachment_part_index
-        if lead.support_token and not lead.attachment_name:
-            row["unit_support_token"] = lead.support_token
-        lead_rows.append(row)
-        if lead.support_token and not lead.attachment_name and lead.support_token not in seen_wc:
-            try:
-                doc = store.get(lead.document_id)
-                unit = doc.parsed_units()[lead.unit_ordinal - 1]
-                wc = bench._citation(matter, bench._candidate(matter, doc, unit, lead.unit_ordinal), store=store)
+        if wc is not None:
+            row["unit_support_token"] = wc.support_token
+            if wc.support_token not in seen_wc:
                 seen_wc.add(wc.support_token)
                 lead_citations.append(wc)
-            except (KeyError, IndexError):
-                pass
+        lead_rows.append(row)
     cov = result.coverage
     coverage_dict: dict[str, object] = {
         "outcome": result.outcome,
