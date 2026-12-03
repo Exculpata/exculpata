@@ -115,6 +115,7 @@ class IndexedPassage:
     exact_dates: frozenset[str]
     exact_times: frozenset[str]
     attachment_name: str = ""
+    attachment_part_index: int = 0
     row_number: int | None = None
     sheet_name: str = ""
     find_hint: str = ""
@@ -155,6 +156,7 @@ class SearchLead:
     evidence_kind: str
     action_token: str
     attachment_name: str = ""
+    attachment_part_index: int = 0
     row_number: int | None = None
     sheet_name: str = ""
     find_hint: str = ""
@@ -411,6 +413,7 @@ def _make_passage(
     text: str,
     raw_text: str = "",
     attachment_name: str = "",
+    attachment_part_index: int = 0,
     row_number: int | None = None,
     sheet_name: str = "",
     find_hint: str = "",
@@ -437,6 +440,7 @@ def _make_passage(
         exact_dates=extract_canonical_dates(text),
         exact_times=extract_canonical_times(text),
         attachment_name=attachment_name,
+        attachment_part_index=attachment_part_index,
         row_number=row_number,
         sheet_name=sheet_name,
         find_hint=find_hint,
@@ -480,7 +484,7 @@ class _MatterSearchIndex:
         self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.execute(
             "CREATE VIRTUAL TABLE passages_fts USING fts5("
-            "idx UNINDEXED, source_name, location, text, exact_keys, "
+            "idx UNINDEXED, dedupe_key UNINDEXED, source_name, location, text, exact_keys, "
             "tokenize='porter unicode61')"
         )
         self._doc_freq: Counter[str] = Counter()
@@ -501,6 +505,7 @@ class _MatterSearchIndex:
         for idx, passage in enumerate(passages):
             rows_to_insert.append((
                 idx,
+                passage.dedupe_key,
                 passage.source_name,
                 passage.location,
                 passage.text,
@@ -521,7 +526,7 @@ class _MatterSearchIndex:
             for tm in passage.exact_times:
                 self._time_postings.setdefault(tm, []).append(idx)
         self._conn.executemany(
-            "INSERT INTO passages_fts(idx, source_name, location, text, exact_keys) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO passages_fts(idx, dedupe_key, source_name, location, text, exact_keys) VALUES (?, ?, ?, ?, ?, ?)",
             rows_to_insert,
         )
         self._n_passages = max(len(passages), 1)
@@ -552,17 +557,37 @@ class _MatterSearchIndex:
             self._embeddings_key = embedder_key
             return self._embeddings
 
-    def fts_match(self, fts_query: str, limit: int) -> list[tuple[int, float]]:
-        if not fts_query:
-            return []
+    def fts_match(self, fts_query: str, limit: int) -> tuple[list[tuple[int, float]], bool]:
+        """Return up to ``limit`` distinct dedupe units (keeping up to 2 top windows each) plus lane_capped."""
+        if not fts_query or limit <= 0:
+            return [], False
         with self._lock:
             cursor = self._conn.execute(
-                "SELECT idx, -bm25(passages_fts, 0.0, 1.4, 0.8, 1.0, 2.0) AS score "
-                "FROM passages_fts WHERE passages_fts MATCH ? ORDER BY score DESC LIMIT ?",
-                (fts_query, limit),
+                "SELECT idx, dedupe_key, -bm25(passages_fts, 0.0, 0.0, 1.4, 0.8, 1.0, 2.0) AS score "
+                "FROM passages_fts WHERE passages_fts MATCH ? ORDER BY score DESC",
+                (fts_query,),
             )
-            # Iterate cursor directly (zero raw .fetchall() calls).
-            return [(int(row[0]), max(float(row[1]), 0.01)) for row in cursor]
+            # Iterate cursor directly (zero raw .fetchall() calls) so multi-window units
+            # cannot crowd out other matching sources before deduplication.
+            results: list[tuple[int, float]] = []
+            counts_by_dedupe: dict[str, int] = {}
+            capped = False
+            try:
+                for row in cursor:
+                    dkey = str(row[1])
+                    prev_count = counts_by_dedupe.get(dkey, 0)
+                    if prev_count == 0:
+                        if len(counts_by_dedupe) >= limit:
+                            capped = True
+                            break
+                        counts_by_dedupe[dkey] = 1
+                        results.append((int(row[0]), max(float(row[2]), 0.01)))
+                    elif prev_count < 2:
+                        counts_by_dedupe[dkey] = prev_count + 1
+                        results.append((int(row[0]), max(float(row[2]), 0.01)))
+            finally:
+                cursor.close()
+            return results, capped
 
     def acquire(self) -> None:
         with self._state_lock:
@@ -739,7 +764,7 @@ def build_matter_search_index(
                                         for row_num, row_text, hint in parsed_rows[:MAX_INDEXED_ROWS_PER_SOURCE]:
                                             indexed_rows += 1
                                             loc = f"Attachment: {att.filename} · {s_name}, Row {row_num}"
-                                            pkey = f"{doc.document_id}:att:{att.filename}:s{sec_idx}:{s_name}:r{row_num}"
+                                            pkey = f"{doc.document_id}:att:p{att.part_index}:{att.filename}:s{sec_idx}:{s_name}:r{row_num}"
                                             att_digest = hashlib.sha256(row_text.encode("utf-8")).hexdigest()
                                             passages.append(_make_passage(
                                                 passage_key=pkey, dedupe_key=pkey, matter_id=matter_id,
@@ -749,12 +774,14 @@ def build_matter_search_index(
                                                 excerpt_digest=att_digest,
                                                 evidence_kind="document",
                                                 location=loc, text=row_text, raw_text=row_text,
-                                                attachment_name=att.filename, row_number=row_num,
+                                                attachment_name=att.filename,
+                                                attachment_part_index=att.part_index,
+                                                row_number=row_num,
                                                 sheet_name=s_name, find_hint=hint,
                                             ))
                                         continue
                                 loc = f"Attachment: {att.filename} · {sec.label}"
-                                base_att = f"{doc.document_id}:att:{att.filename}:s{sec_idx}:{sec.number}"
+                                base_att = f"{doc.document_id}:att:p{att.part_index}:{att.filename}:s{sec_idx}:{sec.number}"
                                 att_sec_digest = hashlib.sha256(sec.text.encode("utf-8")).hexdigest()
                                 for w_idx, window_text in enumerate(_split_long_text(sec.text)):
                                     pkey = f"{base_att}:w{w_idx}"
@@ -767,6 +794,7 @@ def build_matter_search_index(
                                         evidence_kind="document",
                                         location=loc, text=window_text, raw_text=sec.text,
                                         attachment_name=att.filename,
+                                        attachment_part_index=att.part_index,
                                     ))
                         for un in att_extraction.unsearched:
                             unsearched.append(
@@ -957,7 +985,7 @@ class MatterSearchService:
         retrieval_mode: str,
         embedder=None,
         embedder_key: str = "",
-    ) -> tuple[dict[int, float], dict[int, set[str]], bool]:
+    ) -> tuple[dict[int, float], dict[int, set[str]], bool, bool]:
         q_tokens = _all_query_tokens(query)
         q_sub = _substantive_tokens(query)
         q_amounts = extract_canonical_amounts(query)
@@ -970,6 +998,7 @@ class MatterSearchService:
         scores: dict[int, float] = {}
         signals: dict[int, set[str]] = {}
         lex_hits: dict[int, float] = {}
+        fts_capped = False
 
         if retrieval_mode in {"exact_fts", "hybrid"}:
             # 1. Exact postings (dollar amounts, identifiers, dates, times)
@@ -991,9 +1020,12 @@ class MatterSearchService:
                     exact_idxs.add(i)
                     signals.setdefault(i, set()).add("exact_time")
 
-            # 2. FTS5 BM25 lane
+            # 2. FTS5 BM25 lane (capped by distinct dedupe units, never raw overlapping windows)
             unique_fts = list(dict.fromkeys(q_tokens))[:24]
-            fts_rows = index.fts_match(" OR ".join(f'"{t}"' for t in unique_fts), limit=120) if unique_fts else []
+            if unique_fts:
+                fts_rows, fts_capped = index.fts_match(" OR ".join(f'"{t}"' for t in unique_fts), limit=120)
+            else:
+                fts_rows = []
             bm25_map = {idx: sc for idx, sc in fts_rows}
             max_bm25 = max(bm25_map.values(), default=1.0) or 1.0
 
@@ -1056,6 +1088,7 @@ class MatterSearchService:
                     no_hit = True
                 if no_hit:
                     lex_hits.clear()
+                    fts_capped = False
 
         semantic_active = False
         sem_hits: dict[int, float] = {}
@@ -1133,7 +1166,7 @@ class MatterSearchService:
                     rrf += 0.03
                 scores[idx] = rrf
 
-        return scores, signals, semantic_active
+        return scores, signals, semantic_active, fts_capped
 
     def search(
         self,
@@ -1182,7 +1215,7 @@ class MatterSearchService:
             raise PermissionError("Matter search isolation boundary violation.")
 
         effective_mode = retrieval_mode
-        if effective_mode == "hybrid" and embedder is None:
+        if effective_mode in {"hybrid", "semantic"} and embedder is None:
             effective_mode = "exact_fts"
 
         subquery_plan = decompose_query(cleaned_query, max_subqueries=budget.max_subqueries)
@@ -1192,13 +1225,14 @@ class MatterSearchService:
         subquery_records: list[SubqueryRecord] = []
         time_budget_hit = False
         semantic_active = False
+        fts_lane_capped = False
 
         for sub_idx, (sub_q, sub_kind) in enumerate(subquery_plan):
             if sub_idx > 0 and (time.perf_counter() - started) >= budget.max_seconds:
                 time_budget_hit = True
                 break
             sub_t0 = time.perf_counter()
-            sub_scores, sub_signals, sub_sem = self._score_single_query(
+            sub_scores, sub_signals, sub_sem, sub_fts_capped = self._score_single_query(
                 index,
                 sub_q,
                 retrieval_mode=effective_mode,
@@ -1206,6 +1240,7 @@ class MatterSearchService:
                 embedder_key=embedder_key,
             )
             semantic_active = semantic_active or sub_sem
+            fts_lane_capped = fts_lane_capped or sub_fts_capped
             sub_ms = round((time.perf_counter() - sub_t0) * 1000.0, 2)
             subquery_records.append(SubqueryRecord(sub_q, sub_kind, len(sub_scores), sub_ms))
             # Weight primary query highest; sub-queries boost multi-facet recall cleanly
@@ -1230,7 +1265,12 @@ class MatterSearchService:
             key=lambda item: (-item[1], index.passages[item[0]].source_name.casefold(), index.passages[item[0]].unit_ordinal, item[0]),
         )
         total_matches = len(ranked_pairs)
-        capped = total_matches > budget.max_results
+        capped = total_matches > budget.max_results or fts_lane_capped
+        truncated_items = list(index.truncated_items)
+        if fts_lane_capped:
+            truncated_items.append(
+                "Lexical candidate pool reached the 120-unit per-subquery limit; lower-ranked matches were cut off."
+            )
         exact_targets = tuple(
             (*sorted(extract_canonical_ids(cleaned_query)), *sorted(extract_canonical_amounts(cleaned_query)), *sorted(extract_canonical_dates(cleaned_query)))
         )
@@ -1259,6 +1299,7 @@ class MatterSearchService:
                 evidence_kind=p.evidence_kind,
                 action_token=p.action_token,
                 attachment_name=p.attachment_name,
+                attachment_part_index=p.attachment_part_index,
                 row_number=p.row_number,
                 sheet_name=p.sheet_name,
                 find_hint=_default_find_hint(p, cleaned_query),
@@ -1282,7 +1323,7 @@ class MatterSearchService:
             extracted_attachment_count=index.extracted_attachment_count,
             indexed_row_count=index.indexed_row_count,
             unsearched_items=index.unsearched_items,
-            truncated_items=index.truncated_items,
+            truncated_items=tuple(truncated_items),
             subqueries_executed=len(subquery_records),
             subquery_budget=budget.max_subqueries,
             results_returned=len(leads),

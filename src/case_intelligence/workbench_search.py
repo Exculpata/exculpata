@@ -12,12 +12,13 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from .answer_jobs import AnswerResult
 from .answer_payload_budget import compact_answer_payload, deduplicate_leads
+from .answer_queries import MAX_SEARCH_CHARS
 from .extended_extract import extract_email_attachments
 from .matter_search import SearchBudget
 from .pilot_uploads import EMAIL_MEDIA_TYPES
+from .review_bench_v2 import DeterministicEmbeddingAdapter
 from .workspace_store import MatterRecord, WorkspaceProblem
 
-MAX_SEARCH_CHARS = 400
 LOGGER = logging.getLogger(__name__)
 
 
@@ -31,9 +32,13 @@ def local_semantic_embedder(bench, matter: MatterRecord):
     try:
         retriever = bench._retriever(matter)
         embedder = getattr(retriever, "embedder", None)
-        if embedder is not None and getattr(embedder, "available", False):
+        if (
+            embedder is not None
+            and getattr(embedder, "available", False)
+            and not isinstance(embedder, DeterministicEmbeddingAdapter)
+        ):
             name = getattr(embedder, "_model_name", "") or type(embedder).__name__
-            if name not in {"HashEmbedding", "SyntheticEmbedding"}:
+            if name not in {"HashEmbedding", "SyntheticEmbedding", "DeterministicEmbeddingAdapter"}:
                 return embedder, str(name)
     except Exception as exc:
         LOGGER.debug("Local semantic embedder probe skipped (%s)", type(exc).__name__)
@@ -75,10 +80,12 @@ def run_evidence_search(
     def _enrich(passage, lead):
         if lead.attachment_name:
             # Attachment passages do not share the parent email header unit's support identity;
-            # link directly to the verified attachment viewer and omit misleading parent support links.
+            # link directly to the verified attachment viewer (disambiguated by MIME part_index)
+            # and omit misleading parent support links.
             open_href = _query_url(
                 f"/matters/{matter.slug}/sources/{lead.action_token}",
                 attachment=lead.attachment_name,
+                attachment_part=lead.attachment_part_index or None,
                 q=lead.find_hint,
                 entity_return_to=return_to,
             )
@@ -201,6 +208,8 @@ def build_evidence_search_payload(
             "attachment_name": lead.attachment_name,
             "matched_signals": list(lead.matched_signals),
         }
+        if lead.attachment_part_index:
+            row["attachment_part_index"] = lead.attachment_part_index
         if lead.support_token and not lead.attachment_name:
             row["unit_support_token"] = lead.support_token
         lead_rows.append(row)
@@ -239,14 +248,40 @@ def build_evidence_search_payload(
     return lead_rows, coverage_dict, subqueries, lead_citations
 
 
-def resolve_email_attachment_for_review(bench, matter: MatterRecord, document, attachment: object):
+def resolve_email_attachment_for_review(
+    bench,
+    matter: MatterRecord,
+    document,
+    attachment: object,
+    attachment_part: object = 0,
+):
     """Safely resolve a named email attachment from a digest-verified .eml file."""
     att_name = attachment.strip() if isinstance(attachment, str) else ""
     if not att_name or document.media_type not in EMAIL_MEDIA_TYPES or not document.stored_name:
         return None
+    part_idx = (
+        attachment_part
+        if isinstance(attachment_part, int) and not isinstance(attachment_part, bool) and attachment_part > 0
+        else 0
+    )
     try:
         verified_eml = bench.source_store(matter).source_path(document.document_id, verify_digest=True)
         att_extraction = extract_email_attachments(verified_eml)
+        if part_idx > 0:
+            return next(
+                (
+                    item
+                    for item in att_extraction.attachments
+                    if item.part_index == part_idx and item.filename == att_name
+                ),
+                None,
+            )
+        exact = next(
+            (item for item in att_extraction.attachments if item.filename == att_name),
+            None,
+        )
+        if exact is not None:
+            return exact
         target_att = att_name.casefold()
         return next(
             (item for item in att_extraction.attachments if item.filename.casefold() == target_att),

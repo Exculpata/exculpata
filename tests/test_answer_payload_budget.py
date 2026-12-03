@@ -196,3 +196,61 @@ def test_forced_oversized_synthesis_saves_search_leads_and_survives_reload(tmp_p
         ]
         assert budget_logs
         assert all("Harborline" not in line and "185,000" not in line for line in budget_logs)
+
+
+def test_compaction_never_drops_distinct_citations_from_retained_claims() -> None:
+    """Codex Round 2 P1 regression: compaction must never silently truncate citations on retained claims."""
+    six_citations = [
+        {
+            "support_token": f"tok-{i}",
+            "source_name": f"exhibit_{i}.txt",
+            "location": f"Page {i}",
+            "quote": f"Verified supporting quote {i}",
+        }
+        for i in range(1, 7)
+    ]
+    # Case A: Oversized optional trace pushes payload over budget, but claim + all 6 citations fit after trace trim.
+    payload_with_trace = {
+        "kind": "supported",
+        "answerable": True,
+        "introduction": "Supported answer.",
+        "claims": [{"text": "Six exhibits independently establish the date.", "citations": list(six_citations)}],
+        "case_assistant": {
+            "trace": [{"step": i, "blob": "t" * 2000} for i in range(55)],
+        },
+        "search_leads": [{"document_id": "d1", "source_name": "exhibit_1.txt", "location": "Page 1", "excerpt": "Lead"}],
+    }
+    _, compacted_a, _ = compact_answer_payload("Supported answer.", payload_with_trace)
+    assert compacted_a["payload_compaction"]["synthesis_fallback"] is False
+    assert len(compacted_a["claims"]) == 1
+    assert len(compacted_a["claims"][0]["citations"]) == 6
+    assert [c["support_token"] for c in compacted_a["claims"][0]["citations"]] == [f"tok-{i}" for i in range(1, 7)]
+
+    # Case B: Claims themselves exceed 100k even after optional trims -> withhold via synthesis_fallback instead of partial citations.
+    huge_claims = [
+        {
+            "text": f"Claim {j} " + ("x" * 1800),
+            "citations": [
+                {
+                    "support_token": f"tok-{j}-{i}",
+                    "source_name": f"exhibit_{i}.txt",
+                    "location": f"Page {i}",
+                    "quote": "q" * 500,
+                }
+                for i in range(1, 7)
+            ],
+        }
+        for j in range(30)
+    ]
+    payload_oversized_claims = {
+        "kind": "supported",
+        "answerable": True,
+        "introduction": "Too large.",
+        "claims": huge_claims,
+        "search_leads": [{"document_id": "d1", "source_name": "exhibit_1.txt", "location": "Page 1", "excerpt": "Lead"}],
+    }
+    _, compacted_b, _ = compact_answer_payload("Too large.", payload_oversized_claims)
+    assert compacted_b["payload_compaction"]["synthesis_fallback"] is True
+    assert compacted_b["claims"] == []
+    assert compacted_b["search_leads"]
+

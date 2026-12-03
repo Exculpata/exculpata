@@ -12710,6 +12710,7 @@ def create_workbench_app(
         segment: str = Query("", max_length=100),
         q: str = Query("", max_length=240),
         attachment: str = Query("", max_length=240),
+        attachment_part: int = Query(0, ge=0, le=1000),
         speaker: str = Query("", max_length=100),
         speaker_review: str = Query("", max_length=100),
         flag: str = Query("", pattern="^(|low|overlap|edited)$"),
@@ -12844,7 +12845,9 @@ def create_workbench_app(
                 source = bench.source_review(matter, token, unit_number=unit or 1)
                 source_note_basis = bench.source_note_basis(source.document)
                 from .workbench_search import resolve_email_attachment_for_review
-                email_attachment = resolve_email_attachment_for_review(bench, matter, source.document, attachment)
+                email_attachment = resolve_email_attachment_for_review(
+                    bench, matter, source.document, attachment, attachment_part
+                )
             if not administrator_override:
                 bench.workspace.record_matter_activity(
                     matter.matter_id,

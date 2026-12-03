@@ -318,6 +318,7 @@ class ExtractedEmailAttachment:
     filename: str
     media_type: str
     sections: tuple[ExtractedSection, ...]
+    part_index: int = 0
 
 
 @dataclass(frozen=True)
@@ -325,6 +326,7 @@ class UnsearchedEmailAttachment:
     filename: str
     media_type: str
     reason: str
+    part_index: int = 0
 
 
 @dataclass(frozen=True)
@@ -351,8 +353,9 @@ _EXTRACTABLE_MIME_TO_SUFFIX: dict[str, str] = {
 }
 
 
-def _extract_pdf_attachment_sections(path: Path) -> tuple[ExtractedSection, ...]:
+def _extract_pdf_attachment_sections(path: Path) -> tuple[tuple[ExtractedSection, ...], str]:
     import json
+    import math
     import sys
 
     try:
@@ -373,19 +376,43 @@ def _extract_pdf_attachment_sections(path: Path) -> tuple[ExtractedSection, ...]
     if not isinstance(pages, list):
         raise ValueError("PDF attachment returned invalid pages.")
     sections: list[ExtractedSection] = []
-    for item in pages:
+    image_warning_pages: list[int] = []
+    for idx, item in enumerate(pages, 1):
         if not isinstance(item, dict):
             continue
+        num = int(item.get("page_number") or idx)
         text = _bounded_text(str(item.get("text") or ""))
+        image_coverage = item.get("image_coverage")
+        image_evidence_known = item.get("image_evidence_known")
+        known = type(image_evidence_known) is bool and image_evidence_known
+        cov_valid = (
+            type(image_coverage) in (int, float)
+            and math.isfinite(float(image_coverage))
+            and 0.0 <= float(image_coverage) <= 1.0
+        )
+        # Match pilot_uploads.py threshold: >= 10% painted image area or unknown image evidence
+        # means image-based text may exist outside native PDF extraction.
+        if (not known) or (not cov_valid) or float(image_coverage) >= 0.10 or (not text):
+            image_warning_pages.append(num)
         if text:
-            num = int(item.get("page_number") or (len(sections) + 1))
             sections.append(ExtractedSection(num, f"Page {num}", text))
     if not sections:
+        if image_warning_pages:
+            raise ValueError("PDF attachment contains scanned or image-only pages without extractable text.")
         raise ValueError("PDF attachment contains no extractable text.")
-    return tuple(sections)
+    warning = ""
+    if image_warning_pages:
+        shown = ", ".join(str(p) for p in image_warning_pages[:10])
+        if len(image_warning_pages) > 10:
+            shown = f"{shown}, ..."
+        warning = (
+            "PDF attachment contains scanned or image-based content not searched "
+            f"(OCR not run on email PDF attachments; pages: {shown})."
+        )
+    return tuple(sections), warning
 
 
-def _extract_attachment_bytes(filename: str, media_type: str, raw: bytes) -> tuple[ExtractedSection, ...]:
+def _extract_attachment_bytes(filename: str, media_type: str, raw: bytes) -> tuple[tuple[ExtractedSection, ...], str]:
     import tempfile
 
     suffix = PurePosixPath(filename.replace("\\", "/")).suffix.casefold()
@@ -415,16 +442,16 @@ def _extract_attachment_bytes(filename: str, media_type: str, raw: bytes) -> tup
                 )
         if not sections:
             raise ValueError("Text attachment contains no searchable text.")
-        return tuple(sections)
+        return tuple(sections), ""
     with tempfile.TemporaryDirectory(prefix="ci-eml-att-") as tmp_dir:
         staged = Path(tmp_dir) / f"attachment{resolved_suffix}"
         staged.write_bytes(raw)
         if resolved_suffix == ".csv":
-            return extract_delimited(staged, ",")
+            return extract_delimited(staged, ","), ""
         if resolved_suffix == ".tsv":
-            return extract_delimited(staged, "\t")
+            return extract_delimited(staged, "\t"), ""
         if resolved_suffix == ".xlsx":
-            return extract_xlsx(staged)
+            return extract_xlsx(staged), ""
         if resolved_suffix == ".docx":
             from .docx_extract import extract_docx_sections
 
@@ -435,7 +462,7 @@ def _extract_attachment_bytes(filename: str, media_type: str, raw: bytes) -> tup
                 ExtractedSection(sec.section_number, f"Section {sec.section_number}", _bounded_text(sec.text))
                 for sec in doc_sections
                 if sec.text.strip()
-            )
+            ), ""
         if resolved_suffix == ".pdf":
             return _extract_pdf_attachment_sections(staged)
     raise ValueError("Unsupported attachment format.")
@@ -470,6 +497,7 @@ def extract_email_attachments(path: Path) -> EmailAttachmentExtraction:
     extracted: list[ExtractedEmailAttachment] = []
     unsearched: list[UnsearchedEmailAttachment] = []
     total_att_bytes = 0
+    att_part_index = 0
     pending: list[tuple[object, str]] = [(message, "body")]
     while pending:
         part, role = pending.pop()
@@ -485,36 +513,49 @@ def extract_email_attachments(path: Path) -> EmailAttachmentExtraction:
                 and media_type not in {"text/plain", "text/html"})
         ))
         if is_attachment:
+            att_part_index += 1
             display_name = filename or "unnamed"
             if role == "resource" or part.get_content_maintype() == "message" or part.is_multipart() or not filename:
                 unsearched.append(UnsearchedEmailAttachment(
                     display_name, media_type, "Embedded resource, nested message, or unnamed part not extracted.",
+                    part_index=att_part_index,
                 ))
                 continue
             suffix = PurePosixPath(filename.replace("\\", "/")).suffix.casefold()
             if suffix not in _EXTRACTABLE_ATTACHMENT_TYPES and media_type not in _EXTRACTABLE_MIME_TO_SUFFIX:
                 unsearched.append(UnsearchedEmailAttachment(
                     display_name, media_type, f"Unsupported attachment format ({media_type}).",
+                    part_index=att_part_index,
                 ))
                 continue
             payload_bytes = part.get_payload(decode=True)
             if payload_bytes is None:
                 unsearched.append(UnsearchedEmailAttachment(
                     display_name, media_type, "Attachment payload could not be decoded.",
+                    part_index=att_part_index,
                 ))
                 continue
             total_att_bytes += len(payload_bytes)
             if total_att_bytes > MAX_TEXT_CONTAINER_BYTES:
                 unsearched.append(UnsearchedEmailAttachment(
                     display_name, media_type, "Attachment total exceeds the supported review size limit.",
+                    part_index=att_part_index,
                 ))
                 continue
             try:
-                att_sections = _extract_attachment_bytes(display_name, media_type, payload_bytes)
+                att_sections, att_warning = _extract_attachment_bytes(display_name, media_type, payload_bytes)
             except ValueError as exc:
-                unsearched.append(UnsearchedEmailAttachment(display_name, media_type, str(exc)))
+                unsearched.append(UnsearchedEmailAttachment(
+                    display_name, media_type, str(exc), part_index=att_part_index,
+                ))
                 continue
-            extracted.append(ExtractedEmailAttachment(display_name, media_type, att_sections))
+            extracted.append(ExtractedEmailAttachment(
+                display_name, media_type, att_sections, part_index=att_part_index,
+            ))
+            if att_warning:
+                unsearched.append(UnsearchedEmailAttachment(
+                    display_name, media_type, att_warning, part_index=att_part_index,
+                ))
             continue
         if report_data:
             continue

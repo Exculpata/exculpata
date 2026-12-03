@@ -486,7 +486,8 @@ def test_codex_round1_regressions_attachment_support_multisheet_small_semantic_e
             )
             assert scoped.leads
             # idx_all must still serve FTS queries without ProgrammingError: Cannot operate on a closed database!
-            assert idx_all.fts_match('"TX"', limit=5)
+            fts_rows, _ = idx_all.fts_match('"TX"', limit=5)
+            assert fts_rows
         finally:
             idx_all.release()
 
@@ -577,5 +578,187 @@ def test_codex_round1_regressions_attachment_support_multisheet_small_semantic_e
                 assert "support_href" not in messages_blob
         finally:
             cleanup_archive(artifact)
+
+
+def test_codex_round2_regressions_attachments_pdf_images_embedder_and_fts_cap(tmp_path: Path, monkeypatch) -> None:
+    """Synthetic regressions for Codex Round 2 findings on commit 7e61fc2."""
+    import json as _json
+    import subprocess
+    from case_intelligence import extended_extract
+
+    # Multi-attachment EML with duplicate filenames and case-differing filenames
+    dup_msg = EmailMessage()
+    dup_msg["From"] = "clerk@example.test"
+    dup_msg["To"] = "counsel@example.test"
+    dup_msg["Date"] = "Fri, 16 Mar 2035 11:00:00 -0500"
+    dup_msg["Subject"] = "Attached ledger revisions"
+    dup_msg.set_content("Parent email covering three ledger text attachments.\n")
+    dup_msg.add_attachment(
+        b"Part one record: ALPHA-1111 shared_ledger_token initial entry.\n",
+        maintype="text", subtype="plain", filename="ledger.txt",
+    )
+    dup_msg.add_attachment(
+        b"Part two record: BETA-2222 shared_ledger_token revised entry.\n",
+        maintype="text", subtype="plain", filename="ledger.txt",
+    )
+    dup_msg.add_attachment(
+        b"Part three record: GAMMA-3333 shared_ledger_token capitalized file.\n",
+        maintype="text", subtype="plain", filename="Ledger.txt",
+    )
+
+    mixed_pdf_eml = _make_eml_with_attachment(
+        subject="Scanned appendix packet",
+        body="See attached mixed PDF packet.",
+        attachment_name="mixed_scan.pdf",
+        attachment_bytes=b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n",
+        attachment_maintype="application",
+        attachment_subtype="pdf",
+    )
+
+    # Oversized single-unit text file (>130 windows) + separate concise file for FTS dedupe-before-limit check
+    huge_windows = "\n\n".join(
+        f"Window {i:03d}: harborline_signal routine boilerplate paragraph " + ("padding " * 80)
+        for i in range(140)
+    )
+    # 140 distinct CSV rows to exercise the 120-distinct-unit FTS lane cap disclosure
+    cap_csv_rows = ["row_id,tag,note"] + [
+        f"ROW-{i:03d},cap_marker_99,Entry number {i}" for i in range(1, 145)
+    ]
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug = _matter(client, "Codex Round 2 Regressions")
+        bench = app.state.workbench
+        matter = bench.matter(slug, ACTOR)
+        upload = client.post(
+            f"/matters/{slug}/uploads",
+            files=[
+                ("files", ("duplicate_attachments.eml", dup_msg.as_bytes(), "message/rfc822")),
+                ("files", ("huge_transcript.txt", huge_windows.encode("utf-8"), "text/plain")),
+                ("files", ("second_source.txt", b"Concise note mentioning harborline_signal once.\n", "text/plain")),
+                ("files", ("cap_rows.csv", ("\n".join(cap_csv_rows) + "\n").encode("utf-8"), "text/csv")),
+            ],
+        )
+        assert upload.status_code == 200
+
+        # 1: Duplicate/case-differing attachment filenames stay distinct and open their exact MIME part.
+        res_shared = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "shared_ledger_token"},
+            headers={"Accept": "application/json"},
+        )
+        assert res_shared.status_code == 200
+        shared_leads = [
+            ld
+            for ld in res_shared.json()["leads"]
+            if ld["source_name"] == "duplicate_attachments.eml" and ld["attachment_name"]
+        ]
+        assert len(shared_leads) == 3
+        parts_seen = {(ld["attachment_name"], ld["attachment_part_index"]) for ld in shared_leads}
+        assert parts_seen == {("ledger.txt", 1), ("ledger.txt", 2), ("Ledger.txt", 3)}
+
+        by_part = {ld["attachment_part_index"]: ld for ld in shared_leads}
+        assert "attachment_part=1" in by_part[1]["open_href"]
+        assert "attachment_part=2" in by_part[2]["open_href"]
+        assert "attachment_part=3" in by_part[3]["open_href"]
+
+        open_p1 = client.get(by_part[1]["open_href"])
+        open_p2 = client.get(by_part[2]["open_href"])
+        open_p3 = client.get(by_part[3]["open_href"])
+        assert open_p1.status_code == 200 and "ALPHA-1111" in open_p1.text and "BETA-2222" not in open_p1.text
+        assert open_p2.status_code == 200 and "BETA-2222" in open_p2.text and "ALPHA-1111" not in open_p2.text
+        assert open_p3.status_code == 200 and "GAMMA-3333" in open_p3.text and "ALPHA-1111" not in open_p3.text
+
+        # 2: DeterministicEmbeddingAdapter is excluded from local_semantic_embedder(), falling back cleanly to exact_fts.
+        for requested_mode in ("semantic", "hybrid"):
+            sem_fallback = client.get(
+                f"/matters/{slug}/search",
+                params={"q": "BETA-2222", "retrieval_mode": requested_mode},
+                headers={"Accept": "application/json"},
+            )
+            assert sem_fallback.status_code == 200
+            fb_body = sem_fallback.json()
+            assert fb_body["coverage"]["retrieval_mode"] == "exact_fts"
+            assert fb_body["coverage"]["semantic_active"] is False
+            assert fb_body["leads"] and fb_body["leads"][0]["attachment_part_index"] == 2
+
+        # 3: Multi-window huge unit does NOT crowd out second_source.txt from FTS5 candidates.
+        res_crowd = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "harborline_signal"},
+            headers={"Accept": "application/json"},
+        )
+        assert res_crowd.status_code == 200
+        crowd_sources = {ld["source_name"] for ld in res_crowd.json()["leads"]}
+        assert "huge_transcript.txt" in crowd_sources
+        assert "second_source.txt" in crowd_sources
+
+        # 4: Exceeding 120 distinct FTS5 dedupe units sets results_capped=True and discloses truncation.
+        res_cap = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "cap_marker_99", "limit": 25},
+            headers={"Accept": "application/json"},
+        )
+        assert res_cap.status_code == 200
+        cap_cov = res_cap.json()["coverage"]
+        assert cap_cov["results_capped"] is True
+        assert any("120-unit" in item for item in cap_cov["truncated_items"])
+
+        # 5: Mixed PDF attachment with native text + high image_coverage searches native text AND discloses unsearched images.
+        store = bench.source_store(matter)
+        store.store_stream("mixed_pdf.eml", "message/rfc822", io.BytesIO(mixed_pdf_eml))
+        bench._sync_source_catalog(matter, list(store.documents.values()))
+        orig_run = extended_extract.subprocess.run
+
+        def _fake_mixed_pdf_run(cmd, *args, **kwargs):
+            if any("pdf_extract_helper.py" in str(arg) for arg in cmd):
+                payload = {
+                    "pages": [
+                        {
+                            "page_number": 1,
+                            "text": "Cover memo reference PDF-9041 native text.",
+                            "image_coverage": 0.64,
+                            "image_evidence_known": True,
+                        },
+                        {
+                            "page_number": 2,
+                            "text": "",
+                            "image_coverage": 0.92,
+                            "image_evidence_known": True,
+                        },
+                    ]
+                }
+                return subprocess.CompletedProcess(
+                    args=cmd,
+                    returncode=0,
+                    stdout=_json.dumps(payload).encode("utf-8"),
+                    stderr=b"",
+                )
+            return orig_run(cmd, *args, **kwargs)
+
+        monkeypatch.setattr(extended_extract.subprocess, "run", _fake_mixed_pdf_run)
+        try:
+            res_pdf = client.get(
+                f"/matters/{slug}/search",
+                params={"q": "PDF-9041"},
+                headers={"Accept": "application/json"},
+            )
+            assert res_pdf.status_code == 200
+            pdf_body = res_pdf.json()
+            assert any(ld["attachment_name"] == "mixed_scan.pdf" for ld in pdf_body["leads"])
+            unsearched = pdf_body["coverage"]["unsearched_items"]
+            assert any(
+                "mixed_scan.pdf" in u["source_name"] and "pages: 1, 2" in u["reason"]
+                for u in unsearched
+            )
+        finally:
+            monkeypatch.setattr(extended_extract.subprocess, "run", orig_run)
+
 
 

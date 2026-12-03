@@ -117,7 +117,12 @@ def deduplicate_leads(
         doc_id = str(raw.get("document_id") or "").strip()
         loc = str(raw.get("location") or "").strip()
         token = str(raw.get("unit_support_token") or raw.get("support_token") or "").strip()
-        key = (token or doc_id, loc, str(raw.get("attachment_name") or "").strip())
+        att_name = str(raw.get("attachment_name") or "").strip()
+        try:
+            att_part = int(raw.get("attachment_part_index") or 0)
+        except (TypeError, ValueError):
+            att_part = 0
+        key = (token or doc_id, loc, att_name, att_part)
         if key in seen:
             continue
         seen.add(key)
@@ -143,8 +148,10 @@ def deduplicate_leads(
             entry["unit_support_token"] = token
         if raw.get("bates_label"):
             entry["bates_label"] = str(raw["bates_label"])
-        if raw.get("attachment_name"):
-            entry["attachment_name"] = str(raw["attachment_name"])
+        if att_name:
+            entry["attachment_name"] = att_name
+        if att_part:
+            entry["attachment_part_index"] = att_part
         if raw.get("matched_signals"):
             entry["matched_signals"] = [str(s) for s in raw["matched_signals"]][:5]
         out.append(entry)
@@ -325,18 +332,13 @@ def compact_answer_payload(
             ca["proposals_omitted_for_size"] = len(ca["proposals"])
             ca["proposals"] = []
 
-    # Step 4: Bound gaps, competing_accounts, and per-claim citation lists
+    # Step 4: Bound gaps and competing_accounts (never discard distinct citations from retained claims)
     if current_size() > target and isinstance(ca, dict):
         for field_name in ("gaps", "competing_accounts"):
             items = ca.get(field_name)
             if isinstance(items, list) and items:
                 ca[field_name] = [str(item)[:300] for item in items[:12]]
                 trimmed_sections.append(f"case_assistant.{field_name}")
-    if current_size() > target and isinstance(working.get("claims"), list):
-        for claim in working["claims"]:
-            if isinstance(claim, dict) and isinstance(claim.get("citations"), list) and len(claim["citations"]) > 4:
-                claim["citations"] = claim["citations"][:4]
-        trimmed_sections.append("claims_citations")
 
     # Step 5: Synthesis overflow fallback — drop oversized synthesis prose/claims, preserve saved leads & source links!
     if current_size() > max_chars or len(safe_content) > MAX_SAVED_ANSWER_CONTENT_CHARS:
