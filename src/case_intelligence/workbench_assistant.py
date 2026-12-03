@@ -851,6 +851,22 @@ class WorkbenchToolBackend:
             matched_nodes = full_thread[effective_offset:effective_offset + limit]
             messages = []
             any_body_truncated = False
+            any_header_truncated = False
+
+            def _span_payload(doc_obj, ord_idx, unit_obj):
+                wc = self._unit_citation(matter, store, doc_obj, ord_idx, unit_obj)
+                self._remember_citation(wc)
+                full_len = len(unit_obj.text)
+                snippet = unit_obj.text[:4_000]
+                is_trunc = full_len > len(snippet)
+                return {
+                    "location": wc.location, "page_number": ord_idx, "source_version_id": doc_obj.version_id,
+                    "excerpt_digest": wc.excerpt_digest, "text": snippet, "total_chars": full_len,
+                    "omitted_chars": full_len - len(snippet), "truncated": is_trunc,
+                    "next_char_offset": len(snippet) if is_trunc else None,
+                    "source_ref": source_ref_dict(doc_obj.document_id, doc_obj.display_name, wc.location, doc_obj.version_id),
+                }, is_trunc
+
             for node in matched_nodes:
                 doc = by_source.get(node.message.source)
                 if doc is None:
@@ -860,32 +876,18 @@ class WorkbenchToolBackend:
                 body_units = [(ord_idx, u) for ord_idx, u in units if (u.location_label or "") != "Email headers"]
                 chosen_units = body_units if body_units else units[:1]
                 header_span: dict[str, object] | None = None
+                header_truncated = False
                 if header_units:
-                    h_ord, h_unit = header_units[0]
-                    hwc = self._unit_citation(matter, store, doc, h_ord, h_unit)
-                    self._remember_citation(hwc)
-                    header_span = {
-                        "location": hwc.location, "page_number": h_ord, "source_version_id": doc.version_id,
-                        "excerpt_digest": hwc.excerpt_digest, "text": h_unit.text[:4_000],
-                        "source_ref": source_ref_dict(doc.document_id, doc.display_name, hwc.location, doc.version_id),
-                    }
+                    header_span, header_truncated = _span_payload(doc, *header_units[0])
+                any_header_truncated = any_header_truncated or header_truncated
                 body_spans: list[dict[str, object]] = []
-                msg_truncated = False
+                body_truncated = False
                 for ord_idx, unit in chosen_units:
-                    wc = self._unit_citation(matter, store, doc, ord_idx, unit)
-                    self._remember_citation(wc)
-                    full_len = len(unit.text)
-                    snippet = unit.text[:4_000]
-                    span_truncated = full_len > len(snippet)
-                    msg_truncated = msg_truncated or span_truncated
-                    body_spans.append({
-                        "location": wc.location, "page_number": ord_idx, "source_version_id": doc.version_id,
-                        "excerpt_digest": wc.excerpt_digest, "text": snippet, "total_chars": full_len,
-                        "omitted_chars": full_len - len(snippet), "truncated": span_truncated,
-                        "next_char_offset": len(snippet) if span_truncated else None,
-                        "source_ref": source_ref_dict(doc.document_id, doc.display_name, wc.location, doc.version_id),
-                    })
-                any_body_truncated = any_body_truncated or msg_truncated
+                    span_dict, span_truncated = _span_payload(doc, ord_idx, unit)
+                    body_truncated = body_truncated or span_truncated
+                    body_spans.append(span_dict)
+                any_body_truncated = any_body_truncated or body_truncated
+                msg_truncated = header_truncated or body_truncated
                 primary = body_spans[0] if body_spans else {"location": "Section 1", "text": ""}
                 messages.append({
                     "document_id": doc.document_id, "source_name": doc.display_name,
@@ -896,7 +898,7 @@ class WorkbenchToolBackend:
                 })
             has_more = (effective_offset + len(messages)) < total_messages
             incomplete_threading = bool(unthreaded_errors)
-            truncated = (len(messages) < total_messages) or any_body_truncated or incomplete_threading
+            truncated = (len(messages) < total_messages) or any_body_truncated or any_header_truncated or incomplete_threading
             return {
                 "document_id": target.document_id,
                 "count": len(messages),
@@ -907,6 +909,7 @@ class WorkbenchToolBackend:
                 "next_offset": (effective_offset + len(messages)) if has_more else None,
                 "previous_offset": max(0, effective_offset - limit) if effective_offset > 0 else None,
                 "body_truncated": any_body_truncated,
+                "header_truncated": any_header_truncated,
                 "incomplete_threading": incomplete_threading,
                 "unthreaded_email_errors": unthreaded_errors,
                 "truncated": truncated,

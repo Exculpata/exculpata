@@ -335,6 +335,18 @@ def extract_hms_to_hm(text: str) -> set[str]:
     return times
 
 
+def date_input_grounded(value: str, source_texts: Sequence[str]) -> bool:
+    """Return True only when value is a single validated calendar date present in source_texts."""
+    stripped = str(value or "").strip()
+    if not stripped:
+        return False
+    spans = _iter_calendar_date_spans(stripped)
+    if len(spans) != 1 or spans[0][0] != 0 or spans[0][1] != len(stripped):
+        return False
+    target_date = spans[0][2]
+    return any(target_date in extract_calendar_dates(src) for src in source_texts)
+
+
 def text_numbers_grounded(
     text: str,
     allowed_nums: set[str],

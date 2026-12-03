@@ -22,6 +22,7 @@ from .case_assistant_verification import (
     log_verifier_diagnostics,
     needs_citation_schema_repair,
     new_reason_counts,
+    date_input_grounded,
     norm_num as _norm_num,
     resolve_inspected_ref as _resolve_inspected_ref,
     text_numbers_grounded,
@@ -760,7 +761,8 @@ def _grounded_receipts(
                     ref_nums.update(_extract_nums(text_val))
                 if drop_reason:
                     break
-                if norm_val not in ref_nums and not from_prior and not text_numbers_grounded(inp.value, ref_nums, ref_texts):
+                date_grounded = receipt.operation == "days_between" and date_input_grounded(inp.value, ref_texts)
+                if norm_val not in ref_nums and not from_prior and not date_grounded:
                     drop_reason = "ungrounded_input_value"
                     break
             elif not from_prior:

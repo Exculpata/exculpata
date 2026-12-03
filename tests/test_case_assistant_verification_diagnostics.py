@@ -13,6 +13,7 @@ from case_intelligence.case_assistant import (
     AssistantModelCall,
     AssistantTurn,
     CaseAssistant,
+    _grounded_receipts,
     verify_assistant_answer,
 )
 from case_intelligence.case_assistant_tools import (
@@ -22,14 +23,19 @@ from case_intelligence.case_assistant_tools import (
     MatterToolRuntime,
     SourceRef,
     openai_tool_schemas,
+    run_calculation,
 )
+from case_intelligence.case_assistant_verification import index_inspected_refs
 from case_intelligence.solo_runtime import (
     SoloConfig,
     build_solo_app,
     seed_solo_demo_matter,
     sync_solo_production_index,
 )
+from case_intelligence.workbench import create_workbench_app
 from case_intelligence.workbench_assistant import WorkbenchToolBackend, _result_to_answer
+from tests.test_milestone_a_workbench import _create_matter
+from tests.test_review_tools import CleanScanner
 
 
 def test_calculate_tool_schema_declares_explicit_source_ref_properties():
@@ -489,3 +495,101 @@ def test_meridian_ledger_ownership_and_wire_survive_verification_with_clickable_
         for claim in wire_ans.payload["claims"]:
             assert claim["citations"]
             assert all("?support=" in c["href"] for c in claim["citations"])
+
+
+def test_underscore_numeric_calculation_input_cannot_bypass_grounding():
+    ref = SourceRef("doc-1", "synthetic_ledger.txt", "Page 1", "v1")
+    ref_dict = {"document_id": "doc-1", "source_name": "synthetic_ledger.txt", "location": "Page 1", "source_version_id": "v1"}
+    by_vkey, by_doc_loc = index_inspected_refs((ref,))
+    inspected_texts = {("doc-1", "Page 1", "v1"): "Dorian Vale held 10 shares on February 10, 2035 and February 18, 2035."}
+
+    # 1. Invented underscore-separated numeric input must never bypass normalized-value grounding.
+    invented_receipt = run_calculation(
+        "sum",
+        inputs=[{"label": "invented", "value": "999_999", "source_refs": [ref_dict]}],
+        receipt_id="calc-underscore",
+    )
+    dropped: dict[str, int] = {"empty_inputs": 0, "unresolved_source_ref": 0, "ungrounded_input_value": 0}
+    grounded = _grounded_receipts(
+        {"calc-underscore": invented_receipt},
+        by_vkey,
+        by_doc_loc,
+        inspected_texts,
+        dropped_by_reason=dropped,
+    )
+    assert grounded == {}
+    assert dropped["ungrounded_input_value"] == 1
+
+    # 2. Validated days_between ISO inputs matching prose dates remain grounded, while wrong dates fail closed.
+    valid_date_receipt = run_calculation(
+        "days_between",
+        inputs=[
+            {"label": "start", "value": "2035-02-10", "source_refs": [ref_dict]},
+            {"label": "end", "value": "2035-02-18", "source_refs": [ref_dict]},
+        ],
+        receipt_id="calc-date-ok",
+    )
+    wrong_date_receipt = run_calculation(
+        "days_between",
+        inputs=[
+            {"label": "start", "value": "2035-02-10", "source_refs": [ref_dict]},
+            {"label": "end", "value": "2035-02-19", "source_refs": [ref_dict]},
+        ],
+        receipt_id="calc-date-bad",
+    )
+    date_dropped: dict[str, int] = {"empty_inputs": 0, "unresolved_source_ref": 0, "ungrounded_input_value": 0}
+    date_grounded = _grounded_receipts(
+        {"calc-date-ok": valid_date_receipt, "calc-date-bad": wrong_date_receipt},
+        by_vkey,
+        by_doc_loc,
+        inspected_texts,
+        dropped_by_reason=date_dropped,
+    )
+    assert set(date_grounded) == {"calc-date-ok"}
+    assert date_dropped["ungrounded_input_value"] == 1
+
+
+def test_read_email_thread_exposes_header_span_truncation_metadata(tmp_path):
+    app = create_workbench_app(
+        tmp_path / "runtime-header-trunc",
+        auth_mode="test",
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    recipients = ", ".join(f"counsel{i:03d}@synthetic.example" for i in range(180))
+    long_header_eml = (
+        "Message-ID: <hdr-trunc-1@synthetic.example>\r\n"
+        "From: sender@synthetic.example\r\n"
+        f"To: {recipients}\r\n"
+        "Date: Thu, 14 Mar 2035 16:48:00 +0000\r\n"
+        "Subject: Synthetic Long Recipient List\r\n"
+        "Content-Type: text/plain; charset=utf-8\r\n"
+        "\r\n"
+        "Short body text confirming receipt.\r\n"
+    ).encode("utf-8")
+
+    with TestClient(app) as client:
+        slug = _create_matter(client, "Synthetic Header Truncation Matter")
+        up = client.post(
+            f"/matters/{slug}/uploads",
+            files=[("files", ("long_header.eml", long_header_eml, "message/rfc822"))],
+        )
+        assert up.status_code == 200
+        bench = app.state.workbench
+        actor_id = "development-taylor-morgan"
+        matter = bench.workspace.get_matter(slug, actor_id)
+        runtime = MatterToolRuntime(matter.matter_id, actor_id, WorkbenchToolBackend(bench, actor_id))
+        sources = {s["source_name"]: s["document_id"] for s in runtime.invoke("list_sources", {"limit": 50})["sources"]}
+        thread = runtime.invoke("read_email_thread", {"document_id": sources["long_header.eml"], "limit": 10})
+        assert thread["header_truncated"] is True
+        assert thread["body_truncated"] is False
+        assert thread["truncated"] is True
+        msg = thread["messages"][0]
+        assert msg["truncated"] is True
+        hspan = msg["header_span"]
+        assert hspan is not None
+        assert hspan["truncated"] is True
+        assert hspan["total_chars"] > 4000
+        assert hspan["omitted_chars"] == hspan["total_chars"] - 4000
+        assert hspan["next_char_offset"] == 4000
+
