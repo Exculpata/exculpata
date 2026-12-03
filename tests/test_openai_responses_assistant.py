@@ -21,6 +21,20 @@ from case_intelligence.generator_schema import ToolRequestRefused, openai_assist
 from case_intelligence.workbench_assistant import assistant_client_from_generator
 
 
+class _StaticResponse:
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, limit=-1):
+        return self._payload[:limit] if limit >= 0 else self._payload
+
+
 class _RecordingOpener:
     def __init__(self, responses: list[dict[str, object]]) -> None:
         self._responses = list(responses)
@@ -29,19 +43,15 @@ class _RecordingOpener:
     def open(self, request, timeout=None):
         body = json.loads(request.data.decode("utf-8")) if request.data else {}
         self.requests.append((request.full_url, body))
-        payload = json.dumps(self._responses.pop(0)).encode("utf-8")
+        return _StaticResponse(json.dumps(self._responses.pop(0)).encode("utf-8"))
 
-        class _Resp:
-            def __enter__(self):
-                return self
 
-            def __exit__(self, *args):
-                return False
+class _FakeGrantWorkspace:
+    def __init__(self, allowed) -> None:
+        self._allowed = allowed
 
-            def read(self, limit=-1):
-                return payload[:limit] if limit >= 0 else payload
-
-        return _Resp()
+    def model_grant_allows(self, matter_id, destination) -> bool:
+        return matter_id == "matter-1" and destination == self._allowed
 
 
 def test_openai_assistant_api_selection_and_local_server_isolation(monkeypatch):
@@ -153,7 +163,7 @@ def test_openai_responses_stateless_tool_loop_preserves_reasoning_and_call_id(mo
         t["type"] == "function" and t.get("strict") is False and "name" in t and "function" not in t
         for t in body1["tools"]
     )
-    search_tool = next(t for t in body1["tools"] if t["name"] == "search_discovery")
+    search_tool = [t for t in body1["tools"] if t["name"] == "search_discovery"][0]
     assert "document_ids" not in (search_tool["parameters"].get("required") or ())
 
     # Turn 2: final structured turn with preserved reasoning + function_call + function_call_output keyed by call_id.
@@ -201,14 +211,7 @@ def test_validate_assistant_tool_payload_blocks_provider_tools_and_stored_state(
 def test_responses_endpoint_enforces_per_matter_generation_grant():
     approved_dest = model_destination("generation", "https://api.openai.com", "gpt-6.1-sol")
 
-    class _FakeWorkspace:
-        def __init__(self, allowed) -> None:
-            self._allowed = allowed
-
-        def model_grant_allows(self, matter_id, destination) -> bool:
-            return matter_id == "matter-1" and destination == self._allowed
-
-    with generation_matter_scope(_FakeWorkspace(approved_dest), "matter-1"):
+    with generation_matter_scope(_FakeGrantWorkspace(approved_dest), "matter-1"):
         require_generation_grant("https://api.openai.com/v1/responses", "gpt-6.1-sol")
         with pytest.raises(GenerationApprovalRequired):
             require_generation_grant("https://api.openai.com/v1/responses", "other-model")
