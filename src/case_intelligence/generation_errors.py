@@ -1,12 +1,17 @@
 """Generator failures distinguish runtime availability from rejected model output."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+import logging
 import re
 from typing import Mapping
+import urllib.error
 
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9_.:/-]{1,128}$")
 _REQUEST_ID_HEADERS = ("x-request-id", "openai-request-id", "request-id")
+_GENERATOR_LOG = logging.getLogger("case_intelligence.generation")
 
 _CATEGORY_LABELS: Mapping[str, str] = {
     "auth": "authentication or project access failed",
@@ -70,6 +75,76 @@ class GeneratorFailureDiagnostic:
         if self.request_id:
             parts.append(f"request {self.request_id}")
         return "Diagnostic: " + ", ".join(parts)
+
+
+_AVAILABILITY_DIAGNOSTIC_SINK: ContextVar[list[GeneratorFailureDiagnostic] | None] = ContextVar(
+    "generator_availability_diagnostic_sink", default=None
+)
+
+
+@contextmanager
+def capture_availability_diagnostics():
+    sink: list[GeneratorFailureDiagnostic] = []
+    token = _AVAILABILITY_DIAGNOSTIC_SINK.set(sink)
+    try:
+        yield sink
+    finally:
+        _AVAILABILITY_DIAGNOSTIC_SINK.reset(token)
+
+
+def record_availability_diagnostic(diagnostic: GeneratorFailureDiagnostic) -> None:
+    sink = _AVAILABILITY_DIAGNOSTIC_SINK.get()
+    if sink is not None:
+        sink.append(diagnostic)
+
+
+def log_generator_diagnostic(operation: str, diagnostic: GeneratorFailureDiagnostic) -> None:
+    _GENERATOR_LOG.warning(
+        "Generator %s failed: category=%s status=%s request_id=%s",
+        operation,
+        diagnostic.category,
+        diagnostic.status_code if diagnostic.status_code is not None else "-",
+        diagnostic.request_id or "-",
+    )
+
+
+def http_error_diagnostic(exc: urllib.error.HTTPError) -> GeneratorFailureDiagnostic:
+    status = int(exc.code) if isinstance(getattr(exc, "code", None), int) else None
+    category = classify_http_status(status) if status is not None else "gateway_transport"
+    request_id = sanitize_request_id(getattr(exc, "headers", None))
+    return GeneratorFailureDiagnostic(category=category, status_code=status, request_id=request_id)
+
+
+def fail_generator_request(
+    message: str,
+    *,
+    category: str = "gateway_transport",
+    http_error: urllib.error.HTTPError | None = None,
+) -> GenerationUnavailable:
+    diagnostic = (
+        http_error_diagnostic(http_error)
+        if http_error is not None
+        else GeneratorFailureDiagnostic(category=category)
+    )
+    log_generator_diagnostic("request", diagnostic)
+    return GenerationUnavailable(message, diagnostic=diagnostic)
+
+
+def note_availability_failure(
+    *,
+    category: str = "gateway_transport",
+    http_error: urllib.error.HTTPError | None = None,
+    log: bool = True,
+) -> dict[str, object]:
+    diagnostic = (
+        http_error_diagnostic(http_error)
+        if http_error is not None
+        else GeneratorFailureDiagnostic(category=category)
+    )
+    if log:
+        log_generator_diagnostic("availability", diagnostic)
+    record_availability_diagnostic(diagnostic)
+    return {}
 
 
 class GenerationUnavailable(RuntimeError):

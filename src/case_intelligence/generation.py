@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 from json import dumps as _serialize_json
-import logging
 import math
 import os
 import re
@@ -40,11 +39,10 @@ from .generator_completion import (
     repair_message as _repair_message,
 )
 from .generation_errors import (
-    GeneratorFailureDiagnostic,
     GenerationUnavailable, GenerationSchemaRejected as GenerationSchemaRejected,
     GenerationInvalidContent as GenerationInvalidContent,
     GenerationRejected, GenerationGroundingRejected,
-    classify_http_status, sanitize_request_id,
+    fail_generator_request, note_availability_failure,
 )
 from .generation_matter import _evaluation_request_options, require_generation_grant
 from .generator_schema import openai_response_format, openai_wire_dialect, refuse_tool_request
@@ -269,40 +267,15 @@ def _validate_endpoint(endpoint: str) -> str:
     )
 
 
-_GENERATOR_LOG = logging.getLogger(__name__)
-
-
-def _log_generator_diagnostic(operation: str, diagnostic: GeneratorFailureDiagnostic) -> None:
-    _GENERATOR_LOG.warning(
-        "Generator %s failed: category=%s status=%s request_id=%s",
-        operation,
-        diagnostic.category,
-        diagnostic.status_code if diagnostic.status_code is not None else "-",
-        diagnostic.request_id or "-",
-    )
-
-
-def _http_error_diagnostic(exc: urllib.error.HTTPError) -> GeneratorFailureDiagnostic:
-    status = int(exc.code) if isinstance(getattr(exc, "code", None), int) else None
-    category = classify_http_status(status) if status is not None else "gateway_transport"
-    request_id = sanitize_request_id(getattr(exc, "headers", None))
-    return GeneratorFailureDiagnostic(category=category, status_code=status, request_id=request_id)
-
-
 def _bounded_json_request(
-    url: str,
-    payload: Mapping[str, object],
-    *,
-    timeout: float,
-    headers: Mapping[str, str] | None = None,
-    evaluation_client=None,
+    url: str, payload: Mapping[str, object], *, timeout: float,
+    headers: Mapping[str, str] | None = None, evaluation_client=None,
     opener: urllib.request.OpenerDirector | None = None,
     _payload_validator: Callable[[Mapping[str, object]], None] = refuse_tool_request,
 ) -> Mapping[str, object]:
     _payload_validator(payload)
     body = _serialize_json(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    request_headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    request_headers.update(dict(headers or {}))
+    request_headers = {"Content-Type": "application/json", "Accept": "application/json", **dict(headers or {})}
     request = urllib.request.Request(url, data=body, headers=request_headers, method="POST")
     try:
         if urlparse(url).port == 0:
@@ -315,27 +288,17 @@ def _bounded_json_request(
         with open_request(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        diagnostic = _http_error_diagnostic(exc)
-        _log_generator_diagnostic("request", diagnostic)
-        raise GenerationUnavailable("The answer service is temporarily unavailable.", diagnostic=diagnostic) from exc
+        raise fail_generator_request("The answer service is temporarily unavailable.", http_error=exc) from exc
     except (ValueError, OSError, urllib.error.URLError, TimeoutError) as exc:
-        diagnostic = GeneratorFailureDiagnostic(category="gateway_transport")
-        _log_generator_diagnostic("request", diagnostic)
-        raise GenerationUnavailable("The answer service is temporarily unavailable.", diagnostic=diagnostic) from exc
+        raise fail_generator_request("The answer service is temporarily unavailable.") from exc
     if len(raw) > MAX_RESPONSE_BYTES:
-        diagnostic = GeneratorFailureDiagnostic(category="response_validation")
-        _log_generator_diagnostic("request", diagnostic)
-        raise GenerationUnavailable("The answer service returned too much data.", diagnostic=diagnostic)
+        raise fail_generator_request("The answer service returned too much data.", category="response_validation")
     try:
         value = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        diagnostic = GeneratorFailureDiagnostic(category="response_validation")
-        _log_generator_diagnostic("request", diagnostic)
-        raise GenerationUnavailable("The answer service returned an unreadable response.", diagnostic=diagnostic) from exc
+        raise fail_generator_request("The answer service returned an unreadable response.", category="response_validation") from exc
     if not isinstance(value, dict):
-        diagnostic = GeneratorFailureDiagnostic(category="response_validation")
-        _log_generator_diagnostic("request", diagnostic)
-        raise GenerationUnavailable("The answer service returned an invalid response.", diagnostic=diagnostic)
+        raise fail_generator_request("The answer service returned an invalid response.", category="response_validation")
     return value
 
 
@@ -344,35 +307,8 @@ def _bounded_assistant_request(
     payload_validator: Callable[[Mapping[str, object]], None],
     headers: Mapping[str, str] | None = None, evaluation_client=None, opener=None,
 ) -> Mapping[str, object]:
-    return _bounded_json_request(
-        url, payload, timeout=timeout, headers=headers,
-        evaluation_client=evaluation_client, opener=opener,
-        _payload_validator=payload_validator,
-    )
-
-
-from contextlib import contextmanager as _contextmanager
-from contextvars import ContextVar as _ContextVar
-
-_AVAILABILITY_DIAGNOSTIC_SINK: _ContextVar[list[GeneratorFailureDiagnostic] | None] = _ContextVar(
-    "generator_availability_diagnostic_sink", default=None
-)
-
-
-@_contextmanager
-def _capture_availability_diagnostics():
-    sink: list[GeneratorFailureDiagnostic] = []
-    token = _AVAILABILITY_DIAGNOSTIC_SINK.set(sink)
-    try:
-        yield sink
-    finally:
-        _AVAILABILITY_DIAGNOSTIC_SINK.reset(token)
-
-
-def _record_availability_diagnostic(diagnostic: GeneratorFailureDiagnostic) -> None:
-    sink = _AVAILABILITY_DIAGNOSTIC_SINK.get()
-    if sink is not None:
-        sink.append(diagnostic)
+    return _bounded_json_request(url, payload, timeout=timeout, headers=headers,
+        evaluation_client=evaluation_client, opener=opener, _payload_validator=payload_validator)
 
 
 def _bounded_json_get(
@@ -390,28 +326,15 @@ def _bounded_json_get(
         with open_request(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
         if len(raw) > MAX_RESPONSE_BYTES:
-            _record_availability_diagnostic(GeneratorFailureDiagnostic(category="response_validation"))
-            return {}
+            return note_availability_failure(category="response_validation", log=False)
         value = json.loads(raw.decode("utf-8"))
-        if not isinstance(value, dict):
-            _record_availability_diagnostic(GeneratorFailureDiagnostic(category="response_validation"))
-            return {}
-        return value
+        return value if isinstance(value, dict) else note_availability_failure(category="response_validation", log=False)
     except urllib.error.HTTPError as exc:
-        diagnostic = _http_error_diagnostic(exc)
-        _log_generator_diagnostic("availability", diagnostic)
-        _record_availability_diagnostic(diagnostic)
-        return {}
+        return note_availability_failure(http_error=exc)
     except (UnicodeDecodeError, json.JSONDecodeError):
-        diagnostic = GeneratorFailureDiagnostic(category="response_validation")
-        _log_generator_diagnostic("availability", diagnostic)
-        _record_availability_diagnostic(diagnostic)
-        return {}
+        return note_availability_failure(category="response_validation")
     except (ValueError, OSError, urllib.error.URLError, TimeoutError):
-        diagnostic = GeneratorFailureDiagnostic(category="gateway_transport")
-        _log_generator_diagnostic("availability", diagnostic)
-        _record_availability_diagnostic(diagnostic)
-        return {}
+        return note_availability_failure(category="gateway_transport")
 
 
 def _prompt(
