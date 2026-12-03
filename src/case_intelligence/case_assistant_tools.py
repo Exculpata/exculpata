@@ -12,6 +12,10 @@ import time
 from types import MappingProxyType
 from typing import Mapping, Protocol, Sequence
 
+from .case_assistant_verification import (
+    SOURCE_REF_ITEM_SCHEMA, resolve_calc_source_refs, source_ref_dict,
+)
+
 ALLOWED_TOOLS = frozenset({
     "list_sources", "search_discovery", "read_source", "get_case_knowledge",
     "calculate", "query_table", "read_email_thread", "read_transcript_window",
@@ -123,13 +127,13 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
         "section": {"type": "string", "enum": sorted(ALLOWED_KNOWLEDGE_SECTIONS)},
         "offset": {"type": "integer", "minimum": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": 100}}),
-    _tool_spec("calculate", "Run exact deterministic arithmetic or date math over labeled, source-cited inputs.", {
+    _tool_spec("calculate", "Run exact deterministic arithmetic or date math over labeled, source-cited inputs. Copy exact source_ref fields (document_id, source_name, location, source_version_id) from read_source, query_table, or search_discovery.", {
         "operation": {"type": "string", "enum": sorted(ALLOWED_CALC_OPS)},
         "inputs": {"type": "array", "minItems": 1, "maxItems": MAX_CALC_INPUTS, "items": {
             "type": "object", "additionalProperties": False, "required": ["label", "value"],
             "properties": {"label": {"type": "string", "minLength": 1, "maxLength": 120},
                            "value": {"type": "string", "minLength": 1, "maxLength": 64},
-                           "source_refs": {"type": "array", "items": {"type": "object"}}}}},
+                           "source_refs": {"type": "array", "items": dict(SOURCE_REF_ITEM_SCHEMA)}}}},
         "unit": {"type": "string", "maxLength": 32}, "precision": {"type": "integer", "minimum": 0, "maximum": 12}}, required=("operation", "inputs")),
     _tool_spec("query_table", "Filter, sort, group, and compute exact Decimal column aggregates (count, sum, min, max, avg) over CSV/TSV/XLSX rows.", {
         "document_id": {"type": "string", "minLength": 1, "maxLength": 128},
@@ -682,8 +686,8 @@ def query_table_rows(
     out_rows = [{**row, "_location": rloc, "_source_version_id": rver} for row, rloc, rver in matched[:limit]]
     payload: dict[str, object] = {
         "document_id": document_id, "source_name": source_name, "location": primary_loc,
-        "source_version_id": primary_ver, "header_location": hdr_loc,
-        "header_source_version_id": hdr_ver, "locations": matched_locations,
+        "source_version_id": primary_ver, "source_ref": source_ref_dict(document_id, source_name, primary_loc, primary_ver),
+        "header_location": hdr_loc, "header_source_version_id": hdr_ver, "locations": matched_locations,
         "columns": columns, "total_rows": len(all_rows), "matched_rows": len(matched),
         "rows": out_rows, "truncated": len(matched) > limit,
     }
@@ -1131,7 +1135,8 @@ class MatterToolRuntime:
                 omitted += len(sliced) - len(chunk)
                 remaining -= len(chunk)
                 emitted += len(chunk)
-                pages.append({**asdict(page), "text": chunk, "char_offset": page_start_offset, "total_chars": len(text)})
+                pages.append({**asdict(page), "text": chunk, "char_offset": page_start_offset, "total_chars": len(text),
+                              "source_ref": source_ref_dict(result.document_id, result.source_name, page.location, page.source_version_id)})
                 refs.append(SourceRef(result.document_id, result.source_name, page.location, page.source_version_id, page.excerpt_digest))
             truncated = result.truncated or omitted > 0
             next_char_offset = char_offset + emitted if omitted > 0 else None
@@ -1239,6 +1244,9 @@ class MatterToolRuntime:
                             ))
                 else:
                     refs.append(SourceRef(m["document_id"], m["source_name"], m["location"], m.get("source_version_id", "")))
+                hspan = m.get("header_span")
+                if isinstance(hspan, Mapping) and hspan.get("location"):
+                    refs.append(SourceRef(m["document_id"], m["source_name"], str(hspan["location"]), str(hspan.get("source_version_id") or m.get("source_version_id", "")), str(hspan.get("excerpt_digest", ""))))
             return dict(data), refs, None
         if tool_name == "read_transcript_window":
             document_id = self._check_doc_scope(str(args.get("document_id", "")))
@@ -1475,10 +1483,18 @@ class MatterToolRuntime:
         precision = _int_arg(args, "precision", 6, minimum=0, maximum=12)
         receipt = run_calculation(str(args.get("operation", "")), inputs=args.get("inputs", ()),
                                   unit=str(args.get("unit", "")), precision=precision, receipt_id=receipt_id)
-        calc_refs = [ref for item in receipt.inputs for ref in item.source_refs]
         if self.allowed_document_ids is not None:
-            for ref in calc_refs:
-                if ref.document_id not in self.allowed_document_ids:
-                    raise AssistantAccessError("Calculation references a source outside the authorized document scope.")
+            for item in receipt.inputs:
+                for ref in item.source_refs:
+                    if ref.document_id not in self.allowed_document_ids:
+                        raise AssistantAccessError("Calculation references a source outside the authorized document scope.")
+        resolved_inputs: list[CalculationInput] = []
+        for item in receipt.inputs:
+            canonical_refs, ref_err = resolve_calc_source_refs(self.inspected_refs, item.source_refs)
+            if ref_err:
+                raise AssistantToolError(ref_err)
+            resolved_inputs.append(CalculationInput(item.label, item.value, canonical_refs))
+        receipt = CalculationReceipt(receipt.receipt_id, receipt.operation, receipt.expression, receipt.result, receipt.unit, tuple(resolved_inputs))
+        calc_refs = [ref for item in receipt.inputs for ref in item.source_refs]
         self._receipts[receipt_id] = receipt
         return asdict(receipt), calc_refs, receipt

@@ -13,6 +13,20 @@ from .case_assistant_tools import (
     ALLOWED_TOOLS, AssistantAccessError, AssistantToolError, CalculationReceipt,
     MatterToolRuntime, SourceRef, ToolCallRecord, ollama_tool_schemas, openai_tool_schemas,
 )
+from .case_assistant_verification import (
+    RECEIPT_DROP_REASONS,
+    VERIFIER_OMISSION_REASONS,
+    extract_nums as _extract_nums,
+    freeze_reason_counts,
+    index_inspected_refs as _index_inspected_refs,
+    log_verifier_diagnostics,
+    needs_citation_schema_repair,
+    new_reason_counts,
+    date_input_grounded,
+    norm_num as _norm_num,
+    resolve_inspected_ref as _resolve_inspected_ref,
+    text_numbers_grounded,
+)
 from .generation import DEFAULT_TIMEOUT_SECONDS, _bounded_assistant_request, _validate_endpoint
 from .generation_errors import GenerationUnavailable
 from .generator_schema import ToolRequestRefused, openai_response_format, openai_wire_dialect
@@ -84,9 +98,6 @@ ASSISTANT_FINAL_SCHEMA: dict[str, object] = {
         },
     },
 }
-_NUMBER_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:-\s*\$?(?:\d[\d,.]*|\.\d+)(?:[eE][+-]?\d+)?|(?:\d[\d,./:-]*|\.\d+)(?:[eE][+-]?\d+)?)\b"
-)
 _ABSTENTION_SUMMARY = "The inspected sources did not support a verified finding for that question."
 _SYSTEM_PROMPT = (
     "You are the Case Assistant inside a local-first criminal-defense discovery workspace, acting as a rigorous "
@@ -95,7 +106,8 @@ _SYSTEM_PROMPT = (
     "'inspect_production', 'get_case_knowledge'), search across discovery, and read originals directly ('read_source' "
     "by document_id or produced Bates label/range, 'read_email_thread', 'read_transcript_window') rather than stopping "
     "at snippets. Use 'query_table' and 'calculate' for all arithmetic, totals, ownership percentages, running balances, "
-    "and date/time intervals, citing exact source references for every input; never perform mental math. "
+    "and date/time intervals, copying exact source_ref objects ({document_id, source_name, location, source_version_id}) "
+    "returned by tools for every input; never perform mental math. "
     "Distinguish direct observation from secondhand reports, estimates, or plans. Cross-check witness statements, "
     "emails, timestamps, and ledgers to surface prior inconsistent statements and contradictions in 'competing_accounts'. "
     "Never guess when the record is incomplete: surface unreadable files, missing Bates ranges, unsearched attachments, "
@@ -104,7 +116,8 @@ _SYSTEM_PROMPT = (
     "gaps (list of str), competing_accounts (list of str), and optional proposals "
     "(list of {category, subtype, title, detail, citations, calculation_ids} framed strictly as candidates for attorney review, "
     "including case_theory, contradiction, timeline_event, disclosure_review, discovery_demand, witness_dossier, and "
-    "element_map candidates when supported by inspected originals)."
+    "element_map candidates when supported by inspected originals). Every entry in 'citations' must be a JSON object "
+    "{document_id, source_name, location, source_version_id} copied verbatim from inspected tool outputs."
 )
 
 @dataclass(frozen=True)
@@ -131,6 +144,8 @@ class AssistantInvestigationResult:
     trace: tuple[ToolCallRecord, ...]; turns_used: int; elapsed_ms: int
     raw_proposals: tuple[Mapping[str, object], ...] = ()
     inspected_texts: Mapping[tuple[str, ...], str] = MappingProxyType({})
+    omitted_by_reason: Mapping[str, int] = MappingProxyType({})
+    receipts_dropped_by_reason: Mapping[str, int] = MappingProxyType({})
 
 class AssistantModelClient(Protocol):
     def complete_turn(self, messages: Sequence[Mapping[str, object]], *, tools: Sequence[Mapping[str, object]]) -> AssistantTurn: ...
@@ -684,24 +699,6 @@ class GeminiAssistantClient(_BaseAssistantClient):
         )
 
 
-def _norm_num(token: str) -> str:
-    clean = re.sub(r"\s+", "", token).replace("$", "").replace(",", "").rstrip(".:/-")
-    try:
-        value = Decimal(clean)
-        if value.is_finite():
-            if value == 0:
-                return "0"
-            if abs(value.adjusted()) > 24:
-                return clean.casefold()
-            text = format(value.normalize(), "f")
-            return text.rstrip("0").rstrip(".") if "." in text else text
-    except InvalidOperation:
-        pass
-    return clean.casefold()
-
-def _extract_nums(text: str) -> set[str]:
-    return {_norm_num(m.group()) for m in _NUMBER_RE.finditer(text)}
-
 def _parse_final_json(content: str) -> dict[str, object]:
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE | re.DOTALL).strip()
     try:
@@ -711,30 +708,6 @@ def _parse_final_json(content: str) -> dict[str, object]:
         pass
     return {"answerable": False, "summary": "The assistant response could not be parsed as structured findings.",
             "findings": [], "gaps": ["Model returned unstructured output."], "competing_accounts": []}
-
-
-def _index_inspected_refs(
-    refs: Sequence[SourceRef],
-) -> tuple[dict[tuple[str, str, str], SourceRef], dict[tuple[str, str], list[SourceRef]]]:
-    by_vkey: dict[tuple[str, str, str], SourceRef] = {}
-    by_doc_loc: dict[tuple[str, str], list[SourceRef]] = {}
-    for ref in refs:
-        vkey = (ref.document_id, ref.location, ref.source_version_id)
-        if vkey not in by_vkey:
-            by_vkey[vkey] = ref
-            by_doc_loc.setdefault((ref.document_id, ref.location), []).append(ref)
-    return by_vkey, by_doc_loc
-
-
-def _resolve_inspected_ref(
-    by_vkey: Mapping[tuple[str, str, str], SourceRef],
-    by_doc_loc: Mapping[tuple[str, str], Sequence[SourceRef]],
-    doc_id: str, location: str, version_id: str = "",
-) -> SourceRef | None:
-    if version_id:
-        return by_vkey.get((doc_id, location, version_id))
-    matches = by_doc_loc.get((doc_id, location), ())
-    return matches[0] if len(matches) == 1 else None
 
 
 def _inspected_text_for(inspected_texts: Mapping[tuple[str, ...], str], ref: SourceRef) -> str:
@@ -749,47 +722,57 @@ def _grounded_receipts(
     by_vkey: Mapping[tuple[str, str, str], SourceRef],
     by_doc_loc: Mapping[tuple[str, str], Sequence[SourceRef]],
     inspected_texts: Mapping[tuple[str, ...], str],
+    *,
+    dropped_by_reason: dict[str, int] | None = None,
 ) -> dict[str, CalculationReceipt]:
     """Accept only CalculationReceipts whose premises are grounded in inspected evidence or prior grounded receipts."""
     grounded: dict[str, CalculationReceipt] = {}
     derived_values: set[str] = set()
     for receipt_id, receipt in receipts.items():
         if not receipt.inputs:
+            if dropped_by_reason is not None:
+                dropped_by_reason["empty_inputs"] += 1
             continue
-        ok = True
+        drop_reason = ""
         for inp in receipt.inputs:
             if receipt.operation in {"count", "production_summary", "reference_audit"}:
                 if not inp.source_refs:
-                    ok = False
+                    drop_reason = "unresolved_source_ref"
                     break
                 for ref in inp.source_refs:
                     if _resolve_inspected_ref(by_vkey, by_doc_loc, ref.document_id, ref.location, ref.source_version_id) is None:
-                        ok = False
+                        drop_reason = "unresolved_source_ref"
                         break
-                if not ok:
+                if drop_reason:
                     break
                 continue
             norm_val = _norm_num(inp.value)
             from_prior = norm_val in derived_values
             if inp.source_refs:
                 ref_nums: set[str] = set()
+                ref_texts: list[str] = []
                 for ref in inp.source_refs:
                     resolved = _resolve_inspected_ref(by_vkey, by_doc_loc, ref.document_id, ref.location, ref.source_version_id)
                     if resolved is None:
-                        ok = False
+                        drop_reason = "unresolved_source_ref"
                         break
-                    ref_nums.update(_extract_nums(_inspected_text_for(inspected_texts, resolved)))
-                if not ok:
+                    text_val = _inspected_text_for(inspected_texts, resolved)
+                    ref_texts.append(text_val)
+                    ref_nums.update(_extract_nums(text_val))
+                if drop_reason:
                     break
-                if norm_val not in ref_nums and not from_prior:
-                    ok = False
+                date_grounded = receipt.operation == "days_between" and date_input_grounded(inp.value, ref_texts)
+                if norm_val not in ref_nums and not from_prior and not date_grounded:
+                    drop_reason = "ungrounded_input_value"
                     break
             elif not from_prior:
-                ok = False
+                drop_reason = "ungrounded_input_value"
                 break
-        if ok:
+        if not drop_reason:
             grounded[receipt_id] = receipt
             derived_values.add(_norm_num(receipt.result))
+        elif dropped_by_reason is not None:
+            dropped_by_reason[drop_reason] += 1
     return grounded
 
 
@@ -821,26 +804,34 @@ def verify_assistant_answer(
 ) -> AssistantInvestigationResult:
     """Verify citations against inspected originals and numbers against sources, grounded receipts, or verified visual observations."""
     by_vkey, by_doc_loc = _index_inspected_refs(runtime.inspected_refs)
-    receipts = _grounded_receipts(runtime.receipts, by_vkey, by_doc_loc, inspected_texts)
+    omitted_by_reason = new_reason_counts(VERIFIER_OMISSION_REASONS)
+    receipts_dropped_by_reason = new_reason_counts(RECEIPT_DROP_REASONS)
+    receipts = _grounded_receipts(
+        runtime.receipts, by_vkey, by_doc_loc, inspected_texts, dropped_by_reason=receipts_dropped_by_reason,
+    )
     verified, omitted = [], 0
     raw_findings = raw.get("findings")
     if raw_findings is not None and not isinstance(raw_findings, list):
         omitted += 1
+        omitted_by_reason["invalid_finding_shape"] += 1
         raw_findings = ()
+
     def _verify_item(
         text: str, raw_cites: object, raw_calcs: object, *, max_citations: int | None = None,
         allow_visual_numbers: bool = False,
-    ) -> tuple[tuple[SourceRef, ...], tuple[str, ...], tuple[str, ...]] | None:
+    ) -> tuple[tuple[tuple[SourceRef, ...], tuple[str, ...], tuple[str, ...]] | None, str]:
         if not isinstance(raw_cites, list) or not raw_cites:
-            return None
+            return None, "invalid_finding_shape"
         if raw_calcs is not None and not isinstance(raw_calcs, list):
-            return None
+            return None, "invalid_finding_shape"
         cites: list[SourceRef] = []
         calc_ids: list[str] = []
         allowed_nums: set[str] = set()
+        cite_texts: list[str] = []
+        extra_date_texts: list[str] = []
         for c in raw_cites:
             if not isinstance(c, Mapping):
-                return None
+                return None, "invalid_finding_shape"
             ref = _resolve_inspected_ref(
                 by_vkey, by_doc_loc,
                 str(c.get("document_id", "")).strip(),
@@ -848,17 +839,19 @@ def verify_assistant_answer(
                 str(c.get("source_version_id", "")).strip(),
             )
             if ref is None:
-                return None
+                return None, "unresolved_source_ref"
             if ref not in cites:
                 cites.append(ref)
         if max_citations is not None:
             cites = cites[:max_citations]
         for ref in cites:
-            allowed_nums.update(_extract_nums(_inspected_text_for(inspected_texts, ref)))
+            ref_text = _inspected_text_for(inspected_texts, ref)
+            cite_texts.append(ref_text)
+            allowed_nums.update(_extract_nums(ref_text))
         for cid in (raw_calcs or ()):
             receipt = receipts.get(str(cid))
             if receipt is None:
-                return None
+                return None, "missing_or_ungrounded_receipt"
             calc_ids.append(receipt.receipt_id)
             allowed_nums.add(_norm_num(receipt.result))
             if receipt.operation in {"production_summary", "reference_audit"}:
@@ -867,6 +860,8 @@ def verify_assistant_answer(
             elif receipt.operation != "count":
                 for inp in receipt.inputs:
                     allowed_nums.add(_norm_num(inp.value))
+                    if receipt.operation == "days_between":
+                        extra_date_texts.append(inp.value)
             if receipt.operation == "running_balance":
                 try:
                     with localcontext() as ctx:
@@ -877,18 +872,20 @@ def verify_assistant_answer(
                             allowed_nums.add(_norm_num(format(running, "f")))
                 except InvalidOperation:
                     pass
-        if not _extract_nums(text).issubset(allowed_nums):
+        if not text_numbers_grounded(text, allowed_nums, cite_texts, extra_date_texts=extra_date_texts):
             if allow_visual_numbers and not calc_ids:
                 visual_digests = _visual_digests_for_citations(cites, visual_inspected_refs)
                 if visual_digests:
-                    return tuple(cites), tuple(calc_ids), visual_digests
-            return None
-        return tuple(cites), tuple(calc_ids), ()
+                    return (tuple(cites), tuple(calc_ids), visual_digests), ""
+            return None, "unsupported_numeric_token"
+        return (tuple(cites), tuple(calc_ids), ()), ""
 
     for item in (raw_findings or ()):
         if not isinstance(item, Mapping) or not isinstance(item.get("text"), str) or not item["text"].strip():
-            omitted += 1; continue
-        checked = _verify_item(
+            omitted += 1
+            omitted_by_reason["invalid_finding_shape"] += 1
+            continue
+        checked, reason = _verify_item(
             item["text"], item.get("citations"), item.get("calculation_ids"), allow_visual_numbers=True,
         )
         if checked is not None:
@@ -907,6 +904,8 @@ def verify_assistant_answer(
             )
         else:
             omitted += 1
+            if reason in omitted_by_reason:
+                omitted_by_reason[reason] += 1
 
     gaps: list[str] = []
     raw_gaps = raw.get("gaps")
@@ -936,6 +935,7 @@ def verify_assistant_answer(
     answerable = raw_answerable and bool(verified)
     if raw_answerable and not verified and omitted == 0:
         omitted = 1
+        omitted_by_reason["unbacked_answerable_claim"] += 1
     if answerable:
         summary = " ".join(f.text for f in verified[:2])
     else:
@@ -943,6 +943,7 @@ def verify_assistant_answer(
         if omitted > 0 or raw_answerable or not raw_summary or _extract_nums(raw_summary):
             if not raw_answerable and raw_summary and _extract_nums(raw_summary):
                 omitted += 1
+                omitted_by_reason["unverified_abstention_summary"] += 1
             summary = _ABSTENTION_SUMMARY
         else:
             summary = raw_summary
@@ -957,7 +958,7 @@ def verify_assistant_answer(
             date_label = str(prop.get("date_label", "")).strip() if isinstance(prop.get("date_label"), str) else ""
             if not title:
                 continue
-            checked_prop = _verify_item(
+            checked_prop, _prop_reason = _verify_item(
                 f"{title} {detail} {date_label}",
                 prop.get("citations"),
                 prop.get("calculation_ids"),
@@ -984,12 +985,17 @@ def verify_assistant_answer(
             })
             if len(verified_proposals) >= 25:
                 break
+    frozen_omitted = freeze_reason_counts(omitted_by_reason, VERIFIER_OMISSION_REASONS)
+    frozen_receipt_drops = freeze_reason_counts(receipts_dropped_by_reason, RECEIPT_DROP_REASONS)
+    log_verifier_diagnostics(frozen_omitted, frozen_receipt_drops)
     return AssistantInvestigationResult(
         answerable=answerable, summary=summary, findings=tuple(verified), omitted_findings=omitted,
         gaps=tuple(dict.fromkeys(gaps)), competing_accounts=competing, citations=runtime.inspected_refs,
         receipts=receipts, trace=runtime.trace, turns_used=turns_used, elapsed_ms=elapsed_ms,
         raw_proposals=tuple(verified_proposals),
         inspected_texts=MappingProxyType(dict(inspected_texts)),
+        omitted_by_reason=frozen_omitted,
+        receipts_dropped_by_reason=frozen_receipt_drops,
     )
 
 
@@ -1232,6 +1238,10 @@ class CaseAssistant:
                         else:
                             key = (m["document_id"], m["location"], str(m.get("source_version_id") or ""))
                             inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + str(m.get("body", ""))).strip()
+                        hspan = m.get("header_span")
+                        if isinstance(hspan, Mapping) and hspan.get("location"):
+                            hkey = (m["document_id"], str(hspan["location"]), str(hspan.get("source_version_id") or m.get("source_version_id") or ""))
+                            inspected_texts[hkey] = (inspected_texts.get(hkey, "") + "\n" + str(hspan.get("text", ""))).strip()
                 elif call.name == "read_transcript_window" and "document_id" in result:
                     for c in result.get("cues") or ():
                         meta_parts: list[str] = []
@@ -1351,29 +1361,30 @@ class CaseAssistant:
             final_content = self.client.complete_turn(
                 _compact_tool_messages(messages, char_budget=self.compaction_char_budget), tools=(),
             ).content
-        def _has_json_object(text: str) -> bool:
+        def _parse_json_preview(text: str) -> dict[str, object] | None:
             stripped = (text or "").strip()
             if not stripped:
-                return False
+                return None
             if stripped.startswith("```"):
                 stripped = re.sub(r"^```(?:json)?\s*|\s*```$", "", stripped, flags=re.DOTALL).strip()
             try:
-                return isinstance(json.loads(stripped), dict)
+                loaded = json.loads(stripped)
+                return loaded if isinstance(loaded, dict) else None
             except json.JSONDecodeError:
-                start, end = stripped.find("{"), stripped.rfind("}")
-                if start >= 0 and end > start:
-                    try:
-                        return isinstance(json.loads(stripped[start:end + 1]), dict)
-                    except json.JSONDecodeError:
-                        return False
-                return False
+                return None
 
-        if final_content.strip() and not _has_json_object(final_content) and not budget_exhausted and not (cancelled and cancelled()):
+        preview = _parse_json_preview(final_content)
+        needs_format = preview is None or needs_citation_schema_repair(preview)
+        if final_content.strip() and needs_format and not budget_exhausted and not (cancelled and cancelled()):
             if stage_callback: stage_callback("investigating", "Formatting verified findings as structured JSON...")
             messages.append({"role": "assistant", "content": final_content})
             messages.append({
                 "role": "user",
-                "content": "Return only the final JSON object with keys answerable, summary, findings, gaps, competing_accounts, and proposals.",
+                "content": (
+                    "Return only the final JSON object with keys answerable, summary, findings, gaps, "
+                    "competing_accounts, and proposals. Every citation must be an object "
+                    "{document_id, source_name, location, source_version_id} copied from tool outputs."
+                ),
             })
             final_content = self.client.complete_turn(
                 _compact_tool_messages(messages, char_budget=self.compaction_char_budget), tools=(),
