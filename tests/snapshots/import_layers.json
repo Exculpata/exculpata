@@ -6,6 +6,7 @@
   "case_intelligence.answer_context": "modules.answers",
   "case_intelligence.answer_evidence": "modules.answers",
   "case_intelligence.answer_jobs": "modules.answers",
+  "case_intelligence.answer_payload_budget": "modules.answers",
   "case_intelligence.answer_presentation": "modules.answers",
   "case_intelligence.answer_queries": "modules.answers",
   "case_intelligence.answer_question_drafts": "modules.answers",
@@ -125,6 +126,7 @@
   "case_intelligence.matter_purpose": "modules.workflows",
   "case_intelligence.matter_purpose_repository": "core.storage",
   "case_intelligence.matter_purpose_routes": "app_shell",
+  "case_intelligence.matter_search": "modules.retrieval",
   "case_intelligence.media_endpoint_doctor": "app_shell",
   "case_intelligence.media_enrichment": "app_shell",
   "case_intelligence.media_evidence": "modules.transcription",
@@ -266,6 +268,7 @@
   "case_intelligence.workbench_assistant_investigations": "app_shell",
   "case_intelligence.workbench_assistant_vision": "app_shell",
   "case_intelligence.workbench_retrieval": "app_shell",
+  "case_intelligence.workbench_search": "app_shell",
   "case_intelligence.workflow_jobs": "modules.workflows",
   "case_intelligence.workflow_quality_gold": "evals",
   "case_intelligence.workspace_store": "core.storage"

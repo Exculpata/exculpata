@@ -1124,6 +1124,9 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                 self.workspace.matter_lifecycle(matter.matter_id).state == "active"
             ),
         )
+        from .matter_search import MatterSearchService
+
+        self.matter_search = MatterSearchService()
         self.answers = AnswerCoordinator(
             self.workspace,
             process=self._process_answer_job,
@@ -2661,31 +2664,22 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
             )
 
     def search(
-        self,
-        matter: MatterRecord,
-        query: str,
-        *,
-        limit: int = 12,
-        stage_callback: Callable[[str], None] | None = None,
-        document_ids: frozenset[str] | None = None,
+        self, matter: MatterRecord, query: str, *, limit: int = 12,
+        stage_callback: Callable[[str], None] | None = None, document_ids: frozenset[str] | None = None,
     ) -> tuple[WorkbenchCitation, ...]:
-        value = " ".join((query or "").split()).strip()
-        if not value:
-            return ()
-        if len(value) > MAX_SEARCH_CHARS:
-            raise WorkspaceProblem("Search is too long.")
-        try:
-            candidates = self._retriever(matter, document_ids).search(
-                matter.matter_id,
-                value,
-                limit=limit,
-                stage_callback=stage_callback,
-            )
-        except Exception as exc:
-            raise RetrievalUnavailable("matter search could not run") from exc
-        if not self._validate_candidates(matter, candidates):
-            raise RetrievalUnavailable("matter search returned invalid support")
-        return tuple(self._citation(matter, item) for item in candidates)
+        from .workbench_search import run_legacy_search
+        return run_legacy_search(
+            self, matter, query, limit=limit, stage_callback=stage_callback,
+            document_ids=document_ids, retrieval_unavailable_exc=RetrievalUnavailable,
+        )
+
+    def evidence_search(self, matter: MatterRecord, query: str, **kwargs):
+        from .workbench_search import run_evidence_search
+        return run_evidence_search(self, matter, query, **kwargs)
+
+    def evidence_search_payload(self, matter: MatterRecord, query: str, **kwargs):
+        from .workbench_search import build_evidence_search_payload
+        return build_evidence_search_payload(self, matter, query, **kwargs)
 
     def _answer_source_boundary(
         self, matter: MatterRecord, source_set_id: str | None,
@@ -5073,7 +5067,16 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                         for item in notebook_items
                     ],
                 }
-            return AnswerResult(answer.text, payload, tuple(citations),
+            from .workbench_search import attach_leads_and_compact, safe_evidence_search_payload
+
+            lead_rows, search_cov, search_subq, _ = safe_evidence_search_payload(
+                self, matter, job.question, document_ids=scoped_document_ids, conversation_id=job.conversation_id,
+            )
+            safe_content, compacted_payload = attach_leads_and_compact(
+                self, payload, answer.text, supported=bool(answer.answerable),
+                search_leads=lead_rows, search_coverage=search_cov, search_subqueries=search_subq,
+            )
+            return AnswerResult(safe_content, compacted_payload, tuple(citations),
                 retrieval_source_fingerprint=retrieval_boundary.get("source_fingerprint", ""),
                 verified_answer=answer)
         except AnswerJobFailure:
@@ -11306,6 +11309,12 @@ def create_workbench_app(
                 "previews": {item.document_id: item.previews for item in results.items} if results else {},
             })
 
+    from .workbench_search import register_evidence_search_route
+    register_evidence_search_route(
+        app, bench=bench, auth_context=auth_context, authorized_matter=authorized_matter,
+        matter_readiness_projection=matter_readiness_projection, audit=audit,
+    )
+
     @app.get("/matters/{slug}", response_class=HTMLResponse)
     def workspace(
         request: Request,
@@ -11383,41 +11392,18 @@ def create_workbench_app(
             )
         action_error = error
         search_results: tuple[WorkbenchCitation, ...] = ()
-        if q.strip():
-            if not readiness["can_query"]:
-                mode = "search"
-                action_error = (
-                    f"{readiness['headline']}. {readiness['guidance']}"
-                )
-                audit(
-                    request,
-                    "search.execute",
-                    "failure",
-                    context=context,
-                    matter=matter,
-                    details={"state": str(readiness["state"])},
-                )
-            else:
-                try:
-                    search_results = bench.search(matter, q)
-                    mode = "search"
-                    audit(
-                        request,
-                        "search.execute",
-                        "success",
-                        context=context,
-                        matter=matter,
-                        details={"result_count": len(search_results)},
-                    )
-                except (RetrievalUnavailable, WorkspaceProblem):
-                    action_error = "Search could not run. Your sources are still saved; try again in a moment."
-                    audit(
-                        request,
-                        "search.execute",
-                        "failure",
-                        context=context,
-                        matter=matter,
-                    )
+        from .workbench_search import run_workspace_search_step
+        mode, action_error, evidence_search_result, search_audit_kind, search_audit_details = run_workspace_search_step(
+            request=request, bench=bench, matter=matter, q=q, mode=mode, action_error=action_error,
+            readiness=readiness, selected_source_set_id=selected_source_set_id,
+            conversation_id=active_conversation.conversation_id, retrieval_unavailable_exc=RetrievalUnavailable,
+        )
+        if search_audit_kind == "not_ready":
+            audit(request, "search.execute", "failure", context=context, matter=matter, details=search_audit_details)
+        elif search_audit_kind == "success":
+            audit(request, "search.execute", "success", context=context, matter=matter, details=search_audit_details)
+        elif search_audit_kind == "error":
+            audit(request, "search.execute", "failure", context=context, matter=matter)
         support_view = None
         if support:
             try:
@@ -11504,6 +11490,7 @@ def create_workbench_app(
                 "query": q,
                 "mode": mode,
                 "search_results": search_results,
+                "evidence_search": evidence_search_result,
                 "support": support_view,
                 "saved_context": saved_context,
                 "notebook_context_items": tuple(
@@ -12722,6 +12709,8 @@ def create_workbench_app(
         start_ms: int = Query(0, ge=0, le=43_202_000),
         segment: str = Query("", max_length=100),
         q: str = Query("", max_length=240),
+        attachment: str = Query("", max_length=240),
+        attachment_part: int = Query(0, ge=0, le=1000),
         speaker: str = Query("", max_length=100),
         speaker_review: str = Query("", max_length=100),
         flag: str = Query("", pattern="^(|low|overlap|edited)$"),
@@ -12855,6 +12844,10 @@ def create_workbench_app(
             with bench.source_store(matter).mutation_guard(), bench.workspace._lock:
                 source = bench.source_review(matter, token, unit_number=unit or 1)
                 source_note_basis = bench.source_note_basis(source.document)
+                from .workbench_search import resolve_email_attachment_for_review
+                email_attachment = resolve_email_attachment_for_review(
+                    bench, matter, source.document, attachment, attachment_part
+                )
             if not administrator_override:
                 bench.workspace.record_matter_activity(
                     matter.matter_id,
@@ -12880,6 +12873,7 @@ def create_workbench_app(
                 **base_context(request, matter),
                 "matter": matter,
                 "source": source,
+                "email_attachment": email_attachment,
                 "entity_support_token": (
                     bench._citation(matter, bench._candidate(matter, source.document, source.unit, source.unit_index)).support_token
                     if source.unit and source.document.state == "ready" else ""

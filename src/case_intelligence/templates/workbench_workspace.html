@@ -125,6 +125,72 @@
       </form>
       <p class="search-readiness-hint{% if readiness.partial_query %} is-partial{% endif %}" data-search-readiness-hint {% if readiness.can_query and not readiness.partial_query %}hidden{% endif %}>{% if readiness.partial_query %}{{ readiness.coverage_notice }}{% elif readiness.state == 'preparing' %}Search will be available when active preparation finishes. You can continue reviewing individual sources in the meantime.{% else %}{{ readiness.guidance }}{% endif %}</p>
       {% if query %}
+      {% if evidence_search %}
+      <section class="search-coverage-panel" data-search-coverage aria-label="Search coverage and budget">
+        <p><strong>Search coverage:</strong> Searched {{ evidence_search.coverage.searched_source_count }} of {{ evidence_search.coverage.total_source_count }} sources ({{ evidence_search.coverage.searched_passage_count }} indexed passages{% if evidence_search.coverage.extracted_attachment_count %}, {{ evidence_search.coverage.extracted_attachment_count }} email attachment{% if evidence_search.coverage.extracted_attachment_count != 1 %}s{% endif %}{% endif %}{% if evidence_search.coverage.indexed_row_count %}, {{ evidence_search.coverage.indexed_row_count }} table rows{% endif %}) in {{ evidence_search.elapsed_ms }} ms · {{ evidence_search.coverage.subqueries_executed }} of {{ evidence_search.coverage.subquery_budget }} search steps used{% if evidence_search.coverage.results_capped %} · cut off at top {{ evidence_search.coverage.results_returned }} of {{ evidence_search.coverage.total_candidate_matches }} matching leads{% endif %}{% if evidence_search.coverage.time_budget_hit %} · time budget reached{% endif %}.</p>
+        {% if evidence_search.subqueries|length > 1 %}
+        <details data-search-subqueries>
+          <summary>Searches executed ({{ evidence_search.subqueries|length }} of {{ evidence_search.coverage.subquery_budget }} budget)</summary>
+          <ol>
+            {% for sq in evidence_search.subqueries %}
+            <li><code>{{ sq.query }}</code> ({{ sq.kind }}, {{ sq.hit_count }} hit{% if sq.hit_count != 1 %}s{% endif %}, {{ sq.elapsed_ms }} ms)</li>
+            {% endfor %}
+          </ol>
+        </details>
+        {% endif %}
+        {% if evidence_search.coverage.unsearched_items %}
+        <details data-search-unsearched open>
+          <summary>Could not be searched ({{ evidence_search.coverage.unsearched_items|length }} item{% if evidence_search.coverage.unsearched_items|length != 1 %}s{% endif %})</summary>
+          <ul>
+            {% for item in evidence_search.coverage.unsearched_items %}
+            <li><strong>{{ item.source_name }}</strong> — {{ item.reason }}</li>
+            {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+        {% if evidence_search.coverage.truncated_items %}
+        <details data-search-truncated open>
+          <summary>Cut-off limits reached</summary>
+          <ul>
+            {% for note in evidence_search.coverage.truncated_items %}
+            <li>{{ note }}</li>
+            {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+      </section>
+      <div class="result-list" data-evidence-lead-list>
+        {% for lead in evidence_search.leads %}
+        <article class="search-result" data-search-lead data-lead-rank="{{ lead.rank }}">
+          <div>
+            <span class="lead-badge">Lead #{{ lead.rank }} · verify against original</span>
+            <h3>{{ lead.source_name }}</h3>
+            <span>{{ lead.location }}{% if lead.bates_label %} · {{ lead.bates_label }}{% endif %}</span>
+          </div>
+          <p>{{ lead.excerpt }}</p>
+          <div class="search-result-actions">
+            {% if lead.open_href %}
+            <a class="open-original-link" href="{{ lead.open_href }}">
+              {{ 'Open attachment' if lead.attachment_name else ('Open exact row' if lead.row_number else 'Open original') }}
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/></svg>
+            </a>
+            {% endif %}
+            {% if lead.support_href %}
+            <a class="open-support-link" href="{{ lead.support_href }}">
+              {{ 'Play cited moment' if lead.evidence_kind == 'transcript' else 'Open support' }}
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/></svg>
+            </a>
+            {% endif %}
+          </div>
+        </article>
+        {% else %}
+        <div class="empty-result" data-no-hits-notice>
+          <strong>No matching record found.</strong>
+          <span>{{ evidence_search.notice }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
       <div class="result-list">
         {% for result in search_results %}
         <article class="search-result">
@@ -139,9 +205,10 @@
           </a>
         </article>
         {% else %}
-        <div class="empty-result"><strong>No matching record found.</strong><span>Try fewer words, a name, a date, or another phrase from the source.</span></div>
+        <div class="empty-result"><strong>No matching record found.</strong><span>No hits in the searched material. This does not establish that the record contains no evidence.</span></div>
         {% endfor %}
       </div>
+      {% endif %}
       {% endif %}
     </section>
     {% elif mode == 'sources' %}
@@ -454,6 +521,23 @@
                   {% endif %}
                 {% elif message.payload.kind == 'not-supported' %}
                   <p class="answer-not-supported">{{ rejected_answer_notice(message.payload.missing_information or message.content) }}</p>
+                  {% if message.payload.search_leads %}
+                  <div class="answer-source-matches" data-saved-search-leads>
+                    <strong>Retrieved leads (for direct review — not verified findings)</strong>
+                    {% if message.payload.search_coverage %}
+                    <p><small>Searched {{ message.payload.search_coverage.searched_source_count }} of {{ message.payload.search_coverage.total_source_count }} sources{% if message.payload.search_coverage.unsearched_count %} · {{ message.payload.search_coverage.unsearched_count }} could not be searched{% endif %}{% if message.payload.search_coverage.results_capped %} · showing top {{ message.payload.search_coverage.results_returned }} of {{ message.payload.search_coverage.total_candidate_matches }}{% endif %}.</small></p>
+                    {% endif %}
+                    <ol class="saved-lead-list">
+                      {% for lead in message.payload.search_leads %}
+                      <li data-saved-lead>
+                        <div><strong>{{ lead.source_name }}</strong> · <span>{{ lead.location }}{% if lead.bates_label %} · {{ lead.bates_label }}{% endif %}</span></div>
+                        {% if lead.excerpt %}<p>{{ lead.excerpt }}</p>{% endif %}
+                        <a class="citation" href="{{ lead.open_href or lead.href or citation_href(lead, matter.slug, conversation.conversation_id, entity_return_to=review_return) }}">Open original · {{ lead.source_name }} · {{ lead.location }}</a>
+                      </li>
+                      {% endfor %}
+                    </ol>
+                  </div>
+                  {% endif %}
                   {% if message.payload.source_matches %}
                   <div class="answer-source-matches">
                     <strong>Related source passages</strong>
@@ -467,6 +551,20 @@
                   {% endif %}
                 {% else %}
                   <p class="answer-error">{{ message.content }}</p>
+                {% endif %}
+                {% if message.payload.kind == 'generated' and message.payload.search_leads %}
+                <details class="answer-saved-leads" data-saved-search-leads>
+                  <summary>Retrieved leads ({{ message.payload.search_leads|length }} ranked passage{% if message.payload.search_leads|length != 1 %}s{% endif %} — leads for direct review, not findings)</summary>
+                  <ol class="saved-lead-list">
+                    {% for lead in message.payload.search_leads %}
+                    <li data-saved-lead>
+                      <div><strong>{{ lead.source_name }}</strong> · <span>{{ lead.location }}{% if lead.bates_label %} · {{ lead.bates_label }}{% endif %}</span></div>
+                      {% if lead.excerpt %}<p>{{ lead.excerpt }}</p>{% endif %}
+                      <a href="{{ lead.open_href or lead.href or citation_href(lead, matter.slug, conversation.conversation_id, entity_return_to=review_return) }}">Open original</a>
+                    </li>
+                    {% endfor %}
+                  </ol>
+                </details>
                 {% endif %}
                 {% include "workbench_assistant_trace.html" %}
                 {% include "workbench_deeper_investigation.html" %}

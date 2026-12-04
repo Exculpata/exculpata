@@ -280,16 +280,37 @@ class LazySentenceTransformerEmbedding:
             except ImportError as exc:
                 raise RuntimeError("model-backed meaning search is unavailable") from exc
             try:
-                self._model = SentenceTransformer(
-                    self._model_name,
-                    local_files_only=self._local_only,
-                    trust_remote_code=False,
+                kwargs: dict[str, object] = {
+                    "local_files_only": self._local_only,
+                    "trust_remote_code": False,
                     **_in_process_device(),
-                )
+                }
+                if not Path(self._model_name).exists():
+                    from .embedding_index import DEFAULT_EMBEDDING_REVISION
+
+                    if self._model_name == DEFAULT_EMBEDDING_MODEL:
+                        kwargs["revision"] = DEFAULT_EMBEDDING_REVISION
+                if kwargs.get("device") == "cpu" or not kwargs.get("device"):
+                    try:
+                        import torch
+
+                        if not torch.cuda.is_available():
+                            kwargs["model_kwargs"] = {"dtype": torch.float32}
+                    except Exception as exc:
+                        import logging
+
+                        logging.getLogger(__name__).debug("CPU dtype probe skipped (%s)", type(exc).__name__)
+                self._model = SentenceTransformer(self._model_name, **kwargs)
+                self._model.max_seq_length = min(int(getattr(self._model, "max_seq_length", 512) or 512), 512)
             except Exception as exc:
                 raise RuntimeError("model-backed meaning search is unavailable") from exc
-        values = self._model.encode(list(texts), normalize_embeddings=True)
-        return tuple(tuple(float(value) for value in row) for row in values)
+        bounded = [text[:2400] for text in texts]
+        rows: list[tuple[float, ...]] = []
+        for start in range(0, len(bounded), 8):
+            chunk = bounded[start : start + 8]
+            values = self._model.encode(chunk, normalize_embeddings=True)
+            rows.extend(tuple(float(value) for value in row) for row in values)
+        return tuple(rows)
 
 
 class LazySentenceTransformerReranker:
