@@ -489,6 +489,7 @@ def register_evidence_search_route(
                 for lead in result.leads
             ],
             "subqueries": [asdict(sq) for sq in result.subqueries],
+            "unmatched_clauses": list(result.unmatched_clauses),
             "coverage": asdict(result.coverage),
         })
 
