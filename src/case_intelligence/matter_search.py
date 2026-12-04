@@ -892,19 +892,37 @@ class MatterSearchService:
             # Query-level honest no-hit gate: reject queries whose concrete anchors/entities
             # or specific terms are absent and only generic record nouns or weak singletons match.
             if lex_hits:
-                top_idx = max(lex_hits, key=lambda i: lex_hits[i])
-                top_sig = signals.get(top_idx, set())
-                top_matched = {t for t in gate_sub_set if top_idx in term_postings[t]}
-                top_src_cov = sum(index.source_idf(t, term_src_df[t]) for t in top_matched) / gate_total_idf
-                top_distinctive = sum(
-                    1
-                    for t in top_matched
-                    if index._n_sources < 4 or index.source_idf(t, term_src_df[t]) >= 2.2
-                )
+                best_src_cov = 0.0
+                best_distinctive = 0
+                best_matched_count = 0
+                any_exact_hit = False
+                any_non_generic_hit = False
+                for idx in lex_hits:
+                    sig_i = signals.get(idx, ())
+                    if sig_i & {"exact_id", "exact_amount", "exact_date", "exact_time"}:
+                        any_exact_hit = True
+                    matched_i = {t for t in gate_sub_set if idx in term_postings[t]}
+                    if matched_i:
+                        src_cov_i = (
+                            sum(index.source_idf(t, term_src_df[t]) for t in matched_i)
+                            / gate_total_idf
+                        )
+                        if src_cov_i > best_src_cov:
+                            best_src_cov = src_cov_i
+                        if len(matched_i) > best_matched_count:
+                            best_matched_count = len(matched_i)
+                        dist_i = sum(
+                            1
+                            for t in matched_i
+                            if index._n_sources < 4 or index.source_idf(t, term_src_df[t]) >= 2.2
+                        )
+                        if dist_i > best_distinctive:
+                            best_distinctive = dist_i
+                        if any(t not in GENERIC_RECORD_TERMS for t in matched_i):
+                            any_non_generic_hit = True
                 any_exact_id_hit = any("exact_id" in signals.get(i, ()) for i in lex_hits)
                 any_exact_amt_hit = any("exact_amount" in signals.get(i, ()) for i in lex_hits)
                 any_strong_exact_hit = any_exact_id_hit or any_exact_amt_hit
-                any_top_exact = bool(top_sig & {"exact_id", "exact_amount", "exact_date", "exact_time"})
                 any_proper_hit = bool(q_proper_in_corpus)
                 has_absent_specific_term = any(
                     t not in GENERIC_RECORD_TERMS
@@ -915,30 +933,30 @@ class MatterSearchService:
                 )
                 generic_record_only_hit = (
                     len(gate_sub_set) >= 2
-                    and not any_top_exact
+                    and not any_exact_hit
                     and not any_proper_hit
-                    and bool(top_matched)
-                    and top_matched.issubset(GENERIC_RECORD_TERMS)
+                    and not any_non_generic_hit
+                    and best_matched_count > 0
                     and has_absent_specific_term
                 )
 
                 no_hit = False
                 if not any_strong_exact_hit:
-                    if q_ids and not any_exact_id_hit and top_src_cov < 0.45 and top_distinctive < 2:
+                    if q_ids and not any_exact_id_hit and best_src_cov < 0.45 and best_distinctive < 2:
                         no_hit = True
-                    elif q_amounts and not any_exact_amt_hit and top_src_cov < 0.50 and top_distinctive < 2:
+                    elif q_amounts and not any_exact_amt_hit and best_src_cov < 0.50 and best_distinctive < 2:
                         no_hit = True
-                    elif len(q_proper) >= 2 and not any_proper_hit and top_src_cov < 0.55:
+                    elif len(q_proper) >= 2 and not any_proper_hit and best_src_cov < 0.55:
                         no_hit = True
-                    elif len(q_proper) == 1 and not any_proper_hit and top_src_cov < 0.40 and top_distinctive < 2:
+                    elif len(q_proper) == 1 and not any_proper_hit and best_src_cov < 0.40 and best_distinctive < 2:
                         no_hit = True
                     elif generic_record_only_hit:
                         no_hit = True
                     elif (
                         len(gate_sub_set) >= 3
-                        and len(top_matched) < 2
-                        and top_src_cov < 0.30
-                        and not any_top_exact
+                        and best_matched_count < 2
+                        and best_src_cov < 0.30
+                        and not any_exact_hit
                         and not any_proper_hit
                     ):
                         no_hit = True

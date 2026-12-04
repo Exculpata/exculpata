@@ -1528,3 +1528,146 @@ def test_codex_round1_compound_request_verbs_and_metadata_ids(tmp_path) -> None:
         res_missing_id = svc.search(matter.matter_id, store, "DEF-999999")
         assert res_missing_id.outcome == "no_hits_in_searched_material"
         assert res_missing_id.leads == ()
+
+
+def test_codex_round2_candidate_monotonicity_single_term_clauses_and_subdollar_amounts(tmp_path) -> None:
+    """Regressions for Codex Round 2 P2 evidence-integrity findings on commit 9746648."""
+    from case_intelligence.matter_search import MatterSearchService, decompose_query
+
+    # Finding 2: searchable single-term follow-up clauses must not be silently dropped
+    assert decompose_query(
+        "What wires were sent? Where is the authorization form? What about arson?"
+    ) == (
+        ("What wires were sent", "clause"),
+        ("Where is the authorization form", "clause"),
+        ("What about arson", "clause"),
+    )
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug = _matter(client, "Codex Round 2")
+        resp = client.post(
+            f"/matters/{slug}/uploads",
+            files=[
+                (
+                    "files",
+                    ("generic.txt", b"Report summary appendix.\n", "text/plain"),
+                ),
+                (
+                    "files",
+                    ("forensic.txt", b"Forensic toxicology analysis.\n", "text/plain"),
+                ),
+                (
+                    "files",
+                    ("wire.txt", b"Wire authorization form for a transfer.\n", "text/plain"),
+                ),
+                (
+                    "files",
+                    ("arson.txt", b"Arson.\n", "text/plain"),
+                ),
+                (
+                    "files",
+                    ("share_price.txt", b"The price per share was $0.50. Balance due: $0.00.\n", "text/plain"),
+                ),
+                (
+                    "files",
+                    ("large_wire.txt", b"Wire transfer for $185,000.00 on 2035-03-14.\n", "text/plain"),
+                ),
+            ],
+        )
+        assert resp.status_code == 200
+        bench = app.state.workbench
+        matter = bench.matter(slug, ACTOR)
+        store = bench.source_store(matter)
+        svc = MatterSearchService()
+
+        # Finding 1: adding a generic-noun document must never suppress a specific forensic lead
+        res_mono = svc.search(
+            matter.matter_id,
+            store,
+            "Find the forensic toxicology autopsy report summary appendix",
+        )
+        assert res_mono.outcome == "leads_found"
+        assert "forensic.txt" in [ld.source_name for ld in res_mono.leads]
+
+        # Generic-only query with absent specific modifier still returns no hits
+        res_generic_only = svc.search(
+            matter.matter_id,
+            store,
+            "where is the forwarding authorization?",
+        )
+        assert res_generic_only.outcome == "no_hits_in_searched_material"
+        assert res_generic_only.leads == ()
+
+        # Finding 2: retain searchable single-term follow-up clauses and report unmatched ones
+        res_arson = svc.search(
+            matter.matter_id,
+            store,
+            "What wires were sent? Where is the authorization form? What about arson?",
+        )
+        assert res_arson.outcome == "leads_found"
+        returned_names = {ld.source_name for ld in res_arson.leads}
+        assert {"wire.txt", "arson.txt"}.issubset(returned_names)
+        assert res_arson.unmatched_clauses == ()
+
+        res_emb = svc.search(
+            matter.matter_id,
+            store,
+            "What wires were sent? Where is the authorization form? What about embezzlement?",
+        )
+        assert res_emb.outcome == "leads_found"
+        assert "wire.txt" in [ld.source_name for ld in res_emb.leads]
+        assert res_emb.unmatched_clauses == ("What about embezzlement",)
+
+        res_arson_pair = svc.search(
+            matter.matter_id,
+            store,
+            "Did Kowalski charter the helicopter? What about arson?",
+        )
+        assert res_arson_pair.outcome == "leads_found"
+        assert "arson.txt" in [ld.source_name for ld in res_arson_pair.leads]
+        assert res_arson_pair.unmatched_clauses == ("Did Kowalski charter the helicopter",)
+
+        # Trailing unsearchable "Why?" still drops cleanly while keeping valid clauses
+        res_why = svc.search(
+            matter.matter_id,
+            store,
+            "Did Kowalski charter the helicopter? What wires were sent? Why?",
+        )
+        assert res_why.outcome == "leads_found"
+        assert "wire.txt" in [ld.source_name for ld in res_why.leads]
+
+        # Anaphoric non-sentence continuation still does not invent fake split leads
+        res_anaphoric = svc.search(
+            matter.matter_id,
+            store,
+            "Did Kowalski invoice $913,440.00 and was it paid?",
+        )
+        assert res_anaphoric.outcome == "no_hits_in_searched_material"
+        assert res_anaphoric.leads == ()
+
+        # Finding 3: sub-dollar ($0.50) and zero ($0.00) currency amounts remain searchable
+        for query in (
+            "$0.50",
+            "USD 0.50",
+            "What was the price per share of $0.50 in the memo?",
+        ):
+            res_sub = svc.search(matter.matter_id, store, query)
+            assert res_sub.outcome == "leads_found", f"expected leads for {query!r}"
+            assert res_sub.leads[0].source_name == "share_price.txt"
+            assert "exact_amount" in res_sub.leads[0].matched_signals
+
+        res_zero = svc.search(matter.matter_id, store, "$0.00")
+        assert res_zero.outcome == "leads_found"
+        assert [ld.source_name for ld in res_zero.leads] == ["share_price.txt"]
+        assert "exact_amount" in res_zero.leads[0].matched_signals
+
+        res_missing_sub = svc.search(matter.matter_id, store, "$0.75")
+        assert res_missing_sub.outcome == "no_hits_in_searched_material"
+        assert res_missing_sub.leads == ()

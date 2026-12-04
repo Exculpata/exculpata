@@ -110,6 +110,10 @@ _CLAUSE_SPLIT_RE = re.compile(
     re.IGNORECASE,
 )
 _LEADING_CONJUNCTION_RE = re.compile(r"^(?:and|or|also|but)\s+", re.IGNORECASE)
+_ANAPHORIC_PRONOUN_RE = re.compile(
+    r"\b(?:it|its|that|this|these|those|they|them|their|he|him|his|she|her)\b",
+    re.IGNORECASE,
+)
 
 
 def extract_canonical_amounts(text: str) -> frozenset[str]:
@@ -129,7 +133,7 @@ def extract_canonical_amounts(text: str) -> frozenset[str]:
             dec = Decimal(raw).quantize(Decimal("0.01"))
         except InvalidOperation:
             continue
-        if dec >= Decimal("1.00"):
+        if dec >= Decimal("1.00") or (match.group(1) is not None and dec >= Decimal("0.00")):
             found.add(f"{dec:.2f}")
     return frozenset(found)
 
@@ -214,6 +218,16 @@ def query_proper_nouns(query: str) -> frozenset[str]:
     return frozenset(found)
 
 
+def has_searchable_content(clause: str) -> bool:
+    return bool(
+        all_query_tokens(clause)
+        or extract_canonical_ids(clause)
+        or extract_canonical_amounts(clause)
+        or extract_canonical_dates(clause)
+        or extract_canonical_times(clause)
+    )
+
+
 def is_meaningful_clause(clause: str) -> bool:
     return (
         len(substantive_tokens(clause)) >= 2
@@ -234,10 +248,19 @@ def split_compound_clauses(cleaned: str) -> tuple[str, ...]:
     for raw_part in _CLAUSE_SPLIT_RE.split(cleaned):
         part = raw_part.strip(" ,;:-?.!")
         part = _LEADING_CONJUNCTION_RE.sub("", part).strip(" ,;:-?.!")
-        if part and is_meaningful_clause(part):
+        if part and has_searchable_content(part):
             parts.append(part)
     if len(parts) < 2:
         return ()
+    meaningful_count = sum(1 for part in parts if is_meaningful_clause(part))
+    if meaningful_count < 2:
+        has_sentence_break = bool(re.search(r"[?;]\s*\S", cleaned))
+        non_meaningful = [part for part in parts if not is_meaningful_clause(part)]
+        if not (
+            has_sentence_break
+            and all(not _ANAPHORIC_PRONOUN_RE.search(part) for part in non_meaningful)
+        ):
+            return ()
     deduped: list[str] = []
     seen: set[str] = set()
     for part in parts:
@@ -250,6 +273,14 @@ def split_compound_clauses(cleaned: str) -> tuple[str, ...]:
 
 def _money_fts_replacement(match: re.Match[str]) -> str:
     whole = (match.group(1) or match.group(3) or match.group(5) or "").replace(",", "")
+    if match.group(1) is None:
+        frac = match.group(4) if match.group(3) is not None else match.group(6)
+        raw = whole + ("." + frac if frac else "")
+        try:
+            if Decimal(raw) < Decimal("1.00"):
+                return match.group(0)
+        except InvalidOperation:
+            return match.group(0)
     return f" {whole} " if len(whole) >= 4 else " "
 
 
@@ -304,7 +335,7 @@ def decompose_query(
     ids = sorted(extract_canonical_ids(cleaned))
     dates = sorted(extract_canonical_dates(cleaned))
     if (amounts or ids or dates) and len(all_query_tokens(cleaned)) >= 5:
-        anchor_parts = [*ids[:3], *amounts[:2], *dates[:2]]
+        anchor_parts = [*ids[:3], *(f"${a}" for a in amounts[:2]), *dates[:2]]
         _add(" ".join(anchor_parts), "exact_anchors")
 
     # If a comparative question names multiple evidence facets (e.g., emails, bank records, witness statements)
@@ -344,9 +375,9 @@ def short_excerpt(
                 f"${with_commas}.{frac}",
                 f"{with_commas}.{frac}",
                 f"${with_commas}",
-                with_commas,
-                whole,
             ))
+            if int(whole) >= 1:
+                candidates.extend((with_commas, whole))
         for cand in candidates:
             pos = lowered.find(cand)
             if pos >= 0:
