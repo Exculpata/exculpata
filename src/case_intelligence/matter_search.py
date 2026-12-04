@@ -19,6 +19,7 @@ from .matter_search_query import (
     GENERIC_RECORD_TERMS,
     MAX_EXCERPT_SNIPPET_CHARS as MAX_EXCERPT_SNIPPET_CHARS,
     NON_DISTINGUISHING_MODIFIERS,
+    QUERY_INSTRUCTION_TERMS,
     all_query_tokens,
     decompose_query,
     default_find_hint,
@@ -290,6 +291,8 @@ def _make_passage(
     sheet_name: str = "",
     find_hint: str = "",
 ) -> IndexedPassage:
+    meta_text = f"{doc.display_name} {location} {attachment_name}".replace("_", " ")
+    anchor_text = f"{text}\n{meta_text}"
     return IndexedPassage(
         passage_key=passage_key,
         dedupe_key=dedupe_key,
@@ -307,10 +310,10 @@ def _make_passage(
         location=location,
         text=text,
         raw_text=raw_text or text,
-        exact_amounts=extract_canonical_amounts(text),
-        exact_ids=extract_canonical_ids(text),
-        exact_dates=extract_canonical_dates(text),
-        exact_times=extract_canonical_times(text),
+        exact_amounts=extract_canonical_amounts(anchor_text),
+        exact_ids=extract_canonical_ids(anchor_text),
+        exact_dates=extract_canonical_dates(anchor_text),
+        exact_times=extract_canonical_times(anchor_text),
         attachment_name=attachment_name,
         attachment_part_index=attachment_part_index,
         row_number=row_number,
@@ -850,6 +853,11 @@ class MatterSearchService:
                 term_postings[term] = p_idxs
                 term_src_df[term] = s_df
             total_src_idf = sum(index.source_idf(t, term_src_df[t]) for t in q_sub_set) or 1.0
+            gate_sub_set = {
+                t for t in q_sub_set
+                if not (t in QUERY_INSTRUCTION_TERMS and term_src_df[t] == 0)
+            } or q_sub_set
+            gate_total_idf = sum(index.source_idf(t, term_src_df[t]) for t in gate_sub_set) or 1.0
             q_proper_in_corpus = {p for p in q_proper if index.term_stats(p)[1] > 0}
 
             for idx in cand_indices:
@@ -886,8 +894,8 @@ class MatterSearchService:
             if lex_hits:
                 top_idx = max(lex_hits, key=lambda i: lex_hits[i])
                 top_sig = signals.get(top_idx, set())
-                top_matched = {t for t in q_sub_set if top_idx in term_postings[t]}
-                top_src_cov = sum(index.source_idf(t, term_src_df[t]) for t in top_matched) / total_src_idf
+                top_matched = {t for t in gate_sub_set if top_idx in term_postings[t]}
+                top_src_cov = sum(index.source_idf(t, term_src_df[t]) for t in top_matched) / gate_total_idf
                 top_distinctive = sum(
                     1
                     for t in top_matched
@@ -901,11 +909,12 @@ class MatterSearchService:
                 has_absent_specific_term = any(
                     t not in GENERIC_RECORD_TERMS
                     and t not in NON_DISTINGUISHING_MODIFIERS
+                    and t not in QUERY_INSTRUCTION_TERMS
                     and term_src_df[t] == 0
-                    for t in q_sub_set
+                    for t in gate_sub_set
                 )
                 generic_record_only_hit = (
-                    len(q_sub_set) >= 2
+                    len(gate_sub_set) >= 2
                     and not any_top_exact
                     and not any_proper_hit
                     and bool(top_matched)
@@ -926,7 +935,7 @@ class MatterSearchService:
                     elif generic_record_only_hit:
                         no_hit = True
                     elif (
-                        len(q_sub_set) >= 3
+                        len(gate_sub_set) >= 3
                         and len(top_matched) < 2
                         and top_src_cov < 0.30
                         and not any_top_exact

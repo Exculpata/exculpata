@@ -49,6 +49,28 @@ NON_DISTINGUISHING_MODIFIERS = frozenset({
     "updated",
 })
 
+QUERY_INSTRUCTION_TERMS = frozenset({
+    "bring", "bringing", "confirm", "confirming",
+    "contain", "contained", "containing", "contains",
+    "describe", "describing", "discovery", "display", "displaying",
+    "examine", "examining", "exist", "existed", "existing", "exists",
+    "explain", "explaining", "fetch", "fetched", "fetching",
+    "finding", "found", "get", "getting", "give", "giving",
+    "help", "helping", "identify", "identified", "identifying",
+    "include", "included", "includes", "including",
+    "inspect", "inspected", "inspecting", "kindly", "know", "knowing",
+    "locate", "located", "locating", "look", "looking", "lookup",
+    "mention", "mentioned", "mentioning", "mentions",
+    "need", "needed", "needing", "obtain", "obtained", "obtaining",
+    "outline", "please", "provide", "provided", "providing",
+    "pull", "pulled", "pulling", "read", "reading",
+    "retrieve", "retrieved", "retrieving", "reviewing",
+    "searching", "seeing", "showing", "summarize", "summarizing",
+    "surface", "surfacing", "telling", "trying",
+    "uncover", "uncovering", "verify", "verifying",
+    "view", "viewing", "want", "wanting",
+})
+
 _TOKEN_RE = re.compile(r"[a-z0-9]+", re.IGNORECASE)
 _MONEY_RE = re.compile(
     r"(?:\$\s*|\bUSD\s*)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\b"
@@ -212,9 +234,9 @@ def split_compound_clauses(cleaned: str) -> tuple[str, ...]:
     for raw_part in _CLAUSE_SPLIT_RE.split(cleaned):
         part = raw_part.strip(" ,;:-?.!")
         part = _LEADING_CONJUNCTION_RE.sub("", part).strip(" ,;:-?.!")
-        if part:
+        if part and is_meaningful_clause(part):
             parts.append(part)
-    if len(parts) < 2 or any(not is_meaningful_clause(part) for part in parts):
+    if len(parts) < 2:
         return ()
     deduped: list[str] = []
     seen: set[str] = set()
@@ -242,6 +264,7 @@ def fts_query_tokens(query: str) -> list[str]:
     ]
     for ident in sorted(extract_canonical_ids(query)):
         toks.append(f"id_{ident.replace('-', '_')}")
+        toks.append(ident)
     for amt in sorted(extract_canonical_amounts(query)):
         toks.append(f"amt_{amt.replace('.', '_')}")
     for dt in sorted(extract_canonical_dates(query)):
@@ -367,10 +390,10 @@ def default_find_hint(
     if passage_find_hint:
         return passage_find_hint
     q_lower = query.casefold()
-    for ident in sorted(passage_exact_ids):
-        if ident in q_lower:
-            return ident
     t_lower = passage_text.casefold()
+    for ident in sorted(passage_exact_ids):
+        if ident in q_lower and ident in t_lower:
+            return ident
     for term in sorted(set(substantive_tokens(query)), key=lambda t: -len(t)):
         if term in t_lower:
             return term

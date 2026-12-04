@@ -1319,6 +1319,17 @@ def test_compound_discovery_search_meridian_ledger_solo_no_external_model(tmp_pa
         assert d1_rev["outcome"] == "no_hits_in_searched_material"
         assert d1_rev["leads"] == []
 
+        r_meta_id = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "Find DEF-000007"},
+            headers={"Accept": "application/json"},
+        )
+        assert r_meta_id.status_code == 200
+        d_mid = r_meta_id.json()
+        assert d_mid["outcome"] == "leads_found"
+        assert d_mid["leads"][0]["source_name"].endswith("DEF-000007_wire_thread_2.eml")
+        assert "exact_id" in d_mid["leads"][0]["matched_signals"]
+
 
 def test_compound_clause_splitting_and_generic_record_gating(tmp_path) -> None:
     """Unit regression for compound clause decomposition, FTS money-cents suppression, and generic-only gating."""
@@ -1390,3 +1401,130 @@ def test_compound_clause_splitting_and_generic_record_gating(tmp_path) -> None:
         res_cents = svc.search(matter.matter_id, store, "helicopter charter invoice $913,440.00")
         assert res_cents.outcome == "no_hits_in_searched_material"
         assert res_cents.leads == ()
+
+
+def test_codex_round1_compound_request_verbs_and_metadata_ids(tmp_path) -> None:
+    """Regressions for Codex Round 1 P2 findings on commit 2cab4fe."""
+    from case_intelligence.matter_search import MatterSearchService, decompose_query
+
+    # Finding 1: short unsearchable follow-up fragments must not discard valid compound clauses
+    assert decompose_query(
+        "Did Kowalski charter the helicopter? What wires were sent? Why?"
+    ) == (
+        ("Did Kowalski charter the helicopter", "clause"),
+        ("What wires were sent", "clause"),
+    )
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug = _matter(client, "Codex Round 1")
+        eml_bytes = _make_eml_with_attachment(
+            subject="Quarterly review follow-up",
+            body="Routine status note without the attachment identifier.\n",
+            attachment_name="EX-104_schedule.txt",
+            attachment_bytes=b"Schedule details without explicit code inside the body.\n",
+            message_id="<round1-att@example.test>",
+            in_reply_to="<round1-0@example.test>",
+        )
+        resp = client.post(
+            f"/matters/{slug}/uploads",
+            files=[
+                (
+                    "files",
+                    (
+                        "DEF-000007_memo.txt",
+                        b"Wire authorization form for a transfer.\n",
+                        "text/plain",
+                    ),
+                ),
+                (
+                    "files",
+                    (
+                        "DEF-000008-memo.txt",
+                        b"Unrelated docket memo text without identifiers.\n",
+                        "text/plain",
+                    ),
+                ),
+                (
+                    "files",
+                    (
+                        "EX-103_thread.eml",
+                        eml_bytes,
+                        "message/rfc822",
+                    ),
+                ),
+            ],
+        )
+        assert resp.status_code == 200
+        bench = app.state.workbench
+        matter = bench.matter(slug, ACTOR)
+        store = bench.source_store(matter)
+        svc = MatterSearchService()
+
+        # Finding 1: appending "Why?" keeps valid wire clause alive
+        res_why = svc.search(
+            matter.matter_id,
+            store,
+            "Did Kowalski charter the helicopter? What wires were sent? Why?",
+        )
+        assert res_why.outcome == "leads_found"
+        assert res_why.leads[0].source_name == "DEF-000007_memo.txt"
+        assert res_why.unmatched_clauses == ("Did Kowalski charter the helicopter",)
+
+        # Anaphoric nonexistent query still returns no hits
+        res_anaphoric = svc.search(
+            matter.matter_id,
+            store,
+            "Did Kowalski invoice $913,440.00 and was it paid?",
+        )
+        assert res_anaphoric.outcome == "no_hits_in_searched_material"
+        assert res_anaphoric.leads == ()
+
+        # Finding 2: conversational request verbs do not wipe out generic record matches
+        for query in (
+            "Can you locate the authorization form?",
+            "Please retrieve the authorization form",
+            "Please help me locate and retrieve the authorization?",
+            "Find the authorization form",
+            "Where is the authorization form?",
+        ):
+            res_req = svc.search(matter.matter_id, store, query)
+            assert res_req.outcome == "leads_found", f"expected leads for {query!r}"
+            assert res_req.leads[0].source_name == "DEF-000007_memo.txt"
+
+        for query in (
+            "Can you locate the forwarding authorization?",
+            "Where is the check authorization?",
+        ):
+            res_absent = svc.search(matter.matter_id, store, query)
+            assert res_absent.outcome == "no_hits_in_searched_material", (
+                f"expected no_hits for {query!r}"
+            )
+            assert res_absent.leads == ()
+
+        # Finding 3: metadata-only identifiers (source name, hyphenated filename, attachment name/location)
+        for query in ("DEF-000007", "Find DEF-000007"):
+            res_id7 = svc.search(matter.matter_id, store, query)
+            assert res_id7.outcome == "leads_found", f"expected leads for {query!r}"
+            assert [ld.source_name for ld in res_id7.leads] == ["DEF-000007_memo.txt"]
+            assert "exact_id" in res_id7.leads[0].matched_signals
+            assert res_id7.leads[0].find_hint == ""
+
+        res_id8 = svc.search(matter.matter_id, store, "Find DEF-000008")
+        assert res_id8.outcome == "leads_found"
+        assert res_id8.leads[0].source_name == "DEF-000008-memo.txt"
+
+        res_att = svc.search(matter.matter_id, store, "Find EX-104")
+        assert res_att.outcome == "leads_found"
+        assert res_att.leads[0].attachment_name == "EX-104_schedule.txt"
+        assert "exact_id" in res_att.leads[0].matched_signals
+
+        res_missing_id = svc.search(matter.matter_id, store, "DEF-999999")
+        assert res_missing_id.outcome == "no_hits_in_searched_material"
+        assert res_missing_id.leads == ()
