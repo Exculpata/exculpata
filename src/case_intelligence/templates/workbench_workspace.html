@@ -128,12 +128,22 @@
       {% if evidence_search %}
       <section class="search-coverage-panel" data-search-coverage aria-label="Search coverage and budget">
         <p><strong>Search coverage:</strong> Searched {{ evidence_search.coverage.searched_source_count }} of {{ evidence_search.coverage.total_source_count }} sources ({{ evidence_search.coverage.searched_passage_count }} indexed passages{% if evidence_search.coverage.extracted_attachment_count %}, {{ evidence_search.coverage.extracted_attachment_count }} email attachment{% if evidence_search.coverage.extracted_attachment_count != 1 %}s{% endif %}{% endif %}{% if evidence_search.coverage.indexed_row_count %}, {{ evidence_search.coverage.indexed_row_count }} table rows{% endif %}) in {{ evidence_search.elapsed_ms }} ms · {{ evidence_search.coverage.subqueries_executed }} of {{ evidence_search.coverage.subquery_budget }} search steps used{% if evidence_search.coverage.results_capped %} · cut off at top {{ evidence_search.coverage.results_returned }} of {{ evidence_search.coverage.total_candidate_matches }} matching leads{% endif %}{% if evidence_search.coverage.time_budget_hit %} · time budget reached{% endif %}.</p>
-        {% if evidence_search.leads and evidence_search.unmatched_clauses %}
+        {% if (evidence_search.leads or evidence_search.unsearched_clauses) and evidence_search.unmatched_clauses %}
         <div class="notice notice-neutral" data-unmatched-clauses-notice role="status">
           <strong>No match in the searched material for part of this search:</strong>
           <ul>
             {% for clause in evidence_search.unmatched_clauses %}
             <li><code>{{ clause }}</code> — no match in the searched material. This does not establish that the record contains no evidence.</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+        {% if evidence_search.unsearched_clauses %}
+        <div class="notice notice-neutral" data-unsearched-clauses-notice role="status">
+          <strong>Not searched (search limit reached):</strong>
+          <ul>
+            {% for clause in evidence_search.unsearched_clauses %}
+            <li><code>{{ clause }}</code> — not searched before the search limit was reached. Run this part on its own to check the record.</li>
             {% endfor %}
           </ul>
         </div>
