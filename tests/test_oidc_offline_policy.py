@@ -38,6 +38,15 @@ def test_offline_source_manifest_and_transport_dependency_agree():
         assert source.read('LICENSE.md') == (root/'LICENSE.md').read_bytes()
 
 
+def test_pyproject_pins_idna_to_vendored_manifest_version():
+    import tomllib
+
+    manifest = json.loads((ROOT / 'src/case_intelligence/_idna/manifest.json').read_text(encoding='utf-8'))
+    pyproject = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
+    expected = f"idna=={manifest['version']}"
+    assert expected in pyproject['project']['dependencies']
+
+
 def test_modified_offline_source_is_rejected_before_import(tmp_path):
     root = ROOT/'src/case_intelligence/_idna'
     shutil.copy(root/'__init__.py', tmp_path/'__init__.py')
