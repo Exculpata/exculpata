@@ -1093,6 +1093,7 @@ def test_compound_discovery_search_meridian_ledger_solo_no_external_model(tmp_pa
             "Did the helicopter charter from Kowalski invoice $913,440.00",
             "where is the forwarding authorization",
         ]
+        assert d1["unsearched_clauses"] == []
         assert any(
             "DEF-000015_damaged_attachment.txt" in item["source_name"]
             for item in d1["coverage"]["unsearched_items"]
@@ -1102,6 +1103,7 @@ def test_compound_discovery_search_meridian_ledger_solo_no_external_model(tmp_pa
         assert r1_html.status_code == 200
         assert "data-no-hits-notice" in r1_html.text
         assert "data-search-lead" not in r1_html.text
+        assert "data-unsearched-clauses-notice" not in r1_html.text
 
         # 2. Mixed compound query: nonexistent invoice must NOT wipe out the real Terminal T-09 leads,
         #    links must open the exact original sources, and the unmatched invoice part must be clearly disclosed.
@@ -1120,6 +1122,7 @@ def test_compound_discovery_search_meridian_ledger_solo_no_external_model(tmp_pa
         assert d2["unmatched_clauses"] == [
             "Did the helicopter charter from Kowalski invoice $913,440.00"
         ]
+        assert d2["unsearched_clauses"] == []
         assert "No match in the searched material for:" in d2["notice"]
         assert "Did the helicopter charter from Kowalski invoice $913,440.00" in d2["notice"]
 
@@ -1148,6 +1151,7 @@ def test_compound_discovery_search_meridian_ledger_solo_no_external_model(tmp_pa
         r2_html = client.get(f"/matters/{slug}", params={"mode": "search", "q": q_mixed})
         assert r2_html.status_code == 200
         assert "data-unmatched-clauses-notice" in r2_html.text
+        assert "data-unsearched-clauses-notice" not in r2_html.text
         assert "Did the helicopter charter from Kowalski invoice $913,440.00" in r2_html.text
         assert "no match in the searched material" in r2_html.text
         assert "data-search-lead" in r2_html.text
@@ -1166,6 +1170,7 @@ def test_compound_discovery_search_meridian_ledger_solo_no_external_model(tmp_pa
         d3 = r3.json()
         assert d3["outcome"] == "leads_found"
         assert d3["unmatched_clauses"] == []
+        assert d3["unsearched_clauses"] == []
         assert d3["leads"][0]["source_name"].endswith("DEF-000007_wire_thread_2.eml")
         assert d3["leads"][1]["source_name"].endswith("DEF-000005_bank_wire_confirmation.txt")
         assert d3["leads"][2]["source_name"].endswith("DEF-000004_wire_ledger.csv")
@@ -1176,6 +1181,7 @@ def test_compound_discovery_search_meridian_ledger_solo_no_external_model(tmp_pa
         r3_html = client.get(f"/matters/{slug}", params={"mode": "search", "q": q_t09})
         assert r3_html.status_code == 200
         assert "data-unmatched-clauses-notice" not in r3_html.text
+        assert "data-unsearched-clauses-notice" not in r3_html.text
 
         # 4. Recall preservation & clause-order invariance: do not make the whole query stricter or hide real evidence.
         r_compound_wires = client.get(
@@ -1758,3 +1764,204 @@ def test_codex_round3_anaphoric_continuations_and_literal_proper_nouns(tmp_path)
         res_hit = svc.search(m_hit.matter_id, s_hit, "Did Bill sign the transfer memo?")
         assert res_hit.outcome == "leads_found"
         assert res_hit.leads[0].source_name == "bill_memo.txt"
+
+
+def test_compound_discovery_search_identifies_unsearched_clauses_separately_from_unmatched(
+    tmp_path, monkeypatch
+) -> None:
+    """Regression on merged 6e789b1: distinguish budget/time-skipped clauses from searched-with-no-match clauses."""
+    import os
+
+    from case_intelligence.identity import LOGIN_CHALLENGE_COOKIE
+    from case_intelligence.matter_search import MatterSearchService, SearchBudget
+    from case_intelligence.solo_runtime import (
+        LOOPBACK_HOST,
+        SoloConfig,
+        build_solo_app,
+        seed_solo_demo_matter,
+        sync_solo_production_index,
+    )
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    for env_key in list(os.environ):
+        if env_key.startswith("CASE_INTELLIGENCE_GENERATOR") or env_key in {
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "GEMINI_API_KEY",
+        }:
+            monkeypatch.delenv(env_key, raising=False)
+
+    def _section_between(body: str, start_marker: str, end_markers: tuple[str, ...]) -> str:
+        assert start_marker in body, f"missing marker {start_marker!r}"
+        tail = body.split(start_marker, 1)[1]
+        for end_marker in end_markers:
+            if end_marker in tail:
+                tail = tail.split(end_marker, 1)[0]
+        return tail
+
+    config = SoloConfig(
+        data_dir=tmp_path / "meridian-five-clause-solo",
+        port=8789,
+        auth_mode="preview",
+        demo="meridian-ledger",
+        generator=None,
+    )
+    slug, count = seed_solo_demo_matter(config)
+    assert slug is not None and count == 14
+
+    app = build_solo_app(config)
+    with TestClient(app, base_url=f"http://{LOOPBACK_HOST}", follow_redirects=False) as client:
+        sync_solo_production_index(app)
+        assert client.get("/auth/login").status_code == 200
+        login = client.post(
+            "/auth/login",
+            data={
+                "identity_subject": "taylor-morgan",
+                "login_challenge": client.cookies.get(LOGIN_CHALLENGE_COOKIE),
+                "next": f"/matters/{slug}",
+            },
+        )
+        assert login.status_code == 303
+
+        # 1. Five-question query with T-09 fifth: existing 4-step budget searches first four only,
+        #    and explicitly reports T-09 as not searched separately from searched-with-no-match parts.
+        q_t09_fifth = (
+            "Did the helicopter charter from Kowalski invoice $913,440.00? "
+            "Where is the forwarding authorization? "
+            "Was the customs bond filed? "
+            "Where is the helipad manifest? "
+            "What happened at Terminal T-09 at 16:42 UTC?"
+        )
+        r_fifth = client.get(
+            f"/matters/{slug}/search",
+            params={"q": q_t09_fifth},
+            headers={"Accept": "application/json"},
+        )
+        assert r_fifth.status_code == 200
+        d_fifth = r_fifth.json()
+        assert d_fifth["outcome"] == "no_hits_in_searched_material"
+        assert d_fifth["leads"] == []
+        assert d_fifth["coverage"]["subquery_budget"] == 4
+        assert d_fifth["coverage"]["subqueries_executed"] == 4
+        assert len(d_fifth["subqueries"]) == 4
+        assert d_fifth["unmatched_clauses"] == [
+            "Did the helicopter charter from Kowalski invoice $913,440.00",
+            "Where is the forwarding authorization",
+            "Was the customs bond filed",
+            "Where is the helipad manifest",
+        ]
+        assert d_fifth["unsearched_clauses"] == ["What happened at Terminal T-09 at 16:42 UTC"]
+        assert set(d_fifth["unmatched_clauses"]).isdisjoint(d_fifth["unsearched_clauses"])
+        assert NO_HITS_NOTICE in d_fifth["notice"]
+        assert "Not searched" in d_fifth["notice"]
+        assert "What happened at Terminal T-09 at 16:42 UTC" in d_fifth["notice"]
+        assert any(
+            "What happened at Terminal T-09 at 16:42 UTC" in item
+            for item in d_fifth["coverage"]["truncated_items"]
+        )
+
+        r_fifth_html = client.get(f"/matters/{slug}", params={"mode": "search", "q": q_t09_fifth})
+        assert r_fifth_html.status_code == 200
+        assert "data-no-hits-notice" in r_fifth_html.text
+        unmatched_sec = _section_between(
+            r_fifth_html.text,
+            "data-unmatched-clauses-notice",
+            ("data-unsearched-clauses-notice", "data-search-subqueries"),
+        )
+        unsearched_sec = _section_between(
+            r_fifth_html.text,
+            "data-unsearched-clauses-notice",
+            ("data-search-subqueries", "data-search-unsearched", "data-search-truncated"),
+        )
+        assert "What happened at Terminal T-09 at 16:42 UTC" not in unmatched_sec
+        assert "What happened at Terminal T-09 at 16:42 UTC" in unsearched_sec
+        for searched_clause in d_fifth["unmatched_clauses"]:
+            assert searched_clause in unmatched_sec
+            assert searched_clause not in unsearched_sec
+
+        # 2. Moving T-09 first returns the exact email, bank confirmation, and ledger row with
+        #    working source links, while reporting the searched-no-match parts separately from the 5th skipped part.
+        q_t09_first = (
+            "What happened at Terminal T-09 at 16:42 UTC? "
+            "Did the helicopter charter from Kowalski invoice $913,440.00? "
+            "Where is the forwarding authorization? "
+            "Was the customs bond filed? "
+            "Where is the helipad manifest?"
+        )
+        r_first = client.get(
+            f"/matters/{slug}/search",
+            params={"q": q_t09_first},
+            headers={"Accept": "application/json"},
+        )
+        assert r_first.status_code == 200
+        d_first = r_first.json()
+        assert d_first["outcome"] == "leads_found"
+        assert d_first["coverage"]["subquery_budget"] == 4
+        assert d_first["coverage"]["subqueries_executed"] == 4
+        assert d_first["unmatched_clauses"] == [
+            "Did the helicopter charter from Kowalski invoice $913,440.00",
+            "Where is the forwarding authorization",
+            "Was the customs bond filed",
+        ]
+        assert d_first["unsearched_clauses"] == ["Where is the helipad manifest"]
+        assert set(d_first["unmatched_clauses"]).isdisjoint(d_first["unsearched_clauses"])
+        assert "No match in the searched material for:" in d_first["notice"]
+        assert "Not searched" in d_first["notice"]
+        assert "Where is the helipad manifest" in d_first["notice"]
+
+        top3 = d_first["leads"][:3]
+        assert len(top3) == 3
+        assert top3[0]["source_name"].endswith("DEF-000007_wire_thread_2.eml")
+        assert top3[1]["source_name"].endswith("DEF-000005_bank_wire_confirmation.txt")
+        assert top3[2]["source_name"].endswith("DEF-000004_wire_ledger.csv")
+        assert top3[2]["location"] == "Delimited table, Row 5"
+        for idx, lead in enumerate(top3):
+            opened = client.get(lead["open_href"])
+            assert opened.status_code == 200
+            assert "T-09" in opened.text and "16:42" in opened.text
+            assert ("$185,000" if idx < 2 else "185000.00") in opened.text
+            supported = client.get(lead["support_href"])
+            assert supported.status_code == 200
+            assert "support-pane" in supported.text and "T-09" in supported.text
+
+        r_first_html = client.get(f"/matters/{slug}", params={"mode": "search", "q": q_t09_first})
+        assert r_first_html.status_code == 200
+        assert "data-search-lead" in r_first_html.text
+        first_unmatched = _section_between(
+            r_first_html.text,
+            "data-unmatched-clauses-notice",
+            ("data-unsearched-clauses-notice", "data-search-subqueries"),
+        )
+        first_unsearched = _section_between(
+            r_first_html.text,
+            "data-unsearched-clauses-notice",
+            ("data-search-subqueries", "data-search-unsearched", "data-search-truncated"),
+        )
+        for searched_clause in d_first["unmatched_clauses"]:
+            assert searched_clause in first_unmatched
+            assert searched_clause not in first_unsearched
+        assert "Where is the helipad manifest" in first_unsearched
+        assert "Where is the helipad manifest" not in first_unmatched
+
+        # 3. Time-budget cutoff also places unexecuted clauses in unsearched_clauses (never unmatched_clauses).
+        matter_rec = app.state.workbench.matter(slug, "development-taylor-morgan")
+        store = app.state.workbench.source_store(matter_rec)
+        time_res = MatterSearchService().search(
+            matter_rec.matter_id,
+            store,
+            (
+                "Did the helicopter charter from Kowalski invoice $913,440.00? "
+                "Where is the forwarding authorization? "
+                "What happened at Terminal T-09 at 16:42 UTC?"
+            ),
+            budget=SearchBudget(max_subqueries=4, max_seconds=0.0),
+        )
+        assert time_res.coverage.time_budget_hit is True
+        assert time_res.unmatched_clauses == (
+            "Did the helicopter charter from Kowalski invoice $913,440.00",
+        )
+        assert time_res.unsearched_clauses == (
+            "Where is the forwarding authorization",
+            "What happened at Terminal T-09 at 16:42 UTC",
+        )

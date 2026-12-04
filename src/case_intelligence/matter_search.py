@@ -163,6 +163,7 @@ class MatterSearchResult:
     elapsed_ms: float
     pool_keys: tuple[tuple[str, str, str], ...] = ()  # diagnostic (source_name, location, text_prefix)
     unmatched_clauses: tuple[str, ...] = ()
+    unsearched_clauses: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1149,15 +1150,14 @@ class MatterSearchService:
         if effective_mode in {"hybrid", "semantic"} and embedder is None:
             effective_mode = "exact_fts"
 
+        effective_subquery_budget = min(max(int(budget.max_subqueries), 1), 6)
         all_clauses = split_compound_clauses(cleaned_query)
-        clauses_truncated = budget.max_subqueries >= 2 and len(all_clauses) > budget.max_subqueries
-        subquery_plan = decompose_query(cleaned_query, max_subqueries=budget.max_subqueries)
+        subquery_plan = decompose_query(cleaned_query, max_subqueries=effective_subquery_budget)
         combined_scores: dict[int, float] = {}
         combined_signals: dict[int, set[str]] = {}
         matched_subqueries: dict[int, list[str]] = {}
         subquery_records: list[SubqueryRecord] = []
         time_budget_hit = False
-        time_budget_skipped_clauses = False
         semantic_active = False
         fts_lane_capped = False
         sem_lane_capped = False
@@ -1165,7 +1165,6 @@ class MatterSearchService:
         for sub_idx, (sub_q, sub_kind) in enumerate(subquery_plan):
             if sub_idx > 0 and (time.perf_counter() - started) >= budget.max_seconds:
                 time_budget_hit = True
-                time_budget_skipped_clauses = any(kind == "clause" for _, kind in subquery_plan[sub_idx:])
                 break
             sub_t0 = time.perf_counter()
             out = self._score_single_query(
@@ -1189,6 +1188,12 @@ class MatterSearchService:
                 combined_signals.setdefault(idx, set()).update(out.signals.get(idx, set()))
                 matched_subqueries.setdefault(idx, []).append(sub_q)
 
+        planned_clauses = tuple(q for q, kind in subquery_plan if kind == "clause")
+        executed_clause_count = sum(1 for sq in subquery_records if sq.kind == "clause")
+        budget_skipped_clauses = all_clauses[len(planned_clauses):] if planned_clauses else ()
+        time_skipped_clauses = planned_clauses[executed_clause_count:] if planned_clauses else ()
+        unsearched_clauses = (*time_skipped_clauses, *budget_skipped_clauses)
+
         unmatched_clauses = tuple(
             sq.query for sq in subquery_records if sq.kind == "clause" and sq.hit_count == 0
         )
@@ -1208,13 +1213,15 @@ class MatterSearchService:
         total_matches = len(ranked_pairs)
         capped = total_matches > budget.max_results or fts_lane_capped or sem_lane_capped
         truncated_items = list(index.truncated_items)
-        if clauses_truncated:
+        if budget_skipped_clauses:
+            skipped_list = "; ".join(f'"{clause}"' for clause in budget_skipped_clauses)
             truncated_items.append(
-                "Query had more clauses than the subquery budget; later clauses were not searched."
+                f"Search step limit ({effective_subquery_budget}) reached; not searched: {skipped_list}."
             )
-        if time_budget_skipped_clauses:
+        if time_skipped_clauses:
+            skipped_list = "; ".join(f'"{clause}"' for clause in time_skipped_clauses)
             truncated_items.append(
-                "Time budget reached before all query clauses could be searched."
+                f"Time budget reached; not searched: {skipped_list}."
             )
         if fts_lane_capped:
             truncated_items.append(
@@ -1273,17 +1280,37 @@ class MatterSearchService:
 
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
         outcome = "leads_found" if leads else "no_hits_in_searched_material"
+        reason_parts: list[str] = []
+        if budget_skipped_clauses:
+            reason_parts.append(f"search step limit ({effective_subquery_budget}) reached")
+        if time_skipped_clauses:
+            reason_parts.append("time budget reached")
+        reason_label = " and ".join(reason_parts) or "search limit reached"
         if not leads:
-            notice = NO_HITS_NOTICE
-        elif unmatched_clauses:
-            missing_list = "; ".join(f'"{clause}"' for clause in unmatched_clauses)
-            notice = (
-                f"Showing {len(leads)} ranked lead{'s' if len(leads) != 1 else ''} for direct review (not verified findings). "
-                f"No match in the searched material for: {missing_list} "
-                "(this does not establish that the record contains no evidence)."
-            )
+            if not unsearched_clauses:
+                notice = NO_HITS_NOTICE
+            else:
+                notice_parts = [NO_HITS_NOTICE]
+                if unmatched_clauses:
+                    missing_list = "; ".join(f'"{clause}"' for clause in unmatched_clauses)
+                    notice_parts.append(f"Searched with no match: {missing_list}.")
+                skipped_list = "; ".join(f'"{clause}"' for clause in unsearched_clauses)
+                notice_parts.append(f"Not searched ({reason_label}): {skipped_list}.")
+                notice = " ".join(notice_parts)
         else:
-            notice = f"Showing {len(leads)} ranked lead{'s' if len(leads) != 1 else ''} for direct review (not verified findings)."
+            notice_parts = [
+                f"Showing {len(leads)} ranked lead{'s' if len(leads) != 1 else ''} for direct review (not verified findings)."
+            ]
+            if unmatched_clauses:
+                missing_list = "; ".join(f'"{clause}"' for clause in unmatched_clauses)
+                notice_parts.append(
+                    f"No match in the searched material for: {missing_list} "
+                    "(this does not establish that the record contains no evidence)."
+                )
+            if unsearched_clauses:
+                skipped_list = "; ".join(f'"{clause}"' for clause in unsearched_clauses)
+                notice_parts.append(f"Not searched ({reason_label}): {skipped_list}.")
+            notice = " ".join(notice_parts)
         coverage = SearchCoverage(
             searched_source_count=index.searched_source_count,
             total_source_count=index.total_source_count,
@@ -1293,7 +1320,7 @@ class MatterSearchService:
             unsearched_items=index.unsearched_items,
             truncated_items=tuple(truncated_items),
             subqueries_executed=len(subquery_records),
-            subquery_budget=budget.max_subqueries,
+            subquery_budget=effective_subquery_budget,
             results_returned=len(leads),
             total_candidate_matches=total_matches,
             results_capped=capped,
@@ -1316,4 +1343,5 @@ class MatterSearchService:
             elapsed_ms=elapsed_ms,
             pool_keys=pool_keys,
             unmatched_clauses=unmatched_clauses,
+            unsearched_clauses=unsearched_clauses,
         )
