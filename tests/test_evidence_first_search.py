@@ -921,5 +921,109 @@ def test_codex_round3_regressions_stale_passage_exports_and_vector_norm(tmp_path
     assert ans["search_coverage"]["unsearched_items"][0]["source_name"] == "damaged_scan.pdf"
 
 
+def test_codex_round4_semantic_dedupe_before_limit_and_truncation_disclosure(tmp_path: Path) -> None:
+    """Codex Round 4 P2 regression on d39a0cf: semantic lane deduplicates windows before the 120-unit cap and discloses cutoff."""
+    from case_intelligence.matter_search import MatterSearchService, SearchBudget
+
+    huge_unit = "\n\n".join(
+        " ".join(
+            f"Window {p_idx}-{i:02d}: primary_crowd_target routine text " + ("filler " * 110)
+            for i in range(36)
+        )
+        for p_idx in range(4)
+    ) + "\n"
+    bg_rows = ["row_id,note"] + [f"BG-{i:04d},unrelated background noise {i}" for i in range(1_200)]
+    cap_rows = ["row_id,note"] + [f"HIT-{i:03d},semantic_cap_target item {i}" for i in range(135)]
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug = _matter(client, "Codex Round 4 Semantic Cap")
+        bench = app.state.workbench
+        matter = bench.matter(slug, ACTOR)
+        upload = client.post(
+            f"/matters/{slug}/uploads",
+            files=[
+                ("files", ("huge_single_unit.txt", huge_unit.encode("utf-8"), "text/plain")),
+                ("files", ("second_match.txt", b"second_sem_target concise corroboration.\n", "text/plain")),
+                ("files", ("background.csv", ("\n".join(bg_rows) + "\n").encode("utf-8"), "text/csv")),
+            ],
+        )
+        assert upload.status_code == 200
+        store = bench.source_store(matter)
+        svc = MatterSearchService(max_cached_matters=2)
+        probe_idx = svc._get_index(matter.matter_id, store)
+        try:
+            huge_passages = [p for p in probe_idx.passages if p.source_name == "huge_single_unit.txt"]
+            assert len(huge_passages) > 125
+            assert len({p.dedupe_key for p in huge_passages}) == 1
+        finally:
+            probe_idx.release()
+
+        class _CrowdEmbedder:
+            def embed(self, texts):
+                vecs = []
+                for t in texts:
+                    if "primary_crowd_target" in t:
+                        vecs.append((1.0, 0.0, 0.0))
+                    elif "second_sem_target" in t:
+                        vecs.append((0.99, 0.141, 0.0))
+                    elif t == "find semantic targets":
+                        vecs.append((1.0, 0.0, 0.0))
+                    else:
+                        vecs.append((0.0, 0.0, 1.0))
+                return tuple(vecs)
+
+        res_crowd = svc.search(
+            matter.matter_id,
+            store,
+            "find semantic targets",
+            retrieval_mode="semantic",
+            embedder=_CrowdEmbedder(),
+            embedder_key="crowd-embedder",
+            budget=SearchBudget(max_subqueries=1, max_results=10),
+        )
+        returned_sources = {ld.source_name for ld in res_crowd.leads}
+        assert "huge_single_unit.txt" in returned_sources
+        assert "second_match.txt" in returned_sources
+
+        # Now add 135 distinct semantic-matching rows -> verify semantic lane cap is disclosed in coverage.
+        upload2 = client.post(
+            f"/matters/{slug}/uploads",
+            files=[
+                ("files", ("cap_sem_rows.csv", ("\n".join(cap_rows) + "\n").encode("utf-8"), "text/csv")),
+            ],
+        )
+        assert upload2.status_code == 200
+
+        class _CapEmbedder:
+            def embed(self, texts):
+                vecs = []
+                for t in texts:
+                    if "semantic_cap_target" in t or t == "find cap rows":
+                        vecs.append((1.0, 0.0, 0.0))
+                    else:
+                        vecs.append((0.0, 0.0, 1.0))
+                return tuple(vecs)
+
+        res_cap = svc.search(
+            matter.matter_id,
+            store,
+            "find cap rows",
+            retrieval_mode="semantic",
+            embedder=_CapEmbedder(),
+            embedder_key="cap-embedder",
+            budget=SearchBudget(max_subqueries=1, max_results=10),
+        )
+        assert res_cap.coverage.results_capped is True
+        assert any("Semantic candidate pool" in item for item in res_cap.coverage.truncated_items)
+
+
+
 
 

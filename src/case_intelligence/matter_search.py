@@ -998,7 +998,7 @@ class MatterSearchService:
         retrieval_mode: str,
         embedder=None,
         embedder_key: str = "",
-    ) -> tuple[dict[int, float], dict[int, set[str]], bool, bool]:
+    ) -> tuple[dict[int, float], dict[int, set[str]], bool, bool, bool]:
         q_tokens = _all_query_tokens(query)
         q_sub = _substantive_tokens(query)
         q_amounts = extract_canonical_amounts(query)
@@ -1104,6 +1104,7 @@ class MatterSearchService:
                     fts_capped = False
 
         semantic_active = False
+        sem_capped = False
         sem_hits: dict[int, float] = {}
         sem_z_scores: dict[int, float] = {}
         if retrieval_mode in {"semantic", "hybrid"} and embedder is not None and index.passages:
@@ -1141,15 +1142,25 @@ class MatterSearchService:
                 mean_sim = sum(sims) / len(sims)
                 var_sim = sum((s - mean_sim) ** 2 for s in sims) / max(len(sims), 1)
                 std_sim = math.sqrt(var_sim) or 1e-6
-                top_order = sorted(range(len(sims)), key=lambda i: -sims[i])[:120]
-                for idx in top_order:
+                # Deduplicate overlapping windows by dedupe_key before capping at 120 distinct units
+                # so one multi-window unit cannot crowd out other matching sources.
+                sem_dedupe_seen: set[str] = set()
+                for idx in sorted(range(len(sims)), key=lambda i: -sims[i]):
                     sim = sims[idx]
                     z = (sim - mean_sim) / std_sim
                     # Calibrated semantic relevance: population z-score for larger matters, direct cosine floor when n < 8
-                    if (small_pop and sim >= 0.74) or (not small_pop and sim >= 0.72 and z >= 1.65):
-                        sem_hits[idx] = sim
-                        sem_z_scores[idx] = z
-                        signals.setdefault(idx, set()).add("semantic")
+                    if not ((small_pop and sim >= 0.74) or (not small_pop and sim >= 0.72 and z >= 1.65)):
+                        break
+                    dkey = index.passages[idx].dedupe_key
+                    if dkey in sem_dedupe_seen:
+                        continue
+                    if len(sem_dedupe_seen) >= 120:
+                        sem_capped = True
+                        break
+                    sem_dedupe_seen.add(dkey)
+                    sem_hits[idx] = sim
+                    sem_z_scores[idx] = z
+                    signals.setdefault(idx, set()).add("semantic")
 
         if retrieval_mode == "exact_fts":
             scores = dict(lex_hits)
@@ -1194,7 +1205,7 @@ class MatterSearchService:
                     rrf += 0.03
                 scores[idx] = rrf
 
-        return scores, signals, semantic_active, fts_capped
+        return scores, signals, semantic_active, fts_capped, sem_capped
 
     def search(
         self,
@@ -1208,7 +1219,7 @@ class MatterSearchService:
         retrieval_mode: str = "exact_fts",
         embedder=None,
         embedder_key: str = "",
-        enrich_lead: Callable[[IndexedPassage, SearchLead], SearchLead] | None = None,
+        enrich_lead: Callable[[IndexedPassage, SearchLead], SearchLead | None] | None = None,
     ) -> MatterSearchResult:
         index = self._get_index(matter_id, store, document_ids=document_ids, fingerprint=fingerprint)
         try:
@@ -1235,7 +1246,7 @@ class MatterSearchService:
         retrieval_mode: str,
         embedder=None,
         embedder_key: str = "",
-        enrich_lead: Callable[[IndexedPassage, SearchLead], SearchLead] | None = None,
+        enrich_lead: Callable[[IndexedPassage, SearchLead], SearchLead | None] | None = None,
     ) -> MatterSearchResult:
         started = time.perf_counter()
         cleaned_query = " ".join((query or "").split()).strip()
@@ -1254,13 +1265,14 @@ class MatterSearchService:
         time_budget_hit = False
         semantic_active = False
         fts_lane_capped = False
+        sem_lane_capped = False
 
         for sub_idx, (sub_q, sub_kind) in enumerate(subquery_plan):
             if sub_idx > 0 and (time.perf_counter() - started) >= budget.max_seconds:
                 time_budget_hit = True
                 break
             sub_t0 = time.perf_counter()
-            sub_scores, sub_signals, sub_sem, sub_fts_capped = self._score_single_query(
+            sub_scores, sub_signals, sub_sem, sub_fts_capped, sub_sem_capped = self._score_single_query(
                 index,
                 sub_q,
                 retrieval_mode=effective_mode,
@@ -1269,6 +1281,7 @@ class MatterSearchService:
             )
             semantic_active = semantic_active or sub_sem
             fts_lane_capped = fts_lane_capped or sub_fts_capped
+            sem_lane_capped = sem_lane_capped or sub_sem_capped
             sub_ms = round((time.perf_counter() - sub_t0) * 1000.0, 2)
             subquery_records.append(SubqueryRecord(sub_q, sub_kind, len(sub_scores), sub_ms))
             # Weight primary query highest; sub-queries boost multi-facet recall cleanly
@@ -1293,11 +1306,15 @@ class MatterSearchService:
             key=lambda item: (-item[1], index.passages[item[0]].source_name.casefold(), index.passages[item[0]].unit_ordinal, item[0]),
         )
         total_matches = len(ranked_pairs)
-        capped = total_matches > budget.max_results or fts_lane_capped
+        capped = total_matches > budget.max_results or fts_lane_capped or sem_lane_capped
         truncated_items = list(index.truncated_items)
         if fts_lane_capped:
             truncated_items.append(
                 "Lexical candidate pool reached the 120-unit per-subquery limit; lower-ranked matches were cut off."
+            )
+        if sem_lane_capped:
+            truncated_items.append(
+                "Semantic candidate pool reached the 120-unit per-subquery limit; lower-ranked matches were cut off."
             )
         exact_targets = tuple(
             (*sorted(extract_canonical_ids(cleaned_query)), *sorted(extract_canonical_amounts(cleaned_query)), *sorted(extract_canonical_dates(cleaned_query)))
