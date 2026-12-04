@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 import hashlib
 import logging
 import math
@@ -12,9 +11,27 @@ import re
 import sqlite3
 import threading
 import time
-from typing import Callable, Mapping, Sequence
+from typing import Callable
 
 from .extended_extract import extract_email_attachments
+from .matter_search_query import (
+    DEFAULT_MAX_SUBQUERIES,
+    GENERIC_RECORD_TERMS,
+    MAX_EXCERPT_SNIPPET_CHARS as MAX_EXCERPT_SNIPPET_CHARS,
+    NON_DISTINGUISHING_MODIFIERS,
+    all_query_tokens,
+    decompose_query,
+    default_find_hint,
+    extract_canonical_amounts,
+    extract_canonical_dates,
+    extract_canonical_ids,
+    extract_canonical_times,
+    fts_query_tokens,
+    query_proper_nouns,
+    short_excerpt,
+    split_compound_clauses,
+    substantive_tokens,
+)
 from .pilot_uploads import EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, PilotDocument, PilotStore, is_media_type
 
 LOGGER = logging.getLogger(__name__)
@@ -22,67 +39,14 @@ LOGGER = logging.getLogger(__name__)
 MAX_INDEXED_ROWS_PER_SOURCE = 20_000
 MAX_PARAGRAPH_CHARS = 780
 PARAGRAPH_OVERLAP_CHARS = 120
-MAX_EXCERPT_SNIPPET_CHARS = 240
-DEFAULT_MAX_SUBQUERIES = 4
 DEFAULT_MAX_RESULTS = 25
 DEFAULT_MAX_SECONDS = 5.0
 NO_HITS_NOTICE = "No hits in the searched material. This does not establish that the record contains no evidence."
 
-_STOP_WORDS = frozenset({
-    "a", "about", "after", "all", "also", "an", "and", "any", "are", "as", "at",
-    "be", "because", "been", "before", "between", "both", "but", "by", "can",
-    "compare", "could", "did", "do", "document", "documents", "does", "during",
-    "each", "either", "email", "emails", "ever", "every", "evidence", "file",
-    "files", "find", "for", "from", "had", "has", "have", "her", "here", "him",
-    "his", "how", "if", "in", "into", "is", "it", "its", "list", "made", "make",
-    "may", "me", "more", "most", "no", "not", "of", "on", "one", "only", "or",
-    "other", "our", "out", "over", "record", "records", "review", "said", "say",
-    "says", "search", "see", "she", "should", "show", "some", "source", "sources",
-    "statement", "statements", "such", "tell", "than", "that", "the", "their",
-    "them", "then", "there", "these", "they", "this", "those", "through", "to",
-    "under", "up", "us", "was", "we", "were", "what", "when", "where", "whether",
-    "which", "while", "who", "whom", "whose", "why", "will", "with", "within",
-    "without", "would", "you", "your",
-})
-_TOKEN_RE = re.compile(r"[a-z0-9]+", re.IGNORECASE)
-_MONEY_RE = re.compile(
-    r"(?:\$\s*|\bUSD\s*)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\b"
-    r"|\b(\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?\b"
-    r"|\b(\d{4,})\.(\d{2})\b",
-    re.IGNORECASE,
-)
-_ID_RE = re.compile(
-    r"\b(?=[A-Za-z0-9-]{4,}\b)(?=[A-Za-z0-9-]*[A-Za-z])(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b"
-    r"|\b(?=[A-Z0-9]{5,}\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]+\b"
-    r"|\b[A-Z]{1,3}-\d{2,}\b"
-)
-_ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
-_SLASH_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
-_MONTH_MAP: Mapping[str, int] = {
-    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
-    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
-    "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9,
-    "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
-}
-_MDY_RE = re.compile(
-    r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
-    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-    r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b",
-    re.IGNORECASE,
-)
-_CLOCK_RE = re.compile(
-    r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:\s*(a\.?m\.?|p\.?m\.?))?(?!\d)",
-    re.IGNORECASE,
-)
-_PROPER_TOKEN_RE = re.compile(r"\b([A-Z][a-z]{2,}(?:[-'][A-Z][a-z]+)?)\b")
 _ROW_PREFIX_RE = re.compile(r"^Row\s+(\d+):\s*(.*)$")
 _CSV_CELL_RE = re.compile(r"^(\d+):\s*(.*)$")
 _XLSX_CELL_RE = re.compile(r"^([A-Za-z]+)\d+:\s*(.*)$")
 _SHEET_LABEL_RE = re.compile(r"^(.+?),\s*rows\s+\d+[–-]\d+$", re.IGNORECASE)
-_CLAUSE_SPLIT_RE = re.compile(
-    r"[?;]|\s+\b(?:versus|vs\.?)\b\s+|,\s*\band\b\s+(?=(?:what|where|when|who|which|how|whether|why|did|does|do|was|were|is|are)\b)",
-    re.IGNORECASE,
-)
 
 
 @dataclass(frozen=True)
@@ -197,108 +161,16 @@ class MatterSearchResult:
     coverage: SearchCoverage
     elapsed_ms: float
     pool_keys: tuple[tuple[str, str, str], ...] = ()  # diagnostic (source_name, location, text_prefix)
+    unmatched_clauses: tuple[str, ...] = ()
 
 
-def extract_canonical_amounts(text: str) -> frozenset[str]:
-    found: set[str] = set()
-    for match in _MONEY_RE.finditer(text or ""):
-        whole = match.group(1) or match.group(3) or match.group(5)
-        if not whole:
-            continue
-        if match.group(1) is not None:
-            frac = match.group(2)
-        elif match.group(3) is not None:
-            frac = match.group(4)
-        else:
-            frac = match.group(6)
-        raw = whole.replace(",", "") + ("." + frac if frac else "")
-        try:
-            dec = Decimal(raw).quantize(Decimal("0.01"))
-        except InvalidOperation:
-            continue
-        if dec >= Decimal("1.00"):
-            found.add(f"{dec:.2f}")
-    return frozenset(found)
-
-
-def extract_canonical_ids(text: str) -> frozenset[str]:
-    found: set[str] = set()
-    for match in _ID_RE.finditer(text or ""):
-        token = match.group(0).casefold()
-        # Exclude plain ISO dates (YYYY-MM-DD) from generic identifiers.
-        if _ISO_DATE_RE.fullmatch(token):
-            continue
-        found.add(token)
-    return frozenset(found)
-
-
-def extract_canonical_dates(text: str) -> frozenset[str]:
-    found: set[str] = set()
-    for match in _ISO_DATE_RE.finditer(text or ""):
-        y, mo, d = int(match.group(1)), int(match.group(2)), int(match.group(3))
-        if 1 <= mo <= 12 and 1 <= d <= 31:
-            found.add(f"{y:04d}-{mo:02d}-{d:02d}")
-    for match in _SLASH_DATE_RE.finditer(text or ""):
-        mo, d, y = int(match.group(1)), int(match.group(2)), int(match.group(3))
-        if 1 <= mo <= 12 and 1 <= d <= 31:
-            found.add(f"{y:04d}-{mo:02d}-{d:02d}")
-    for match in _MDY_RE.finditer(text or ""):
-        mo = _MONTH_MAP.get(match.group(1).casefold())
-        d, y = int(match.group(2)), int(match.group(3))
-        if mo and 1 <= d <= 31:
-            found.add(f"{y:04d}-{mo:02d}-{d:02d}")
-    return frozenset(found)
-
-
-def extract_canonical_times(text: str) -> frozenset[str]:
-    found: set[str] = set()
-    for match in _CLOCK_RE.finditer(text or ""):
-        hh, mm = int(match.group(1)), int(match.group(2))
-        ampm = (match.group(3) or "").replace(".", "").casefold()
-        if ampm == "pm" and hh < 12:
-            hh += 12
-        elif ampm == "am" and hh == 12:
-            hh = 0
-        if 0 <= hh <= 23 and 0 <= mm <= 59:
-            found.add(f"{hh:02d}:{mm:02d}")
-    return frozenset(found)
-
-
-def _substantive_tokens(text: str) -> tuple[str, ...]:
-    return tuple(
-        tok
-        for tok in _TOKEN_RE.findall((text or "").casefold())
-        if len(tok) > 1 and tok not in _STOP_WORDS and not tok.isdigit()
-    )
-
-
-def _all_query_tokens(text: str) -> tuple[str, ...]:
-    return tuple(
-        tok
-        for tok in _TOKEN_RE.findall((text or "").casefold())
-        if len(tok) > 1 and tok not in _STOP_WORDS
-    )
-
-
-def _query_proper_nouns(query: str) -> frozenset[str]:
-    """Identify capitalized non-initial tokens likely naming specific people, entities, or places."""
-    if not query:
-        return frozenset()
-    found: set[str] = set()
-    # Skip position 0 (sentence start), keep subsequent capitalized tokens not in stop/months.
-    for match in _PROPER_TOKEN_RE.finditer(query):
-        word = match.group(1)
-        lowered = word.casefold()
-        if lowered in _STOP_WORDS or lowered in _MONTH_MAP:
-            continue
-        if match.start() == 0:
-            continue
-        # Skip right after sentence boundary punctuation (. ? ! :)
-        prefix = query[: match.start()].rstrip()
-        if prefix and prefix[-1] in ".?!:":
-            continue
-        found.add(lowered)
-    return frozenset(found)
+@dataclass(frozen=True)
+class _SingleQueryOutcome:
+    scores: dict[int, float]
+    signals: dict[int, set[str]]
+    semantic_active: bool
+    fts_capped: bool
+    sem_capped: bool
 
 
 def _split_long_text(text: str) -> tuple[str, ...]:
@@ -452,6 +324,7 @@ def _exact_keys_blob(passage: IndexedPassage) -> str:
         *(f"amt_{a.replace('.', '_')}" for a in sorted(passage.exact_amounts)),
         *(f"id_{i.replace('-', '_')}" for i in sorted(passage.exact_ids)),
         *(f"dt_{d.replace('-', '_')}" for d in sorted(passage.exact_dates)),
+        *(f"tm_{t.replace(':', '_')}" for t in sorted(passage.exact_times)),
     ]
     return " ".join(parts)
 
@@ -511,7 +384,7 @@ class _MatterSearchIndex:
                 passage.text,
                 _exact_keys_blob(passage),
             ))
-            toks = _all_query_tokens(f"{passage.source_name} {passage.location} {passage.text}")
+            toks = all_query_tokens(f"{passage.source_name} {passage.location} {passage.text}")
             tset = frozenset(toks)
             self._passage_tokens.append(tset)
             self._passage_bigrams.append(frozenset(zip(toks, toks[1:])))
@@ -530,10 +403,41 @@ class _MatterSearchIndex:
             rows_to_insert,
         )
         self._n_passages = max(len(passages), 1)
+        self._n_sources = max(searched_source_count, 1)
+        self._term_stats_cache: dict[str, tuple[frozenset[int], int]] = {}
 
     def idf(self, term: str) -> float:
         df = self._doc_freq.get(term, 0)
         return math.log((self._n_passages + 1.0) / (df + 0.5)) + 1.0
+
+    def term_stats(self, term: str) -> tuple[frozenset[int], int]:
+        """Return (matching_passage_indices, distinct_document_count) via FTS5 Porter stemming."""
+        cached = self._term_stats_cache.get(term)
+        if cached is not None:
+            return cached
+        safe_term = term.replace('"', '""')
+        with self._lock:
+            cached = self._term_stats_cache.get(term)
+            if cached is not None:
+                return cached
+            cursor = self._conn.execute(
+                "SELECT idx FROM passages_fts WHERE passages_fts MATCH ?",
+                (f'"{safe_term}"',),
+            )
+            try:
+                idxs = frozenset(int(row[0]) for row in cursor)
+            finally:
+                cursor.close()
+            src_df = len({self.passages[i].document_id for i in idxs})
+            result = (idxs, src_df)
+            if len(self._term_stats_cache) < 2048:
+                self._term_stats_cache[term] = result
+            return result
+
+    def source_idf(self, term: str, source_df: int | None = None) -> float:
+        if source_df is None:
+            _, source_df = self.term_stats(term)
+        return math.log((self._n_sources + 1.0) / (source_df + 0.5)) + 1.0
 
     def ensure_embeddings(self, embedder, embedder_key: str):
         with self._lock:
@@ -832,111 +736,6 @@ def build_matter_search_index(
     )
 
 
-def decompose_query(query: str, *, max_subqueries: int = DEFAULT_MAX_SUBQUERIES) -> tuple[tuple[str, str], ...]:
-    """Deterministically break a complex question into bounded sub-queries (query, kind)."""
-    cleaned = " ".join((query or "").split()).strip()
-    if not cleaned:
-        return ()
-    budget = min(max(int(max_subqueries), 1), 6)
-    subqueries: list[tuple[str, str]] = [(cleaned, "primary")]
-    seen = {cleaned.casefold()}
-
-    def _add(text: str, kind: str) -> None:
-        norm = " ".join(text.split()).strip()
-        if not norm or len(subqueries) >= budget:
-            return
-        key = norm.casefold()
-        if key in seen or len(_all_query_tokens(norm)) < 1:
-            return
-        seen.add(key)
-        subqueries.append((norm, kind))
-
-    # Sub-query for explicit exact anchors (IDs, dollar amounts, dates) when buried inside a long question
-    amounts = sorted(extract_canonical_amounts(cleaned))
-    ids = sorted(extract_canonical_ids(cleaned))
-    dates = sorted(extract_canonical_dates(cleaned))
-    if (amounts or ids or dates) and len(_all_query_tokens(cleaned)) >= 5:
-        anchor_parts = [*ids[:3], *amounts[:2], *dates[:2]]
-        _add(" ".join(anchor_parts), "exact_anchors")
-
-    # Split multi-clause or comparative questions
-    clauses = [part.strip(" ,;:-") for part in _CLAUSE_SPLIT_RE.split(cleaned) if part.strip()]
-    if len(clauses) >= 2:
-        for clause in clauses:
-            if len(_substantive_tokens(clause)) >= 2:
-                _add(clause, "clause")
-
-    # If a comparative question names multiple evidence facets (e.g., emails, bank records, witness statements)
-    if len(subqueries) < budget and re.search(r"\b(?:compare|contradict|impeach|reconcile|cross[- ]check|discrepancy)\b", cleaned, re.IGNORECASE):
-        proper = sorted(_query_proper_nouns(cleaned))
-        if proper and len(proper) >= 2:
-            _add(" ".join(proper[:4]), "entity_focus")
-
-    return tuple(subqueries[:budget])
-
-
-def _short_excerpt(text: str, query: str, exact_targets: Sequence[str], limit: int = MAX_EXCERPT_SNIPPET_CHARS) -> str:
-    """Return a concise excerpt centered on the strongest exact key or query-term hit."""
-    cleaned = " ".join((text or "").split()).strip()
-    if len(cleaned) <= limit:
-        return cleaned
-    lowered = cleaned.casefold()
-    hit_pos: int | None = None
-    for target in exact_targets:
-        if not target:
-            continue
-        # Match raw or comma-formatted dollar amounts and exact IDs
-        candidates = [target.casefold()]
-        if re.fullmatch(r"\d+\.\d{2}", target):
-            whole, frac = target.split(".")
-            with_commas = f"{int(whole):,}"
-            candidates.extend((f"${with_commas}.{frac}", f"{with_commas}.{frac}", f"${with_commas}", with_commas, whole))
-        for cand in candidates:
-            pos = lowered.find(cand)
-            if pos >= 0:
-                hit_pos = pos
-                break
-        if hit_pos is not None:
-            break
-    if hit_pos is None:
-        q_terms = sorted(set(_substantive_tokens(query)), key=lambda t: -len(t))
-        for term in q_terms:
-            pos = lowered.find(term)
-            if pos >= 0:
-                hit_pos = pos
-                break
-    if hit_pos is None:
-        return cleaned[: limit - 1].rstrip() + "…"
-    start = max(0, hit_pos - limit // 3)
-    if start > 0:
-        space = cleaned.find(" ", start)
-        if 0 < space < hit_pos:
-            start = space + 1
-    end = min(len(cleaned), start + limit)
-    if end < len(cleaned):
-        rspace = cleaned.rfind(" ", start, end)
-        if rspace > start + limit // 2:
-            end = rspace
-    snippet = cleaned[start:end].strip()
-    if start > 0:
-        snippet = "…" + snippet
-    if end < len(cleaned):
-        snippet = snippet + "…"
-    return snippet
-
-
-def _default_find_hint(passage: IndexedPassage, query: str) -> str:
-    if passage.find_hint:
-        return passage.find_hint
-    for ident in sorted(passage.exact_ids):
-        if ident in query.casefold():
-            return ident
-    for term in sorted(set(_substantive_tokens(query)), key=lambda t: -len(t)):
-        if term in passage.text.casefold():
-            return term
-    return ""
-
-
 class MatterSearchService:
     """Cached, matter-isolated evidence search with exact, FTS5, and optional local semantic lanes."""
 
@@ -998,14 +797,15 @@ class MatterSearchService:
         retrieval_mode: str,
         embedder=None,
         embedder_key: str = "",
-    ) -> tuple[dict[int, float], dict[int, set[str]], bool, bool, bool]:
-        q_tokens = _all_query_tokens(query)
-        q_sub = _substantive_tokens(query)
+    ) -> _SingleQueryOutcome:
+        q_tokens = all_query_tokens(query)
+        q_sub = substantive_tokens(query)
+        q_sub_set = set(q_sub)
         q_amounts = extract_canonical_amounts(query)
         q_ids = extract_canonical_ids(query)
         q_dates = extract_canonical_dates(query)
         q_times = extract_canonical_times(query)
-        q_proper = _query_proper_nouns(query)
+        q_proper = query_proper_nouns(query)
         q_bigrams = frozenset(zip(q_tokens, q_tokens[1:]))
 
         scores: dict[int, float] = {}
@@ -1034,7 +834,7 @@ class MatterSearchService:
                     signals.setdefault(i, set()).add("exact_time")
 
             # 2. FTS5 BM25 lane (capped by distinct dedupe units, never raw overlapping windows)
-            unique_fts = list(dict.fromkeys(q_tokens))[:24]
+            unique_fts = fts_query_tokens(query)
             if unique_fts:
                 fts_rows, fts_capped = index.fts_match(" OR ".join(f'"{t}"' for t in unique_fts), limit=120)
             else:
@@ -1043,14 +843,20 @@ class MatterSearchService:
             max_bm25 = max(bm25_map.values(), default=1.0) or 1.0
 
             cand_indices = set(bm25_map) | exact_idxs
-            total_q_idf = sum(index.idf(t) for t in set(q_sub)) or 1.0
-            q_proper_in_corpus = {p for p in q_proper if index._doc_freq.get(p, 0) > 0}
+            term_postings: dict[str, frozenset[int]] = {}
+            term_src_df: dict[str, int] = {}
+            for term in q_sub_set:
+                p_idxs, s_df = index.term_stats(term)
+                term_postings[term] = p_idxs
+                term_src_df[term] = s_df
+            total_src_idf = sum(index.source_idf(t, term_src_df[t]) for t in q_sub_set) or 1.0
+            q_proper_in_corpus = {p for p in q_proper if index.term_stats(p)[1] > 0}
 
             for idx in cand_indices:
                 ptoks = index._passage_tokens[idx]
-                matched_sub = set(q_sub).intersection(ptoks)
-                matched_idf = sum(index.idf(t) for t in matched_sub)
-                idf_coverage = matched_idf / total_q_idf
+                matched_sub = {t for t in q_sub_set if idx in term_postings[t]}
+                matched_idf = sum(index.source_idf(t, term_src_df[t]) for t in matched_sub)
+                idf_coverage = matched_idf / total_src_idf
                 bm25_norm = bm25_map.get(idx, 0.0) / max_bm25
                 bigram_hits = len(q_bigrams.intersection(index._passage_bigrams[idx]))
                 sig = signals.setdefault(idx, set())
@@ -1076,29 +882,57 @@ class MatterSearchService:
                 lex_hits[idx] = lex_score
 
             # Query-level honest no-hit gate: reject queries whose concrete anchors/entities
-            # are completely absent from the corpus and whose best lexical candidate is weak.
+            # or specific terms are absent and only generic record nouns or weak singletons match.
             if lex_hits:
                 top_idx = max(lex_hits, key=lambda i: lex_hits[i])
                 top_sig = signals.get(top_idx, set())
-                top_ptoks = index._passage_tokens[top_idx]
-                top_matched = set(q_sub).intersection(top_ptoks)
-                top_idf_cov = sum(index.idf(t) for t in top_matched) / total_q_idf
-                top_distinctive = sum(1 for t in top_matched if index.idf(t) >= 2.2)
+                top_matched = {t for t in q_sub_set if top_idx in term_postings[t]}
+                top_src_cov = sum(index.source_idf(t, term_src_df[t]) for t in top_matched) / total_src_idf
+                top_distinctive = sum(
+                    1
+                    for t in top_matched
+                    if index._n_sources < 4 or index.source_idf(t, term_src_df[t]) >= 2.2
+                )
                 any_exact_id_hit = any("exact_id" in signals.get(i, ()) for i in lex_hits)
                 any_exact_amt_hit = any("exact_amount" in signals.get(i, ()) for i in lex_hits)
+                any_strong_exact_hit = any_exact_id_hit or any_exact_amt_hit
+                any_top_exact = bool(top_sig & {"exact_id", "exact_amount", "exact_date", "exact_time"})
                 any_proper_hit = bool(q_proper_in_corpus)
+                has_absent_specific_term = any(
+                    t not in GENERIC_RECORD_TERMS
+                    and t not in NON_DISTINGUISHING_MODIFIERS
+                    and term_src_df[t] == 0
+                    for t in q_sub_set
+                )
+                generic_record_only_hit = (
+                    len(q_sub_set) >= 2
+                    and not any_top_exact
+                    and not any_proper_hit
+                    and bool(top_matched)
+                    and top_matched.issubset(GENERIC_RECORD_TERMS)
+                    and has_absent_specific_term
+                )
 
                 no_hit = False
-                if q_ids and not any_exact_id_hit and top_idf_cov < 0.45 and top_distinctive < 2:
-                    no_hit = True
-                elif q_amounts and not any_exact_amt_hit and top_idf_cov < 0.50 and top_distinctive < 2:
-                    no_hit = True
-                elif len(q_proper) >= 2 and not any_proper_hit and top_idf_cov < 0.55:
-                    no_hit = True
-                elif len(q_proper) == 1 and not any_proper_hit and top_idf_cov < 0.40 and top_distinctive < 2:
-                    no_hit = True
-                elif len(set(q_sub)) >= 3 and len(top_matched) < 2 and top_idf_cov < 0.25 and not (top_sig & {"exact_id", "exact_amount", "exact_date", "exact_time"}):
-                    no_hit = True
+                if not any_strong_exact_hit:
+                    if q_ids and not any_exact_id_hit and top_src_cov < 0.45 and top_distinctive < 2:
+                        no_hit = True
+                    elif q_amounts and not any_exact_amt_hit and top_src_cov < 0.50 and top_distinctive < 2:
+                        no_hit = True
+                    elif len(q_proper) >= 2 and not any_proper_hit and top_src_cov < 0.55:
+                        no_hit = True
+                    elif len(q_proper) == 1 and not any_proper_hit and top_src_cov < 0.40 and top_distinctive < 2:
+                        no_hit = True
+                    elif generic_record_only_hit:
+                        no_hit = True
+                    elif (
+                        len(q_sub_set) >= 3
+                        and len(top_matched) < 2
+                        and top_src_cov < 0.30
+                        and not any_top_exact
+                        and not any_proper_hit
+                    ):
+                        no_hit = True
                 if no_hit:
                     lex_hits.clear()
                     fts_capped = False
@@ -1205,7 +1039,13 @@ class MatterSearchService:
                     rrf += 0.03
                 scores[idx] = rrf
 
-        return scores, signals, semantic_active, fts_capped, sem_capped
+        return _SingleQueryOutcome(
+            scores=scores,
+            signals=signals,
+            semantic_active=semantic_active,
+            fts_capped=fts_capped,
+            sem_capped=sem_capped,
+        )
 
     def search(
         self,
@@ -1257,12 +1097,15 @@ class MatterSearchService:
         if effective_mode in {"hybrid", "semantic"} and embedder is None:
             effective_mode = "exact_fts"
 
+        all_clauses = split_compound_clauses(cleaned_query)
+        clauses_truncated = budget.max_subqueries >= 2 and len(all_clauses) > budget.max_subqueries
         subquery_plan = decompose_query(cleaned_query, max_subqueries=budget.max_subqueries)
         combined_scores: dict[int, float] = {}
         combined_signals: dict[int, set[str]] = {}
         matched_subqueries: dict[int, list[str]] = {}
         subquery_records: list[SubqueryRecord] = []
         time_budget_hit = False
+        time_budget_skipped_clauses = False
         semantic_active = False
         fts_lane_capped = False
         sem_lane_capped = False
@@ -1270,28 +1113,33 @@ class MatterSearchService:
         for sub_idx, (sub_q, sub_kind) in enumerate(subquery_plan):
             if sub_idx > 0 and (time.perf_counter() - started) >= budget.max_seconds:
                 time_budget_hit = True
+                time_budget_skipped_clauses = any(kind == "clause" for _, kind in subquery_plan[sub_idx:])
                 break
             sub_t0 = time.perf_counter()
-            sub_scores, sub_signals, sub_sem, sub_fts_capped, sub_sem_capped = self._score_single_query(
+            out = self._score_single_query(
                 index,
                 sub_q,
                 retrieval_mode=effective_mode,
                 embedder=embedder,
                 embedder_key=embedder_key,
             )
-            semantic_active = semantic_active or sub_sem
-            fts_lane_capped = fts_lane_capped or sub_fts_capped
-            sem_lane_capped = sem_lane_capped or sub_sem_capped
+            semantic_active = semantic_active or out.semantic_active
+            fts_lane_capped = fts_lane_capped or out.fts_capped
+            sem_lane_capped = sem_lane_capped or out.sem_capped
             sub_ms = round((time.perf_counter() - sub_t0) * 1000.0, 2)
-            subquery_records.append(SubqueryRecord(sub_q, sub_kind, len(sub_scores), sub_ms))
-            # Weight primary query highest; sub-queries boost multi-facet recall cleanly
-            weight = 1.0 if sub_kind == "primary" else (0.85 if sub_kind == "exact_anchors" else 0.65)
-            for idx, sc in sub_scores.items():
+            subquery_records.append(SubqueryRecord(sub_q, sub_kind, len(out.scores), sub_ms))
+            # Weight primary/clause queries highest; auxiliary anchor/entity expansions supplement recall
+            weight = 1.0 if sub_kind in {"primary", "clause"} else (0.85 if sub_kind == "exact_anchors" else 0.65)
+            for idx, sc in out.scores.items():
                 combined_scores[idx] = max(combined_scores.get(idx, 0.0), sc * weight) + (
                     0.15 * min(combined_scores.get(idx, 0.0), sc * weight)
                 )
-                combined_signals.setdefault(idx, set()).update(sub_signals.get(idx, set()))
+                combined_signals.setdefault(idx, set()).update(out.signals.get(idx, set()))
                 matched_subqueries.setdefault(idx, []).append(sub_q)
+
+        unmatched_clauses = tuple(
+            sq.query for sq in subquery_records if sq.kind == "clause" and sq.hit_count == 0
+        )
 
         # Deduplicate overlapping paragraph windows while keeping distinct rows, attachments, and units
         best_by_dedupe: dict[str, tuple[int, float]] = {}
@@ -1308,6 +1156,14 @@ class MatterSearchService:
         total_matches = len(ranked_pairs)
         capped = total_matches > budget.max_results or fts_lane_capped or sem_lane_capped
         truncated_items = list(index.truncated_items)
+        if clauses_truncated:
+            truncated_items.append(
+                "Query had more clauses than the subquery budget; later clauses were not searched."
+            )
+        if time_budget_skipped_clauses:
+            truncated_items.append(
+                "Time budget reached before all query clauses could be searched."
+            )
         if fts_lane_capped:
             truncated_items.append(
                 "Lexical candidate pool reached the 120-unit per-subquery limit; lower-ranked matches were cut off."
@@ -1316,9 +1172,6 @@ class MatterSearchService:
             truncated_items.append(
                 "Semantic candidate pool reached the 120-unit per-subquery limit; lower-ranked matches were cut off."
             )
-        exact_targets = tuple(
-            (*sorted(extract_canonical_ids(cleaned_query)), *sorted(extract_canonical_amounts(cleaned_query)), *sorted(extract_canonical_dates(cleaned_query)))
-        )
 
         leads: list[SearchLead] = []
         for idx, sc in ranked_pairs:
@@ -1327,7 +1180,14 @@ class MatterSearchService:
             p = index.passages[idx]
             if p.matter_id != matter_id:
                 raise PermissionError("Matter search isolation boundary violation.")
-            snippet = _short_excerpt(p.text, cleaned_query, exact_targets)
+            lead_query = " ".join(matched_subqueries.get(idx) or (cleaned_query,))
+            lead_exact_targets = tuple((
+                *sorted(extract_canonical_ids(lead_query)),
+                *sorted(extract_canonical_amounts(lead_query)),
+                *sorted(extract_canonical_dates(lead_query)),
+                *sorted(extract_canonical_times(lead_query)),
+            ))
+            snippet = short_excerpt(p.text, lead_query, lead_exact_targets)
             lead = SearchLead(
                 rank=len(leads) + 1,
                 document_id=p.document_id,
@@ -1349,7 +1209,7 @@ class MatterSearchService:
                 attachment_part_index=p.attachment_part_index,
                 row_number=p.row_number,
                 sheet_name=p.sheet_name,
-                find_hint=_default_find_hint(p, cleaned_query),
+                find_hint=default_find_hint(p.find_hint, p.exact_ids, p.text, lead_query),
                 full_text=p.text,
             )
             if enrich_lead is not None:
@@ -1361,11 +1221,17 @@ class MatterSearchService:
 
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
         outcome = "leads_found" if leads else "no_hits_in_searched_material"
-        notice = (
-            f"Showing {len(leads)} ranked lead{'s' if len(leads) != 1 else ''} for direct review (not verified findings)."
-            if leads
-            else NO_HITS_NOTICE
-        )
+        if not leads:
+            notice = NO_HITS_NOTICE
+        elif unmatched_clauses:
+            missing_list = "; ".join(f'"{clause}"' for clause in unmatched_clauses)
+            notice = (
+                f"Showing {len(leads)} ranked lead{'s' if len(leads) != 1 else ''} for direct review (not verified findings). "
+                f"No match in the searched material for: {missing_list} "
+                "(this does not establish that the record contains no evidence)."
+            )
+        else:
+            notice = f"Showing {len(leads)} ranked lead{'s' if len(leads) != 1 else ''} for direct review (not verified findings)."
         coverage = SearchCoverage(
             searched_source_count=index.searched_source_count,
             total_source_count=index.total_source_count,
@@ -1397,4 +1263,5 @@ class MatterSearchService:
             coverage=coverage,
             elapsed_ms=elapsed_ms,
             pool_keys=pool_keys,
+            unmatched_clauses=unmatched_clauses,
         )

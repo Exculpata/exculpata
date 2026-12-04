@@ -127,6 +127,7 @@
   "case_intelligence.matter_purpose_repository": "core.storage",
   "case_intelligence.matter_purpose_routes": "app_shell",
   "case_intelligence.matter_search": "modules.retrieval",
+  "case_intelligence.matter_search_query": "modules.retrieval",
   "case_intelligence.media_endpoint_doctor": "app_shell",
   "case_intelligence.media_enrichment": "app_shell",
   "case_intelligence.media_evidence": "modules.transcription",

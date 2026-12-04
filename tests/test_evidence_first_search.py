@@ -1024,6 +1024,369 @@ def test_codex_round4_semantic_dedupe_before_limit_and_truncation_disclosure(tmp
         assert any("Semantic candidate pool" in item for item in res_cap.coverage.truncated_items)
 
 
+def test_compound_discovery_search_meridian_ledger_solo_no_external_model(tmp_path, monkeypatch) -> None:
+    """Regression for compound Discovery Search failures on commit 6c19ca9 in Solo mode on meridian-ledger."""
+    import os
+
+    from case_intelligence.identity import LOGIN_CHALLENGE_COOKIE
+    from case_intelligence.solo_runtime import (
+        LOOPBACK_HOST,
+        SoloConfig,
+        build_solo_app,
+        seed_solo_demo_matter,
+        sync_solo_production_index,
+    )
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    for env_key in list(os.environ):
+        if env_key.startswith("CASE_INTELLIGENCE_GENERATOR") or env_key in {
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "GEMINI_API_KEY",
+        }:
+            monkeypatch.delenv(env_key, raising=False)
+
+    config = SoloConfig(
+        data_dir=tmp_path / "meridian-compound-solo",
+        port=8786,
+        auth_mode="preview",
+        demo="meridian-ledger",
+        generator=None,
+    )
+    slug, count = seed_solo_demo_matter(config)
+    assert slug is not None and count == 14
+
+    app = build_solo_app(config)
+    with TestClient(app, base_url=f"http://{LOOPBACK_HOST}", follow_redirects=False) as client:
+        sync_solo_production_index(app)
+        assert client.get("/auth/login").status_code == 200
+        login = client.post(
+            "/auth/login",
+            data={
+                "identity_subject": "taylor-morgan",
+                "login_challenge": client.cookies.get(LOGIN_CHALLENGE_COOKIE),
+                "next": f"/matters/{slug}",
+            },
+        )
+        assert login.status_code == 303
+
+        # 1. Both clauses nonexistent: generic words ("invoice", "authorization") and split money digits ("00")
+        #    must not fabricate 20 unrelated leads.
+        q_both_missing = (
+            "Did the helicopter charter from Kowalski invoice $913,440.00 "
+            "and where is the forwarding authorization?"
+        )
+        r1 = client.get(
+            f"/matters/{slug}/search",
+            params={"q": q_both_missing},
+            headers={"Accept": "application/json"},
+        )
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["outcome"] == "no_hits_in_searched_material"
+        assert d1["leads"] == []
+        assert NO_HITS_NOTICE in d1["notice"]
+        assert len(d1["subqueries"]) == 2
+        assert all(sq["kind"] == "clause" and sq["hit_count"] == 0 for sq in d1["subqueries"])
+        assert d1["unmatched_clauses"] == [
+            "Did the helicopter charter from Kowalski invoice $913,440.00",
+            "where is the forwarding authorization",
+        ]
+        assert any(
+            "DEF-000015_damaged_attachment.txt" in item["source_name"]
+            for item in d1["coverage"]["unsearched_items"]
+        )
+
+        r1_html = client.get(f"/matters/{slug}", params={"mode": "search", "q": q_both_missing})
+        assert r1_html.status_code == 200
+        assert "data-no-hits-notice" in r1_html.text
+        assert "data-search-lead" not in r1_html.text
+
+        # 2. Mixed compound query: nonexistent invoice must NOT wipe out the real Terminal T-09 leads,
+        #    links must open the exact original sources, and the unmatched invoice part must be clearly disclosed.
+        q_mixed = (
+            "Did the helicopter charter from Kowalski invoice $913,440.00 "
+            "and what happened at Terminal T-09 at 16:42 UTC?"
+        )
+        r2 = client.get(
+            f"/matters/{slug}/search",
+            params={"q": q_mixed},
+            headers={"Accept": "application/json"},
+        )
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert d2["outcome"] == "leads_found"
+        assert d2["unmatched_clauses"] == [
+            "Did the helicopter charter from Kowalski invoice $913,440.00"
+        ]
+        assert "No match in the searched material for:" in d2["notice"]
+        assert "Did the helicopter charter from Kowalski invoice $913,440.00" in d2["notice"]
+
+        top3 = d2["leads"][:3]
+        assert len(top3) == 3
+        assert top3[0]["source_name"].endswith("DEF-000007_wire_thread_2.eml")
+        assert top3[1]["source_name"].endswith("DEF-000005_bank_wire_confirmation.txt")
+        assert top3[2]["source_name"].endswith("DEF-000004_wire_ledger.csv")
+        assert top3[2]["location"] == "Delimited table, Row 5"
+
+        # Verify every top-3 lead's open_href and support_href opens the exact matching source passage.
+        for idx, lead in enumerate(top3):
+            opened = client.get(lead["open_href"])
+            assert opened.status_code == 200
+            assert "T-09" in opened.text and "16:42" in opened.text
+            if idx < 2:
+                assert "$185,000" in opened.text
+            else:
+                assert "185000.00" in opened.text
+
+            supported = client.get(lead["support_href"])
+            assert supported.status_code == 200
+            assert "support-pane" in supported.text
+            assert "T-09" in supported.text
+
+        r2_html = client.get(f"/matters/{slug}", params={"mode": "search", "q": q_mixed})
+        assert r2_html.status_code == 200
+        assert "data-unmatched-clauses-notice" in r2_html.text
+        assert "Did the helicopter charter from Kowalski invoice $913,440.00" in r2_html.text
+        assert "no match in the searched material" in r2_html.text
+        assert "data-search-lead" in r2_html.text
+        assert "DEF-000007_wire_thread_2.eml" in r2_html.text
+        assert "DEF-000005_bank_wire_confirmation.txt" in r2_html.text
+        assert "DEF-000004_wire_ledger.csv" in r2_html.text
+
+        # 3. Standalone T-09 query continues returning the same top 3 leads with working exact source links.
+        q_t09 = "What happened at Terminal T-09 at 16:42 UTC?"
+        r3 = client.get(
+            f"/matters/{slug}/search",
+            params={"q": q_t09},
+            headers={"Accept": "application/json"},
+        )
+        assert r3.status_code == 200
+        d3 = r3.json()
+        assert d3["outcome"] == "leads_found"
+        assert d3["unmatched_clauses"] == []
+        assert d3["leads"][0]["source_name"].endswith("DEF-000007_wire_thread_2.eml")
+        assert d3["leads"][1]["source_name"].endswith("DEF-000005_bank_wire_confirmation.txt")
+        assert d3["leads"][2]["source_name"].endswith("DEF-000004_wire_ledger.csv")
+        assert d3["leads"][2]["location"] == "Delimited table, Row 5"
+        for lead in d3["leads"][:3]:
+            assert client.get(lead["open_href"]).status_code == 200
+
+        r3_html = client.get(f"/matters/{slug}", params={"mode": "search", "q": q_t09})
+        assert r3_html.status_code == 200
+        assert "data-unmatched-clauses-notice" not in r3_html.text
+
+        # 4. Recall preservation & clause-order invariance: do not make the whole query stricter or hide real evidence.
+        r_compound_wires = client.get(
+            f"/matters/{slug}/search",
+            params={
+                "q": (
+                    "Did the helicopter charter from Kowalski invoice $913,440.00 "
+                    "and what wires were sent?"
+                )
+            },
+            headers={"Accept": "application/json"},
+        )
+        assert r_compound_wires.status_code == 200
+        d_cw = r_compound_wires.json()
+        assert d_cw["outcome"] == "leads_found"
+        assert d_cw["leads"]
+        assert d_cw["unmatched_clauses"] == [
+            "Did the helicopter charter from Kowalski invoice $913,440.00"
+        ]
+
+        r_compound_who = client.get(
+            f"/matters/{slug}/search",
+            params={
+                "q": (
+                    "Did the helicopter charter from Kowalski invoice $913,440.00 "
+                    "and who sent the wire?"
+                )
+            },
+            headers={"Accept": "application/json"},
+        )
+        assert r_compound_who.status_code == 200
+        d_cwho = r_compound_who.json()
+        assert d_cwho["outcome"] == "leads_found"
+        assert d_cwho["leads"]
+        assert d_cwho["unmatched_clauses"] == [
+            "Did the helicopter charter from Kowalski invoice $913,440.00"
+        ]
+
+        r_compound_or = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "Did Kowalski send a $913,440.00 invoice or was the wire approved?"},
+            headers={"Accept": "application/json"},
+        )
+        assert r_compound_or.status_code == 200
+        d_cor = r_compound_or.json()
+        assert d_cor["outcome"] == "leads_found"
+        assert d_cor["leads"]
+        assert d_cor["unmatched_clauses"] == ["Did Kowalski send a $913,440.00 invoice"]
+
+        r_missing_mod = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "Where is the missing authorization form?"},
+            headers={"Accept": "application/json"},
+        )
+        assert r_missing_mod.status_code == 200
+        assert r_missing_mod.json()["outcome"] == "leads_found"
+        assert r_missing_mod.json()["leads"]
+
+        r_wire_auth = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "Where is the wire authorization?"},
+            headers={"Accept": "application/json"},
+        )
+        assert r_wire_auth.status_code == 200
+        assert r_wire_auth.json()["outcome"] == "leads_found"
+        assert r_wire_auth.json()["leads"]
+
+        r_fwd_auth = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "Where is the forwarding authorization?"},
+            headers={"Accept": "application/json"},
+        )
+        assert r_fwd_auth.status_code == 200
+        assert r_fwd_auth.json()["outcome"] == "no_hits_in_searched_material"
+        assert r_fwd_auth.json()["leads"] == []
+
+        r_wires = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "What wires were sent?"},
+            headers={"Accept": "application/json"},
+        )
+        assert r_wires.status_code == 200
+        assert r_wires.json()["outcome"] == "leads_found"
+        assert r_wires.json()["leads"]
+
+        r_plane = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "plane internet"},
+            headers={"Accept": "application/json"},
+        )
+        assert r_plane.status_code == 200
+        plane_data = r_plane.json()
+        assert plane_data["outcome"] == "leads_found"
+        assert plane_data["leads"][0]["source_name"].endswith("DEF-000014_transcript_dorian_vale.txt")
+
+        r_partial_amt = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "Did Terminal T-09 wire $913,440.00?"},
+            headers={"Accept": "application/json"},
+        )
+        assert r_partial_amt.status_code == 200
+        assert r_partial_amt.json()["outcome"] == "leads_found"
+        assert any(
+            ld["source_name"].endswith("DEF-000007_wire_thread_2.eml")
+            for ld in r_partial_amt.json()["leads"][:3]
+        )
+
+        r2_rev = client.get(
+            f"/matters/{slug}/search",
+            params={
+                "q": (
+                    "What happened at Terminal T-09 at 16:42 UTC "
+                    "and did the helicopter charter from Kowalski invoice $913,440.00?"
+                )
+            },
+            headers={"Accept": "application/json"},
+        )
+        assert r2_rev.status_code == 200
+        d2_rev = r2_rev.json()
+        assert d2_rev["outcome"] == "leads_found"
+        assert d2_rev["leads"][0]["source_name"].endswith("DEF-000007_wire_thread_2.eml")
+        assert d2_rev["leads"][1]["source_name"].endswith("DEF-000005_bank_wire_confirmation.txt")
+        assert d2_rev["leads"][2]["source_name"].endswith("DEF-000004_wire_ledger.csv")
+        assert d2_rev["leads"][2]["location"] == "Delimited table, Row 5"
+        assert d2_rev["unmatched_clauses"] == [
+            "did the helicopter charter from Kowalski invoice $913,440.00"
+        ]
+
+        r1_rev = client.get(
+            f"/matters/{slug}/search",
+            params={
+                "q": (
+                    "Where is the forwarding authorization "
+                    "and did the helicopter charter from Kowalski invoice $913,440.00?"
+                )
+            },
+            headers={"Accept": "application/json"},
+        )
+        assert r1_rev.status_code == 200
+        d1_rev = r1_rev.json()
+        assert d1_rev["outcome"] == "no_hits_in_searched_material"
+        assert d1_rev["leads"] == []
 
 
+def test_compound_clause_splitting_and_generic_record_gating(tmp_path) -> None:
+    """Unit regression for compound clause decomposition, FTS money-cents suppression, and generic-only gating."""
+    from case_intelligence.matter_search import MatterSearchService, decompose_query
 
+    # Compound clauses split cleanly across 'and', 'or', ';', '?', and 'versus'
+    assert decompose_query(
+        "Did Kowalski invoice $913,440.00 and where is the forwarding authorization?"
+    ) == (
+        ("Did Kowalski invoice $913,440.00", "clause"),
+        ("where is the forwarding authorization", "clause"),
+    )
+    assert decompose_query(
+        "Did Kowalski send a $913,440.00 invoice or was the wire approved?"
+    ) == (
+        ("Did Kowalski send a $913,440.00 invoice", "clause"),
+        ("was the wire approved", "clause"),
+    )
+    assert decompose_query(
+        "What happened at Terminal T-09? Compare Maren Holt versus Dorian Vale."
+    ) == (
+        ("What happened at Terminal T-09", "clause"),
+        ("Compare Maren Holt", "clause"),
+        ("Dorian Vale", "clause"),
+    )
+    # Single-clause queries keep primary + optional exact_anchors plan
+    single_plan = decompose_query("What happened with the $185,000.00 wire at Terminal T-09 on 2035-03-14?")
+    assert single_plan[0][1] == "primary"
+    assert any(kind == "exact_anchors" for _, kind in single_plan)
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug = _matter(client, "Compound Unit Gating")
+        client.post(
+            f"/matters/{slug}/uploads",
+            files=[
+                (
+                    "files",
+                    (
+                        "wire_memo.txt",
+                        b"Wire authorization form for $185,000.00 on 2035-03-14. Invoice total 185000.00.\n",
+                        "text/plain",
+                    ),
+                ),
+            ],
+        )
+        bench = app.state.workbench
+        matter = bench.matter(slug, ACTOR)
+        store = bench.source_store(matter)
+        svc = MatterSearchService()
+
+        # Generic noun 'authorization' + absent specific modifier 'forwarding' must not fabricate hits
+        res_generic = svc.search(matter.matter_id, store, "where is the forwarding authorization?")
+        assert res_generic.outcome == "no_hits_in_searched_material"
+        assert res_generic.leads == ()
+
+        # Non-distinguishing modifier 'missing' + 'authorization form' still finds the real document
+        res_non_dist = svc.search(matter.matter_id, store, "where is the missing authorization form?")
+        assert res_non_dist.outcome == "leads_found"
+        assert res_non_dist.leads[0].source_name == "wire_memo.txt"
+
+        # Nonexistent money cents '.00' ($913,440.00) must not match '185000.00' via split '00' token
+        res_cents = svc.search(matter.matter_id, store, "helicopter charter invoice $913,440.00")
+        assert res_cents.outcome == "no_hits_in_searched_material"
+        assert res_cents.leads == ()
