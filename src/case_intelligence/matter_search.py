@@ -408,6 +408,7 @@ class _MatterSearchIndex:
         self._n_passages = max(len(passages), 1)
         self._n_sources = max(searched_source_count, 1)
         self._term_stats_cache: dict[str, tuple[frozenset[int], int]] = {}
+        self._literal_stats_cache: dict[str, tuple[frozenset[int], int]] = {}
 
     def idf(self, term: str) -> float:
         df = self._doc_freq.get(term, 0)
@@ -436,6 +437,26 @@ class _MatterSearchIndex:
             if len(self._term_stats_cache) < 2048:
                 self._term_stats_cache[term] = result
             return result
+
+    def literal_term_stats(self, term: str) -> tuple[frozenset[int], int]:
+        """Return (matching_passage_indices, distinct_document_count) via literal token match (no stemming)."""
+        cached = self._literal_stats_cache.get(term)
+        if cached is not None:
+            return cached
+        parts = tuple(dict.fromkeys(all_query_tokens(term)))
+        if not parts:
+            result: tuple[frozenset[int], int] = (frozenset(), 0)
+        elif len(parts) == 1:
+            tok = parts[0]
+            idxs = frozenset(i for i, ptoks in enumerate(self._passage_tokens) if tok in ptoks)
+            result = (idxs, len({self.passages[i].document_id for i in idxs}))
+        else:
+            req = frozenset(parts)
+            idxs = frozenset(i for i, ptoks in enumerate(self._passage_tokens) if req.issubset(ptoks))
+            result = (idxs, len({self.passages[i].document_id for i in idxs}))
+        if len(self._literal_stats_cache) < 2048:
+            self._literal_stats_cache[term] = result
+        return result
 
     def source_idf(self, term: str, source_df: int | None = None) -> float:
         if source_df is None:
@@ -849,7 +870,11 @@ class MatterSearchService:
             term_postings: dict[str, frozenset[int]] = {}
             term_src_df: dict[str, int] = {}
             for term in q_sub_set:
-                p_idxs, s_df = index.term_stats(term)
+                p_idxs, s_df = (
+                    index.literal_term_stats(term)
+                    if term in q_proper
+                    else index.term_stats(term)
+                )
                 term_postings[term] = p_idxs
                 term_src_df[term] = s_df
             total_src_idf = sum(index.source_idf(t, term_src_df[t]) for t in q_sub_set) or 1.0
@@ -858,7 +883,7 @@ class MatterSearchService:
                 if not (t in QUERY_INSTRUCTION_TERMS and term_src_df[t] == 0)
             } or q_sub_set
             gate_total_idf = sum(index.source_idf(t, term_src_df[t]) for t in gate_sub_set) or 1.0
-            q_proper_in_corpus = {p for p in q_proper if index.term_stats(p)[1] > 0}
+            q_proper_in_corpus = {p for p in q_proper if index.literal_term_stats(p)[1] > 0}
 
             for idx in cand_indices:
                 ptoks = index._passage_tokens[idx]

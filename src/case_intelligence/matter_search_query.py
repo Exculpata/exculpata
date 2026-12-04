@@ -244,12 +244,35 @@ def is_meaningful_clause(clause: str) -> bool:
 def split_compound_clauses(cleaned: str) -> tuple[str, ...]:
     if not cleaned:
         return ()
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    for match in _CLAUSE_SPLIT_RE.finditer(cleaned):
+        spans.append((pos, match.start()))
+        pos = match.end()
+    spans.append((pos, len(cleaned)))
+
+    merged_spans: list[tuple[int, int]] = []
     parts: list[str] = []
-    for raw_part in _CLAUSE_SPLIT_RE.split(cleaned):
-        part = raw_part.strip(" ,;:-?.!")
+    for start, end in spans:
+        raw = cleaned[start:end]
+        part = raw.strip(" ,;:-?.!")
         part = _LEADING_CONJUNCTION_RE.sub("", part).strip(" ,;:-?.!")
-        if part and has_searchable_content(part):
-            parts.append(part)
+        if not part or not has_searchable_content(part):
+            continue
+        if (
+            merged_spans
+            and not is_meaningful_clause(part)
+            and _ANAPHORIC_PRONOUN_RE.search(part)
+        ):
+            prev_start, _ = merged_spans[-1]
+            combined = cleaned[prev_start:end].strip(" ,;:-?.!")
+            combined = _LEADING_CONJUNCTION_RE.sub("", combined).strip(" ,;:-?.!")
+            merged_spans[-1] = (prev_start, end)
+            parts[-1] = combined
+            continue
+        merged_spans.append((start, end))
+        parts.append(part)
+
     if len(parts) < 2:
         return ()
     meaningful_count = sum(1 for part in parts if is_meaningful_clause(part))

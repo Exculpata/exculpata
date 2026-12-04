@@ -1671,3 +1671,90 @@ def test_codex_round2_candidate_monotonicity_single_term_clauses_and_subdollar_a
         res_missing_sub = svc.search(matter.matter_id, store, "$0.75")
         assert res_missing_sub.outcome == "no_hits_in_searched_material"
         assert res_missing_sub.leads == ()
+
+
+def test_codex_round3_anaphoric_continuations_and_literal_proper_nouns(tmp_path) -> None:
+    """Regressions for Codex Round 3 P2 evidence-integrity findings on commit a11c7a5."""
+    from case_intelligence.matter_search import MatterSearchService, decompose_query
+
+    # Finding 1: preserve anaphoric continuations with their antecedent across longer compound queries
+    assert decompose_query(
+        "Did Kowalski charter the helicopter? Was the wire authorized and was it paid?"
+    ) == (
+        ("Did Kowalski charter the helicopter", "clause"),
+        ("Was the wire authorized and was it paid", "clause"),
+    )
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug_inv = _matter(client, "Codex Round 3 Invoice")
+        r_inv = client.post(
+            f"/matters/{slug_inv}/uploads",
+            files=[("files", ("unrelated_invoice.txt", b"The unrelated invoice was paid.\n", "text/plain"))],
+        )
+        assert r_inv.status_code == 200
+        bench = app.state.workbench
+        m_inv = bench.matter(slug_inv, ACTOR)
+        s_inv = bench.source_store(m_inv)
+        svc = MatterSearchService()
+
+        res_multi = svc.search(
+            m_inv.matter_id,
+            s_inv,
+            "Did Kowalski charter the helicopter? Was the wire authorized and was it paid?",
+        )
+        assert res_multi.outcome == "no_hits_in_searched_material"
+        assert res_multi.leads == ()
+        assert res_multi.unmatched_clauses == (
+            "Did Kowalski charter the helicopter",
+            "Was the wire authorized and was it paid",
+        )
+
+        res_split_q = svc.search(
+            m_inv.matter_id,
+            s_inv,
+            "Did Kowalski charter the helicopter? Was the wire authorized? Was it paid?",
+        )
+        assert res_split_q.outcome == "no_hits_in_searched_material"
+        assert res_split_q.leads == ()
+
+        # Finding 2: named entities must match literally, not via Porter stemming ('Bill' vs 'Billing', 'Cook' vs 'Cooking')
+        slug_pn = _matter(client, "Codex Round 3 Proper Nouns")
+        r_pn = client.post(
+            f"/matters/{slug_pn}/uploads",
+            files=[
+                ("files", ("billing.txt", b"Billing invoice for routine services.\n", "text/plain")),
+                ("files", ("cooking.txt", b"Cooking instruction appendix.\n", "text/plain")),
+            ],
+        )
+        assert r_pn.status_code == 200
+        m_pn = bench.matter(slug_pn, ACTOR)
+        s_pn = bench.source_store(m_pn)
+        for query in (
+            "Did Bill charter the helicopter?",
+            "Did Bill invoice?",
+            "Did Cook charter the helicopter?",
+            "Did Cook write the appendix?",
+        ):
+            res_pn = svc.search(m_pn.matter_id, s_pn, query)
+            assert res_pn.outcome == "no_hits_in_searched_material", f"expected no_hits for {query!r}"
+            assert res_pn.leads == ()
+
+        # Genuine literal entity occurrence still matches cleanly
+        slug_hit = _matter(client, "Codex Round 3 Literal Hit")
+        r_hit = client.post(
+            f"/matters/{slug_hit}/uploads",
+            files=[("files", ("bill_memo.txt", b"Bill signed the transfer memo.\n", "text/plain"))],
+        )
+        assert r_hit.status_code == 200
+        m_hit = bench.matter(slug_hit, ACTOR)
+        s_hit = bench.source_store(m_hit)
+        res_hit = svc.search(m_hit.matter_id, s_hit, "Did Bill sign the transfer memo?")
+        assert res_hit.outcome == "leads_found"
+        assert res_hit.leads[0].source_name == "bill_memo.txt"
