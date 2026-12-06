@@ -31,6 +31,7 @@ from .matter_search_query import (
     query_proper_nouns,
     short_excerpt,
     split_compound_clauses,
+    strip_canonical_dates,
     substantive_tokens,
 )
 from .pilot_uploads import EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, PilotDocument, PilotStore, is_media_type
@@ -823,8 +824,9 @@ class MatterSearchService:
         embedder=None,
         embedder_key: str = "",
     ) -> _SingleQueryOutcome:
-        q_tokens = all_query_tokens(query)
-        q_sub = substantive_tokens(query)
+        query_non_date = strip_canonical_dates(query)
+        q_tokens = all_query_tokens(query_non_date)
+        q_sub = substantive_tokens(query_non_date)
         q_sub_set = set(q_sub)
         q_amounts = extract_canonical_amounts(query)
         q_ids = extract_canonical_ids(query)
@@ -908,7 +910,7 @@ class MatterSearchService:
                 if "exact_amount" in sig:
                     lex_score += 2.0
                 if "exact_date" in sig:
-                    lex_score += 0.65
+                    lex_score += 1.6
                 if "exact_time" in sig:
                     lex_score += 0.45
                 if q_proper and q_proper.intersection(ptoks):
@@ -948,6 +950,7 @@ class MatterSearchService:
                             any_non_generic_hit = True
                 any_exact_id_hit = any("exact_id" in signals.get(i, ()) for i in lex_hits)
                 any_exact_amt_hit = any("exact_amount" in signals.get(i, ()) for i in lex_hits)
+                any_exact_date_hit = any("exact_date" in signals.get(i, ()) for i in lex_hits)
                 any_strong_exact_hit = any_exact_id_hit or any_exact_amt_hit
                 any_proper_hit = bool(q_proper_in_corpus)
                 has_absent_specific_term = any(
@@ -958,12 +961,14 @@ class MatterSearchService:
                     for t in gate_sub_set
                 )
                 generic_record_only_hit = (
-                    len(gate_sub_set) >= 2
-                    and not any_exact_hit
+                    not any_exact_hit
                     and not any_proper_hit
                     and not any_non_generic_hit
                     and best_matched_count > 0
-                    and has_absent_specific_term
+                    and (
+                        (len(gate_sub_set) >= 2 and has_absent_specific_term)
+                        or (bool(q_dates) and not any_exact_date_hit)
+                    )
                 )
 
                 no_hit = False
@@ -971,6 +976,8 @@ class MatterSearchService:
                     if q_ids and not any_exact_id_hit and best_src_cov < 0.45 and best_distinctive < 2:
                         no_hit = True
                     elif q_amounts and not any_exact_amt_hit and best_src_cov < 0.50 and best_distinctive < 2:
+                        no_hit = True
+                    elif q_dates and not any_exact_date_hit and best_src_cov < 0.45 and best_distinctive < 2:
                         no_hit = True
                     elif len(q_proper) >= 2 and not any_proper_hit and best_src_cov < 0.55:
                         no_hit = True
@@ -1087,7 +1094,7 @@ class MatterSearchService:
                 if "exact_amount" in sig:
                     rrf += 0.16
                 if "exact_date" in sig:
-                    rrf += 0.04
+                    rrf += 0.10
                 if "exact_time" in sig:
                     rrf += 0.03
                 scores[idx] = rrf
@@ -1162,10 +1169,14 @@ class MatterSearchService:
         fts_lane_capped = False
         sem_lane_capped = False
 
+        primary_returned_zero = False
+
         for sub_idx, (sub_q, sub_kind) in enumerate(subquery_plan):
             if sub_idx > 0 and (time.perf_counter() - started) >= budget.max_seconds:
                 time_budget_hit = True
                 break
+            if sub_kind == "entity_focus" and primary_returned_zero:
+                continue
             sub_t0 = time.perf_counter()
             out = self._score_single_query(
                 index,
@@ -1174,6 +1185,8 @@ class MatterSearchService:
                 embedder=embedder,
                 embedder_key=embedder_key,
             )
+            if sub_kind == "primary" and len(out.scores) == 0:
+                primary_returned_zero = True
             semantic_active = semantic_active or out.semantic_active
             fts_lane_capped = fts_lane_capped or out.fts_capped
             sem_lane_capped = sem_lane_capped or out.sem_capped

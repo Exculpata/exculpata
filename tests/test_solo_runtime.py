@@ -481,3 +481,58 @@ def test_proxy_script_path_resolves_non_editable_wheel_install_and_boots_relay(t
             response = sock.recv(256)
         assert response.startswith(b"HTTP/1.1 403 ")
 
+
+def test_solo_workspace_fails_closed_when_permissions_cannot_be_secured(tmp_path, monkeypatch):
+    import os
+    import stat
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+
+    # 1. os.chmod raising PermissionError must fail closed before writing solo-profile.json or workbench.sqlite.
+    denied_dir = tmp_path / "unowned-dir"
+    denied_dir.mkdir(mode=0o755)
+    real_chmod = os.chmod
+
+    def _deny_chmod(path, mode, *args, **kwargs):
+        if Path(path).resolve() == denied_dir.resolve():
+            raise PermissionError("operation not permitted")
+        return real_chmod(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(os, "chmod", _deny_chmod)
+    denied_cfg = SoloConfig(data_dir=denied_dir, port=8786, auth_mode="preview")
+    with pytest.raises(PermissionError, match="0700"):
+        initialize_solo_workspace(denied_cfg)
+    assert not (denied_dir / "solo-profile.json").exists()
+    with pytest.raises(PermissionError, match="0700"):
+        build_solo_app(denied_cfg)
+    assert not (denied_dir / "workbench.sqlite").exists()
+
+    # 2. If chmod silently leaves group/world permission bits open on POSIX, stat verification still fails closed.
+    if os.name == "posix":
+        leaky_dir = tmp_path / "leaky-dir"
+        leaky_dir.mkdir()
+        real_chmod(leaky_dir, 0o755)
+
+        def _noop_chmod(path, mode, *args, **kwargs):
+            if Path(path).resolve() == leaky_dir.resolve():
+                return None
+            return real_chmod(path, mode, *args, **kwargs)
+
+        monkeypatch.setattr(os, "chmod", _noop_chmod)
+        leaky_cfg = SoloConfig(data_dir=leaky_dir, port=8786, auth_mode="preview")
+        with pytest.raises(PermissionError, match="0700"):
+            initialize_solo_workspace(leaky_cfg)
+        assert not (leaky_dir / "solo-profile.json").exists()
+
+    # 3. Normal owner-owned directory succeeds and enforces mode 0700.
+    monkeypatch.setattr(os, "chmod", real_chmod)
+    ok_dir = tmp_path / "owner-dir"
+    ok_dir.mkdir(mode=0o755)
+    real_chmod(ok_dir, 0o755)
+    profile = initialize_solo_workspace(SoloConfig(data_dir=ok_dir, port=8786, auth_mode="preview"))
+    assert profile.is_file()
+    if os.name == "posix":
+        assert stat.S_IMODE(ok_dir.stat().st_mode) == 0o700
+
+

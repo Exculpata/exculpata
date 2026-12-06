@@ -1965,3 +1965,179 @@ def test_compound_discovery_search_identifies_unsearched_clauses_separately_from
             "Where is the forwarding authorization",
             "What happened at Terminal T-09 at 16:42 UTC",
         )
+
+
+def test_cross_format_canonical_dates_and_id_masking() -> None:
+    """Regression on cccce48: parse RFC 2822, ISO timestamps, D-Mon-Y, DMY, MDY, and slash dates without ID pollution."""
+    from case_intelligence.matter_search_query import (
+        decompose_query,
+        default_find_hint,
+        extract_canonical_dates,
+        extract_canonical_ids,
+        extract_canonical_times,
+        fts_query_tokens,
+        short_excerpt,
+    )
+
+    # All standard discovery representations of 2026-03-14 normalize identically without bogus IDs.
+    date_samples = (
+        "Date: Sat, 14 Mar 2026 09:30:00 -0500",
+        "2026-03-14T16:42:00Z",
+        "14-Mar-2026",
+        "14-Mar-26",
+        "14 March 2026",
+        "14th Mar. 2026",
+        "14/03/2026",
+        "03-14-2026",
+        "2026/03/14",
+        "03/14/26",
+        "March 14th, 2026",
+    )
+    for sample in date_samples:
+        assert extract_canonical_dates(sample) == frozenset({"2026-03-14"}), sample
+        assert extract_canonical_ids(sample) == frozenset(), sample
+
+    assert extract_canonical_times("Date: Sat, 14 Mar 2026 09:30:00 -0500") == frozenset({"09:30"})
+    assert extract_canonical_times("2026-03-14T16:42:00Z") == frozenset({"16:42"})
+
+    # Calendar validation rejects impossible dates, while preserving hyphenated IDs that include a date.
+    assert extract_canonical_dates("2026-02-30") == frozenset()
+    assert extract_canonical_dates("02/30/2026") == frozenset()
+    assert extract_canonical_ids("WIRE-2026-03-14") == frozenset({"wire-2026-03-14"})
+    assert extract_canonical_dates("WIRE-2026-03-14") == frozenset()
+    assert extract_canonical_dates("SYN-000001 2026-03-14 memo.txt") == frozenset({"2026-03-14"})
+    assert extract_canonical_ids("SYN-000001 2026-03-14 memo.txt") == frozenset({"syn-000001"})
+
+    # FTS tokenization masks raw date/timestamp noise and keeps canonical dt_ anchors.
+    assert fts_query_tokens("March 14th, 2026") == ["dt_2026_03_14"]
+    assert fts_query_tokens("2026-03-14T16:42:00Z") == ["dt_2026_03_14", "tm_16_42"]
+    assert fts_query_tokens("What wire happened on 14-Mar-2026?") == ["wire", "dt_2026_03_14"]
+
+    # Excerpt centering and find-hint resolution work across date formats.
+    long_eml = (
+        ("Background dispatch note. " * 22)
+        + "Date: Sat, 14 Mar 2026 09:30:00 -0500 confirmed the escrow release. "
+        + ("Additional routine log entry. " * 18)
+    )
+    excerpt = short_excerpt(long_eml, "March 14, 2026", ("2026-03-14",))
+    assert "14 Mar 2026" in excerpt
+    assert default_find_hint("", (), long_eml, "March 14, 2026") == "14 Mar 2026"
+
+    long_iso = (
+        ("Prefix gateway log line. " * 22)
+        + "Event 2026-03-14T16:42:00Z recorded badge release. "
+        + ("Suffix gateway log line. " * 18)
+    )
+    assert "2026-03-14T16:42:00Z" in short_excerpt(long_iso, "03/14/2026", ("2026-03-14",))
+
+    # A query with only a date anchor (no ID or amount) must not split off a date-only subquery.
+    date_only_plan = decompose_query(
+        "Did the ledger record a wire transfer to Zephyr Logistics on March 14, 2026?"
+    )
+    assert [kind for _q, kind in date_only_plan] == ["primary"]
+
+
+def test_date_precision_ranking_and_absent_entity_no_hit_gating(tmp_path) -> None:
+    """Regression on cccce48: rank cross-format exact dates above wrong-day distractors and enforce honest no-hit."""
+    msg = EmailMessage()
+    msg["From"] = "counsel@example.test"
+    msg["To"] = "reviewer@example.test"
+    msg["Date"] = "Sat, 14 Mar 2026 09:30:00 -0500"
+    msg["Message-ID"] = "<wire-date-01@example.test>"
+    msg["Subject"] = "Wire release confirmation"
+    msg.set_content("Dorian Vale confirmed the wire settlement instructions for the harbor parcel.")
+    eml_bytes = msg.as_bytes()
+
+    iso_log_bytes = (
+        b"timestamp,event,note\n"
+        b"2026-03-14T16:42:00Z,wire_settled,Wire transfer cleared escrow account.\n"
+    )
+    dmy_memo_bytes = (
+        b"Closing memo dated 14-Mar-2026: wire transfer settlement authorized.\n"
+    )
+    distractor_a = (
+        b"Wire transfer update on March 22, 2026: routine wire transfer check and wire reconciliation.\n"
+    )
+    distractor_b = (
+        b"Wire transfer summary on March 18, 2026: wire transfer notice and invoices posted.\n"
+    )
+
+    app = create_workbench_app(
+        tmp_path / "runtime",
+        auth_mode="test",
+        storage_policy=StoragePolicy(reserve_bytes=0),
+        malware_scanner=CleanScanner(),
+        malware_scan_mode="extended",
+    )
+    with TestClient(app) as client:
+        slug = _matter(client, "Synthetic Cross-Format Date Review")
+        upload_resp = client.post(
+            f"/matters/{slug}/uploads",
+            files=[
+                ("files", ("wire_notice.eml", eml_bytes, "message/rfc822")),
+                ("files", ("gateway_events.csv", iso_log_bytes, "text/csv")),
+                ("files", ("closing_memo.txt", dmy_memo_bytes, "text/plain")),
+                ("files", ("march22_wire.txt", distractor_a, "text/plain")),
+                ("files", ("march18_wire.txt", distractor_b, "text/plain")),
+            ],
+        )
+        assert upload_resp.status_code == 200
+
+        # 1. Cross-format exact date hits outrank wrong-day distractors with equal topic words.
+        hit_resp = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "What wire occurred on March 14, 2026?"},
+            headers={"Accept": "application/json"},
+        )
+        assert hit_resp.status_code == 200
+        hit_data = hit_resp.json()
+        assert hit_data["outcome"] == "leads_found"
+        top_three_names = [lead["source_name"] for lead in hit_data["leads"][:3]]
+        assert set(top_three_names) == {"wire_notice.eml", "gateway_events.csv", "closing_memo.txt"}
+        for lead in hit_data["leads"][:3]:
+            assert "exact_date" in lead["matched_signals"]
+
+        # 2. Existing date + absent entity must return honest no-hit instead of spawning date-only matches.
+        absent_entity_resp = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "Did the ledger record a wire transfer to Zephyr Logistics on March 14, 2026?"},
+            headers={"Accept": "application/json"},
+        )
+        assert absent_entity_resp.status_code == 200
+        absent_entity = absent_entity_resp.json()
+        assert absent_entity["outcome"] == "no_hits_in_searched_material"
+        assert absent_entity["leads"] == []
+
+        # 3. Comparative query with absent entities must not bypass primary's no-hit via entity_focus.
+        compare_absent_resp = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "Compare the records for Zephyr Logistics and Mirage Holdings on March 14, 2026"},
+            headers={"Accept": "application/json"},
+        )
+        assert compare_absent_resp.status_code == 200
+        compare_absent = compare_absent_resp.json()
+        assert compare_absent["outcome"] == "no_hits_in_searched_material"
+        assert compare_absent["leads"] == []
+
+        # 4. Absent date + generic record noun only must return honest no-hit.
+        absent_date_generic_resp = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "invoices from March 31, 2026"},
+            headers={"Accept": "application/json"},
+        )
+        assert absent_date_generic_resp.status_code == 200
+        absent_date_generic = absent_date_generic_resp.json()
+        assert absent_date_generic["outcome"] == "no_hits_in_searched_material"
+        assert absent_date_generic["leads"] == []
+
+        # 5. Real entity + absent date still returns leads so the reviewer sees the date discrepancy.
+        discrepancy_resp = client.get(
+            f"/matters/{slug}/search",
+            params={"q": "What did Dorian Vale wire on March 31, 2026?"},
+            headers={"Accept": "application/json"},
+        )
+        assert discrepancy_resp.status_code == 200
+        discrepancy = discrepancy_resp.json()
+        assert discrepancy["outcome"] == "leads_found"
+        assert discrepancy["leads"][0]["source_name"] == "wire_notice.eml"
+

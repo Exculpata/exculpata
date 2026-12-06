@@ -140,3 +140,19 @@ def test_graph_text_links_and_keyboard_target_follow_every_palette():
             for foreground in (text, subtitle, link):
                 assert _CONTRAST.cr(_token_value(palette, foreground), surface) >= 4.5
             assert _CONTRAST.cr(_token_value(palette, focus), surface) >= 3
+
+
+def test_non_token_stylesheets_contain_no_hardcoded_hex_colors():
+    """Ratchet: every stylesheet outside theme-tokens.css uses design tokens with zero hex literals."""
+    for path in sorted(STATIC.glob("*.css")):
+        if path.name == "theme-tokens.css":
+            continue
+        css = path.read_text(encoding="utf-8")
+        assert re.search(r"#[0-9a-fA-F]{3,8}\b", css) is None, f"Hardcoded hex color found in {path.name}"
+
+    templates = ROOT / "src/case_intelligence/templates"
+    for template_name in ("workspace.html", "source.html"):
+        html = (templates / template_name).read_text(encoding="utf-8")
+        assert 'data-theme="light"' in html, template_name
+        assert html.index("theme-tokens.css") < html.index("review-bench.css"), template_name
+

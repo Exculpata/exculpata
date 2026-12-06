@@ -11,6 +11,7 @@ import mimetypes
 import os
 from pathlib import Path
 import socket
+import stat
 import subprocess
 import sys
 import sysconfig
@@ -568,16 +569,37 @@ def seed_solo_demo_matter(config: SoloConfig, *, timeout_seconds: float = 30.0) 
         return matter.slug, len(paths)
 
 
+def _ensure_private_workspace_dir(data_dir: Path) -> Path:
+    """Ensure the solo data directory exists, is owner-owned, and enforces mode 0700."""
+    root = data_dir.expanduser().resolve(strict=False)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        os.chmod(root, 0o700)
+    except OSError as exc:
+        raise PermissionError(
+            f"Could not secure owner-only permissions (0700) on solo workspace directory '{root}': {exc}. "
+            "Choose an owner-owned --data-dir."
+        ) from exc
+    if os.name == "posix":
+        st = root.stat()
+        if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
+            raise PermissionError(
+                f"Solo workspace directory '{root}' must be owned by the current account. "
+                "Choose an owner-owned --data-dir."
+            )
+        if stat.S_IMODE(st.st_mode) & 0o077 != 0:
+            raise PermissionError(
+                f"Solo workspace directory '{root}' must be owner-only (0700), "
+                f"got mode {stat.S_IMODE(st.st_mode):04o}. Choose an owner-owned --data-dir."
+            )
+    return root
+
+
 def initialize_solo_workspace(config: SoloConfig) -> Path:
     """Create persistent owner-only solo data directory and content-free profile metadata."""
     config.validate()
     verify_no_ambient_postgres()
-    root = config.data_dir.expanduser().resolve(strict=False)
-    root.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(root, 0o700)
-    except OSError:
-        pass
+    root = _ensure_private_workspace_dir(config.data_dir)
     profile_path = root.joinpath("solo-profile").with_suffix(".json")
     record = {
         "schema_version": SOLO_SCHEMA_VERSION,
@@ -602,6 +624,7 @@ def build_solo_app(config: SoloConfig):
     config.validate()
     verify_no_ambient_postgres()
     verify_native_solo_dependencies()
+    root = _ensure_private_workspace_dir(config.data_dir)
     from .workbench import create_workbench_app
 
     policy = (
@@ -610,7 +633,7 @@ def build_solo_app(config: SoloConfig):
         else StoragePolicy.from_environment()
     )
     return create_workbench_app(
-        config.data_dir.expanduser().resolve(),
+        root,
         auth_mode=config.auth_mode,
         secure_cookie=False,
         learned_retrieval=False,

@@ -10,6 +10,8 @@
 
   let activeFetch = null;
   let lastTrigger = null;
+  let underlyingUrl = null;
+  let urlReplaced = false;
 
   function initSupportMedia(container) {
     if (!container) return;
@@ -79,6 +81,16 @@
       scrim.classList.remove("is-open");
       scrim.setAttribute("aria-hidden", "true");
     }
+    if (
+      urlReplaced &&
+      underlyingUrl !== null &&
+      window.history &&
+      typeof window.history.replaceState === "function"
+    ) {
+      window.history.replaceState(null, "", underlyingUrl);
+    }
+    underlyingUrl = null;
+    urlReplaced = false;
     if (lastTrigger && typeof lastTrigger.focus === "function" && document.contains(lastTrigger)) {
       lastTrigger.focus();
     }
@@ -128,6 +140,9 @@
     const controller = new AbortController();
     activeFetch = controller;
     lastTrigger = triggerEl || document.activeElement;
+    if (underlyingUrl === null) {
+      underlyingUrl = window.location.href;
+    }
 
     drawer.removeAttribute("inert");
     drawer.setAttribute("aria-hidden", "false");
@@ -154,6 +169,7 @@
       initSupportMedia(drawer);
       if (window.history && typeof window.history.replaceState === "function") {
         window.history.replaceState(null, "", target.originalUrl);
+        urlReplaced = true;
       }
       const closeBtn = drawer.querySelector("[data-evidence-close]");
       if (closeBtn) {
@@ -313,11 +329,20 @@
   }
 
   // Keyboard Triage (j/k/o/Enter) + Global Shortcuts (Cmd/Ctrl+K, Escape)
-  const TRIAGE_SELECTOR = "[data-triage-item], .find-document, .source-table-row, [data-review-row], .production-document-item, .source-row";
+  const TRIAGE_SELECTOR = "[data-triage-item], .find-document, .source-table-row, .production-document-item, .source-row";
+  const INTERACTIVE_SELECTOR = 'a, button, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"]';
   let triageIndex = -1;
 
   function isEditableTarget(target) {
     return Boolean(target instanceof Element && target.closest("input, textarea, select, [contenteditable]"));
+  }
+
+  function isInteractiveTarget(target) {
+    return Boolean(target instanceof Element && target.closest(INTERACTIVE_SELECTOR));
+  }
+
+  function hasProductionReviewController() {
+    return Boolean(document.querySelector("[data-discovery-review]"));
   }
 
   function setTriageIndex(nextIndex) {
@@ -351,11 +376,18 @@
       return;
     }
 
+    if (event.defaultPrevented || hasProductionReviewController()) {
+      return;
+    }
+
     if (event.key === "j") {
       setTriageIndex(triageIndex - -1);
     } else if (event.key === "k") {
       setTriageIndex(triageIndex <= 0 ? 0 : triageIndex - 1);
     } else if (event.key === "o" || event.key === "Enter") {
+      if (event.key === "Enter" && isInteractiveTarget(event.target)) {
+        return;
+      }
       const active = document.querySelector(".is-triage-active");
       if (!active) return;
       const primaryLink = active.querySelector('a[href*="support="], a[href]');

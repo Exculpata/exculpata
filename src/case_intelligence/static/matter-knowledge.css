@@ -5,7 +5,7 @@
 .knowledge-section { min-width: 0; scroll-margin-top: 90px; }
 .knowledge-section h2 { margin-top: 0; }
 .knowledge-section p { line-height: 1.6; }
-.knowledge-record { border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin: 18px 0; background: var(--surface, #fff); overflow-wrap: anywhere; }
+.knowledge-record { border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin: 18px 0; background: var(--surface, var(--x-panel)); overflow-wrap: anywhere; }
 .knowledge-record h3 { margin: 6px 0 12px; }
 .knowledge-record .eyebrow { margin: 0; }
 .knowledge-support { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 12px; }
