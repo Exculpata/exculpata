@@ -565,3 +565,95 @@ console.log("CLIP_JS_OK");
     assert "CLIP_JS_OK" in proc.stdout
 
 
+def test_save_triage_proposal_preserves_non_page_chunk_location(cedar):
+    from case_intelligence.evidence_studio_routes import _reference_for_citation
+
+    client, bench, matter, _documents = cedar
+    store = bench.source_store(matter)
+    store.malware_scan_mode = "disabled"
+    chunk1_lines = [f"Synthetic administrative entry line {idx}: routine dispatch standby." for idx in range(1, 21)]
+    chunk2_lines = [f"Synthetic supplemental line {idx}: perimeter sector log clear." for idx in range(21, 41)]
+    chunk2_lines[4] = "Synthetic supplemental line 25: Officer activated body-worn camera during stop."
+    txt_bytes = ("\n".join(chunk1_lines + chunk2_lines) + "\n").encode("utf-8")
+    txt_doc, _ = store.store_stream("field_log.txt", "text/plain", io.BytesIO(txt_bytes))
+    bench.index_document(matter, txt_doc.document_id)
+    txt_doc = store.get(txt_doc.document_id)
+    assert len(txt_doc.parsed_units()) >= 2
+
+    triage_resp = client.get(f"/matters/{matter.slug}/triage")
+    assert triage_resp.status_code == 200, triage_resp.text
+    csrf = _extract_csrf(triage_resp.text)
+
+    from case_intelligence.discovery_triage import build_discovery_triage_briefing
+    from case_intelligence.workbench_assistant import WorkbenchToolBackend
+
+    briefing = build_discovery_triage_briefing(WorkbenchToolBackend(bench, actor_id=ACTOR), matter.matter_id, limit=50)
+    bwc_proposal = next(p for p in briefing.proposals if "body-worn camera" in p.title.casefold())
+    assert bwc_proposal.citations
+    assert bwc_proposal.citations[0]["location"] == "Lines 21–40"
+
+    save_resp = client.post(
+        f"/matters/{matter.slug}/triage/save",
+        data={"csrf_token": csrf, "proposal_id": bwc_proposal.proposal_id},
+        follow_redirects=False,
+    )
+    assert save_resp.status_code == 303, save_resp.text
+    notes = bench.workspace.all_notebook_items(matter.matter_id, ACTOR, include_dismissed=False)
+    saved = next(n for n in notes if n.title == bwc_proposal.title[:160])
+    refs = bench.workspace.notebook_references(matter.matter_id, ACTOR, saved.item_id)
+    assert len(refs) == 1
+    assert refs[0].location == "Lines 21–40"
+    assert "body-worn camera" in refs[0].excerpt.casefold()
+    assert refs[0].excerpt_digest == txt_doc.parsed_units()[1].excerpt_digest
+
+    # Unknown location or mismatched version must return None instead of defaulting to unit 1.
+    assert _reference_for_citation(
+        bench, matter, store, txt_doc, {"location": "Lines 999–1010", "source_version_id": txt_doc.version_id}
+    ) is None
+    assert _reference_for_citation(
+        bench, matter, store, txt_doc, {"location": "Lines 21–40", "source_version_id": "stale-version"}
+    ) is None
+
+
+def test_visual_render_pdf_and_images_work_without_pillow(cedar, monkeypatch):
+    from case_intelligence import visual_evidence
+    from case_intelligence.visual_evidence import VisualEvidenceUnavailable, render_document_page
+
+    _client, bench, matter, documents = cedar
+    store = bench.source_store(matter)
+    store.malware_scan_mode = "disabled"
+
+    png_buf = io.BytesIO()
+    Image.new("RGB", (180, 90), color=(30, 80, 140)).save(png_buf, format="PNG")
+    png_doc, _ = store.store_stream("scene_photo.png", "image/png", io.BytesIO(png_buf.getvalue()))
+    bench.index_document(matter, png_doc.document_id)
+
+    jpg_buf = io.BytesIO()
+    Image.new("RGB", (240, 120), color=(140, 70, 30)).save(jpg_buf, format="JPEG")
+    jpg_doc, _ = store.store_stream("street_photo.jpg", "image/jpeg", io.BytesIO(jpg_buf.getvalue()))
+    bench.index_document(matter, jpg_doc.document_id)
+
+    def _no_pillow():
+        raise VisualEvidenceUnavailable(503, "Pillow image rendering is unavailable in this environment.")
+
+    monkeypatch.setattr(visual_evidence, "_pillow", _no_pillow)
+    visual_evidence._cache_evict_document(matter.matter_id, documents["pdf"].document_id)
+    visual_evidence._cache_evict_document(matter.matter_id, png_doc.document_id)
+    visual_evidence._cache_evict_document(matter.matter_id, jpg_doc.document_id)
+
+    pdf_page = render_document_page(bench, matter, store, documents["pdf"], page=1, max_edge=1200)
+    assert pdf_page.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert pdf_page.width > 0 and pdf_page.height > 0
+
+    rendered_png = render_document_page(bench, matter, store, store.get(png_doc.document_id), page=1, max_edge=1200)
+    assert rendered_png.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert rendered_png.width == 180 and rendered_png.height == 90
+
+    rendered_jpg = render_document_page(bench, matter, store, store.get(jpg_doc.document_id), page=1, max_edge=1200)
+    assert rendered_jpg.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert rendered_jpg.width == 240 and rendered_jpg.height == 120
+
+    with pytest.raises(VisualEvidenceUnavailable) as exc_info:
+        visual_evidence._render_image_via_ffmpeg(b"not-a-valid-png", media_type="image/png", max_edge=800)
+    assert exc_info.value.status_code == 422
+

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import hashlib
 import io
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import threading
@@ -29,6 +30,11 @@ VISUAL_MEDIA_TYPES = frozenset(
         "image/tiff",
     }
 )
+_IMAGE_SUFFIXES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+}
 MAX_VISUAL_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_PHOTO_READ_BYTES = 16 * 1024 * 1024
 MAX_PDF_SOURCE_BYTES = 50 * 1024 * 1024
@@ -97,6 +103,18 @@ def _pillow():
     return Image, ImageOps, UnidentifiedImageError
 
 
+def _parse_png_dimensions(data: bytes) -> tuple[int, int]:
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        raise VisualEvidenceUnavailable(422, "Rendered output is not a valid PNG image.")
+    ihdr_len = struct.unpack(">I", data[8:12])[0]
+    if ihdr_len != 13:
+        raise VisualEvidenceUnavailable(422, "Rendered PNG header is invalid.")
+    width, height = struct.unpack(">II", data[16:24])
+    if width <= 0 or height <= 0 or width * height > _MAX_VISUAL_PIXELS:
+        raise VisualEvidenceUnavailable(422, "Rendered image dimensions exceed the safe display pixel limit.")
+    return width, height
+
+
 def _encode_png_bounded(image, *, max_edge: int, Image) -> tuple[bytes, int, int]:
     working = image.copy()
     edge = max_edge
@@ -113,7 +131,6 @@ def _encode_png_bounded(image, *, max_edge: int, Image) -> tuple[bytes, int, int
 
 
 def _render_pdf_page(pdf_bytes: bytes, *, page: int, max_edge: int) -> tuple[bytes, int, int, int]:
-    Image, _ImageOps, UnidentifiedImageError = _pillow()
     pdftoppm_bin = resolve_binary("pdftoppm")
     data: bytes | None = None
     inferred_pages: int | None = None
@@ -124,29 +141,46 @@ def _render_pdf_page(pdf_bytes: bytes, *, page: int, max_edge: int) -> tuple[byt
                 tmp_pdf = (tmp_root / "source").with_suffix(".pdf")
                 out_prefix = tmp_root / "page"
                 tmp_pdf.write_bytes(pdf_bytes)
-                proc = subprocess.run(
-                    [
-                        pdftoppm_bin,
-                        "-png",
-                        "-f",
-                        str(page),
-                        "-l",
-                        str(page),
-                        "-scale-to",
-                        str(max_edge),
-                        "-singlefile",
-                        str(tmp_pdf),
-                        str(out_prefix),
-                    ],
-                    capture_output=True,
-                    check=False,
-                    timeout=_RENDER_TIMEOUT_SECONDS,
-                    env=safe_subprocess_env(),
-                )
-                out_png = out_prefix.with_suffix(".png")
-                if proc.returncode == 0 and out_png.is_file():
+                edge = max_edge
+                produced_output = False
+                for attempt in range(4):
+                    out_png = out_prefix.with_suffix(".png")
+                    try:
+                        out_png.unlink()
+                    except OSError:
+                        pass
+                    proc = subprocess.run(
+                        [
+                            pdftoppm_bin,
+                            "-png",
+                            "-f",
+                            str(page),
+                            "-l",
+                            str(page),
+                            "-scale-to",
+                            str(edge),
+                            "-singlefile",
+                            str(tmp_pdf),
+                            str(out_prefix),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=_RENDER_TIMEOUT_SECONDS,
+                        env=safe_subprocess_env(),
+                    )
+                    if proc.returncode != 0 or not out_png.is_file():
+                        if attempt == 0:
+                            break
+                        raise VisualEvidenceUnavailable(422, "Rendered PDF page could not be scaled safely.")
+                    produced_output = True
                     with out_png.open("rb") as handle:
-                        data = handle.read(MAX_VISUAL_IMAGE_BYTES * 2)
+                        candidate = handle.read(MAX_VISUAL_IMAGE_BYTES + 1)
+                    width, height = _parse_png_dimensions(candidate)
+                    if len(candidate) <= MAX_VISUAL_IMAGE_BYTES and max(width, height) <= max_edge:
+                        return candidate, width, height, page
+                    edge = max(400, int(edge * 0.72))
+                if produced_output:
+                    raise VisualEvidenceUnavailable(422, "Rendered page image exceeds the safe 8 MiB display limit.")
         except subprocess.TimeoutExpired as exc:
             raise VisualEvidenceUnavailable(504, "PDF page rendering timed out.") from exc
         except OSError as exc:
@@ -162,6 +196,7 @@ def _render_pdf_page(pdf_bytes: bytes, *, page: int, max_edge: int) -> tuple[byt
                 503,
                 "PDF visual rendering requires poppler-utils (pdftoppm) or pypdfium2 in this environment.",
             ) from exc
+        Image, _ImageOps, UnidentifiedImageError = _pillow()
         pdf = pdfium.PdfDocument(pdf_bytes)
         try:
             inferred_pages = len(pdf)
@@ -180,16 +215,17 @@ def _render_pdf_page(pdf_bytes: bytes, *, page: int, max_edge: int) -> tuple[byt
         finally:
             pdf.close()
 
-    try:
-        with Image.open(io.BytesIO(data)) as img:
-            img.load()
-            width, height = img.size
-            if len(data) > MAX_VISUAL_IMAGE_BYTES or max(width, height) > max_edge:
-                data, width, height = _encode_png_bounded(img, max_edge=max_edge, Image=Image)
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise VisualEvidenceUnavailable(422, f"Rendered PDF output could not be decoded safely: {exc}") from exc
+        try:
+            with Image.open(io.BytesIO(data)) as img:
+                img.load()
+                width, height = img.size
+                if len(data) > MAX_VISUAL_IMAGE_BYTES or max(width, height) > max_edge:
+                    data, width, height = _encode_png_bounded(img, max_edge=max_edge, Image=Image)
+        except (UnidentifiedImageError, OSError, ValueError) as exc:
+            raise VisualEvidenceUnavailable(422, f"Rendered PDF output could not be decoded safely: {exc}") from exc
+        return data, width, height, inferred_pages or page
 
-    return data, width, height, inferred_pages or page
+    raise VisualEvidenceUnavailable(404, f"Requested PDF page {page} could not be rendered.")
 
 
 def _render_tiff_page(raw: bytes, *, page: int, max_edge: int) -> tuple[bytes, int, int, int]:
@@ -216,10 +252,105 @@ def _render_tiff_page(raw: bytes, *, page: int, max_edge: int) -> tuple[bytes, i
         image.close()
 
 
-def _render_standard_image(raw: bytes, *, page: int, max_edge: int) -> tuple[bytes, int, int, int]:
+def _render_image_via_ffmpeg(raw: bytes, *, media_type: str, max_edge: int) -> tuple[bytes, int, int, int]:
+    ffmpeg_bin = resolve_binary("ffmpeg")
+    ffprobe_bin = resolve_binary("ffprobe")
+    if not ffmpeg_bin or not ffprobe_bin:
+        raise VisualEvidenceUnavailable(
+            503,
+            "Image rendering requires Pillow or ffmpeg/ffprobe in this environment.",
+        )
+    suffix = _IMAGE_SUFFIXES.get(media_type)
+    if not suffix:
+        raise VisualEvidenceUnavailable(415, f"Visual rendering is not supported for '{media_type or 'unknown'}'.")
+    try:
+        with tempfile.TemporaryDirectory(prefix="ci-visual-img-") as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            tmp_in = (tmp_root / "source").with_suffix(suffix)
+            tmp_in.write_bytes(raw)
+            probe = subprocess.run(
+                [
+                    ffprobe_bin,
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=width,height",
+                    "-of",
+                    "csv=p=0:s=x",
+                    str(tmp_in),
+                ],
+                capture_output=True,
+                check=False,
+                text=True,
+                timeout=_RENDER_TIMEOUT_SECONDS,
+                env=safe_subprocess_env(),
+            )
+            dims_line = next((line.strip() for line in (probe.stdout or "").splitlines() if line.strip()), "")
+            parts = dims_line.split("x")
+            if probe.returncode != 0 or len(parts) != 2 or not all(part.isdigit() for part in parts):
+                raise VisualEvidenceUnavailable(422, "Source image could not be decoded safely.")
+            src_w, src_h = int(parts[0]), int(parts[1])
+            if src_w <= 0 or src_h <= 0 or src_w * src_h > _MAX_VISUAL_PIXELS:
+                raise VisualEvidenceUnavailable(422, "Image dimensions exceed the safe display pixel limit.")
+            edge = max_edge
+            for _ in range(4):
+                out_png = (tmp_root / "rendered").with_suffix(".png")
+                try:
+                    out_png.unlink()
+                except OSError:
+                    pass
+                proc = subprocess.run(
+                    [
+                        ffmpeg_bin,
+                        "-y",
+                        "-v",
+                        "error",
+                        "-nostdin",
+                        "-i",
+                        str(tmp_in),
+                        "-map_metadata",
+                        "-1",
+                        "-vf",
+                        f"scale=min({edge}\\,iw):min({edge}\\,ih):force_original_aspect_ratio=decrease",
+                        "-frames:v",
+                        "1",
+                        str(out_png),
+                    ],
+                    capture_output=True,
+                    check=False,
+                    timeout=_RENDER_TIMEOUT_SECONDS,
+                    env=safe_subprocess_env(),
+                )
+                if proc.returncode != 0 or not out_png.is_file():
+                    raise VisualEvidenceUnavailable(422, "Source image could not be decoded safely.")
+                with out_png.open("rb") as handle:
+                    candidate = handle.read(MAX_VISUAL_IMAGE_BYTES + 1)
+                out_w, out_h = _parse_png_dimensions(candidate)
+                if len(candidate) <= MAX_VISUAL_IMAGE_BYTES and max(out_w, out_h) <= max_edge:
+                    return candidate, out_w, out_h, 1
+                edge = max(400, int(edge * 0.72))
+            raise VisualEvidenceUnavailable(422, "Rendered page image exceeds the safe 8 MiB display limit.")
+    except subprocess.TimeoutExpired as exc:
+        raise VisualEvidenceUnavailable(504, "Source image rendering timed out.") from exc
+    except OSError as exc:
+        raise VisualEvidenceUnavailable(503, f"Source image rendering failed: {exc}") from exc
+
+
+def _render_standard_image(
+    raw: bytes,
+    *,
+    page: int,
+    max_edge: int,
+    media_type: str = "image/png",
+) -> tuple[bytes, int, int, int]:
     if page != 1:
         raise VisualEvidenceUnavailable(404, f"Single-image source has no page {page}.")
-    Image, ImageOps, UnidentifiedImageError = _pillow()
+    try:
+        Image, ImageOps, UnidentifiedImageError = _pillow()
+    except VisualEvidenceUnavailable:
+        return _render_image_via_ffmpeg(raw, media_type=media_type, max_edge=max_edge)
     try:
         with Image.open(io.BytesIO(raw)) as img:
             width, height = img.size
@@ -290,7 +421,9 @@ def render_document_page(
     elif media_type == "image/tiff":
         out_bytes, width, height, page_count = _render_tiff_page(raw_bytes, page=page, max_edge=clamped_edge)
     else:
-        out_bytes, width, height, page_count = _render_standard_image(raw_bytes, page=page, max_edge=clamped_edge)
+        out_bytes, width, height, page_count = _render_standard_image(
+            raw_bytes, page=page, max_edge=clamped_edge, media_type=media_type,
+        )
 
     rendered = RenderedPage(
         content=out_bytes,

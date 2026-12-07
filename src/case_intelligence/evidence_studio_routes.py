@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 import json
 import math
 import time
@@ -81,6 +82,59 @@ def _reference_for_unit(bench, matter, store, document, target_unit: int) -> dic
         "excerpt": str(wc.excerpt or unit.text)[:5900],
         "support_token": wc.support_token,
     }
+
+
+def _reference_for_citation(bench, matter, store, document, citation: Mapping[str, object]) -> dict[str, object] | None:
+    if getattr(document, "state", "") != "ready":
+        return None
+    expected_version = str(citation.get("source_version_id") or "").strip()
+    doc_version = str(getattr(document, "version_id", "") or "").strip()
+    if expected_version and expected_version != doc_version:
+        return None
+    target_location = str(citation.get("location") or "").strip()
+    expected_digest = str(citation.get("excerpt_digest") or "").strip()
+    support_token = str(citation.get("support_token") or "").strip()
+
+    def _format_ref(doc, unit, ordinal: int) -> dict[str, object]:
+        cand = bench._candidate(matter, doc, unit, ordinal)
+        wc = bench._citation(matter, cand, store=store)
+        return {
+            "document_id": wc.document_id,
+            "source_version_id": wc.source_version_id,
+            "source_name": wc.source_name,
+            "location": wc.location,
+            "unit_number": int(getattr(unit, "number", ordinal)),
+            "chunk_id": wc.chunk_id,
+            "excerpt_digest": wc.excerpt_digest,
+            "excerpt": str(wc.excerpt or unit.text)[:5900],
+            "support_token": wc.support_token,
+        }
+
+    if support_token:
+        try:
+            found_doc, found_units, found_idx = bench._find_support(matter, support_token, store=store)
+        except KeyError:
+            found_doc = None
+        if found_doc is not None and found_doc.document_id == document.document_id and getattr(found_doc, "state", "") == "ready":
+            if not expected_version or str(getattr(found_doc, "version_id", "") or "").strip() == expected_version:
+                unit = found_units[found_idx]
+                if str(getattr(unit, "text", "") or "").strip():
+                    ref = _format_ref(found_doc, unit, found_idx + 1)
+                    if (not target_location or ref["location"] == target_location) and (
+                        not expected_digest or ref["excerpt_digest"] == expected_digest
+                    ):
+                        return ref
+
+    if not target_location:
+        return None
+
+    for ordinal, unit in enumerate(document.parsed_units(), 1):
+        if not str(getattr(unit, "text", "") or "").strip():
+            continue
+        ref = _format_ref(document, unit, ordinal)
+        if ref["location"] == target_location and (not expected_digest or ref["excerpt_digest"] == expected_digest):
+            return ref
+    return None
 
 
 def _build_compare_pane(matter, store, token: str, unit_number: int, query_text: str) -> dict[str, object]:
@@ -710,13 +764,7 @@ def install_evidence_studio_routes(
                 doc = store.get(doc_id)
             except KeyError:
                 continue
-            loc = str(cite.get("location") or "")
-            unit_num = 1
-            for part in loc.split():
-                if part.isdigit():
-                    unit_num = int(part)
-                    break
-            ref = _reference_for_unit(bench, matter, store, doc, unit_num)
+            ref = _reference_for_citation(bench, matter, store, doc, cite)
             if ref is not None and str(ref["support_token"]) not in seen_tokens:
                 seen_tokens.add(str(ref["support_token"]))
                 refs.append(ref)

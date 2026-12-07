@@ -198,6 +198,7 @@ def _detect_narrative_missing_references(
                         "source_name": source_name,
                         "location": loc,
                         "source_version_id": ver,
+                        "excerpt_digest": str(getattr(page, "excerpt_digest", "") or ""),
                     })
     proposals: list[TriageProposal] = []
     for key, title, detail, _pattern in missing_specs:
@@ -289,6 +290,8 @@ def build_discovery_triage_briefing(
                 "source_name": str(p.get("source_name") or ""),
                 "location": str(p.get("location") or ""),
                 "source_version_id": str(p.get("source_version_id") or ""),
+                "excerpt_digest": str(p.get("excerpt_digest") or ""),
+                "support_token": str(p.get("support_token") or ""),
             }
             for p in (first, second)
             if isinstance(p, Mapping) and p.get("document_id") and p.get("location")

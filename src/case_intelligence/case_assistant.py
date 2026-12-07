@@ -784,14 +784,16 @@ def _grounded_receipts(
                     ref_nums.update(_extract_nums(text_val))
                 if drop_reason:
                     break
-                date_grounded = (
-                    (receipt.operation == "days_between" and date_input_grounded(inp.value, ref_texts))
-                    or (receipt.operation in {"minutes_between", "seconds_between"} and time_input_grounded(inp.value, ref_texts))
-                )
-                if norm_val not in ref_nums and not from_prior and not date_grounded:
+                if receipt.operation in {"minutes_between", "seconds_between"}:
+                    input_grounded = time_input_grounded(inp.value, ref_texts)
+                elif receipt.operation == "days_between":
+                    input_grounded = date_input_grounded(inp.value, ref_texts)
+                else:
+                    input_grounded = from_prior or (norm_val in ref_nums)
+                if not input_grounded:
                     drop_reason = "ungrounded_input_value"
                     break
-            elif not from_prior:
+            elif receipt.operation in {"days_between", "minutes_between", "seconds_between"} or not from_prior:
                 drop_reason = "ungrounded_input_value"
                 break
         if not drop_reason:

@@ -17,6 +17,7 @@ from case_intelligence.case_assistant import (
     CaseAssistant,
     OllamaAssistantClient,
     OpenAIAssistantClient,
+    _grounded_receipts,
     _serialize_messages_for_provider,
 )
 from case_intelligence.case_assistant_tools import (
@@ -204,8 +205,8 @@ def test_case_assistant_verifies_accounting_negative_and_time_interval_findings(
                     arguments={
                         "operation": "minutes_between",
                         "inputs": [
-                            {"label": "t1", "value": "09:05:00", "source_refs": [asdict(ref)]},
-                            {"label": "t2", "value": "09:20:30", "source_refs": [asdict(ref)]},
+                            {"label": "t1", "value": "2026-03-14T09:05:00", "source_refs": [asdict(ref)]},
+                            {"label": "t2", "value": "2026-03-14T09:20:30", "source_refs": [asdict(ref)]},
                         ],
                     },
                 ),
@@ -467,4 +468,65 @@ def test_discovery_triage_paginates_past_200_before_flagging_missing_records():
     briefing = build_discovery_triage_briefing(_PagedBackend(), "m-paged", limit=25)
     titles = "\n".join(p.title for p in briefing.proposals)
     assert "body-worn camera" not in titles
+
+
+def test_grounded_receipts_rejects_clock_fallback_when_source_has_fractional_iso():
+    ref = SourceRef("doc-frac", "cad_log.pdf", "Page 1", "v1", "d1")
+    ref_dict = {
+        "document_id": "doc-frac",
+        "source_name": "cad_log.pdf",
+        "location": "Page 1",
+        "source_version_id": "v1",
+    }
+    source_text = "Dispatch entry at 2026-01-01T10:00:00.500Z cleared at 2026-01-01T10:00:01Z."
+    by_vkey = {(ref.document_id, ref.location, ref.source_version_id): ref}
+    by_doc_loc = {(ref.document_id, ref.location): (ref,)}
+    inspected_texts = {("doc-frac", "Page 1", "v1"): source_text}
+
+    bad_sec = run_calculation(
+        "seconds_between",
+        inputs=[
+            {"label": "start", "value": "10:00:00", "source_refs": [ref_dict]},
+            {"label": "end", "value": "10:00:01", "source_refs": [ref_dict]},
+        ],
+        receipt_id="calc-sec-truncated",
+    )
+    bad_min = run_calculation(
+        "minutes_between",
+        inputs=[
+            {"label": "start", "value": "10:00:00", "source_refs": [ref_dict]},
+            {"label": "end", "value": "10:00:01", "source_refs": [ref_dict]},
+        ],
+        receipt_id="calc-min-truncated",
+    )
+    dropped = {"empty_inputs": 0, "unresolved_source_ref": 0, "ungrounded_input_value": 0}
+    grounded_bad = _grounded_receipts(
+        {"calc-sec-truncated": bad_sec, "calc-min-truncated": bad_min},
+        by_vkey,
+        by_doc_loc,
+        inspected_texts,
+        dropped_by_reason=dropped,
+    )
+    assert grounded_bad == {}
+    assert dropped["ungrounded_input_value"] == 2
+
+    good_sec = run_calculation(
+        "seconds_between",
+        inputs=[
+            {"label": "start", "value": "2026-01-01T10:00:00.500Z", "source_refs": [ref_dict]},
+            {"label": "end", "value": "2026-01-01T10:00:01Z", "source_refs": [ref_dict]},
+        ],
+        receipt_id="calc-sec-exact",
+    )
+    assert good_sec.result == "0.5"
+    dropped_good = {"empty_inputs": 0, "unresolved_source_ref": 0, "ungrounded_input_value": 0}
+    grounded_ok = _grounded_receipts(
+        {"calc-sec-exact": good_sec},
+        by_vkey,
+        by_doc_loc,
+        inspected_texts,
+        dropped_by_reason=dropped_good,
+    )
+    assert set(grounded_ok) == {"calc-sec-exact"}
+    assert dropped_good["ungrounded_input_value"] == 0
 
