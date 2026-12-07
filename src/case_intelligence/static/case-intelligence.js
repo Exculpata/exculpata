@@ -3005,16 +3005,22 @@
     const milliseconds = Math.max(0, Math.round(mediaPlayer.currentTime * 1000));
     input.value = String(milliseconds);
     display.value = formatMediaTime(milliseconds);
+    display.dataset.manualEdited = "false";
   };
   const syncManualClipInput = (display, hidden) => {
     if (!display || !hidden) return;
     const parsed = parseMediaTime(display.value);
     if (parsed !== null) hidden.value = String(parsed);
   };
-  clipStartDisplay?.addEventListener("input", () => syncManualClipInput(clipStartDisplay, clipStart));
-  clipEndDisplay?.addEventListener("input", () => syncManualClipInput(clipEndDisplay, clipEnd));
-  clipStartDisplay?.addEventListener("change", () => syncManualClipInput(clipStartDisplay, clipStart));
-  clipEndDisplay?.addEventListener("change", () => syncManualClipInput(clipEndDisplay, clipEnd));
+  const onManualClipEdit = (display, hidden) => {
+    if (!display) return;
+    display.dataset.manualEdited = "true";
+    syncManualClipInput(display, hidden);
+  };
+  clipStartDisplay?.addEventListener("input", () => onManualClipEdit(clipStartDisplay, clipStart));
+  clipEndDisplay?.addEventListener("input", () => onManualClipEdit(clipEndDisplay, clipEnd));
+  clipStartDisplay?.addEventListener("change", () => onManualClipEdit(clipStartDisplay, clipStart));
+  clipEndDisplay?.addEventListener("change", () => onManualClipEdit(clipEndDisplay, clipEnd));
   document.querySelector("[data-set-clip-start]")?.addEventListener("click", () => {
     setClipBoundary(clipStart, clipStartDisplay);
   });
@@ -3023,8 +3029,8 @@
   });
 
   document.querySelector("[data-clip-form]")?.addEventListener("submit", (event) => {
-    syncManualClipInput(clipStartDisplay, clipStart);
-    syncManualClipInput(clipEndDisplay, clipEnd);
+    if (clipStartDisplay?.dataset.manualEdited === "true") syncManualClipInput(clipStartDisplay, clipStart);
+    if (clipEndDisplay?.dataset.manualEdited === "true") syncManualClipInput(clipEndDisplay, clipEnd);
     const start = Number(clipStart?.value || 0);
     const end = Number(clipEnd?.value || 0);
     if (end - start < 1000 || end - start > 600000) {

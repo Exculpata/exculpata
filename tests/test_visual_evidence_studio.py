@@ -361,6 +361,10 @@ def test_compare_note_preserves_physical_page_number_with_leading_blank_page(ced
     assert len(units) == 1 and units[0].number == 2
 
     tok = store.action_token(blank_lead_doc)
+    page1_cmp = client.get(f"/matters/{matter.slug}/compare?left={tok}&left_unit=1")
+    assert page1_cmp.status_code == 200
+    assert "Physical page two statement." not in page1_cmp.text
+
     cmp_resp = client.get(f"/matters/{matter.slug}/compare?left={tok}&left_unit=2")
     csrf = _extract_csrf(cmp_resp.text)
     post = client.post(
@@ -382,6 +386,10 @@ def test_compare_note_preserves_physical_page_number_with_leading_blank_page(ced
     assert refs[0].unit_number == 2
     assert refs[0].chunk_id == "chunk-1"
     assert refs[0].support_token in bench.available_notebook_support_tokens(matter, refs)
+
+    from case_intelligence.evidence_studio_routes import _reference_for_unit
+
+    assert _reference_for_unit(bench, matter, store, blank_lead_doc, 1) is None
 
 
 def test_courtroom_binder_streams_clips_within_remaining_byte_budget(cedar, monkeypatch):
@@ -437,4 +445,123 @@ def test_courtroom_binder_streams_clips_within_remaining_byte_budget(cedar, monk
             max_bytes=tight_budget,
         )
     assert len(rendered_calls) == 2
+
+
+def test_sse_answer_events_closes_immediately_on_member_revocation(tmp_path, monkeypatch):
+    import asyncio
+    from fastapi.testclient import TestClient
+
+    from case_intelligence import evidence_studio_routes
+    from case_intelligence.legacy_names import LEGACY_STEM
+    from tests.test_matter_management import OTHER, OWNER, _app, _create_matter, _csrf, _headers
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    with TestClient(_app(tmp_path), base_url=f"https://{LEGACY_STEM}.example.test") as client:
+        bench = client.app.state.workbench
+        if bench.answers is not None:
+            bench.answers.close()
+        if bench.research is not None:
+            bench.research.close()
+        client.get("/matters/new", headers=_headers(OTHER))
+        owner_csrf = _csrf(client.get("/matters/new", headers=_headers(OWNER)).text)
+        principals = {p.provider_subject: p for p in bench.workspace.active_principals()}
+        owner_p = principals[OWNER]
+        other_p = principals[OTHER]
+        slug = _create_matter(client, principal=OWNER, csrf_token=owner_csrf, name="SSE Revocation Matter")
+        matter = bench.matter(slug, owner_p.principal_id)
+        bench.workspace.add_member(matter.matter_id, other_p.principal_id, owner_p.principal_id)
+
+        conv = bench.workspace.create_conversation(matter.matter_id, title="Initial public title")
+        job, _ = bench.workspace.queue_answer_job(
+            matter.matter_id,
+            conv.conversation_id,
+            other_p.principal_id,
+            "Synthetic check?",
+            "answer-request-" + "c" * 32,
+        )
+        bench.workspace.claim_answer_job("test-worker")
+
+        real_sleep = asyncio.sleep
+        revoked = False
+
+        async def _revoke_on_first_sleep(_delay: float) -> None:
+            nonlocal revoked
+            if not revoked:
+                revoked = True
+                bench.workspace.revoke_member(matter.matter_id, other_p.principal_id, owner_p.principal_id)
+                bench.workspace.rename_conversation(
+                    matter.matter_id, conv.conversation_id, "POST_REVOCATION_SECRET_TITLE"
+                )
+                bench.workspace.update_answer_job_stage(job.job_id, "retrieving", "Post-revocation update")
+            await real_sleep(0)
+
+        monkeypatch.setattr(evidence_studio_routes.asyncio, "sleep", _revoke_on_first_sleep)
+        sse = client.get(f"/matters/{slug}/answer-jobs/{job.job_id}/events", headers=_headers(OTHER))
+        assert sse.status_code == 200
+        assert "Initial public title" in sse.text
+        assert "POST_REVOCATION_SECRET_TITLE" not in sse.text
+        assert "Post-revocation update" not in sse.text
+
+        fresh = client.get(f"/matters/{slug}/answer-jobs/{job.job_id}/events", headers=_headers(OTHER))
+        assert fresh.status_code == 404
+
+
+def test_clip_boundary_js_preserves_fractional_playback_ms():
+    import shutil
+    import subprocess
+
+    node_bin = shutil.which("node")
+    assert node_bin, "node is required to execute clip boundary JS verification"
+    js_path = Path(__file__).resolve().parents[1] / "src/case_intelligence/static/case-intelligence.js"
+    js_text = js_path.read_text(encoding="utf-8")
+    fmt_start = js_text.index("const formatMediaTime =")
+    fmt_end = js_text.index("const seekMedia =", fmt_start)
+    clip_start = js_text.index("const clipStart = document.querySelector")
+    clip_end = js_text.index("const pollMediaJob =", clip_start)
+    snippet = js_text[fmt_start:fmt_end] + "\n" + js_text[clip_start:clip_end]
+
+    harness = """
+const vm = require("vm");
+const makeEl = () => {
+  const listeners = {};
+  return {
+    value: "",
+    dataset: {},
+    addEventListener: (name, fn) => { (listeners[name] = listeners[name] || []).push(fn); },
+    trigger: (name, evt) => (listeners[name] || []).forEach((fn) => fn(evt || { preventDefault() {} })),
+  };
+};
+const els = {
+  "[data-clip-start]": makeEl(),
+  "[data-clip-end]": makeEl(),
+  "[data-clip-start-display]": makeEl(),
+  "[data-clip-end-display]": makeEl(),
+  "[data-set-clip-start]": makeEl(),
+  "[data-set-clip-end]": makeEl(),
+  "[data-clip-form]": makeEl(),
+};
+const mediaPlayer = { currentTime: 10.875 };
+const ctx = {
+  mediaPlayer,
+  document: { querySelector: (sel) => els[sel] || null },
+  window: { alert: (msg) => { throw new Error("unexpected alert: " + msg); } },
+};
+vm.runInNewContext(process.argv[1], ctx);
+els["[data-set-clip-start]"].trigger("click");
+mediaPlayer.currentTime = 15.250;
+els["[data-set-clip-end]"].trigger("click");
+els["[data-clip-form]"].trigger("submit");
+if (els["[data-clip-start]"].value !== "10875") throw new Error("truncated start: " + els["[data-clip-start]"].value);
+if (els["[data-clip-end]"].value !== "15250") throw new Error("truncated end: " + els["[data-clip-end]"].value);
+els["[data-clip-start-display]"].value = "00:12";
+els["[data-clip-start-display]"].trigger("input");
+els["[data-clip-form]"].trigger("submit");
+if (els["[data-clip-start]"].value !== "12000") throw new Error("manual edit lost: " + els["[data-clip-start]"].value);
+console.log("CLIP_JS_OK");
+"""
+    proc = subprocess.run([node_bin, "-e", harness, snippet], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "CLIP_JS_OK" in proc.stdout
+
 

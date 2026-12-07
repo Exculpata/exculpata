@@ -391,16 +391,15 @@ def _parse_clock_parts(match: re.Match[str]) -> tuple[int, int, int | None, Deci
     return first, second, third, frac
 
 
+def _clock_parts_seconds(parts: tuple[int, int, int | None, Decimal]) -> Decimal:
+    first, second, third, frac = parts
+    if third is not None:
+        return Decimal(first) * Decimal(3600) + Decimal(second) * Decimal(60) + Decimal(third) + frac
+    return Decimal(first) * Decimal(60) + Decimal(second) + frac
+
+
 def _clock_parts_match(target: tuple[int, int, int | None, Decimal], candidate: tuple[int, int, int | None, Decimal]) -> bool:
-    t_a, t_b, t_c, t_frac = target
-    c_a, c_b, c_c, c_frac = candidate
-    if t_a != c_a or t_b != c_b or t_frac != c_frac:
-        return False
-    if t_c == c_c:
-        return True
-    if t_frac == 0:
-        return (t_c is None and c_c == 0) or (c_c is None and t_c == 0)
-    return False
+    return _clock_parts_seconds(target) == _clock_parts_seconds(candidate)
 
 
 def _parse_iso_instant(raw: str) -> tuple[bool, Decimal] | None:

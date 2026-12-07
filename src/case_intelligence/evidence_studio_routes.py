@@ -52,11 +52,19 @@ def _reference_for_unit(bench, matter, store, document, target_unit: int) -> dic
     units = document.parsed_units()
     if not units:
         return None
-    idx = min(max(int(target_unit), 1), len(units)) - 1
+    media_type = str(getattr(document, "media_type", "") or "").strip().casefold()
+    is_paged = media_type in {"application/pdf", "image/tiff"}
+    matched_idx: int | None = None
     for pos, candidate_unit in enumerate(units, 1):
-        if getattr(candidate_unit, "number", pos) == target_unit:
-            idx = pos - 1
+        unit_key = int(getattr(candidate_unit, "number", pos) or pos) if is_paged else pos
+        if unit_key == target_unit:
+            matched_idx = pos - 1
             break
+    if matched_idx is None:
+        if is_paged:
+            return None
+        matched_idx = min(max(int(target_unit), 1), len(units)) - 1
+    idx = matched_idx
     unit = units[idx]
     if not str(getattr(unit, "text", "") or "").strip():
         return None
@@ -93,7 +101,7 @@ def _build_compare_pane(matter, store, token: str, unit_number: int, query_text:
         if unit_key == clamped:
             matched = candidate
             break
-    if matched is None and 1 <= clamped <= len(units):
+    if not is_paged and matched is None and 1 <= clamped <= len(units):
         matched = units[clamped - 1]
     clean_q = " ".join(str(query_text or "").split())[:MAX_FIND_CHARS]
     text = str(getattr(matched, "text", "") or "")
@@ -763,11 +771,29 @@ def install_evidence_studio_routes(
             last_signature = None
             last_ping = time.monotonic()
             deadline = last_ping + 180.0
+            live_matter = matter
             current = initial_job
+            first_iteration = True
             while True:
                 if await request.is_disconnected():
                     break
-                payload, event_count = _sse_job_payload(bench, matter, context.principal_id, current)
+                if not first_iteration:
+                    try:
+                        live_context = auth_context(request)
+                        if live_context.principal_id != context.principal_id:
+                            break
+                        live_matter = authorized_matter(request, slug)
+                        if live_matter.matter_id != matter.matter_id:
+                            break
+                        current = bench.workspace.get_answer_job(
+                            live_matter.matter_id, live_context.principal_id, job_id
+                        )
+                    except (HTTPException, KeyError, WorkspaceProblem):
+                        break
+                first_iteration = False
+                payload, event_count = _sse_job_payload(
+                    bench, live_matter, context.principal_id, current
+                )
                 sig = (
                     payload["state"],
                     payload["stage"],
@@ -787,12 +813,6 @@ def install_evidence_studio_routes(
                     last_ping = now
                     yield ": keepalive\n\n"
                 await asyncio.sleep(0.35)
-                try:
-                    current = bench.workspace.get_answer_job(
-                        matter.matter_id, context.principal_id, job_id
-                    )
-                except KeyError:
-                    break
 
         return StreamingResponse(
             event_stream(),

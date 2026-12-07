@@ -387,9 +387,12 @@ def test_time_input_grounded_preserves_timezone_and_subsecond_precision():
     assert not time_input_grounded("2026-01-01T10:00:00.500Z", ["Logged at 2026-01-01T10:00:00Z."])
     assert not time_input_grounded("2026-01-01T10:00:00Z", ["Logged at 2026-01-01T10:00:00."])
     assert time_input_grounded("2026-01-01T10:00:00.5Z", ["Logged at 2026-01-01T10:00:00.500Z."])
-    # Clock/media subsecond precision must match accurately.
+    # Clock/media subsecond precision and MM:SS vs HH:MM:SS component semantics must match calculator.
     assert not time_input_grounded("09:05:00.5", ["Segment started at 09:05:00."])
     assert time_input_grounded("09:05.5", ["Segment started at 09:05.500."])
+    assert not time_input_grounded("01:02", ["Event at 01:02:00."])
+    assert not time_input_grounded("01:02:00", ["Event at 01:02."])
+    assert time_input_grounded("01:02", ["Event at 00:01:02."])
 
 
 def test_attachment_citation_resolves_for_workflow_validation_and_support_drawer(tmp_path, monkeypatch):
