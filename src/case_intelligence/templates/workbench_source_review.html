@@ -24,6 +24,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button class="button button-ink" type="submit" {% if source.document.state != 'ready' %}disabled{% endif %}>Ask using this source</button>
       </form>
+      <a class="button button-secondary" href="/matters/{{ matter.slug }}/compare?left={{ source.row.action_token }}&amp;left_unit={{ source.unit.number if source.unit else source.unit_index }}">Compare side-by-side</a>
       <a href="#source-note-panel" class="button button-secondary" data-review-note-open aria-controls="source-note-panel" aria-expanded="true">Write a note</a>
       <details class="review-actions-menu"><summary class="button button-secondary">Review actions</summary><div>      <form method="post" action="/matters/{{ matter.slug }}/sources/{{ source.row.action_token }}/review-state?browse={{ (source_sequence.context if request.query_params.get('browse') else '')|urlencode }}&amp;entity_return_to={{ source_review_return_href(matter.slug, request.query_params.get('entity_return_to', ''))|urlencode }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -35,6 +36,12 @@
         <input type="hidden" name="state" value="flagged">
         <button class="button button-secondary" type="submit">{{ 'Flagged' if source.row.review_state == 'flagged' else 'Flag for follow-up' }}</button>
       </form>
+      {% if source.document.media_type == 'application/pdf' and source.document.origin == 'upload' %}
+      <form method="post" action="/matters/{{ matter.slug }}/sources/{{ source.row.action_token }}/re-ocr" data-working-form data-working-label="Running OCR…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="button button-secondary" type="submit">Run OCR on this PDF</button>
+      </form>
+      {% endif %}
       <a class="button button-secondary" href="/matters/{{ matter.slug }}/exact-search?collection={{ (source_sequence.library.collection_id if request.query_params.get('browse') else source.row.collection_id)|urlencode }}&amp;source_set={{ source_sequence.library.source_set_id|urlencode }}">Search document contents</a>
     <label class="review-pane-width">Pane width <input type="range" min="300" max="520" step="20" value="380" data-review-pane-width aria-label="Questions and notes pane width"></label></div></details>
     </div>
@@ -83,16 +90,36 @@
     <p><small>Searches this file’s extracted text only. A missing match does not prove the words are absent from the original.</small> <a href="{{ request.url.path }}?unit={{ source.unit_index }}{{ ('&browse=' ~ (request.query_params.get('browse')|urlencode)) if request.query_params.get('browse') else '' }}{{ ('&entity_return_to=' ~ (request.query_params.get('entity_return_to')|urlencode)) if request.query_params.get('entity_return_to') else '' }}" data-review-find-clear>Clear</a></p>
   </section>
   {% endif %}
-  {% if source.embedded_content_href %}
-  {% if source.row.kind == 'IMAGE' %}
+  {% set _page_num = source.unit.number if source.unit else source.unit_index %}
+  {% set _can_render_visual = source.row.kind in ('PDF', 'IMAGE') %}
+  {% if _can_render_visual %}
+  <div class="visual-pane" data-visual-pane>
+    <div class="visual-pane-toolbar">
+      <div class="visual-mode-group" role="group" aria-label="Source view mode">
+        <button type="button" class="button button-secondary is-active" data-visual-mode="image" aria-pressed="true">Rendered page</button>
+        {% if source.embedded_content_href and source.row.kind != 'IMAGE' %}<button type="button" class="button button-secondary" data-visual-mode="pdf" aria-pressed="false">Browser PDF</button>{% endif %}
+        <button type="button" class="button button-secondary" data-visual-mode="text" aria-pressed="false">Text only</button>
+      </div>
+      <div class="visual-zoom-group" role="group" aria-label="Page zoom">
+        <button type="button" class="icon-button" data-visual-zoom="out" aria-label="Zoom out">-</button>
+        <button type="button" class="button button-secondary" data-visual-zoom="reset" aria-label="Reset zoom">100%</button>
+        <button type="button" class="icon-button" data-visual-zoom="in" aria-label="Zoom in">+</button>
+      </div>
+    </div>
+    <figure class="visual-page-frame document-reader{% if source.row.kind == 'IMAGE' %} image-reader{% endif %}" data-visual-frame aria-label="Rendered source viewer">
+      <img class="visual-page-img" src="/matters/{{ matter.slug }}/sources/{{ source.row.action_token }}/page-image?page={{ _page_num }}&amp;max_edge=1800" alt="Rendered page {{ _page_num }} of {{ source.row.name }}" data-visual-page-img>
+      <figcaption class="visual-page-fallback" data-visual-fallback hidden>Page preview unavailable; showing extracted text below.</figcaption>
+    </figure>
+    {% if source.embedded_content_href and source.row.kind != 'IMAGE' %}
+    <section class="document-reader" data-visual-pdf hidden aria-label="PDF source viewer">
+      <iframe src="{{ source.embedded_content_href }}{{ '&' if '#' in source.embedded_content_href else '#' }}view=Fit&amp;navpanes=0" data-pdf-viewer data-pdf-base="{{ source.embedded_content_href }}" title="{{ source.row.name }} PDF viewer"></iframe>
+    </section>
+    {% endif %}
+  </div>
+  {% elif source.embedded_content_href %}
   <figure class="document-reader image-reader" aria-label="Image source viewer">
     <img src="{{ source.embedded_content_href }}" alt="Uploaded source {{ source.row.name }}">
   </figure>
-  {% else %}
-  <section class="document-reader" aria-label="PDF source viewer">
-    <iframe src="{{ source.embedded_content_href }}{{ '&' if '#' in source.embedded_content_href else '#' }}view=Fit&amp;navpanes=0" data-pdf-viewer data-pdf-base="{{ source.embedded_content_href }}" title="{{ source.row.name }} PDF viewer"></iframe>
-  </section>
-  {% endif %}
   {% endif %}
 
   {% if email_attachment %}
@@ -110,7 +137,7 @@
   </section>
   {% endif %}
 
-  <section class="extracted-reader" aria-labelledby="extracted-reader-heading">
+  <section class="extracted-reader" aria-labelledby="extracted-reader-heading" data-visual-text>
     <header>
       <div>
         <p class="eyebrow">Searchable content</p>
@@ -125,6 +152,12 @@
     <div class="reader-empty">
       <strong>{% if source.document.state == 'ready' %}No searchable text was recognized.{% else %}This source is not ready to review yet.{% endif %}</strong>
       <span>{{ source.document.message or 'Return to the Source Library to check processing.' }}</span>
+      {% if source.document.media_type == 'application/pdf' and source.document.origin == 'upload' %}
+      <form method="post" action="/matters/{{ matter.slug }}/sources/{{ source.row.action_token }}/re-ocr" style="margin-top:8px;" data-working-form data-working-label="Running OCR…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="button button-primary" type="submit">Run OCR on this PDF</button>
+      </form>
+      {% endif %}
     </div>
     {% endif %}
   </section>

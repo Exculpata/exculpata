@@ -215,5 +215,14 @@
   [["GET"], "/matters/{slug}/upload-review/{session_id}/{item_id}"],
   [["POST"], "/matters/{slug}/conversations/{conversation_id}/messages/{message_id}/assistant-proposals/{proposal_id}"],
   [["GET"], "/matters/{slug}/support/{support_token}"],
+  [["GET"], "/matters/{slug}/sources/{token}/page-image"],
+  [["GET"], "/matters/{slug}/support/{support_token}/page-image"],
+  [["GET"], "/matters/{slug}/compare"],
+  [["POST"], "/matters/{slug}/compare/note"],
+  [["GET"], "/matters/{slug}/sources/{token}/transcript-segments"],
+  [["POST"], "/matters/{slug}/sources/{token}/re-ocr"],
+  [["GET"], "/matters/{slug}/triage"],
+  [["POST"], "/matters/{slug}/triage/save"],
+  [["GET"], "/matters/{slug}/answer-jobs/{job_id}/events"],
   [["GET"], "/matters/{slug}/courtroom-binder"]
 ]

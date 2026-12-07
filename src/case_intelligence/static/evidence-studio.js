@@ -97,6 +97,65 @@
     lastTrigger = null;
   }
 
+  function initVisualPanes(container) {
+    if (!container || typeof container.querySelectorAll !== "function") return;
+    Array.from(container.querySelectorAll("[data-visual-pane]") || []).forEach((pane) => {
+      if (pane.dataset.visualReady === "true") return;
+      pane.dataset.visualReady = "true";
+      const paper = pane.closest(".source-paper, .compare-pane, .source-browser-viewer") || container;
+      const frame = pane.querySelector("[data-visual-frame]");
+      const pdfBox = pane.querySelector("[data-visual-pdf]");
+      const textBox = paper ? paper.querySelector("[data-visual-text]") : null;
+      const img = pane.querySelector("[data-visual-page-img]");
+      const fallback = pane.querySelector("[data-visual-fallback]");
+      const modeButtons = Array.from(pane.querySelectorAll("[data-visual-mode]") || []);
+      let zoomPct = 100;
+
+      const setZoom = (nextPct) => {
+        zoomPct = Math.max(60, Math.min(220, nextPct));
+        if (img) {
+          img.style.width = zoomPct === 100 ? "" : "__PCT__%".replace("__PCT__", String(zoomPct));
+          img.style.maxWidth = zoomPct > 100 ? "none" : "";
+        }
+      };
+
+      const setMode = (mode) => {
+        modeButtons.forEach((btn) => {
+          const active = btn.dataset.visualMode === mode;
+          btn.classList.toggle("is-active", active);
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+        if (frame) frame.hidden = mode !== "image";
+        if (pdfBox) pdfBox.hidden = mode !== "pdf";
+        if (textBox && mode === "text") {
+          textBox.hidden = false;
+        }
+      };
+
+      modeButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          setMode(btn.dataset.visualMode || "image");
+        });
+      });
+
+      Array.from(pane.querySelectorAll("[data-visual-zoom]") || []).forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const action = btn.dataset.visualZoom;
+          if (action === "in") setZoom(zoomPct - (-20));
+          else if (action === "out") setZoom(zoomPct - 20);
+          else setZoom(100);
+        });
+      });
+
+      if (img) {
+        img.addEventListener("error", () => {
+          if (fallback) fallback.hidden = false;
+          setMode("text");
+        });
+      }
+    });
+  }
+
   function parseSupportLink(anchor) {
     if (!anchor || !anchor.href) return null;
     let url;
@@ -113,8 +172,12 @@
     // Preserve full-page navigation for cross-page return links and entity/chronology forms.
     if (anchor.classList.contains("open-support-link")) return null;
     if (url.searchParams.has("entity_return_to")) return null;
-    if (url.pathname !== window.location.pathname) return null;
     const slug = match[1];
+    const activeSlug = document.body?.dataset?.activeMatterSlug || "";
+    const samePathname = url.pathname === window.location.pathname;
+    if (!samePathname && (!activeSlug || decodeURIComponent(slug) !== activeSlug)) {
+      return null;
+    }
     const mattersRoot = new URL("/matters/", window.location.origin);
     const matterDir = new URL(encodeURIComponent(slug).replace(/$/, "/"), mattersRoot);
     const supportDir = new URL("support/", matterDir);
@@ -128,6 +191,7 @@
     return {
       partialUrl: partial.href,
       originalUrl: url.href,
+      samePathname,
     };
   }
 
@@ -167,7 +231,12 @@
       if (controller.signal.aborted) return;
       drawer.innerHTML = html;
       initSupportMedia(drawer);
-      if (window.history && typeof window.history.replaceState === "function") {
+      initVisualPanes(drawer);
+      if (
+        target.samePathname &&
+        window.history &&
+        typeof window.history.replaceState === "function"
+      ) {
         window.history.replaceState(null, "", target.originalUrl);
         urlReplaced = true;
       }
@@ -190,6 +259,8 @@
       if (activeFetch === controller) activeFetch = null;
     }
   }
+
+  initVisualPanes(document);
 
   document.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -224,6 +295,20 @@
         commands.push({ label, meta: desc, href: link.href });
       }
     });
+
+    if (activeSlug) {
+      const encodedSlug = encodeURIComponent(activeSlug);
+      commands.push({
+        label: "Compare two sources",
+        meta: "Side-by-side Evidence Studio",
+        href: "/matters/__SLUG__/compare".replace("__SLUG__", () => encodedSlug),
+      });
+      commands.push({
+        label: "Discovery triage & missing records",
+        meta: "Zero-LLM gap & OCR scan",
+        href: "/matters/__SLUG__/triage".replace("__SLUG__", () => encodedSlug),
+      });
+    }
 
     document.querySelectorAll("[data-matter-item]").forEach((link) => {
       const titleEl = link.querySelector("strong");

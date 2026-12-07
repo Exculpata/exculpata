@@ -19,7 +19,14 @@ import time
 from urllib.parse import urlsplit
 
 from .external_generator import _destination_reason
-from .generator_config import generator_literal, generator_pins, validate_generator_url
+from .generator_config import (
+    SOLO_LOOPBACK_ENV,
+    generator_literal,
+    generator_pins,
+    solo_loopback_generator,
+    validate_generator_url,
+)
+from .local_tools import local_tool_capabilities
 from .managed_storage import StoragePolicy
 
 SOLO_SCHEMA_VERSION = "exculpata-solo-v1"
@@ -29,6 +36,8 @@ OPENAI_DEFAULT_URL = "https://api.openai.com"
 ANTHROPIC_DEFAULT_URL = "https://api.anthropic.com"
 GEMINI_DEFAULT_URL = "https://generativelanguage.googleapis.com"
 SOLO_GENERATOR_SERVERS = ("openai", "anthropic", "gemini", "ollama", "vllm", "llamacpp", "lmstudio")
+SOLO_LOCAL_LLM_DEFAULT_PORTS = {"ollama": 11434, "llamacpp": 8080, "lmstudio": 1234}
+SOLO_LOCAL_LLM_SERVERS = ("ollama", "llamacpp", "lmstudio")
 SOLO_DEMO_CORPORA = {
     "meridian-ledger": (
         "Meridian Coastal Holdings",
@@ -80,7 +89,7 @@ def verify_no_ambient_postgres() -> None:
 
 @dataclass(frozen=True)
 class SoloGeneratorConfig:
-    """Validated operator configuration for an external HTTPS model API in solo mode."""
+    """Validated operator configuration for an external HTTPS or local loopback model server in solo mode."""
 
     server: str
     model: str
@@ -89,6 +98,7 @@ class SoloGeneratorConfig:
     api_key_file: str = ""
     egress_pins: str = ""
     confirm_remote: bool = False
+    local_loopback: bool = False
 
     @property
     def normalized_server(self) -> str:
@@ -118,6 +128,19 @@ class SoloGeneratorConfig:
 
     def validate(self) -> None:
         server = self.normalized_server
+        model = self.model.strip()
+        if self.local_loopback:
+            if server not in SOLO_LOCAL_LLM_SERVERS:
+                supported = ", ".join(SOLO_LOCAL_LLM_SERVERS)
+                raise ValueError(f"Unsupported --local-llm '{self.server}'; choose one of: {supported}.")
+            url = self.resolved_url
+            if not solo_loopback_generator(url, {SOLO_LOOPBACK_ENV: "1"}):
+                raise ValueError("Local loopback model server requires an explicit IPv4 loopback URL and port (1..65535).")
+            if not model or len(model) > 200:
+                raise ValueError("--local-llm-model must be 1 to 200 characters.")
+            generator_literal("CASE_INTELLIGENCE_GENERATOR_MODEL", model)
+            generator_literal("CASE_INTELLIGENCE_GENERATOR_URL", url)
+            return
         if server not in SOLO_GENERATOR_SERVERS:
             supported = ", ".join(SOLO_GENERATOR_SERVERS)
             raise ValueError(f"Unsupported --external-generator '{self.server}'; choose one of: {supported}.")
@@ -125,7 +148,6 @@ class SoloGeneratorConfig:
         if not url:
             raise ValueError("--external-generator-url is required for this model server.")
         validate_generator_url(url)
-        model = self.model.strip()
         if not model or len(model) > 200:
             raise ValueError("--external-generator-model must be 1 to 200 characters.")
         generator_literal("CASE_INTELLIGENCE_GENERATOR_MODEL", model)
@@ -160,8 +182,17 @@ class SoloGeneratorConfig:
                 "CASE_INTELLIGENCE_GENERATOR_API_KEY, or --external-generator-api-key-stdin."
             )
 
-    def environment(self, proxy_url: str) -> dict[str, str]:
+    def environment(self, proxy_url: str = "") -> dict[str, str]:
         self.validate()
+        if self.local_loopback:
+            return {
+                SOLO_LOOPBACK_ENV: "1",
+                "CASE_INTELLIGENCE_GENERATOR_BACKEND": self.backend,
+                "CASE_INTELLIGENCE_GENERATOR_SERVER": self.normalized_server,
+                "CASE_INTELLIGENCE_GENERATOR_URL": self.resolved_url,
+                "CASE_INTELLIGENCE_GENERATOR_MODEL": self.model.strip(),
+                "CASE_INTELLIGENCE_GENERATOR_ALLOWED_HOSTS": LOOPBACK_HOST,
+            }
         env = {
             "CASE_INTELLIGENCE_GENERATOR_BACKEND": self.backend,
             "CASE_INTELLIGENCE_GENERATOR_SERVER": self.normalized_server,
@@ -194,11 +225,14 @@ def resolve_solo_generator_config(
     generator_egress_pins: str | None = None,
     confirm_remote_generator: bool = False,
     external_generator_api_key_stdin: bool = False,
+    local_llm: str | None = None,
+    local_llm_model: str | None = None,
+    local_llm_port: int | None = None,
     environ: dict[str, str] | os._Environ[str] | None = None,
 ) -> SoloGeneratorConfig | None:
     """Resolve optional solo generator settings from CLI flags and explicit environment variables."""
     env = os.environ if environ is None else environ
-    has_flag = any(
+    has_external_flag = any(
         (
             external_generator,
             external_generator_url,
@@ -208,7 +242,30 @@ def resolve_solo_generator_config(
             external_generator_api_key_stdin,
         )
     )
-    if not has_flag:
+    has_local_flag = any((local_llm, local_llm_model, local_llm_port is not None))
+    if has_local_flag and has_external_flag:
+        raise ValueError("Cannot combine --local-llm options with --external-generator options.")
+    if has_local_flag:
+        server = (local_llm or "").strip().casefold()
+        if server not in SOLO_LOCAL_LLM_SERVERS:
+            supported = ", ".join(SOLO_LOCAL_LLM_SERVERS)
+            raise ValueError(f"Specify --local-llm from: {supported}.")
+        port = SOLO_LOCAL_LLM_DEFAULT_PORTS[server] if local_llm_port is None else local_llm_port
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError("--local-llm-port must be an integer between 1 and 65535.")
+        model = (local_llm_model or env.get("CASE_INTELLIGENCE_GENERATOR_MODEL", "")).strip()
+        if not model:
+            raise ValueError("Specify --local-llm-model (e.g. an installed model tag from Ollama, llama.cpp, or LM Studio).")
+        url = f"http://{LOOPBACK_HOST}:{port}"
+        config = SoloGeneratorConfig(
+            server=server,
+            model=model,
+            url=url,
+            local_loopback=True,
+        )
+        config.validate()
+        return config
+    if not has_external_flag:
         return None
     server = (external_generator or env.get("CASE_INTELLIGENCE_GENERATOR_SERVER", "")).strip()
     if not server:
@@ -683,7 +740,8 @@ def run_solo(
     if dry_run:
         gen_note = (
             f", generator={config.generator.normalized_server}:{config.generator.model.strip()}"
-            f" ({config.generator.resolved_url})"
+            f" ({config.generator.resolved_url}"
+            f"{', local_loopback=true' if config.generator.local_loopback else ''})"
             if config.generator is not None
             else ""
         )
@@ -691,12 +749,21 @@ def run_solo(
         print(f"Solo dry-run validated: {url} (data={root}, auth={config.auth_mode}, sqlite_only=true{demo_note}{gen_note})")
         return 0
     verify_native_solo_dependencies()
+    tool_caps = local_tool_capabilities()
     with ExitStack() as stack:
+        solo_env: dict[str, str] = {}
+        if not os.environ.get("CASE_INTELLIGENCE_OCR_MODE", "").strip() and tool_caps["pdftoppm"] and tool_caps["tesseract"]:
+            solo_env["CASE_INTELLIGENCE_OCR_MODE"] = "expanded"
         if config.generator is not None:
-            relay = stack.enter_context(
-                SoloEgressRelay(config.generator.resolved_url, config.generator.egress_pins)
-            )
-            stack.enter_context(_applied_environment(config.generator.environment(relay.proxy_url)))
+            if config.generator.local_loopback:
+                solo_env.update(config.generator.environment(""))
+            else:
+                relay = stack.enter_context(
+                    SoloEgressRelay(config.generator.resolved_url, config.generator.egress_pins)
+                )
+                solo_env.update(config.generator.environment(relay.proxy_url))
+        if solo_env:
+            stack.enter_context(_applied_environment(solo_env))
         initialize_solo_workspace(config)
         seeded_slug = None
         seeded_count = 0
@@ -707,15 +774,27 @@ def run_solo(
             sync_solo_production_index(app)
         print(f"Exculpata Solo workspace ready at {url}")
         print(f"Data directory: {root} (SQLite-only, loopback-only, auth={config.auth_mode})")
+        print(
+            "Local tools: "
+            f"PDF render={'yes' if (tool_caps['pdftoppm'] or tool_caps['pypdfium2']) else 'no'}, "
+            f"OCR={'yes' if (tool_caps['pdftoppm'] and tool_caps['tesseract']) else 'no'}, "
+            f"FFmpeg={'yes' if tool_caps['ffmpeg'] else 'no'}"
+        )
         if seeded_slug:
             print(f"Seeded synthetic demo '{config.demo}' ({seeded_count} records) -> {url}/matters/{seeded_slug}/home")
         if config.generator is not None:
-            print(
-                f"External model API: {config.generator.normalized_server} "
-                f"({config.generator.model.strip()} @ {config.generator.resolved_url}) "
-                "via loopback CONNECT relay"
-            )
-            print("Approve the per-matter model grant in Matter Setup (/matters/<slug>/setup#model-grants) before asking the Case Assistant.")
+            if config.generator.local_loopback:
+                print(
+                    f"Local loopback model: {config.generator.normalized_server} "
+                    f"({config.generator.model.strip()} @ {config.generator.resolved_url}) — zero external egress"
+                )
+            else:
+                print(
+                    f"External model API: {config.generator.normalized_server} "
+                    f"({config.generator.model.strip()} @ {config.generator.resolved_url}) "
+                    "via loopback CONNECT relay"
+                )
+                print("Approve the per-matter model grant in Matter Setup (/matters/<slug>/setup#model-grants) before asking the Case Assistant.")
         print("Upgrade to the hardened multi-user Docker stack anytime with: ./install --docker")
         import uvicorn
 
@@ -741,6 +820,23 @@ def register_solo_up_parser(commands, handler) -> None:
         choices=tuple(SOLO_DEMO_CORPORA),
         default=None,
         help="seed a checked-in synthetic walkthrough matter (meridian-ledger or harbor-street) if workspace is empty",
+    )
+    up.add_argument(
+        "--local-llm",
+        choices=SOLO_LOCAL_LLM_SERVERS,
+        default=None,
+        help="connect directly to a local loopback model server (ollama, llamacpp, lmstudio)",
+    )
+    up.add_argument(
+        "--local-llm-model",
+        default=None,
+        help="model identifier served by the local loopback LLM server",
+    )
+    up.add_argument(
+        "--local-llm-port",
+        type=int,
+        default=None,
+        help="explicit loopback TCP port for --local-llm (defaults: ollama 11434, llamacpp 8080, lmstudio 1234)",
     )
     up.add_argument(
         "--external-generator",

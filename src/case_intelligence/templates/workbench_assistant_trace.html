@@ -1,4 +1,42 @@
 {% if message.payload.case_assistant %}
+{% set _tool_labels = {
+  'list_sources': 'List sources',
+  'search_discovery': 'Search discovery',
+  'exact_search': 'Exact search',
+  'read_source': 'Read source pages',
+  'read_structured_table': 'Inspect spreadsheet table',
+  'read_email_thread': 'Read email thread',
+  'read_transcript_window': 'Read transcript window',
+  'list_entities_and_assertions': 'Review entities & timeline',
+  'inspect_production': 'Inspect production load files',
+  'get_evidence_graph': 'Check entity relationships',
+  'list_witness_inconsistencies': 'Check witness inconsistencies',
+  'audit_missing_references': 'Audit missing discovery references',
+  'cross_reference_entity': 'Cross-reference entity',
+  'read_full_text_findings': 'Read full-text review findings',
+  'inspect_page_image': 'Inspect original page image',
+  'calculate': 'Verify calculation',
+} %}
+{% if message.payload.case_assistant.competing_accounts %}
+<div class="assistant-highlight-card assistant-competing-callout" data-assistant-competing-accounts>
+  <strong>Competing accounts detected</strong>
+  <ul>
+    {% for account in message.payload.case_assistant.competing_accounts %}
+    <li>{{ account }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% if message.payload.case_assistant.gaps %}
+<div class="assistant-highlight-card assistant-gaps-callout" data-assistant-gaps>
+  <strong>Record gaps &amp; coverage cautions</strong>
+  <ul>
+    {% for gap in message.payload.case_assistant.gaps %}
+    <li>{{ gap }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
 <details class="assistant-work-trace" data-assistant-work-trace>
   <summary>Work trace · {{ message.payload.case_assistant.turns_used }} step{% if message.payload.case_assistant.turns_used != 1 %}s{% endif %}{% if message.payload.case_assistant.receipts %} · {{ message.payload.case_assistant.receipts|length }} calculation{% if message.payload.case_assistant.receipts|length != 1 %}s{% endif %}{% endif %}{% if message.payload.case_assistant.gaps %} · {{ message.payload.case_assistant.gaps|length }} gap{% if message.payload.case_assistant.gaps|length != 1 %}s{% endif %}{% endif %}</summary>
   {% if message.payload.case_assistant.receipts %}
@@ -11,32 +49,12 @@
     </ul>
   </div>
   {% endif %}
-  {% if message.payload.case_assistant.gaps %}
-  <div class="assistant-trace-section">
-    <strong>Record gaps &amp; unreadable sources</strong>
-    <ul>
-      {% for gap in message.payload.case_assistant.gaps %}
-      <li>{{ gap }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-  {% if message.payload.case_assistant.competing_accounts %}
-  <div class="assistant-trace-section">
-    <strong>Competing accounts</strong>
-    <ul>
-      {% for account in message.payload.case_assistant.competing_accounts %}
-      <li>{{ account }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
   {% if message.payload.case_assistant.trace %}
   <div class="assistant-trace-section">
     <strong>Tool steps</strong>
     <ol>
       {% for step in message.payload.case_assistant.trace %}
-      <li><code>{{ step.tool_name }}</code> ({{ step.status }}, {{ step.cited_count }} ref{% if step.cited_count != 1 %}s{% endif %}, {{ step.elapsed_ms }} ms)</li>
+      <li><span title="{{ step.tool_name }}">{{ _tool_labels.get(step.tool_name, step.tool_name) }}</span> ({{ step.status }}, {{ step.cited_count }} ref{% if step.cited_count != 1 %}s{% endif %}, {{ step.elapsed_ms }} ms)</li>
       {% endfor %}
     </ol>
   </div>

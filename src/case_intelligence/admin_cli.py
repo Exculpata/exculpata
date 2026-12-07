@@ -139,6 +139,9 @@ def _solo_up(args: argparse.Namespace) -> None:
         generator_egress_pins=args.generator_egress_pins,
         confirm_remote_generator=args.confirm_remote_generator,
         external_generator_api_key_stdin=args.external_generator_api_key_stdin,
+        local_llm=getattr(args, "local_llm", None),
+        local_llm_model=getattr(args, "local_llm_model", None),
+        local_llm_port=getattr(args, "local_llm_port", None),
     )
     config = SoloConfig(
         data_dir=args.data_dir or default_solo_data_dir(),

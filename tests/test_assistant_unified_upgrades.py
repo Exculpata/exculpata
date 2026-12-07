@@ -1,0 +1,375 @@
+"""Synthetic regressions for Ollama upgrades, financial/time math, attachment tools, and narrative triage."""
+from __future__ import annotations
+
+import base64
+import io
+import json
+
+import pytest
+
+from case_intelligence.case_assistant import (
+    ASSISTANT_FINAL_SCHEMA,
+    AssistantFinding,
+    AssistantInvestigationResult,
+    AssistantModelCall,
+    AssistantTurn,
+    CaseAssistant,
+    OllamaAssistantClient,
+    OpenAIAssistantClient,
+    _serialize_messages_for_provider,
+)
+from case_intelligence.case_assistant_tools import (
+    AssistantToolError,
+    MatterToolRuntime,
+    SourceRef,
+    SourceSummary,
+    SourcePage,
+    SourceReadResult,
+    run_calculation,
+)
+from case_intelligence.discovery_triage import build_discovery_triage_briefing
+from case_intelligence.workbench import create_workbench_app
+from case_intelligence.workbench_assistant import WorkbenchToolBackend, _result_to_answer
+from tests.test_defense_harness_phase1b import _FakeHTTPResponse
+
+
+def _seed_eml_bytes() -> bytes:
+    boundary = "BOUNDARY_TEST_ATT"
+    return (
+        f"From: defense.analyst@example.test\r\n"
+        f"To: co.counsel@example.test\r\n"
+        f"Subject: Synthetic transfer memo\r\n"
+        f"MIME-Version: 1.0\r\n"
+        f"Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n"
+        f"--{boundary}\r\n"
+        f"Content-Type: text/plain; charset=\"utf-8\"\r\n\r\n"
+        f"Please review the attached itemized invoice schedule.\r\n"
+        f"--{boundary}\r\n"
+        f"Content-Type: text/plain; name=\"invoice_note.txt\"\r\n"
+        f"Content-Disposition: attachment; filename=\"invoice_note.txt\"\r\n\r\n"
+        f"Invoice adjustment: ($500.00) credit applied at 14:22:00.\r\n"
+        f"--{boundary}--\r\n"
+    ).encode("utf-8")
+
+
+def test_ollama_client_payload_vision_num_ctx_schema_and_compaction_budget(monkeypatch):
+    seen_payloads: list[dict[str, object]] = []
+
+    class _FakeOpener:
+        def open(self, req, timeout=0):
+            body = json.loads(req.data.decode("utf-8"))
+            seen_payloads.append(body)
+            return _FakeHTTPResponse({
+                "message": {
+                    "role": "assistant",
+                    "content": json.dumps({
+                        "answerable": False,
+                        "summary": "The inspected sources did not support a verified finding for that question.",
+                        "findings": [],
+                        "gaps": [],
+                        "competing_accounts": [],
+                        "proposals": [],
+                    }),
+                }
+            })
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_OLLAMA_NUM_CTX", "24576")
+    opener = _FakeOpener()
+    client = OllamaAssistantClient(
+        f"http://{'.'.join(('127', '0', '0', '1'))}:11434",
+        "qwen2.5:14b",
+        opener=opener,
+    )
+
+    sample_b64 = base64.b64encode(b"synthetic-png-bytes").decode("ascii")
+    msgs = [{"role": "tool", "tool_call_id": "c1", "content": "ok", "_image_attachment": {"base64": sample_b64, "label": "Exhibit p.1"}}]
+    ollama_msgs = _serialize_messages_for_provider(msgs, provider="ollama")
+    assert ollama_msgs[0] == {"role": "tool", "content": "ok"}
+    assert ollama_msgs[1] == {"role": "user", "content": "Exhibit p.1", "images": [sample_b64]}
+
+    # With tools: num_ctx set, format omitted.
+    client.complete_turn([{"role": "user", "content": "q"}], tools=[{"type": "function", "function": {"name": "list_sources"}}])
+    assert seen_payloads[-1]["options"]["num_ctx"] == 24576
+    assert "format" not in seen_payloads[-1]
+
+    # Without tools (final JSON synthesis): native format enforced.
+    client.complete_turn([{"role": "user", "content": "q"}], tools=())
+    assert seen_payloads[-1]["options"]["num_ctx"] == 24576
+    assert seen_payloads[-1]["format"] == ASSISTANT_FINAL_SCHEMA
+
+    # Compaction budget defaults to 36,000 for Ollama and 120,000 for OpenAI.
+    assert CaseAssistant(client).compaction_char_budget == 36_000
+    assert CaseAssistant(client, compaction_char_budget=50_000).compaction_char_budget == 50_000
+    monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_ALLOWED_HOSTS", "models.example.test")
+    openai_client = OpenAIAssistantClient("https://models.example.test", "gpt-4o", api_key="k", opener=opener)
+    assert CaseAssistant(openai_client).compaction_char_budget == 120_000
+
+
+def test_calculate_currency_accounting_negatives_and_time_deltas():
+    ref = {"document_id": "doc-1", "source_name": "ledger.pdf", "location": "Page 1"}
+    receipt = run_calculation(
+        "sum",
+        inputs=[
+            {"label": "credit", "value": "$1,200.50", "source_refs": [ref]},
+            {"label": "debit", "value": "($500.00)", "source_refs": [ref]},
+            {"label": "euro_fee", "value": "€500", "source_refs": [ref]},
+            {"label": "pct_adj", "value": "12.5%", "source_refs": [ref]},
+        ],
+    )
+    assert receipt.result == "1213"
+
+    for bad_comma in ("1,2", "1,,000", ",500", "(1,2)"):
+        with pytest.raises(AssistantToolError, match="Malformed comma grouping"):
+            run_calculation("sum", inputs=[{"label": "bad", "value": bad_comma, "source_refs": [ref]}])
+
+    hms_min = run_calculation(
+        "minutes_between",
+        inputs=[
+            {"label": "start", "value": "09:05:00", "source_refs": [ref]},
+            {"label": "end", "value": "09:20:30", "source_refs": [ref]},
+        ],
+    )
+    assert hms_min.result == "15.5"
+    assert hms_min.unit == "minutes"
+
+    mmss_sec = run_calculation(
+        "seconds_between",
+        inputs=[
+            {"label": "cue1", "value": "02:15", "source_refs": [ref]},
+            {"label": "cue2", "value": "04:45", "source_refs": [ref]},
+        ],
+    )
+    assert mmss_sec.result == "150"
+    assert mmss_sec.unit == "seconds"
+
+    iso_min = run_calculation(
+        "minutes_between",
+        inputs=[
+            {"label": "dispatch", "value": "2026-03-14T09:05:00", "source_refs": [ref]},
+            {"label": "arrival", "value": "2026-03-14T09:12:30", "source_refs": [ref]},
+        ],
+    )
+    assert iso_min.result == "7.5"
+
+    with pytest.raises(AssistantToolError):
+        run_calculation(
+            "minutes_between",
+            inputs=[
+                {"label": "a", "value": "2026-03-14T09:05:00", "source_refs": [ref]},
+                {"label": "b", "value": "09:12:30", "source_refs": [ref]},
+            ],
+        )
+
+
+def test_case_assistant_verifies_accounting_negative_and_time_interval_findings():
+    ref = SourceRef("doc-1", "ledger_and_log.pdf", "Page 1", "v1", "d1")
+    source_text = "Entry recorded 2026-03-14T09:05:00 to 2026-03-14T09:20:30 with credit ($500.00) and $1,200.00 balance."
+
+    class _Backend:
+        def authorize(self, matter_id, actor_id):
+            return True
+
+        def list_sources(self, matter_id, *, query="", kind="", status="", offset=0, limit=50, document_ids=None):
+            return ([SourceSummary("doc-1", "ledger_and_log.pdf", "pdf", "ready", 1)], 1)
+
+        def read_source(self, matter_id, document_id, *, start_page=1, end_page=None):
+            return SourceReadResult("doc-1", "ledger_and_log.pdf", 1, (SourcePage(1, "Page 1", source_text, "v1", "d1"),))
+
+    from dataclasses import asdict
+    turns = iter([
+        AssistantTurn(
+            content="",
+            tool_calls=(
+                AssistantModelCall(call_id="c1", name="read_source", arguments={"document_id": "doc-1"}),
+            ),
+        ),
+        AssistantTurn(
+            content="",
+            tool_calls=(
+                AssistantModelCall(
+                    call_id="c2",
+                    name="calculate",
+                    arguments={
+                        "operation": "sum",
+                        "inputs": [
+                            {"label": "bal", "value": "$1,200.00", "source_refs": [asdict(ref)]},
+                            {"label": "adj", "value": "($500.00)", "source_refs": [asdict(ref)]},
+                        ],
+                    },
+                ),
+                AssistantModelCall(
+                    call_id="c3",
+                    name="calculate",
+                    arguments={
+                        "operation": "minutes_between",
+                        "inputs": [
+                            {"label": "t1", "value": "09:05:00", "source_refs": [asdict(ref)]},
+                            {"label": "t2", "value": "09:20:30", "source_refs": [asdict(ref)]},
+                        ],
+                    },
+                ),
+            ),
+        ),
+        AssistantTurn(
+            content=json.dumps({
+                "answerable": True,
+                "summary": "Net balance is 700 over 15.5 minutes.",
+                "findings": [
+                    {
+                        "text": "Adjusted balance is 700 across 15.5 minutes after ($500.00) credit.",
+                        "citations": [asdict(ref)],
+                        "calculation_ids": ["calc-1", "calc-2"],
+                    }
+                ],
+                "gaps": [],
+                "competing_accounts": [],
+                "proposals": [],
+            }),
+            tool_calls=(),
+        ),
+    ])
+
+    class _FakeClient:
+        def complete_turn(self, messages, *, tools):
+            return next(turns)
+
+    runtime = MatterToolRuntime("m1", "a1", _Backend())
+    result = CaseAssistant(_FakeClient()).investigate("Verify adjustment and duration", runtime)
+    assert result.answerable is True
+    assert len(result.findings) == 1
+    assert result.omitted_findings == 0
+    assert result.receipts["calc-1"].result == "700"
+    assert result.receipts["calc-2"].result == "15.5"
+
+
+def test_attachment_manifest_read_source_attachment_and_full_text_findings_refs(tmp_path, monkeypatch):
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    app = create_workbench_app(tmp_path / "rt", auth_mode="test", learned_retrieval=False, malware_scan_mode="disabled")
+    bench = app.state.workbench
+    actor = bench.workspace.upsert_principal("test", "analyst", "Analyst", "analyst@example.test")
+    matter = bench.workspace.create_matter("Attachment Test Matter", "", actor.principal_id)
+    store = bench.source_store(matter)
+
+    eml_doc, _ = store.store_stream("transfer.eml", "message/rfc822", io.BytesIO(_seed_eml_bytes()))
+    bench.index_document(matter, eml_doc.document_id)
+
+    backend = WorkbenchToolBackend(bench, actor.principal_id)
+    thread = backend.read_email_thread(matter.matter_id, eml_doc.document_id)
+    assert thread is not None
+    attachments = thread["messages"][0]["attachments"]
+    assert any(item["filename"] == "invoice_note.txt" for item in attachments)
+
+    runtime = MatterToolRuntime(matter.matter_id, actor.principal_id, backend)
+    out = runtime.invoke(
+        "read_source",
+        {"document_id": eml_doc.document_id, "attachment": "invoice_note.txt"},
+    )
+    assert "($500.00)" in json.dumps(out["pages"])
+    assert any("invoice_note.txt" in r.location for r in runtime.inspected_refs)
+
+    # Verify hybrid search_discovery picks up run_evidence_search leads and attachment content.
+    hits = backend.search_discovery(matter.matter_id, "itemized invoice schedule", mode="hybrid")
+    assert hits.total_matches >= 1
+
+    # read_full_text_findings filters source_refs leads by scope without marking them inspected.
+    class _FindingsBackend:
+        def authorize(self, m_id, a_id):
+            return True
+
+        def read_full_text_findings(self, m_id, **kwargs):
+            return {
+                "runs": [],
+                "selected_run_id": "run-1",
+                "decisions": [],
+                "range_findings": [],
+                "source_refs": [
+                    {"document_id": eml_doc.document_id, "source_name": "transfer.eml", "location": "Row 2", "source_version_id": eml_doc.version_id, "excerpt_digest": "d1"},
+                    {"document_id": "outside-doc", "source_name": "secret.pdf", "location": "Page 1", "source_version_id": "v9", "excerpt_digest": "d9"},
+                ],
+                "counts": {},
+                "total": 1,
+                "omitted": 0,
+                "has_more": False,
+            }
+
+    scoped_runtime = MatterToolRuntime(
+        matter.matter_id,
+        actor.principal_id,
+        _FindingsBackend(),
+        allowed_document_ids=frozenset({eml_doc.document_id}),
+    )
+    out_findings = scoped_runtime.invoke("read_full_text_findings", {})
+    assert len(out_findings["source_refs"]) == 1
+    assert out_findings["source_refs"][0]["document_id"] == eml_doc.document_id
+    assert scoped_runtime.inspected_refs == ()
+
+    # _result_to_answer grounds competing_accounts / gaps against inspected_texts.
+    unit = eml_doc.parsed_units()[0]
+    wc = backend._unit_citation(matter, store, eml_doc, 1, unit)
+    backend._remember_citation(wc)
+    inv_result = AssistantInvestigationResult(
+        answerable=True,
+        summary="Verified summary.",
+        findings=(AssistantFinding("Verified invoice text.", (SourceRef(eml_doc.document_id, eml_doc.display_name, wc.location, eml_doc.version_id, wc.excerpt_digest),)),),
+        omitted_findings=0,
+        gaps=("Check missing receipt 88421 referenced on inspected page.",),
+        competing_accounts=("Ledger says 99102 while summary lists 88421.", "Fabricated figure 777777."),
+        citations=(),
+        receipts={},
+        trace=(),
+        turns_used=1,
+        elapsed_ms=10,
+        inspected_texts={(eml_doc.document_id, "Page 1"): "Source mentions 88421 and 99102."},
+    )
+    answer = _result_to_answer(bench, inv_result, backend, "fp")
+    payload_text = json.dumps(getattr(answer, "payload", {}) or {}) + " " + getattr(answer, "content", "")
+    assert "88421" in payload_text
+    assert "99102" in payload_text
+    assert "777777" not in payload_text
+
+
+def test_deterministic_narrative_missing_record_triage():
+    class _NarrativeBackend:
+        def __init__(self, include_bwc: bool) -> None:
+            self.include_bwc = include_bwc
+            self.text = (
+                "Responding officer activated body-worn camera during the stop. "
+                "Caller placed a 911 call prior to arrival; CAD log and toxicology report remain pending."
+            )
+
+        def audit_missing_references(self, matter_id, *, limit=25, document_ids=None):
+            return {
+                "missing_reference_count": 0,
+                "out_of_scope_reference_count": 0,
+                "unavailable_count": 0,
+                "missing_references": [],
+                "unavailable_sources": [],
+            }
+
+        def list_witness_inconsistencies(self, matter_id, *, limit=25, document_ids=None):
+            return {"count": 0, "inconsistencies": []}
+
+        def list_sources(self, matter_id, *, limit=200, offset=0):
+            rows = [SourceSummary("doc-rpt", "Incident_Report.pdf", "pdf", "ready", 1)]
+            if self.include_bwc:
+                rows.append(SourceSummary("doc-bwc", "Officer_BWC.mp4", "mp4", "ready", 1))
+            return (rows, len(rows))
+
+        def read_source(self, matter_id, doc_id, *, start_page=1, end_page=5):
+            if doc_id == "doc-rpt":
+                return SourceReadResult("doc-rpt", "Incident_Report.pdf", 1, (SourcePage(1, "Page 1", self.text, "v1", "d1"),))
+            return None
+
+    missing_all = build_discovery_triage_briefing(_NarrativeBackend(include_bwc=False), "m-1", limit=25)
+    titles = "\n".join(p.title for p in missing_all.proposals)
+    assert "body-worn camera" in titles
+    assert "911" in titles
+    assert "CAD" in titles
+    assert "toxicology" in titles or "lab" in titles
+    assert missing_all.missing_reference_count >= 4
+
+    with_bwc = build_discovery_triage_briefing(_NarrativeBackend(include_bwc=True), "m-1", limit=25)
+    titles_bwc = "\n".join(p.title for p in with_bwc.proposals)
+    assert "body-worn camera" not in titles_bwc
+    assert "911" in titles_bwc

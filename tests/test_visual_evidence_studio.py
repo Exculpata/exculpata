@@ -1,0 +1,316 @@
+"""Synthetic regressions for Visual Evidence Studio 2.0, owner PDFs, SSE, and Binder 2.0."""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import re
+import zipfile
+
+from PIL import Image
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+import pytest
+
+from case_intelligence.courtroom_binder import COURTROOM_BINDER_SCHEMA, INDEX_MEMBER
+from case_intelligence.review_bench_v2 import extract_pdf_pages
+from tests.test_saved_answer_report_support import ACTOR, cedar, inspection_pdf, save_answer  # noqa: F401
+
+
+def _extract_csrf(html_text: str) -> str:
+    match = re.search(r'name="csrf_token"\s+value="([^"]+)"', html_text)
+    assert match is not None, "CSRF token input not found in response HTML"
+    return match.group(1)
+
+
+def _two_frame_tiff_bytes() -> bytes:
+    buf = io.BytesIO()
+    img1 = Image.new("RGB", (320, 240), color=(240, 245, 250))
+    img2 = Image.new("RGB", (320, 240), color=(220, 230, 240))
+    img1.save(buf, format="TIFF", save_all=True, append_images=[img2])
+    return buf.getvalue()
+
+
+def _text_pdf_bytes(text: str, *, owner_password: str = "", user_password: str = "") -> bytes:
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)}),
+    })
+    stream = DecodedStreamObject()
+    stream.set_data(f"BT /F1 12 Tf 36 740 Td ({text}) Tj ET".encode("latin1"))
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    if owner_password or user_password:
+        writer.encrypt(user_password=user_password, owner_password=owner_password or user_password)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_visual_page_image_pdf_tiff_and_support_drawer(cedar):
+    client, bench, matter, documents = cedar
+    store = bench.source_store(matter)
+    pdf_doc = documents["pdf"]
+    pdf_token = store.action_token(pdf_doc)
+
+    # 1. PDF original page renders real PNG bytes.
+    png_resp = client.get(f"/matters/{matter.slug}/sources/{pdf_token}/page-image?page=1")
+    assert png_resp.status_code == 200, png_resp.text
+    assert png_resp.headers.get("content-type") == "image/png"
+    assert png_resp.headers.get("cache-control") == "no-store"
+    assert png_resp.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+    # Out-of-range page fails closed.
+    bad_page = client.get(f"/matters/{matter.slug}/sources/{pdf_token}/page-image?page=99")
+    assert bad_page.status_code in {400, 404, 422}
+
+    # 2. Multi-page TIFF renders frame 2 PNG bytes cleanly.
+    store.malware_scan_mode = "disabled"
+    tiff_doc, _ = store.store_stream("scan_bundle.tif", "image/tiff", io.BytesIO(_two_frame_tiff_bytes()))
+    bench.index_document(matter, tiff_doc.document_id)
+    tiff_token = store.action_token(tiff_doc)
+    tiff_p2 = client.get(f"/matters/{matter.slug}/sources/{tiff_token}/page-image?page=2")
+    assert tiff_p2.status_code == 200, tiff_p2.text
+    assert tiff_p2.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+    # 3. Support drawer renders visual toggle + page image URL without /support/ self-links.
+    unit = pdf_doc.parsed_units()[0]
+    wc = bench._citation(matter, bench._candidate(matter, pdf_doc, unit, 1), store=store)
+    support_resp = client.get(f"/matters/{matter.slug}/support/{wc.support_token}")
+    assert support_resp.status_code == 200, support_resp.text
+    assert "data-visual-pane" in support_resp.text
+    assert f"/matters/{matter.slug}/sources/{pdf_token}/page-image" in support_resp.text
+    assert f"/support/{wc.support_token}" not in support_resp.text
+
+    sup_img = client.get(f"/matters/{matter.slug}/support/{wc.support_token}/page-image")
+    assert sup_img.status_code == 200
+    assert sup_img.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+    # 4. Source Review page includes visual viewer, Compare button, and Re-OCR button.
+    rev_resp = client.get(f"/matters/{matter.slug}/sources/{pdf_token}")
+    assert rev_resp.status_code == 200
+    assert "data-visual-pane" in rev_resp.text
+    assert f"/matters/{matter.slug}/compare" in rev_resp.text
+    assert f"/matters/{matter.slug}/sources/{pdf_token}/re-ocr" in rev_resp.text
+
+
+def test_compare_side_by_side_and_save_note(cedar):
+    client, bench, matter, documents = cedar
+    store = bench.source_store(matter)
+    left_token = store.action_token(documents["pdf"])
+    right_token = store.action_token(documents["transcript"])
+
+    cmp_resp = client.get(f"/matters/{matter.slug}/compare?left={left_token}&right={right_token}")
+    assert cmp_resp.status_code == 200, cmp_resp.text
+    assert "18 psi" in cmp_resp.text
+    assert "I saw the operator stop the exercise" in cmp_resp.text
+    assert "data-visual-pane" in cmp_resp.text
+
+    csrf = _extract_csrf(cmp_resp.text)
+    post_resp = client.post(
+        f"/matters/{matter.slug}/compare/note",
+        data={
+            "csrf_token": csrf,
+            "left_token": left_token,
+            "left_unit": "1",
+            "right_token": right_token,
+            "right_unit": "1",
+            "title": "Gauge vs witness timing note",
+            "body": "Compared inspection note against recorded operator recollection.",
+        },
+        follow_redirects=False,
+    )
+    assert post_resp.status_code == 303, post_resp.text
+    notes = bench.workspace.all_notebook_items(matter.matter_id, ACTOR, include_dismissed=False)
+    matched = [n for n in notes if n.title == "Gauge vs witness timing note"]
+    assert len(matched) == 1
+    assert matched[0].reference_count == 2
+    refs = bench.workspace.notebook_references(matter.matter_id, ACTOR, matched[0].item_id)
+    assert len(refs) == 2
+
+
+def test_zero_llm_discovery_triage_and_save_idempotency(cedar):
+    client, bench, matter, _documents = cedar
+    store = bench.source_store(matter)
+    report_pdf = _text_pdf_bytes(
+        "Responding unit observed subject near gate. CAD log and 911 call audio not attached."
+    )
+    rpt_doc, _ = store.store_stream("field_report.pdf", "application/pdf", io.BytesIO(report_pdf))
+    bench.index_document(matter, rpt_doc.document_id)
+
+    triage_resp = client.get(f"/matters/{matter.slug}/triage")
+    assert triage_resp.status_code == 200, triage_resp.text
+    assert "Zero model required" in triage_resp.text
+    assert "CAD" in triage_resp.text or "911" in triage_resp.text
+
+    pid_match = re.search(r'name="proposal_id"\s+value="([^"]+)"', triage_resp.text)
+    assert pid_match is not None
+    proposal_id = pid_match.group(1)
+    csrf = _extract_csrf(triage_resp.text)
+    before_notes = bench.workspace.all_notebook_items(matter.matter_id, ACTOR, include_dismissed=False)
+
+    save_resp = client.post(
+        f"/matters/{matter.slug}/triage/save",
+        data={"csrf_token": csrf, "proposal_id": proposal_id},
+        follow_redirects=False,
+    )
+    assert save_resp.status_code == 303, save_resp.text
+    after_first = bench.workspace.all_notebook_items(matter.matter_id, ACTOR, include_dismissed=False)
+    assert len(after_first) == len(before_notes) + 1
+
+    saved_again = client.post(
+        f"/matters/{matter.slug}/triage/save",
+        data={"csrf_token": csrf, "proposal_id": proposal_id},
+        follow_redirects=False,
+    )
+    assert saved_again.status_code == 303
+    after_second = bench.workspace.all_notebook_items(matter.matter_id, ACTOR, include_dismissed=False)
+    assert len(after_second) == len(after_first)
+
+
+def test_owner_password_pdf_unlock_user_password_fail_closed_and_re_ocr(tmp_path, cedar, monkeypatch):
+    owner_pdf = _text_pdf_bytes("Owner locked exhibit OPEN_SYNTHETIC_OK", owner_password="owner-only-secret")
+    owner_path = tmp_path / "owner_locked.pdf"
+    owner_path.write_bytes(owner_pdf)
+    pages = extract_pdf_pages(owner_path)
+    assert pages and "OPEN_SYNTHETIC_OK" in pages[0].text
+
+    user_pdf = _text_pdf_bytes("Secret should stay locked", owner_password="owner-secret", user_password="user-secret")
+    user_path = tmp_path / "user_locked.pdf"
+    user_path.write_bytes(user_pdf)
+    with pytest.raises(ValueError, match="Encrypted PDFs"):
+        extract_pdf_pages(user_path)
+
+    # Re-OCR endpoint updates PDF units and indexes cleanly.
+    client, bench, matter, _documents = cedar
+    store = bench.source_store(matter)
+    raw_pdf = _text_pdf_bytes("Initial blurry scan")
+    scan_doc, _ = store.store_stream("reocr_target.pdf", "application/pdf", io.BytesIO(raw_pdf))
+    bench.index_document(matter, scan_doc.document_id)
+    token = store.action_token(scan_doc)
+
+    from case_intelligence import pilot_uploads
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_OCR_MODE", "expanded")
+    monkeypatch.setattr(
+        pilot_uploads,
+        "_ocr_pdf_page",
+        lambda source, page, **kwargs: pilot_uploads.PdfOcrResult("REOCR_EXTRACTED_MARKER", "recognized"),
+    )
+    triage_page = client.get(f"/matters/{matter.slug}/triage")
+    csrf = _extract_csrf(triage_page.text)
+    reocr_resp = client.post(
+        f"/matters/{matter.slug}/sources/{token}/re-ocr",
+        data={"csrf_token": csrf, "return_to": f"/matters/{matter.slug}/sources/{token}"},
+        follow_redirects=False,
+    )
+    assert reocr_resp.status_code == 303, reocr_resp.text
+    updated = store.get(scan_doc.document_id)
+    assert any("REOCR_EXTRACTED_MARKER" in u.text for u in updated.parsed_units())
+
+
+def test_transcript_segments_partial_and_sse_answer_events(cedar, monkeypatch):
+    client, bench, matter, documents = cedar
+    store = bench.source_store(matter)
+    wav_doc = documents["transcript"]
+    wav_token = store.action_token(wav_doc)
+
+    partial = client.get(
+        f"/matters/{matter.slug}/sources/{wav_token}/transcript-segments?page=1&speaker="
+    )
+    assert partial.status_code == 200, partial.text
+    assert partial.headers.get("cache-control") == "no-store"
+    assert "I saw the operator stop the exercise" in partial.text
+
+    # Queue + finish a synthetic answer job and verify SSE endpoint emits status succeeded event.
+    conv = bench.workspace.get_conversation(matter.matter_id)
+    job, _ = bench.workspace.queue_answer_job(
+        matter.matter_id,
+        conv.conversation_id,
+        ACTOR,
+        "What did the operator do?",
+        "answer-request-" + "b" * 32,
+    )
+    claimed = bench.workspace.claim_answer_job("test-worker")
+    assert claimed is not None and claimed.job_id == job.job_id
+    bench.workspace.update_answer_job_stage(job.job_id, "retrieving", "Retrieving excerpts...")
+    bench.workspace.finish_answer_job(job.job_id, content="Operator paused the exercise.", payload={"claims": []})
+
+    sse = client.get(f"/matters/{matter.slug}/answer-jobs/{job.job_id}/events")
+    assert sse.status_code == 200, sse.text
+    assert sse.headers.get("content-type", "").startswith("text/event-stream")
+    assert "event: status" in sse.text
+    assert "succeeded" in sse.text
+
+
+def test_courtroom_binder_v2_previews_clips_triage_and_cited_scope(cedar, monkeypatch):
+    client, bench, matter, documents = cedar
+    store = bench.source_store(matter)
+
+    # Add a 2-frame TIFF exhibit + unproduced CAD reference so previews/ and triage proposals appear.
+    store.malware_scan_mode = "disabled"
+    tiff_doc, _ = store.store_stream("scene_scan.tiff", "image/tiff", io.BytesIO(_two_frame_tiff_bytes()))
+    bench.index_document(matter, tiff_doc.document_id)
+    un_cited_pdf, _ = store.store_stream(
+        "patrol_narrative_memo.pdf",
+        "application/pdf",
+        io.BytesIO(_text_pdf_bytes("Officer requested the CAD log for the perimeter unit.")),
+    )
+    bench.index_document(matter, un_cited_pdf.document_id)
+
+    # Create a 2-second bounded WAV clip on the existing WAV exhibit (Cedar PCM is 3 seconds).
+    wav_doc = documents["transcript"]
+    bench.workspace.create_media_clip(
+        matter.matter_id,
+        wav_doc.document_id,
+        wav_doc.version_id,
+        title="Pause Statement Clip",
+        start_ms=0,
+        end_ms=2000,
+        actor_id=ACTOR,
+    )
+    save_answer(cedar, monkeypatch, ("pdf", "transcript"))
+
+    full_resp = client.get(f"/matters/{matter.slug}/courtroom-binder")
+    assert full_resp.status_code == 200, full_resp.text
+    with zipfile.ZipFile(io.BytesIO(full_resp.content), "r") as zf:
+        names = set(zf.namelist())
+        manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+        assert manifest["schema"] == COURTROOM_BINDER_SCHEMA
+        assert manifest["scope"] == "all"
+        assert manifest["original_source_files_included"] is True
+        assert any(p.startswith("previews/") and p.endswith("_p1.png") for p in names)
+        assert any(p.startswith("clips/") and p.endswith(".wav") for p in names)
+        assert manifest["clip_count"] >= 1
+        assert manifest["triage_proposal_count"] >= 1
+
+        manifest_by_path = {entry["path"]: entry for entry in manifest["files"]}
+        assert set(manifest_by_path) == names - {"manifest.json"}
+        for member, meta in manifest_by_path.items():
+            raw = zf.read(member)
+            assert len(raw) == meta["bytes"]
+            assert hashlib.sha256(raw).hexdigest() == meta["sha256"]
+
+        index_html = zf.read(INDEX_MEMBER).decode("utf-8")
+        assert "http://" not in index_html
+        assert "https://" not in index_html
+        assert 'id="evidence-stage"' in index_html
+        assert 'id="triage-proposals"' in index_html
+        assert "<audio " in index_html
+
+    # ?scope=cited omits uncited documents (such as tiff_doc and un_cited_pdf).
+    cited_resp = client.get(f"/matters/{matter.slug}/courtroom-binder?scope=cited")
+    assert cited_resp.status_code == 200, cited_resp.text
+    with zipfile.ZipFile(io.BytesIO(cited_resp.content), "r") as zf:
+        cited_manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+        assert cited_manifest["scope"] == "cited"
+        cited_originals = [p for p in zf.namelist() if p.startswith("originals/")]
+        assert any("Inspection_note.pdf" in p for p in cited_originals)
+        assert any("Staff_recollection_recording.wav" in p for p in cited_originals)
+        assert not any("scene_scan.tiff" in p for p in cited_originals)
+        assert not any("patrol_narrative_memo.pdf" in p for p in cited_originals)

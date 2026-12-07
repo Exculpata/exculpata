@@ -9,7 +9,7 @@
     <input type="hidden" name="request_key" value="{{ source_note_request_key }}">
     <input type="hidden" name="return_to" value="{{ request.url.path ~ ('?' ~ request.url.query if request.url.query else '') }}">
     {% if media is defined %}
-    <label>Playback position (milliseconds)<input name="start_ms" type="number" min="0" step="1" value="{{ media.start_ms }}" data-note-media-time></label>
+    <label>Playback position (milliseconds · <span class="source-note-timecode" data-note-media-time-label>{{ format_timestamp(media.start_ms) if format_timestamp is defined else '00:00' }}</span>)<input name="start_ms" type="number" min="0" step="1" value="{{ media.start_ms }}" data-note-media-time></label>
     <small data-note-position-hint>With playback active, captures its position when saved and freezes it for retries. Choose a transcribed passage to attach source support.</small>
     {% else %}
     <input type="hidden" name="unit" value="{{ source.unit_index }}">

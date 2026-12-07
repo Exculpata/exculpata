@@ -27,6 +27,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import BinaryIO, Callable, Iterable, Sequence
 
+from .local_tools import resolve_binary, safe_subprocess_env
 from .playback_process_helper import (
     PlaybackChild, PlaybackProtectionUnavailable, PROTECTION_MESSAGE,
 )
@@ -328,7 +329,7 @@ def _tesseract_reading(
             [
                 sys.executable, "-I", "-S", str(Path(__file__).with_name("ocr_process_helper.py")),
                 str(MAX_OCR_TSV_BYTES),
-                "/usr/bin/tesseract", "stdin", str(base), "-l", language,
+                resolve_binary("tesseract") or "/usr/bin/tesseract", "stdin", str(base), "-l", language,
                 "--psm", mode, "txt", "tsv",
             ],
             input=raster,
@@ -455,16 +456,11 @@ def pdf_ocr_mode() -> str:
 
 def _ocr_pdf_page(source: Path, page_number: int, *, native_text: str = "") -> PdfOcrResult:
     """Recognize a bounded page, retaining the reason no text was obtained."""
-    environment = {
-        "PATH": "/usr/bin:/bin",
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
-        "OMP_THREAD_LIMIT": "1",
-    }
+    environment = safe_subprocess_env()
     try:
         rendered = subprocess.run(
             [
-                "/usr/bin/pdftoppm", "-f", str(page_number), "-l", str(page_number),
+                resolve_binary("pdftoppm") or "/usr/bin/pdftoppm", "-f", str(page_number), "-l", str(page_number),
                 "-scale-to", "2600", "-gray", "-singlefile", str(source),
             ],
             capture_output=True,
@@ -617,7 +613,7 @@ def _browser_playback_command(
     maximum_output_bytes: int,
 ) -> list[str]:
     command = [
-        "/usr/bin/ffmpeg",
+        resolve_binary("ffmpeg") or "/usr/bin/ffmpeg",
         "-nostdin",
         "-v",
         "error",
@@ -698,15 +694,11 @@ def _browser_playback_command(
 def _probe_media(source: Path, media_type: str) -> _MediaProbe:
     """Return bounded technical media facts and a conservative browser decision."""
 
-    environment = {
-        "PATH": "/usr/bin:/bin",
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
-    }
+    environment = safe_subprocess_env()
     try:
         completed = subprocess.run(
             [
-                "/usr/bin/ffprobe",
+                resolve_binary("ffprobe") or "/usr/bin/ffprobe",
                 "-v",
                 "error",
                 "-show_entries",
@@ -2128,6 +2120,8 @@ class PilotStore:
         document: PilotDocument,
         path: Path | None = None,
         progress: Callable[[str, int, int], None] | None = None,
+        *,
+        ocr_mode_override: str | None = None,
     ) -> None:
         source = path or (self.files / document.stored_name)
         if is_stored_load_file(document.origin, document.media_type, document.display_name):
@@ -2240,7 +2234,7 @@ class PilotStore:
                 if "exceeds" in message or "timed out" in message or "could not start" in message:
                     raise UploadProblem(message) from exc
                 raise UploadProblem("That PDF is damaged or malformed. Check the file and try again.") from exc
-            ocr_mode = pdf_ocr_mode()
+            ocr_mode = ocr_mode_override if ocr_mode_override in {"expanded", "selective", "off"} else pdf_ocr_mode()
             ocr_limit = MAX_OCR_PAGES if ocr_mode == "selective" else self._expanded_ocr_limit()
             attempted = 0
             native_pages = 0
@@ -2826,6 +2820,7 @@ class PilotStore:
         staged_source: Path | None = None,
         staged_digest: str = "",
         progress: Callable[[str, int, int], None] | None = None,
+        ocr_mode_override: str | None = None,
     ) -> PilotDocument:
         with self._lock:
             self._ensure_writable()
@@ -2863,7 +2858,7 @@ class PilotStore:
                 progress(stage, completed, total)
 
         try:
-            self._extract(document, source, report)
+            self._extract(document, source, report, ocr_mode_override=ocr_mode_override)
         except UploadProblem as exc:
             with self._lock:
                 self._ensure_writable()
@@ -2880,6 +2875,14 @@ class PilotStore:
                 document.origin, document.media_type, document.display_name) else "Ready")
             self._save((document_id,))
         return document
+
+    def reprocess_pdf_with_ocr(self, document_id: str) -> PilotDocument:
+        with self._lock:
+            self._ensure_writable()
+            document = self.get(document_id)
+            if document.media_type != "application/pdf" or document.origin != "upload":
+                raise UploadProblem("Re-OCR is available only for uploaded PDF documents.", 409)
+        return self.process(document_id, ocr_mode_override="expanded")
 
     def retry(self, document_id: str) -> PilotDocument:
         with self._lock:

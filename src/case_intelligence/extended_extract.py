@@ -74,42 +74,64 @@ def extract_image(path: Path, media_type: str) -> tuple[tuple[ExtractedSection, 
     }.get(media_type)
     if expected is None:
         raise ValueError("That image format is not supported.")
-    environment = {
-        "PATH": "/usr/bin:/bin",
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
+    from .local_tools import resolve_binary, safe_subprocess_env
+
+    environment = safe_subprocess_env(extra={
         "MAGICK_MEMORY_LIMIT": "256MiB",
         "MAGICK_MAP_LIMIT": "512MiB",
         "MAGICK_DISK_LIMIT": "1GiB",
         "MAGICK_THREAD_LIMIT": "1",
-    }
+    })
+    identify_bin = resolve_binary("identify") or "/usr/bin/identify"
+    tesseract_bin = resolve_binary("tesseract") or "/usr/bin/tesseract"
+    frames = []
+    pixels = 0
     try:
         identified = subprocess.run(
-            ["/usr/bin/identify", "-ping", "-format", "%m\t%w\t%h\\n", str(path)],
+            [identify_bin, "-ping", "-format", "%m\t%w\t%h\\n", str(path)],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             check=False,
             timeout=20,
             env=environment,
         )
+    except FileNotFoundError:
+        from PIL import Image, UnidentifiedImageError
+
+        try:
+            with Image.open(path) as img:
+                fmt = (img.format or "").upper()
+                if fmt not in expected:
+                    raise ValueError("That image does not match its filename or is too large.")
+                n_frames = min(getattr(img, "n_frames", 1), MAX_IMAGE_FRAMES + 1)
+                for idx in range(n_frames):
+                    img.seek(idx)
+                    width, height = img.size
+                    if not 0 < width <= MAX_IMAGE_DIMENSION or not 0 < height <= MAX_IMAGE_DIMENSION:
+                        raise ValueError("That image does not match its filename or is too large.")
+                    pixels += width * height
+                    frames.append((width, height))
+        except Image.DecompressionBombError as exc:
+            raise ValueError("That image contains too many pixels or frames for safe review.") from exc
+        except (UnidentifiedImageError, OSError) as exc:
+            raise ValueError("That image is damaged or malformed.") from exc
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError("The image could not be inspected safely.") from exc
-    if identified.returncode != 0 or len(identified.stdout) > 64 * 1024:
-        raise ValueError("That image is damaged or malformed.")
-    frames = []
-    pixels = 0
-    try:
-        for line in identified.stdout.decode("ascii").splitlines():
-            image_format, width_text, height_text = line.split("\t")
-            width, height = int(width_text), int(height_text)
-            if image_format.upper() not in expected:
-                raise ValueError
-            if not 0 < width <= MAX_IMAGE_DIMENSION or not 0 < height <= MAX_IMAGE_DIMENSION:
-                raise ValueError
-            pixels += width * height
-            frames.append((width, height))
-    except (UnicodeDecodeError, ValueError) as exc:
-        raise ValueError("That image does not match its filename or is too large.") from exc
+    else:
+        if identified.returncode != 0 or len(identified.stdout) > 64 * 1024:
+            raise ValueError("That image is damaged or malformed.")
+        try:
+            for line in identified.stdout.decode("ascii").splitlines():
+                image_format, width_text, height_text = line.split("\t")
+                width, height = int(width_text), int(height_text)
+                if image_format.upper() not in expected:
+                    raise ValueError
+                if not 0 < width <= MAX_IMAGE_DIMENSION or not 0 < height <= MAX_IMAGE_DIMENSION:
+                    raise ValueError
+                pixels += width * height
+                frames.append((width, height))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ValueError("That image does not match its filename or is too large.") from exc
     if not frames or len(frames) > MAX_IMAGE_FRAMES or pixels > MAX_IMAGE_PIXELS:
         raise ValueError("That image contains too many pixels or frames for safe review.")
     language = os.getenv("CASE_INTELLIGENCE_OCR_LANGUAGE", "eng").strip()
@@ -117,17 +139,12 @@ def extract_image(path: Path, media_type: str) -> tuple[tuple[ExtractedSection, 
         language = "eng"
     try:
         recognized = subprocess.run(
-            ["/usr/bin/tesseract", str(path), "stdout", "-l", language, "--psm", "3"],
+            [tesseract_bin, str(path), "stdout", "-l", language, "--psm", "3"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             check=False,
             timeout=120,
-            env={
-                "PATH": "/usr/bin:/bin",
-                "LANG": "C.UTF-8",
-                "LC_ALL": "C.UTF-8",
-                "OMP_THREAD_LIMIT": "1",
-            },
+            env=safe_subprocess_env(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError("Image text recognition did not finish safely.") from exc

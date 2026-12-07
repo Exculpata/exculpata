@@ -1,0 +1,116 @@
+{% extends "workbench_base.html" %}
+
+{% block title %}Discovery triage · {{ matter.display_name }} · {{ product_name }}{% endblock %}
+{% block body_class %}source-review-page triage-page{% endblock %}
+
+{% block content %}
+<main id="main-content" tabindex="-1" class="triage-main">
+  {% with active='sources', hide_processing_status=true %}{% include "workbench_matter_tabs.html" %}{% endwith %}
+  <header class="triage-heading">
+    <div>
+      <p class="eyebrow">Deterministic local scan · Zero model required</p>
+      <h1>Discovery triage &amp; missing records</h1>
+      <p class="triage-subtitle">Automatically surfaces unproduced records referenced in discovery, unready or scanned PDFs needing OCR, and witness account differences.</p>
+    </div>
+    <div class="triage-heading-actions">
+      <a class="button button-secondary" href="/matters/{{ matter.slug }}/compare">Compare sources</a>
+      <a class="button button-secondary" href="/matters/{{ matter.slug }}/notebook">Case notes</a>
+    </div>
+  </header>
+
+  {% if notice %}<div class="notice notice-success" role="status">{{ notice }}</div>{% endif %}
+  {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
+
+  <section class="triage-summary-strip" aria-label="Discovery triage summary counts">
+    <div class="triage-metric">
+      <span>Missing references</span>
+      <strong>{{ briefing.missing_reference_count }}</strong>
+    </div>
+    <div class="triage-metric">
+      <span>Unreadable / OCR needed</span>
+      <strong>{{ ocr_candidates|length if ocr_candidates|length > briefing.unavailable_count else briefing.unavailable_count }}</strong>
+    </div>
+    <div class="triage-metric">
+      <span>Account differences</span>
+      <strong>{{ briefing.inconsistency_count }}</strong>
+    </div>
+  </section>
+
+  {% if ocr_candidates %}
+  <section class="triage-section" aria-labelledby="triage-ocr-heading">
+    <header>
+      <div>
+        <p class="eyebrow">Extraction coverage</p>
+        <h2 id="triage-ocr-heading">PDFs needing OCR or text extraction</h2>
+      </div>
+    </header>
+    <div class="triage-card-grid">
+      {% for doc in ocr_candidates %}
+      <article class="triage-card">
+        <div class="triage-card-head">
+          <strong>{{ doc.display_name }}</strong>
+          <span class="triage-badge">{{ doc.state }}{% if doc.state == 'ready' %} · {{ doc.text_chars }} chars{% endif %}</span>
+        </div>
+        <p>{{ doc.message }}</p>
+        <div class="triage-card-actions">
+          <a class="button button-secondary" href="{{ doc.source_href }}">Open PDF</a>
+          {% if doc.can_re_ocr %}
+          <form method="post" action="/matters/{{ matter.slug }}/sources/{{ doc.action_token }}/re-ocr" data-working-form data-working-label="Running OCR…">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="return_to" value="/matters/{{ matter.slug }}/triage">
+            <button class="button button-primary" type="submit">Run OCR now</button>
+          </form>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="triage-section" aria-labelledby="triage-proposals-heading">
+    <header>
+      <div>
+        <p class="eyebrow">Cited findings for attorney review</p>
+        <h2 id="triage-proposals-heading">Missing discovery &amp; statement differences</h2>
+      </div>
+    </header>
+    {% if proposals %}
+    <div class="triage-card-grid">
+      {% for prop in proposals %}
+      <article class="triage-card" data-triage-item>
+        <div class="triage-card-head">
+          <span class="assistant-proposal-badge" data-category="{{ prop.category }}">{{ prop.label }}</span>
+          <strong>{{ prop.title }}</strong>
+        </div>
+        <p>{{ prop.detail }}</p>
+        {% if prop.disclosure_note %}<small class="assistant-proposal-note">{{ prop.disclosure_note }}</small>{% endif %}
+        {% if prop.citations %}
+        <ul class="triage-citation-list">
+          {% for cite in prop.citations %}
+          <li>{% if cite.href %}<a href="{{ cite.href }}">{{ cite.source_name }}</a>{% else %}{{ cite.source_name }}{% endif %}{% if cite.location %} · <span>{{ cite.location }}</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        <div class="triage-card-actions">
+          {% if prop.compare_href %}
+          <a class="button button-secondary" href="{{ prop.compare_href }}">Open in Compare</a>
+          {% endif %}
+          <form method="post" action="/matters/{{ matter.slug }}/triage/save" data-working-form data-working-label="Saving…">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="proposal_id" value="{{ prop.proposal_id }}">
+            <button class="button button-primary" type="submit" {% if prop.already_saved %}disabled{% endif %}>{{ 'Saved in case notes' if prop.already_saved else 'Save to case notes' }}</button>
+          </form>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="reader-empty">
+      <strong>No missing Bates/narrative references or account conflicts detected in ready sources.</strong>
+      <span>Upload discovery productions or mark entity accounts as you review to populate automated triage demands.</span>
+    </div>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

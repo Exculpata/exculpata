@@ -71,8 +71,10 @@
       <p id="one-box-readiness-hint" data-one-box-readiness-hint {% if matter_readiness.can_query and not matter_readiness.partial_query and not administrator_view %}hidden{% endif %}>{% if administrator_view %}Join this matter's team before submitting a request.{% elif matter_readiness.partial_query %}{{ matter_readiness.coverage_notice }}{% elif matter_readiness.state == 'preparing' %}Questions will be available when active preparation finishes.{% else %}{{ matter_readiness.guidance }}{% endif %}</p>
     </form>
     <div class="one-box-quiet-links">
+      <a href="/matters/{{ matter.slug }}/triage">Discovery triage &amp; gaps</a>
+      <a href="/matters/{{ matter.slug }}/compare">Compare two sources</a>
       <a href="/matters/{{ matter.slug }}/setup?view=list&amp;sort=oldest#source-library">Review records manually</a>
-      <a href="/matters/{{ matter.slug }}#matter-question">Investigate a topic</a>
+      <a href="/matters/{{ matter.slug }}/research">Investigate a topic</a>
     </div>
     {% else %}
     <nav aria-label="Choose a review task">
@@ -81,9 +83,19 @@
         <span><strong>Ask a focused question</strong><small>A direct cited answer from the best supporting passages.</small><em>Usually under a minute · not a collection-wide screen</em></span>
         <svg class="task-launcher-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
       </a>
-      <a href="/matters/{{ matter.slug }}#matter-question">
+      <a href="/matters/{{ matter.slug }}/research">
         <span class="task-launcher-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4M8 11h6M11 8v6"/></svg></span>
         <span><strong>Investigate a topic</strong><small>Several searches and comparisons with a saved evidence ledger.</small><em>Takes longer · broader than one answer, but not every source</em></span>
+        <svg class="task-launcher-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </a>
+      <a href="/matters/{{ matter.slug }}/triage">
+        <span class="task-launcher-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 2.7 20h18.6L12 3Zm0 6v5m0 3h.01"/></svg></span>
+        <span><strong>Discovery triage &amp; missing records</strong><small>Scan offline for unproduced Bates/records, unreadable PDFs, and statement differences.</small><em>Instant · works without a language model</em></span>
+        <svg class="task-launcher-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </a>
+      <a href="/matters/{{ matter.slug }}/compare">
+        <span class="task-launcher-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/></svg></span>
+        <span><strong>Compare two sources side-by-side</strong><small>Place two PDFs, photos, recordings, or reports next to each other.</small><em>Visual &amp; text comparison · captures linked notes</em></span>
         <svg class="task-launcher-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
       </a>
       <a href="/matters/{{ matter.slug }}/full-review#review-controls">

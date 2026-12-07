@@ -5313,6 +5313,23 @@ def _cli_preflight(args: argparse.Namespace) -> PreflightResult:
 def _add_solo_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     parser.add_argument("--solo", action="store_true", help="launch a native loopback-only SQLite workspace without Docker")
     parser.add_argument("--port", type=int, default=8786, help="loopback TCP port for --solo mode (default 8786)")
+    parser.add_argument(
+        "--local-llm",
+        choices=("ollama", "llamacpp", "lmstudio"),
+        default=None,
+        help="connect native Solo directly to a loopback model server (ollama, llamacpp, lmstudio)",
+    )
+    parser.add_argument(
+        "--local-llm-model",
+        default=None,
+        help="model identifier served by the local loopback LLM server",
+    )
+    parser.add_argument(
+        "--local-llm-port",
+        type=int,
+        default=None,
+        help="explicit loopback port for --local-llm (defaults: ollama 11434, llamacpp 8080, lmstudio 1234)",
+    )
     parser.add_argument("--docker", action="store_true", help="use Docker Compose orchestration")
     parser.add_argument("--postgres", action="store_true", help="enable PostgreSQL/pgvector (requires Docker)")
     parser.add_argument("--clamav", action="store_true", help="enable ClamAV scanning (requires Docker)")
@@ -5357,6 +5374,9 @@ def main() -> int:
                 generator_egress_pins=args.generator_egress_pins,
                 confirm_remote_generator=args.confirm_remote_generator,
                 external_generator_api_key_stdin=args.external_generator_api_key_stdin,
+                local_llm=getattr(args, "local_llm", None),
+                local_llm_model=getattr(args, "local_llm_model", None),
+                local_llm_port=getattr(args, "local_llm_port", None),
             )
             config = SoloConfig(
                 data_dir=args.root or default_solo_data_dir(),

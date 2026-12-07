@@ -1422,9 +1422,12 @@ def render_clip(source: Path, clip: MediaClipRecord, *, has_video: bool, output:
         raise ValueError("clip duration is invalid")
     if source.is_symlink() or not source.is_file() or output.exists() or output.is_symlink():
         raise ValueError("clip path is unsafe")
+    from .local_tools import resolve_binary
+
+    ffmpeg_bin = resolve_binary("ffmpeg") or "/usr/bin/ffmpeg"
     if has_video:
         command = [
-            "/usr/bin/ffmpeg",
+            ffmpeg_bin,
             "-nostdin",
             "-v",
             "error",
@@ -1452,7 +1455,7 @@ def render_clip(source: Path, clip: MediaClipRecord, *, has_video: bool, output:
         ]
     else:
         command = [
-            "/usr/bin/ffmpeg",
+            ffmpeg_bin,
             "-nostdin",
             "-v",
             "error",
