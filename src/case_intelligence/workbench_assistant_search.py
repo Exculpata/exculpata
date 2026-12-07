@@ -1,15 +1,40 @@
 """Hybrid evidence search and email attachment adapters for WorkbenchToolBackend."""
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 from pathlib import Path
+import re
 from typing import Callable
 
 from .case_assistant_tools import AssistantToolError, SearchHit, SearchResponse, SourcePage, SourceReadResult
 from .extended_extract import extract_email_attachments
-from .pilot_uploads import EMAIL_MEDIA_TYPES
+from .pilot_uploads import EMAIL_MEDIA_TYPES, PilotUnit
 from .review_bench_v2 import Candidate
 from .workbench_search import resolve_email_attachment_for_review, run_evidence_search
+
+_ATTACHMENT_CHUNK_RE = re.compile(r"^attachment-(\d+)-(\d+)$")
+
+
+def _attachment_candidate(matter, doc, att, idx: int, sec) -> tuple[Candidate, str]:
+    sec_label = str(getattr(sec, "label", "") or "").strip()
+    loc = f"Attachment {att.filename} — {sec_label}" if sec_label else f"Attachment {att.filename}, section {idx}"
+    sec_text = str(getattr(sec, "text", "") or "")
+    sec_digest = hashlib.sha256(sec_text.encode("utf-8")).hexdigest()
+    candidate = Candidate(
+        matter_id=matter.matter_id,
+        document_id=doc.document_id,
+        chunk_id=f"attachment-{att.part_index}-{idx}",
+        source_name=doc.display_name,
+        page_number=idx,
+        text=sec_text,
+        score=1.0,
+        source_version_id=doc.version_id,
+        excerpt_digest=sec_digest,
+        evidence_kind="attachment",
+        location_label=loc,
+    )
+    return candidate, sec_digest
 
 
 def hybrid_search_discovery(
@@ -159,24 +184,81 @@ def read_email_attachment_source(
     for idx, sec in enumerate(matched.sections, 1):
         if idx < start_page or idx > stop:
             continue
-        sec_label = str(getattr(sec, "label", "") or "").strip()
-        loc = f"Attachment {matched.filename} — {sec_label}" if sec_label else f"Attachment {matched.filename}, section {idx}"
-        sec_text = str(getattr(sec, "text", "") or "")
-        sec_digest = hashlib.sha256(sec_text.encode("utf-8")).hexdigest()
+        candidate, sec_digest = _attachment_candidate(matter, doc, matched, idx, sec)
+        loc = str(candidate.location_label or f"Attachment {matched.filename}, section {idx}")
         if callable(citation_fn) and remember_citation is not None:
-            candidate = Candidate(
-                matter_id=matter.matter_id,
-                document_id=doc.document_id,
-                chunk_id=f"attachment-{matched.part_index}-{idx}",
-                source_name=doc.display_name,
-                page_number=idx,
-                text=sec_text,
-                score=1.0,
-                source_version_id=doc.version_id,
-                excerpt_digest=sec_digest,
-                evidence_kind="attachment",
-                location_label=loc,
-            )
             remember_citation(citation_fn(matter, candidate, store=store))
-        pages.append(SourcePage(idx, loc, sec_text, doc.version_id, sec_digest))
+        pages.append(SourcePage(idx, loc, candidate.text, doc.version_id, sec_digest))
     return SourceReadResult(doc.document_id, doc.display_name, total_sections, tuple(pages))
+
+
+def current_attachment_workflow_citation(bench, matter, document, citation, store):
+    """Re-resolve an email attachment citation against the current digest-verified source."""
+    if document.state != "ready" or document.version_id != citation.source_version_id:
+        return None
+    if getattr(document, "media_type", "") not in EMAIL_MEDIA_TYPES or not getattr(document, "stored_name", ""):
+        return None
+    match = _ATTACHMENT_CHUNK_RE.fullmatch(str(citation.chunk_id or ""))
+    if not match:
+        return None
+    part_index = int(match.group(1))
+    section_idx = int(match.group(2))
+    if section_idx < 1 or citation.unit_number != section_idx:
+        return None
+    try:
+        verified_path = Path(store.source_path(document.document_id, verify_digest=True))
+        extracted = extract_email_attachments(verified_path)
+    except (KeyError, OSError, ValueError):
+        return None
+    att = next((item for item in extracted.attachments if item.part_index == part_index), None)
+    if att is None or not (1 <= section_idx <= len(att.sections)):
+        return None
+    candidate, _sec_digest = _attachment_candidate(matter, document, att, section_idx, att.sections[section_idx - 1])
+    current = bench._citation(matter, candidate, store)
+    if (
+        citation.support_token in bench._support_tokens(candidate)
+        and current.chunk_id == citation.chunk_id
+        and current.excerpt_digest == citation.excerpt_digest
+        and current.excerpt == citation.excerpt
+        and current.evidence_kind == citation.evidence_kind
+    ):
+        return replace(
+            current,
+            support_token=citation.support_token,
+            href=f"/matters/{matter.slug}?support={citation.support_token}#support-pane",
+        )
+    return None
+
+
+def find_attachment_support(bench, matter, store, token: str):
+    """Resolve an email attachment support token for SupportView after digest verification."""
+    for doc in store.ready_documents():
+        if getattr(doc, "media_type", "") not in EMAIL_MEDIA_TYPES or not getattr(doc, "stored_name", ""):
+            continue
+        try:
+            verified_path = Path(store.source_path(doc.document_id, verify_digest=True))
+            extracted = extract_email_attachments(verified_path)
+        except (KeyError, OSError, ValueError):
+            continue
+        for att in extracted.attachments:
+            for idx, sec in enumerate(att.sections, 1):
+                candidate, _sec_digest = _attachment_candidate(matter, doc, att, idx, sec)
+                if token in bench._support_tokens(candidate):
+                    unit = PilotUnit(
+                        number=idx,
+                        text=candidate.text,
+                        excerpt_digest=candidate.excerpt_digest,
+                        location_label=candidate.location_label,
+                    )
+                    return doc, (unit,), 0
+    raise KeyError(token)
+
+
+def find_secondary_support(bench, matter, store, token: str):
+    """Resolve visual page citations and email attachment citations for SupportView."""
+    from .workbench_assistant_vision import find_visual_support
+
+    try:
+        return find_visual_support(bench, matter, store, token)
+    except KeyError:
+        return find_attachment_support(bench, matter, store, token)

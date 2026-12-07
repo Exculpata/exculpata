@@ -105,7 +105,7 @@
       const paper = pane.closest(".source-paper, .compare-pane, .source-browser-viewer") || container;
       const frame = pane.querySelector("[data-visual-frame]");
       const pdfBox = pane.querySelector("[data-visual-pdf]");
-      const textBox = paper ? paper.querySelector("[data-visual-text]") : null;
+      const textBox = paper ? paper.querySelector("[data-visual-text], .support-excerpt") : null;
       const img = pane.querySelector("[data-visual-page-img]");
       const fallback = pane.querySelector("[data-visual-fallback]");
       const modeButtons = Array.from(pane.querySelectorAll("[data-visual-mode]") || []);
@@ -175,7 +175,8 @@
     const slug = match[1];
     const activeSlug = document.body?.dataset?.activeMatterSlug || "";
     const samePathname = url.pathname === window.location.pathname;
-    if (!samePathname && (!activeSlug || decodeURIComponent(slug) !== activeSlug)) {
+    const inAssistantDock = Boolean(anchor.closest("[data-assistant-dock], [data-evidence-drawer-link]"));
+    if (!samePathname && (!inAssistantDock || !activeSlug || decodeURIComponent(slug) !== activeSlug)) {
       return null;
     }
     const mattersRoot = new URL("/matters/", window.location.origin);

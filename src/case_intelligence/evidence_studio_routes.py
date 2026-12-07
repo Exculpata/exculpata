@@ -67,7 +67,7 @@ def _reference_for_unit(bench, matter, store, document, target_unit: int) -> dic
         "source_version_id": wc.source_version_id,
         "source_name": wc.source_name,
         "location": wc.location,
-        "unit_number": idx + 1,
+        "unit_number": int(getattr(unit, "number", idx + 1)),
         "chunk_id": wc.chunk_id,
         "excerpt_digest": wc.excerpt_digest,
         "excerpt": str(wc.excerpt or unit.text)[:5900],

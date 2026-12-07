@@ -77,7 +77,7 @@
     </section>
     {% endif %}
     {% if not support.has_readable_highlight %}<p class="support-excerpt-note">This cited section has little readable text. It may be scanner or OCR noise; open the full source to review it.</p>{% endif %}
-    <div class="support-excerpt" data-visual-text>
+    <div class="support-excerpt">
       {% for line in support.highlighted_lines %}<p>{% for text, marked in line %}{% if marked %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</p>{% endfor %}
     </div>
   </div>

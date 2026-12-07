@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from pathlib import Path
 import re
 import zipfile
 
@@ -314,3 +315,126 @@ def test_courtroom_binder_v2_previews_clips_triage_and_cited_scope(cedar, monkey
         assert any("Staff_recollection_recording.wav" in p for p in cited_originals)
         assert not any("scene_scan.tiff" in p for p in cited_originals)
         assert not any("patrol_narrative_memo.pdf" in p for p in cited_originals)
+
+
+def test_visual_page_image_revalidates_cached_page_on_original_change(cedar):
+    client, bench, matter, documents = cedar
+    store = bench.source_store(matter)
+    pdf_doc = documents["pdf"]
+    token = store.action_token(pdf_doc)
+
+    first = client.get(f"/matters/{matter.slug}/sources/{token}/page-image?page=1")
+    assert first.status_code == 200 and first.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+    # Mutating stored bytes on disk must invalidate/reject subsequent cached reads fail-closed.
+    stored_path = Path(store.source_path(pdf_doc.document_id, verify_digest=False))
+    stored_path.write_bytes(b"%PDF-1.7\nmutated-bytes")
+
+    second = client.get(f"/matters/{matter.slug}/sources/{token}/page-image?page=1")
+    assert second.status_code == 409, second.text
+
+
+def test_compare_note_preserves_physical_page_number_with_leading_blank_page(cedar):
+    client, bench, matter, _documents = cedar
+    store = bench.source_store(matter)
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)  # Page 1: blank, no extracted text unit.
+    page2 = writer.add_blank_page(width=612, height=792)  # Page 2: unit.number == 2 at ordinal 1.
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    page2[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)}),
+    })
+    stream = DecodedStreamObject()
+    stream.set_data(b"BT /F1 12 Tf 36 740 Td (Physical page two statement.) Tj ET")
+    page2[NameObject("/Contents")] = writer._add_object(stream)
+    buf = io.BytesIO()
+    writer.write(buf)
+
+    blank_lead_doc, _ = store.store_stream("leading_blank.pdf", "application/pdf", io.BytesIO(buf.getvalue()))
+    bench.index_document(matter, blank_lead_doc.document_id)
+    units = blank_lead_doc.parsed_units()
+    assert len(units) == 1 and units[0].number == 2
+
+    tok = store.action_token(blank_lead_doc)
+    cmp_resp = client.get(f"/matters/{matter.slug}/compare?left={tok}&left_unit=2")
+    csrf = _extract_csrf(cmp_resp.text)
+    post = client.post(
+        f"/matters/{matter.slug}/compare/note",
+        data={
+            "csrf_token": csrf,
+            "left_token": tok,
+            "left_unit": "2",
+            "title": "Physical page 2 check",
+            "body": "Verify page numbering aligns.",
+        },
+        follow_redirects=False,
+    )
+    assert post.status_code == 303, post.text
+    items = bench.workspace.all_notebook_items(matter.matter_id, ACTOR, include_dismissed=False)
+    note = next(item for item in items if item.title == "Physical page 2 check")
+    refs = bench.workspace.notebook_references(matter.matter_id, ACTOR, note.item_id)
+    assert len(refs) == 1
+    assert refs[0].unit_number == 2
+    assert refs[0].chunk_id == "chunk-1"
+    assert refs[0].support_token in bench.available_notebook_support_tokens(matter, refs)
+
+
+def test_courtroom_binder_streams_clips_within_remaining_byte_budget(cedar, monkeypatch):
+    from case_intelligence import local_tools, media_evidence
+    from case_intelligence.courtroom_binder import build_courtroom_binder_artifact
+    from case_intelligence.work_product_exports import ExportArtifact, ExportProblem
+
+    _client, bench, matter, documents = cedar
+    store = bench.source_store(matter)
+    wav_doc = documents["transcript"]
+    docs = list(store.documents.values())
+
+    for idx in range(1, 4):
+        bench.workspace.create_media_clip(
+            matter.matter_id,
+            wav_doc.document_id,
+            wav_doc.version_id,
+            title=f"Budget Clip {idx}",
+            start_ms=0,
+            end_ms=1000,
+            actor_id=ACTOR,
+        )
+
+    clip_size = 200_000
+    rendered_calls: list[str] = []
+    monkeypatch.setattr(local_tools, "resolve_binary", lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else None)
+
+    def _fake_render_clip(src_path, clip, *, has_video=False, output=None):
+        rendered_calls.append(clip.clip_id)
+        output.write_bytes((b"\x01\x02\x03\x04" * (clip_size // 4)))
+        return output
+
+    monkeypatch.setattr(media_evidence, "render_clip", _fake_render_clip)
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("notes.txt", b"base")
+    base = ExportArtifact(filename="wp.zip", media_type="application/zip", body=buf.getvalue())
+
+    orig_bytes = sum(
+        Path(store.source_path(d.document_id, verify_digest=False)).stat().st_size for d in docs
+    ) + len(b"base")
+    # Budget allows exactly 1 clip (~200KB), forcing failure on clip 2 without rendering clip 3.
+    tight_budget = orig_bytes + clip_size + 50_000
+
+    with pytest.raises(ExportProblem, match="offline export limit"):
+        build_courtroom_binder_artifact(
+            matter=matter,
+            base_artifact=base,
+            source_store=store,
+            documents=docs,
+            bench=bench,
+            max_bytes=tight_budget,
+        )
+    assert len(rendered_calls) == 2
+

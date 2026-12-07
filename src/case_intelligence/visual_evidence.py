@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass
+import hashlib
 import io
 from pathlib import Path
 import subprocess
@@ -79,6 +80,13 @@ def _cache_put(key: tuple[str, str, str, str, int, int], value: RenderedPage) ->
         _RENDER_CACHE.move_to_end(key)
         while len(_RENDER_CACHE) > _CACHE_MAX_ENTRIES:
             _RENDER_CACHE.popitem(last=False)
+
+
+def _cache_evict_document(matter_id: str, document_id: str) -> None:
+    with _CACHE_LOCK:
+        stale = [k for k in _RENDER_CACHE if k[0] == matter_id and k[1] == document_id]
+        for k in stale:
+            _RENDER_CACHE.pop(k, None)
 
 
 def _pillow():
@@ -245,18 +253,9 @@ def render_document_page(
     if media_type not in VISUAL_MEDIA_TYPES:
         raise VisualEvidenceUnavailable(415, f"Visual page rendering is not supported for '{media_type or 'unknown'}'.")
 
-    digest = str(getattr(document, "digest", "") or "")
-    cache_key = (
-        str(matter.matter_id),
-        str(document.document_id),
-        str(getattr(document, "version_id", "") or ""),
-        digest,
-        page,
-        clamped_edge,
-    )
-    cached = _cache_get(cache_key)
-    if cached is not None:
-        return cached
+    matter_id = str(matter.matter_id)
+    document_id = str(document.document_id)
+    version_id = str(getattr(document, "version_id", "") or "")
 
     if media_type == "application/pdf":
         max_read = MAX_PDF_SOURCE_BYTES
@@ -267,9 +266,23 @@ def render_document_page(
 
     raw_bytes, error_reason = _load_verified_original_bytes(bench, store, document, max_bytes=max_read)
     if raw_bytes is None:
+        _cache_evict_document(matter_id, document_id)
         lower = error_reason.casefold()
         status = 409 if ("digest" in lower or "changed" in lower or "missing" in lower) else 422
         raise VisualEvidenceUnavailable(status, error_reason or "Original source bytes are unavailable.")
+
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    cache_key = (
+        matter_id,
+        document_id,
+        version_id,
+        digest,
+        page,
+        clamped_edge,
+    )
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
 
     if media_type == "application/pdf":
         out_bytes, width, height, inferred_pages = _render_pdf_page(raw_bytes, page=page, max_edge=clamped_edge)

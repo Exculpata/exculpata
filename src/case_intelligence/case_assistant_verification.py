@@ -1,7 +1,7 @@
 """Sanitized verification diagnostics, canonical reference matching, and lossless date/time grounding."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 import logging
 import re
@@ -373,58 +373,78 @@ def date_input_grounded(value: str, source_texts: Sequence[str]) -> bool:
     return any(target_date in extract_calendar_dates(src) for src in source_texts)
 
 
-_CLOCK_OR_MEDIA_RE = re.compile(r"^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(?:\.\d+)?$")
+_CLOCK_OR_MEDIA_RE = re.compile(r"^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(?:\.(\d+))?$")
+_CLOCK_OR_MEDIA_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_.:-])(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(?:\.(\d+))?(?![A-Za-z0-9_:-]|\.\d)"
+)
+_ISO_DATETIME_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?)(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?(?![A-Za-z0-9_])",
+    re.IGNORECASE,
+)
 
 
-def _time_variants(hour_or_min: int, second_or_min: str, third: str | None) -> set[str]:
-    if third is not None:
-        variants = {
-            f"{hour_or_min:02d}:{second_or_min}:{third}",
-            f"{hour_or_min}:{second_or_min}:{third}",
-        }
-        if third == "00":
-            variants.add(f"{hour_or_min:02d}:{second_or_min}")
-            variants.add(f"{hour_or_min}:{second_or_min}")
-        return variants
-    return {
-        f"{hour_or_min:02d}:{second_or_min}",
-        f"{hour_or_min}:{second_or_min}",
-        f"{hour_or_min:02d}:{second_or_min}:00",
-        f"{hour_or_min}:{second_or_min}:00",
-    }
+def _parse_clock_parts(match: re.Match[str]) -> tuple[int, int, int | None, Decimal]:
+    first = int(match.group(1))
+    second = int(match.group(2))
+    third = int(match.group(3)) if match.group(3) is not None else None
+    frac = Decimal(f"0.{match.group(4)}") if match.group(4) else Decimal(0)
+    return first, second, third, frac
+
+
+def _clock_parts_match(target: tuple[int, int, int | None, Decimal], candidate: tuple[int, int, int | None, Decimal]) -> bool:
+    t_a, t_b, t_c, t_frac = target
+    c_a, c_b, c_c, c_frac = candidate
+    if t_a != c_a or t_b != c_b or t_frac != c_frac:
+        return False
+    if t_c == c_c:
+        return True
+    if t_frac == 0:
+        return (t_c is None and c_c == 0) or (c_c is None and t_c == 0)
+    return False
+
+
+def _parse_iso_instant(raw: str) -> tuple[bool, Decimal] | None:
+    match = _ISO_DATETIME_RE.fullmatch(raw.strip())
+    if not match:
+        return None
+    base_str, frac_str, tz_str = match.group(1), match.group(2), match.group(3)
+    try:
+        dt = datetime.fromisoformat(f"{base_str}{tz_str or ''}")
+    except ValueError:
+        return None
+    frac = Decimal(f"0.{frac_str}") if frac_str else Decimal(0)
+    if dt.tzinfo is not None:
+        epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        td = dt.astimezone(timezone.utc) - epoch
+        secs = Decimal(td.days) * Decimal(86400) + Decimal(td.seconds) + frac
+        return True, secs
+    epoch_naive = datetime(1970, 1, 1)
+    td = dt - epoch_naive
+    secs = Decimal(td.days) * Decimal(86400) + Decimal(td.seconds) + frac
+    return False, secs
 
 
 def time_input_grounded(value: str, source_texts: Sequence[str]) -> bool:
-    """Return True when value is an HH:MM:SS/MM:SS timestamp or ISO-8601 datetime present in source_texts."""
+    """Return True when value is an HH:MM:SS/MM:SS timestamp or exact ISO-8601 instant present in source_texts."""
     stripped = str(value or "").strip()
     if not stripped:
         return False
     clock_match = _CLOCK_OR_MEDIA_RE.fullmatch(stripped)
     if clock_match:
-        a = int(clock_match.group(1))
-        b = clock_match.group(2)
-        c = clock_match.group(3)
-        variants = _time_variants(a, b, c)
-        variants.add(stripped.casefold())
+        target_clock = _parse_clock_parts(clock_match)
         for src in source_texts:
-            src_nums = extract_nums(src)
-            if variants.intersection(src_nums) or variants.intersection(extract_hms_to_hm(src)):
-                return True
+            for cand_match in _CLOCK_OR_MEDIA_TOKEN_RE.finditer(src):
+                if _clock_parts_match(target_clock, _parse_clock_parts(cand_match)):
+                    return True
         return False
-    try:
-        iso_dt = datetime.fromisoformat(stripped)
-    except ValueError:
+    target_instant = _parse_iso_instant(stripped)
+    if target_instant is None:
         return False
-    if len(stripped) <= 10:
-        return False
-    target_date = (iso_dt.year, iso_dt.month, iso_dt.day)
-    t_variants = _time_variants(iso_dt.hour, f"{iso_dt.minute:02d}", f"{iso_dt.second:02d}")
     for src in source_texts:
-        if target_date not in extract_calendar_dates(src):
-            continue
-        src_nums = extract_nums(src)
-        if t_variants.intersection(src_nums) or t_variants.intersection(extract_hms_to_hm(src)):
-            return True
+        for cand_match in _ISO_DATETIME_RE.finditer(src):
+            cand_instant = _parse_iso_instant(cand_match.group(0))
+            if cand_instant is not None and cand_instant == target_instant:
+                return True
     return False
 
 

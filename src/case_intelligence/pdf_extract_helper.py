@@ -314,7 +314,7 @@ def _limit_process() -> None:
 def main() -> int:
     try:
         _limit_process()
-        from pypdf import PdfReader
+        from pypdf import PasswordType, PdfReader
 
         source = Path(sys.argv[1])
         stream = source.open("rb")
@@ -331,7 +331,7 @@ def main() -> int:
             reader = PdfReader(stream, strict=True)
             if reader.is_encrypted:
                 try:
-                    unlocked = bool(reader.decrypt(""))
+                    unlocked = reader.decrypt("") == PasswordType.USER_PASSWORD
                 except Exception:
                     unlocked = False
                 if not unlocked:

@@ -136,20 +136,39 @@ def _detect_narrative_missing_references(
     read_source = getattr(backend, "read_source", None)
     if not callable(list_sources) or not callable(read_source):
         return []
-    try:
-        listed = list_sources(matter_id, limit=200, offset=0)
-    except (TypeError, ValueError, KeyError, AttributeError):
-        return []
-    all_rows = list(listed[0]) if isinstance(listed, tuple) and listed else list(listed or ())
-    present = _admitted_categories(all_rows)
+    present: set[str] = set()
+    scoped_rows: list[object] = []
+    offset = 0
+    page_size = 200
+    for _ in range(500):
+        try:
+            listed = list_sources(matter_id, limit=page_size, offset=offset)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            return []
+        if isinstance(listed, tuple):
+            batch = list(listed[0]) if listed else []
+            total = int(listed[1]) if len(listed) > 1 and isinstance(listed[1], int) else len(batch)
+        else:
+            batch = list(listed or ())
+            total = len(batch)
+        if not batch:
+            break
+        present.update(_admitted_categories(batch))
+        if len(scoped_rows) < 40:
+            for row in batch:
+                if (
+                    str(getattr(row, "status", "ready") or "ready") == "ready"
+                    and (document_ids is None or getattr(row, "document_id", "") in document_ids)
+                ):
+                    scoped_rows.append(row)
+                    if len(scoped_rows) >= 40:
+                        break
+        offset += len(batch)
+        if offset >= total or len(batch) < page_size:
+            break
     missing_specs = [spec for spec in _NARRATIVE_PATTERNS if spec[0] not in present]
     if not missing_specs:
         return []
-    scoped_rows = [
-        row for row in all_rows
-        if str(getattr(row, "status", "ready") or "ready") == "ready"
-        and (document_ids is None or getattr(row, "document_id", "") in document_ids)
-    ][:40]
     refs_by_key: dict[str, list[dict[str, object]]] = {spec[0]: [] for spec in missing_specs}
     seen_doc_locs: dict[str, set[str]] = {spec[0]: set() for spec in missing_specs}
     for row in scoped_rows:

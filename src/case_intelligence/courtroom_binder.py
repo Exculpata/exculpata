@@ -505,6 +505,7 @@ def build_courtroom_binder_artifact(
     base_artifact: ExportArtifact,
     source_store,
     documents: list,
+    bench=None,
     max_bytes: int = MAX_COURTROOM_BINDER_BYTES,
     trial_prep_dossiers: list[dict[str, object]] | None = None,
     clips: list[dict[str, object]] | None = None,
@@ -532,6 +533,30 @@ def build_courtroom_binder_artifact(
         zf.writestr(member_path, payload)
         digest = hashlib.sha256(payload).hexdigest()
         entry = {"path": member_path, "bytes": len(payload), "sha256": digest}
+        checksums.append(entry)
+        return entry
+
+    def _write_file_member(zf: zipfile.ZipFile, member_path: str, file_path: Path) -> dict[str, object]:
+        nonlocal total_bytes
+        remaining = max_bytes - total_bytes
+        file_size = file_path.stat().st_size
+        if file_size > remaining:
+            raise ExportProblem(
+                f"Courtroom binder exceeds the {max_bytes // (1024 * 1024)} MiB offline export limit."
+            )
+        hasher = hashlib.sha256()
+        written = 0
+        with file_path.open("rb") as src, zf.open(member_path, "w") as dst:
+            while chunk := src.read(65536):
+                written += len(chunk)
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise ExportProblem(
+                        f"Courtroom binder exceeds the {max_bytes // (1024 * 1024)} MiB offline export limit."
+                    )
+                hasher.update(chunk)
+                dst.write(chunk)
+        entry = {"path": member_path, "bytes": written, "sha256": hasher.hexdigest()}
         checksums.append(entry)
         return entry
 
@@ -608,29 +633,86 @@ def build_courtroom_binder_artifact(
                     }
                 )
 
-            for idx, clip in enumerate(clips or (), 1):
-                clip_bytes = clip.get("bytes")
-                if not isinstance(clip_bytes, (bytes, bytearray)) or not clip_bytes:
-                    continue
-                clip_name = _safe_exhibit_filename(
-                    str(clip.get("clip_id") or f"clip-{idx}"),
-                    str(clip.get("filename") or f"clip_{idx}.wav"),
-                )
-                clip_member = f"clips/{clip_name}"
-                if clip_member in seen_paths:
-                    continue
-                seen_paths.add(clip_member)
-                clip_entry = _write_member(out_zip, clip_member, bytes(clip_bytes))
-                rendered_clips.append({
-                    **clip_entry,
-                    "clip_id": str(clip.get("clip_id") or ""),
-                    "document_id": str(clip.get("document_id") or ""),
-                    "source_name": str(clip.get("source_name") or ""),
-                    "title": str(clip.get("title") or clip_name),
-                    "start_ms": int(clip.get("start_ms") or 0),
-                    "end_ms": int(clip.get("end_ms") or 0),
-                    "media_type": str(clip.get("media_type") or "audio/wav"),
-                })
+            if clips is not None:
+                for idx, clip in enumerate(clips, 1):
+                    clip_bytes = clip.get("bytes")
+                    if not isinstance(clip_bytes, (bytes, bytearray)) or not clip_bytes:
+                        continue
+                    clip_name = _safe_exhibit_filename(
+                        str(clip.get("clip_id") or f"clip-{idx}"),
+                        str(clip.get("filename") or f"clip_{idx}.wav"),
+                    )
+                    clip_member = f"clips/{clip_name}"
+                    if clip_member in seen_paths:
+                        continue
+                    seen_paths.add(clip_member)
+                    clip_entry = _write_member(out_zip, clip_member, bytes(clip_bytes))
+                    rendered_clips.append({
+                        **clip_entry,
+                        "clip_id": str(clip.get("clip_id") or ""),
+                        "document_id": str(clip.get("document_id") or ""),
+                        "source_name": str(clip.get("source_name") or ""),
+                        "title": str(clip.get("title") or clip_name),
+                        "start_ms": int(clip.get("start_ms") or 0),
+                        "end_ms": int(clip.get("end_ms") or 0),
+                        "media_type": str(clip.get("media_type") or "audio/wav"),
+                    })
+            elif bench is not None:
+                from .local_tools import resolve_binary
+                from .media_evidence import render_clip
+
+                if resolve_binary("ffmpeg"):
+                    with tempfile.TemporaryDirectory(prefix="exculpata-binder-clips-") as tmp_dir:
+                        tmp_root = Path(tmp_dir)
+                        for doc in documents:
+                            media_type = str(getattr(doc, "media_type", "") or "").casefold()
+                            if not (media_type.startswith("audio/") or media_type.startswith("video/")):
+                                continue
+                            try:
+                                doc_clips = bench.workspace.media_clips(matter.matter_id, doc.document_id, doc.version_id)
+                            except (KeyError, AttributeError, WorkspaceProblem):
+                                continue
+                            if not doc_clips:
+                                continue
+                            try:
+                                src_path = Path(source_store.source_path(doc.document_id, verify_digest=True)).resolve()
+                            except (KeyError, OSError, ValueError):
+                                continue
+                            if not src_path.is_file() or not src_path.is_relative_to(store_root):
+                                continue
+                            has_video = media_type.startswith("video/")
+                            suffix = ".mp4" if has_video else ".wav"
+                            for clip in doc_clips:
+                                if total_bytes >= max_bytes:
+                                    raise ExportProblem(
+                                        f"Courtroom binder exceeds the {max_bytes // (1024 * 1024)} MiB offline export limit."
+                                    )
+                                safe_name = _safe_exhibit_filename(clip.clip_id, f"{clip.title or 'clip'}{suffix}")
+                                clip_member = f"clips/{safe_name}"
+                                if clip_member in seen_paths:
+                                    clip_member = f"clips/{len(rendered_clips)}_{safe_name}"
+                                out_path = tmp_root / PurePosixPath(clip_member).name
+                                try:
+                                    try:
+                                        render_clip(src_path, clip, has_video=has_video, output=out_path)
+                                    except (ValueError, RuntimeError, OSError):
+                                        continue
+                                    if not out_path.is_file() or out_path.stat().st_size == 0:
+                                        continue
+                                    seen_paths.add(clip_member)
+                                    clip_entry = _write_file_member(out_zip, clip_member, out_path)
+                                    rendered_clips.append({
+                                        **clip_entry,
+                                        "clip_id": clip.clip_id,
+                                        "document_id": doc.document_id,
+                                        "source_name": doc.display_name,
+                                        "title": clip.title or out_path.name,
+                                        "start_ms": int(clip.start_ms),
+                                        "end_ms": int(clip.end_ms),
+                                        "media_type": "video/mp4" if has_video else "audio/wav",
+                                    })
+                                finally:
+                                    out_path.unlink(missing_ok=True)
 
             index_bytes = _render_offline_index(
                 matter_name=matter.display_name,
@@ -711,58 +793,6 @@ def _collect_trial_prep_dossiers(bench, matter_id: str, actor_id: str) -> list[d
             "document_ids": doc_ids,
         })
     return dossiers
-
-
-def _collect_rendered_clips(bench, matter, source_store, documents) -> list[dict[str, object]]:
-    from .local_tools import resolve_binary
-    from .media_evidence import render_clip
-
-    if not resolve_binary("ffmpeg"):
-        return []
-    store_root = Path(source_store.root).resolve()
-    rendered: list[dict[str, object]] = []
-    with tempfile.TemporaryDirectory(prefix="exculpata-binder-clips-") as tmp_dir:
-        tmp_root = Path(tmp_dir)
-        for doc in documents:
-            media_type = str(getattr(doc, "media_type", "") or "").casefold()
-            if not (media_type.startswith("audio/") or media_type.startswith("video/")):
-                continue
-            try:
-                clips = bench.workspace.media_clips(matter.matter_id, doc.document_id, doc.version_id)
-            except (KeyError, AttributeError, WorkspaceProblem):
-                continue
-            if not clips:
-                continue
-            try:
-                src_path = Path(source_store.source_path(doc.document_id, verify_digest=True)).resolve()
-            except (KeyError, OSError, ValueError):
-                continue
-            if not src_path.is_file() or not src_path.is_relative_to(store_root):
-                continue
-            has_video = media_type.startswith("video/")
-            suffix = ".mp4" if has_video else ".wav"
-            for clip in clips:
-                safe_name = _safe_exhibit_filename(clip.clip_id, f"{clip.title or 'clip'}{suffix}")
-                out_path = tmp_root / safe_name
-                if out_path.exists():
-                    out_path = tmp_root / f"{len(rendered)}_{safe_name}"
-                try:
-                    render_clip(src_path, clip, has_video=has_video, output=out_path)
-                    payload = out_path.read_bytes()
-                except (ValueError, RuntimeError, OSError):
-                    continue
-                rendered.append({
-                    "clip_id": clip.clip_id,
-                    "document_id": doc.document_id,
-                    "source_name": doc.display_name,
-                    "title": clip.title or safe_name,
-                    "start_ms": int(clip.start_ms),
-                    "end_ms": int(clip.end_ms),
-                    "media_type": "video/mp4" if has_video else "audio/wav",
-                    "filename": out_path.name,
-                    "bytes": payload,
-                })
-    return rendered
 
 
 def _collect_triage_proposals(bench, matter_id: str, actor_id: str) -> list[dict[str, object]]:
@@ -855,15 +885,14 @@ def install_courtroom_binder_routes(
             else:
                 documents = all_documents
             dossiers = _collect_trial_prep_dossiers(bench, matter.matter_id, context.principal_id)
-            clips = _collect_rendered_clips(bench, matter, source_store, documents)
             triage = _collect_triage_proposals(bench, matter.matter_id, context.principal_id)
             binder_artifact = build_courtroom_binder_artifact(
                 matter=matter,
                 base_artifact=base_artifact,
                 source_store=source_store,
                 documents=documents,
+                bench=bench,
                 trial_prep_dossiers=dossiers,
-                clips=clips,
                 triage_proposals=triage,
                 scope=scope_mode,
             )

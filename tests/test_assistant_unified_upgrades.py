@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+from pathlib import Path
 
 import pytest
 
@@ -373,3 +374,94 @@ def test_deterministic_narrative_missing_record_triage():
     titles_bwc = "\n".join(p.title for p in with_bwc.proposals)
     assert "body-worn camera" not in titles_bwc
     assert "911" in titles_bwc
+
+
+def test_time_input_grounded_preserves_timezone_and_subsecond_precision():
+    from case_intelligence.case_assistant_verification import time_input_grounded
+
+    # Differing offsets for the same local digits must fail closed.
+    assert not time_input_grounded("2026-01-01T10:00:00+05:00", ["Logged at 2026-01-01T10:00:00Z."])
+    # Equivalent UTC instants across different offsets match accurately.
+    assert time_input_grounded("2026-01-01T15:00:00+05:00", ["Logged at 2026-01-01T10:00:00Z."])
+    # Fractional seconds and naive-vs-aware mismatches must not cross-match.
+    assert not time_input_grounded("2026-01-01T10:00:00.500Z", ["Logged at 2026-01-01T10:00:00Z."])
+    assert not time_input_grounded("2026-01-01T10:00:00Z", ["Logged at 2026-01-01T10:00:00."])
+    assert time_input_grounded("2026-01-01T10:00:00.5Z", ["Logged at 2026-01-01T10:00:00.500Z."])
+    # Clock/media subsecond precision must match accurately.
+    assert not time_input_grounded("09:05:00.5", ["Segment started at 09:05:00."])
+    assert time_input_grounded("09:05.5", ["Segment started at 09:05.500."])
+
+
+def test_attachment_citation_resolves_for_workflow_validation_and_support_drawer(tmp_path, monkeypatch):
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    app = create_workbench_app(tmp_path / "rt", auth_mode="test", learned_retrieval=False, malware_scan_mode="disabled")
+    bench = app.state.workbench
+    actor = bench.workspace.upsert_principal("test", "analyst", "Analyst", "analyst@example.test")
+    matter = bench.workspace.create_matter("Attachment Citation Matter", "", actor.principal_id)
+    store = bench.source_store(matter)
+
+    eml_doc, _ = store.store_stream("transfer.eml", "message/rfc822", io.BytesIO(_seed_eml_bytes()))
+    bench.index_document(matter, eml_doc.document_id)
+
+    backend = WorkbenchToolBackend(bench, actor.principal_id)
+    runtime = MatterToolRuntime(matter.matter_id, actor.principal_id, backend)
+    runtime.invoke("read_source", {"document_id": eml_doc.document_id, "attachment": "invoice_note.txt"})
+    att_citations = [
+        wc for wc in backend.citations_by_identity.values()
+        if wc.document_id == eml_doc.document_id and wc.chunk_id.startswith("attachment-")
+    ]
+    assert len(att_citations) == 1
+    wc = att_citations[0]
+
+    resolved = bench._current_workflow_citation(matter, wc, store)
+    assert resolved is not None and resolved.support_token == wc.support_token
+    sup = bench.support(matter, wc.support_token)
+    assert "($500.00)" in "\n".join(sup.lines)
+    assert "invoice_note.txt" in sup.location
+
+    # Tampering with stored email bytes must invalidate both workflow validation and support resolution.
+    raw_path = Path(store.source_path(eml_doc.document_id, verify_digest=False))
+    raw_path.write_bytes(b"tampered eml content")
+    assert bench._current_workflow_citation(matter, wc, store) is None
+    with pytest.raises(KeyError):
+        bench.support(matter, wc.support_token)
+
+
+def test_discovery_triage_paginates_past_200_before_flagging_missing_records():
+    class _PagedBackend:
+        def __init__(self) -> None:
+            self.rows = [SourceSummary("doc-001", "001_Incident_Report.pdf", "pdf", "ready", 1)]
+            for i in range(2, 205):
+                self.rows.append(SourceSummary(f"doc-{i:03d}", f"Doc_{i:03d}_Note.pdf", "pdf", "ready", 1))
+            self.rows.append(SourceSummary("doc-205", "Z_Unit14_BWC_205.mp4", "mp4", "ready", 1))
+
+        def audit_missing_references(self, matter_id, *, limit=25, document_ids=None):
+            return {
+                "missing_reference_count": 0,
+                "out_of_scope_reference_count": 0,
+                "unavailable_count": 0,
+                "missing_references": [],
+                "unavailable_sources": [],
+            }
+
+        def list_witness_inconsistencies(self, matter_id, *, limit=25, document_ids=None):
+            return {"count": 0, "inconsistencies": []}
+
+        def list_sources(self, matter_id, *, limit=200, offset=0):
+            return (self.rows[offset : offset + limit], len(self.rows))
+
+        def read_source(self, matter_id, doc_id, *, start_page=1, end_page=5):
+            if doc_id == "doc-001":
+                return SourceReadResult(
+                    "doc-001",
+                    "001_Incident_Report.pdf",
+                    1,
+                    (SourcePage(1, "Page 1", "Officer wore body-worn camera during arrest.", "v1", "d1"),),
+                )
+            return None
+
+    briefing = build_discovery_triage_briefing(_PagedBackend(), "m-paged", limit=25)
+    titles = "\n".join(p.title for p in briefing.proposals)
+    assert "body-worn camera" not in titles
+
