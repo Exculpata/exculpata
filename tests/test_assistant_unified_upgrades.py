@@ -29,6 +29,7 @@ from case_intelligence.case_assistant_tools import (
     SourceReadResult,
     run_calculation,
 )
+from case_intelligence.case_assistant_verification import time_input_grounded
 from case_intelligence.discovery_triage import build_discovery_triage_briefing
 from case_intelligence.workbench import create_workbench_app
 from case_intelligence.workbench_assistant import WorkbenchToolBackend, _result_to_answer
@@ -530,3 +531,144 @@ def test_grounded_receipts_rejects_clock_fallback_when_source_has_fractional_iso
     assert set(grounded_ok) == {"calc-sec-exact"}
     assert dropped_good["ungrounded_input_value"] == 0
 
+
+def test_time_input_grounded_excludes_iso_timezone_offsets_and_space_datetimes():
+    src_tz = "Start 2026-01-01T10:00:00+05:00 end 2026-01-01T10:01:00+06:00."
+    assert time_input_grounded("05:00", [src_tz]) is False
+    assert time_input_grounded("06:00", [src_tz]) is False
+    assert time_input_grounded("10:00:00", [src_tz]) is False
+    assert time_input_grounded("2026-01-01T10:00:00+05:00", [src_tz]) is True
+    assert time_input_grounded("2026-01-01T10:01:00+06:00", [src_tz]) is True
+
+    assert time_input_grounded("10:00:00", ["Logged 2026-01-01 10:00:00.500Z at gate."]) is False
+    assert time_input_grounded("05:00", ["Zone UTC+05:00 reported cleanly."]) is False
+
+    ref = SourceRef("doc-tz", "cad_tz.pdf", "Page 1", "v1", "d1")
+    ref_dict = {
+        "document_id": "doc-tz",
+        "source_name": "cad_tz.pdf",
+        "location": "Page 1",
+        "source_version_id": "v1",
+    }
+    by_vkey = {(ref.document_id, ref.location, ref.source_version_id): ref}
+    by_doc_loc = {(ref.document_id, ref.location): (ref,)}
+    inspected_texts = {("doc-tz", "Page 1", "v1"): src_tz}
+
+    tz_spoof = run_calculation(
+        "seconds_between",
+        inputs=[
+            {"label": "start", "value": "05:00", "source_refs": [ref_dict]},
+            {"label": "end", "value": "06:00", "source_refs": [ref_dict]},
+        ],
+        receipt_id="calc-tz-spoof",
+    )
+    assert tz_spoof.result == "60"
+    dropped_spoof = {"empty_inputs": 0, "unresolved_source_ref": 0, "ungrounded_input_value": 0}
+    assert _grounded_receipts(
+        {"calc-tz-spoof": tz_spoof},
+        by_vkey,
+        by_doc_loc,
+        inspected_texts,
+        dropped_by_reason=dropped_spoof,
+    ) == {}
+    assert dropped_spoof["ungrounded_input_value"] == 1
+
+    tz_exact = run_calculation(
+        "seconds_between",
+        inputs=[
+            {"label": "start", "value": "2026-01-01T10:00:00+05:00", "source_refs": [ref_dict]},
+            {"label": "end", "value": "2026-01-01T10:01:00+06:00", "source_refs": [ref_dict]},
+        ],
+        receipt_id="calc-tz-exact",
+    )
+    assert tz_exact.result == "-3540"
+    dropped_exact = {"empty_inputs": 0, "unresolved_source_ref": 0, "ungrounded_input_value": 0}
+    grounded_exact = _grounded_receipts(
+        {"calc-tz-exact": tz_exact},
+        by_vkey,
+        by_doc_loc,
+        inspected_texts,
+        dropped_by_reason=dropped_exact,
+    )
+    assert set(grounded_exact) == {"calc-tz-exact"}
+    assert dropped_exact["ungrounded_input_value"] == 0
+
+
+def test_hybrid_search_csv_and_attachment_hits_resolve_in_result_to_answer(tmp_path, monkeypatch):
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    app = create_workbench_app(tmp_path / "rt-hybrid", auth_mode="test", learned_retrieval=False, malware_scan_mode="disabled")
+    bench = app.state.workbench
+    actor = bench.workspace.upsert_principal("test", "analyst", "Analyst", "analyst@example.test")
+    matter = bench.workspace.create_matter("Hybrid Identity Matter", "", actor.principal_id)
+    store = bench.source_store(matter)
+
+    csv_bytes = (
+        "vendor,amount,note\n"
+        "NorthBridge,450.00,Initial deposit\n"
+        "SyntheticCo,1250.00,Balance transfer entry\n"
+    ).encode("utf-8")
+    csv_doc, _ = store.store_stream("vendor_ledger.csv", "text/csv", io.BytesIO(csv_bytes))
+    bench.index_document(matter, csv_doc.document_id)
+
+    eml_doc, _ = store.store_stream("transfer.eml", "message/rfc822", io.BytesIO(_seed_eml_bytes()))
+    bench.index_document(matter, eml_doc.document_id)
+
+    backend = WorkbenchToolBackend(bench, actor.principal_id)
+
+    csv_resp = backend.search_discovery(matter.matter_id, "SyntheticCo", mode="hybrid")
+    csv_hits = [h for h in csv_resp.hits if "SyntheticCo" in h.excerpt]
+    assert csv_hits
+    csv_hit = csv_hits[0]
+    csv_ref = SourceRef(
+        csv_hit.document_id,
+        csv_hit.source_name,
+        csv_hit.location,
+        csv_hit.source_version_id,
+        csv_hit.excerpt_digest,
+    )
+    resolved_csv_wc = backend.citation_for_ref(csv_ref)
+    assert resolved_csv_wc is not None
+    assert bench._current_workflow_citation(matter, resolved_csv_wc, store) is not None
+    bench.support(matter, resolved_csv_wc.support_token)
+
+    receipt = run_calculation(
+        "sum",
+        inputs=[{"label": "synthetic_co", "value": "1250.00", "source_refs": [{
+            "document_id": csv_ref.document_id,
+            "source_name": csv_ref.source_name,
+            "location": csv_ref.location,
+            "source_version_id": csv_ref.source_version_id,
+            "excerpt_digest": csv_ref.excerpt_digest,
+        }]}],
+        receipt_id="calc-csv-1",
+    )
+    inv_result = AssistantInvestigationResult(
+        answerable=True,
+        summary="SyntheticCo amount is 1250.00.",
+        findings=(AssistantFinding("SyntheticCo posted 1250.00.", (csv_ref,), ("calc-csv-1",)),),
+        omitted_findings=0,
+        gaps=(),
+        competing_accounts=(),
+        citations=(),
+        receipts={"calc-csv-1": receipt},
+        trace=(),
+        turns_used=1,
+        elapsed_ms=10,
+        inspected_texts={(csv_ref.document_id, csv_ref.location, csv_ref.source_version_id): csv_hit.excerpt},
+    )
+    answer = _result_to_answer(bench, inv_result, backend, "fp-csv")
+    assert answer.payload["answerable"] is True
+    assert len(answer.payload["claims"]) == 1
+    assert len(answer.payload["case_assistant"]["receipts"]) == 1
+    assert answer.citations
+
+    att_resp = backend.search_discovery(matter.matter_id, "itemized invoice schedule", mode="hybrid")
+    att_hits = [h for h in att_resp.hits if h.document_id == eml_doc.document_id]
+    assert att_hits
+    for hit in att_hits:
+        ref = SourceRef(hit.document_id, hit.source_name, hit.location, hit.source_version_id, hit.excerpt_digest)
+        wc = backend.citation_for_ref(ref)
+        assert wc is not None
+        assert bench._current_workflow_citation(matter, wc, store) is not None
+        bench.support(matter, wc.support_token)

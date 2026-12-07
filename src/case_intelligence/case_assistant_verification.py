@@ -375,7 +375,7 @@ def date_input_grounded(value: str, source_texts: Sequence[str]) -> bool:
 
 _CLOCK_OR_MEDIA_RE = re.compile(r"^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(?:\.(\d+))?$")
 _CLOCK_OR_MEDIA_TOKEN_RE = re.compile(
-    r"(?<![A-Za-z0-9_.:-])(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(?:\.(\d+))?(?![A-Za-z0-9_:-]|\.\d)"
+    r"(?<![A-Za-z0-9_.:+-])(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(?:\.(\d+))?(?![A-Za-z0-9_:-]|\.\d)"
 )
 _ISO_DATETIME_RE = re.compile(
     r"(?<![A-Za-z0-9_])(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?)(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?(?![A-Za-z0-9_])",
@@ -432,7 +432,8 @@ def time_input_grounded(value: str, source_texts: Sequence[str]) -> bool:
     if clock_match:
         target_clock = _parse_clock_parts(clock_match)
         for src in source_texts:
-            for cand_match in _CLOCK_OR_MEDIA_TOKEN_RE.finditer(src):
+            masked_src = _ISO_DATETIME_RE.sub(lambda m: " " * len(m.group(0)), src)
+            for cand_match in _CLOCK_OR_MEDIA_TOKEN_RE.finditer(masked_src):
                 if _clock_parts_match(target_clock, _parse_clock_parts(cand_match)):
                     return True
         return False
