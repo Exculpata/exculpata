@@ -24,6 +24,12 @@ def _extract_csrf(html_text: str) -> str:
     return match.group(1)
 
 
+def _extract_hidden_input(html_text: str, name: str) -> str:
+    match = re.search(rf'name="{re.escape(name)}"\s+value="([^"]*)"', html_text)
+    assert match is not None, f"Hidden input {name!r} not found in response HTML"
+    return match.group(1)
+
+
 def _two_frame_tiff_bytes() -> bytes:
     buf = io.BytesIO()
     img1 = Image.new("RGB", (320, 240), color=(240, 245, 250))
@@ -119,8 +125,12 @@ def test_compare_side_by_side_and_save_note(cedar):
             "csrf_token": csrf,
             "left_token": left_token,
             "left_unit": "1",
+            "left_version_id": _extract_hidden_input(cmp_resp.text, "left_version_id"),
+            "left_source_basis": _extract_hidden_input(cmp_resp.text, "left_source_basis"),
             "right_token": right_token,
             "right_unit": "1",
+            "right_version_id": _extract_hidden_input(cmp_resp.text, "right_version_id"),
+            "right_source_basis": _extract_hidden_input(cmp_resp.text, "right_source_basis"),
             "title": "Gauge vs witness timing note",
             "body": "Compared inspection note against recorded operator recollection.",
         },
@@ -373,6 +383,12 @@ def test_compare_note_preserves_physical_page_number_with_leading_blank_page(ced
             "csrf_token": csrf,
             "left_token": tok,
             "left_unit": "2",
+            "left_version_id": _extract_hidden_input(cmp_resp.text, "left_version_id"),
+            "left_source_basis": _extract_hidden_input(cmp_resp.text, "left_source_basis"),
+            "right_token": _extract_hidden_input(cmp_resp.text, "right_token"),
+            "right_unit": _extract_hidden_input(cmp_resp.text, "right_unit"),
+            "right_version_id": _extract_hidden_input(cmp_resp.text, "right_version_id"),
+            "right_source_basis": _extract_hidden_input(cmp_resp.text, "right_source_basis"),
             "title": "Physical page 2 check",
             "body": "Verify page numbering aligns.",
         },
@@ -656,4 +672,102 @@ def test_visual_render_pdf_and_images_work_without_pillow(cedar, monkeypatch):
     with pytest.raises(VisualEvidenceUnavailable) as exc_info:
         visual_evidence._render_image_via_ffmpeg(b"not-a-valid-png", media_type="image/png", max_edge=800)
     assert exc_info.value.status_code == 422
+
+
+def test_compare_note_rejects_stale_source_basis_after_re_ocr(cedar, monkeypatch):
+    from case_intelligence import pilot_uploads
+
+    client, bench, matter, _documents = cedar
+    store = bench.source_store(matter)
+    raw_pdf = _text_pdf_bytes("Vehicle was blue.")
+    scan_doc, _ = store.store_stream("compare_reocr.pdf", "application/pdf", io.BytesIO(raw_pdf))
+    bench.index_document(matter, scan_doc.document_id)
+    tok = store.action_token(scan_doc)
+
+    cmp_resp = client.get(f"/matters/{matter.slug}/compare?left={tok}&left_unit=1")
+    assert cmp_resp.status_code == 200, cmp_resp.text
+    assert "Vehicle was blue." in cmp_resp.text
+    csrf = _extract_csrf(cmp_resp.text)
+    stale_left_version = _extract_hidden_input(cmp_resp.text, "left_version_id")
+    stale_left_basis = _extract_hidden_input(cmp_resp.text, "left_source_basis")
+    right_tok = _extract_hidden_input(cmp_resp.text, "right_token")
+    right_unit = _extract_hidden_input(cmp_resp.text, "right_unit")
+    right_ver = _extract_hidden_input(cmp_resp.text, "right_version_id")
+    right_basis = _extract_hidden_input(cmp_resp.text, "right_source_basis")
+
+    monkeypatch.setenv("CASE_INTELLIGENCE_OCR_MODE", "expanded")
+    monkeypatch.setattr(
+        pilot_uploads,
+        "_ocr_pdf_page",
+        lambda source, page, **kwargs: pilot_uploads.PdfOcrResult("Vehicle was red.", "recognized"),
+    )
+    reocr_resp = client.post(
+        f"/matters/{matter.slug}/sources/{tok}/re-ocr",
+        data={"csrf_token": csrf, "return_to": f"/matters/{matter.slug}/compare?left={tok}"},
+        follow_redirects=False,
+    )
+    assert reocr_resp.status_code == 303, reocr_resp.text
+    updated = store.get(scan_doc.document_id)
+    assert any("Vehicle was red." in u.text for u in updated.parsed_units())
+    assert bench.source_note_basis(updated) != stale_left_basis
+
+    before_notes = bench.workspace.all_notebook_items(matter.matter_id, ACTOR, include_dismissed=False)
+    stale_post = client.post(
+        f"/matters/{matter.slug}/compare/note",
+        data={
+            "csrf_token": csrf,
+            "left_token": tok,
+            "left_unit": "1",
+            "left_version_id": stale_left_version,
+            "left_source_basis": stale_left_basis,
+            "right_token": right_tok,
+            "right_unit": right_unit,
+            "right_version_id": right_ver,
+            "right_source_basis": right_basis,
+            "title": "Blue vehicle observation",
+            "body": "Compared blue vehicle description before re-OCR.",
+        },
+        follow_redirects=False,
+    )
+    assert stale_post.status_code == 303
+    assert "error=" in (stale_post.headers.get("location") or "")
+    assert bench.workspace.all_notebook_items(matter.matter_id, ACTOR, include_dismissed=False) == before_notes
+
+    missing_basis_post = client.post(
+        f"/matters/{matter.slug}/compare/note",
+        data={
+            "csrf_token": csrf,
+            "left_token": tok,
+            "left_unit": "1",
+            "title": "Blue vehicle without basis",
+            "body": "Missing basis must fail closed.",
+        },
+        follow_redirects=False,
+    )
+    assert missing_basis_post.status_code == 303
+    assert "error=" in (missing_basis_post.headers.get("location") or "")
+    assert bench.workspace.all_notebook_items(matter.matter_id, ACTOR, include_dismissed=False) == before_notes
+
+    refreshed_cmp = client.get(f"/matters/{matter.slug}/compare?left={tok}&left_unit=1")
+    fresh_post = client.post(
+        f"/matters/{matter.slug}/compare/note",
+        data={
+            "csrf_token": _extract_csrf(refreshed_cmp.text),
+            "left_token": tok,
+            "left_unit": "1",
+            "left_version_id": _extract_hidden_input(refreshed_cmp.text, "left_version_id"),
+            "left_source_basis": _extract_hidden_input(refreshed_cmp.text, "left_source_basis"),
+            "right_token": _extract_hidden_input(refreshed_cmp.text, "right_token"),
+            "right_unit": _extract_hidden_input(refreshed_cmp.text, "right_unit"),
+            "right_version_id": _extract_hidden_input(refreshed_cmp.text, "right_version_id"),
+            "right_source_basis": _extract_hidden_input(refreshed_cmp.text, "right_source_basis"),
+            "title": "Red vehicle after reload",
+            "body": "Verified refreshed comparison text.",
+        },
+        follow_redirects=False,
+    )
+    assert fresh_post.status_code == 303, fresh_post.text
+    assert "notice=" in (fresh_post.headers.get("location") or "")
+    after_notes = bench.workspace.all_notebook_items(matter.matter_id, ACTOR, include_dismissed=False)
+    assert len(after_notes) == len(before_notes) + 1
 

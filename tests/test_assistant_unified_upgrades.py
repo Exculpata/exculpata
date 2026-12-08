@@ -672,3 +672,136 @@ def test_hybrid_search_csv_and_attachment_hits_resolve_in_result_to_answer(tmp_p
         assert wc is not None
         assert bench._current_workflow_citation(matter, wc, store) is not None
         bench.support(matter, wc.support_token)
+
+
+def test_read_source_attachment_resolves_in_citation_for_ref_and_result_to_answer(tmp_path, monkeypatch):
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    app = create_workbench_app(tmp_path / "rt-att-read", auth_mode="test", learned_retrieval=False, malware_scan_mode="disabled")
+    bench = app.state.workbench
+    actor = bench.workspace.upsert_principal("test", "analyst", "Analyst", "analyst@example.test")
+    matter = bench.workspace.create_matter("Attachment Read Ref Matter", "", actor.principal_id)
+    store = bench.source_store(matter)
+
+    eml_doc, _ = store.store_stream("transfer.eml", "message/rfc822", io.BytesIO(_seed_eml_bytes()))
+    bench.index_document(matter, eml_doc.document_id)
+
+    backend = WorkbenchToolBackend(bench, actor.principal_id)
+    runtime = MatterToolRuntime(matter.matter_id, actor.principal_id, backend)
+    out = runtime.invoke("read_source", {"document_id": eml_doc.document_id, "attachment": "invoice_note.txt"})
+    assert "($500.00)" in json.dumps(out["pages"])
+    assert runtime.inspected_refs
+    ref = runtime.inspected_refs[0]
+
+    wc = backend.citation_for_ref(ref)
+    assert wc is not None
+    assert wc.location == ref.location
+    assert bench._current_workflow_citation(matter, wc, store) is not None
+    sup = bench.support(matter, wc.support_token)
+    assert "($500.00)" in "\n".join(sup.lines)
+
+    receipt = run_calculation(
+        "sum",
+        inputs=[{"label": "credit", "value": "($500.00)", "source_refs": [{
+            "document_id": ref.document_id,
+            "source_name": ref.source_name,
+            "location": ref.location,
+            "source_version_id": ref.source_version_id,
+            "excerpt_digest": ref.excerpt_digest,
+        }]}],
+        receipt_id="calc-att-read-1",
+    )
+    inv_result = AssistantInvestigationResult(
+        answerable=True,
+        summary="Attachment records a $500.00 adjustment.",
+        findings=(AssistantFinding("Attachment records credit ($500.00).", (ref,), ("calc-att-read-1",)),),
+        omitted_findings=0,
+        gaps=(),
+        competing_accounts=(),
+        citations=(),
+        receipts={"calc-att-read-1": receipt},
+        trace=(),
+        turns_used=1,
+        elapsed_ms=10,
+        inspected_texts={(ref.document_id, ref.location, ref.source_version_id): out["pages"][0]["text"]},
+    )
+    answer = _result_to_answer(bench, inv_result, backend, "fp-att-read")
+    assert answer.payload["answerable"] is True
+    assert len(answer.payload["claims"]) == 1
+    assert len(answer.payload["case_assistant"]["receipts"]) == 1
+
+
+def test_hybrid_search_duplicate_attachment_filenames_and_multichunk_csv_attachment(tmp_path, monkeypatch):
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    monkeypatch.setenv("CASE_INTELLIGENCE_TEST_MODE", "1")
+    app = create_workbench_app(tmp_path / "rt-att-multi", auth_mode="test", learned_retrieval=False, malware_scan_mode="disabled")
+    bench = app.state.workbench
+    actor = bench.workspace.upsert_principal("test", "analyst", "Analyst", "analyst@example.test")
+    matter = bench.workspace.create_matter("Attachment Multi Section Matter", "", actor.principal_id)
+    store = bench.source_store(matter)
+
+    csv_rows = ["vendor,amount,memo"]
+    for i in range(1, 125):
+        if i == 105:
+            csv_rows.append("VendorRow105,7740.00,SecondSectionItem")
+        else:
+            csv_rows.append(f"FillerVendor{i},{i}.00,Entry{i}")
+    csv_b64 = base64.b64encode(("\n".join(csv_rows) + "\n").encode("utf-8")).decode("ascii")
+    att1_b64 = base64.b64encode(b"First note alpha only.\n").decode("ascii")
+    att2_b64 = base64.b64encode(b"Second note ZEBRA_UNIQUE_991.\n").decode("ascii")
+    boundary = "BOUNDARY_DUP_CSV_TEST"
+    eml_bytes = (
+        f"From: defense.analyst@example.test\r\n"
+        f"To: co.counsel@example.test\r\n"
+        f"Subject: Multiple attachments\r\n"
+        f"MIME-Version: 1.0\r\n"
+        f"Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n"
+        f"--{boundary}\r\n"
+        f"Content-Type: text/plain; charset=\"utf-8\"\r\n\r\n"
+        f"Cover message referencing attached notes and ledger.\r\n"
+        f"--{boundary}\r\n"
+        f"Content-Type: text/plain; name=\"note.txt\"\r\n"
+        f"Content-Disposition: attachment; filename=\"note.txt\"\r\n"
+        f"Content-Transfer-Encoding: base64\r\n\r\n{att1_b64}\r\n"
+        f"--{boundary}\r\n"
+        f"Content-Type: text/plain; name=\"note.txt\"\r\n"
+        f"Content-Disposition: attachment; filename=\"note.txt\"\r\n"
+        f"Content-Transfer-Encoding: base64\r\n\r\n{att2_b64}\r\n"
+        f"--{boundary}\r\n"
+        f"Content-Type: text/csv; name=\"ledger_wide.csv\"\r\n"
+        f"Content-Disposition: attachment; filename=\"ledger_wide.csv\"\r\n"
+        f"Content-Transfer-Encoding: base64\r\n\r\n{csv_b64}\r\n"
+        f"--{boundary}--\r\n"
+    ).encode("utf-8")
+
+    eml_doc, _ = store.store_stream("bundle.eml", "message/rfc822", io.BytesIO(eml_bytes))
+    bench.index_document(matter, eml_doc.document_id)
+    backend = WorkbenchToolBackend(bench, actor.principal_id)
+
+    # 1. Duplicate filename note.txt -> part 2 must resolve to attachment-2-1, never part 1.
+    dup_resp = backend.search_discovery(matter.matter_id, "ZEBRA_UNIQUE_991", mode="hybrid")
+    dup_hits = [h for h in dup_resp.hits if "ZEBRA_UNIQUE_991" in h.excerpt]
+    assert dup_hits
+    dup_hit = dup_hits[0]
+    dup_ref = SourceRef(dup_hit.document_id, dup_hit.source_name, dup_hit.location, dup_hit.source_version_id, dup_hit.excerpt_digest)
+    dup_wc = backend.citation_for_ref(dup_ref)
+    assert dup_wc is not None
+    assert dup_wc.chunk_id == "attachment-2-1"
+    assert "ZEBRA_UNIQUE_991" in dup_wc.excerpt
+    assert bench._current_workflow_citation(matter, dup_wc, store) is not None
+    sup_dup = bench.support(matter, dup_wc.support_token)
+    assert "ZEBRA_UNIQUE_991" in "\n".join(sup_dup.lines)
+
+    # 2. Multi-section CSV attachment -> Row 105 must resolve to section 2 (attachment-3-2), never section 1.
+    csv_resp = backend.search_discovery(matter.matter_id, "VendorRow105", mode="hybrid")
+    csv_hits = [h for h in csv_resp.hits if "VendorRow105" in h.excerpt]
+    assert csv_hits
+    csv_hit = csv_hits[0]
+    csv_ref = SourceRef(csv_hit.document_id, csv_hit.source_name, csv_hit.location, csv_hit.source_version_id, csv_hit.excerpt_digest)
+    csv_wc = backend.citation_for_ref(csv_ref)
+    assert csv_wc is not None
+    assert csv_wc.chunk_id == "attachment-3-2"
+    assert "VendorRow105" in csv_wc.excerpt
+    assert bench._current_workflow_citation(matter, csv_wc, store) is not None
+    sup_csv = bench.support(matter, csv_wc.support_token)
+    assert "VendorRow105" in "\n".join(sup_csv.lines)

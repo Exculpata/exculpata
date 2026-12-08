@@ -18,7 +18,11 @@ _ATTACHMENT_CHUNK_RE = re.compile(r"^attachment-(\d+)-(\d+)$")
 
 def _attachment_candidate(matter, doc, att, idx: int, sec) -> tuple[Candidate, str]:
     sec_label = str(getattr(sec, "label", "") or "").strip()
-    loc = f"Attachment {att.filename} — {sec_label}" if sec_label else f"Attachment {att.filename}, section {idx}"
+    loc = (
+        f"Attachment {att.filename} (part {att.part_index}) · {sec_label}"
+        if sec_label
+        else f"Attachment {att.filename} (part {att.part_index}), section {idx}"
+    )
     sec_text = str(getattr(sec, "text", "") or "")
     sec_digest = hashlib.sha256(sec_text.encode("utf-8")).hexdigest()
     candidate = Candidate(
@@ -37,22 +41,51 @@ def _attachment_candidate(matter, doc, att, idx: int, sec) -> tuple[Candidate, s
     return candidate, sec_digest
 
 
+def _build_attachment_citation(bench, matter, store, candidate, citation_fn=None):
+    fn = citation_fn if callable(citation_fn) else getattr(bench, "_citation", None)
+    if not callable(fn):
+        return None
+    wc = fn(matter, candidate, store=store)
+    loc = str(candidate.location_label or "").strip()
+    if loc and getattr(wc, "location", "") != loc:
+        wc = replace(wc, location=loc)
+    return wc
+
+
 def _resolve_hybrid_attachment_citation(bench, matter, store, doc, lead, citation_fn):
     """Resolve an email attachment hybrid lead to its authoritative WorkbenchCitation."""
     if getattr(doc, "media_type", "") not in EMAIL_MEDIA_TYPES or not getattr(doc, "stored_name", ""):
         return None
     att_name = str(getattr(lead, "attachment_name", "") or "").strip()
-    matched_att = resolve_email_attachment_for_review(bench, matter, doc, att_name) if att_name else None
+    part_index = int(getattr(lead, "attachment_part_index", 0) or 0)
+    matched_att = (
+        resolve_email_attachment_for_review(
+            bench,
+            matter,
+            doc,
+            att_name,
+            attachment_part=part_index,
+        )
+        if att_name
+        else None
+    )
     if matched_att is None:
         try:
             verified_path = Path(store.source_path(doc.document_id, verify_digest=True))
             extracted = extract_email_attachments(verified_path)
         except (KeyError, OSError, ValueError):
             return None
-        part_index = int(getattr(lead, "attachment_part_index", 0) or 0)
         if part_index > 0:
-            matched_att = next((item for item in extracted.attachments if item.part_index == part_index), None)
-        if matched_att is None and att_name:
+            matched_att = next(
+                (
+                    item
+                    for item in extracted.attachments
+                    if item.part_index == part_index
+                    and (not att_name or item.filename.strip().casefold() == att_name.casefold())
+                ),
+                None,
+            )
+        elif att_name:
             target_cf = att_name.casefold()
             matched_att = next(
                 (item for item in extracted.attachments if item.filename.strip().casefold() == target_cf),
@@ -60,29 +93,52 @@ def _resolve_hybrid_attachment_citation(bench, matter, store, doc, lead, citatio
             )
     if matched_att is None or not matched_att.sections:
         return None
-    snippet = str(getattr(lead, "full_text", "") or getattr(lead, "excerpt", "") or "").strip()
-    lead_loc = str(getattr(lead, "location", "") or "").strip()
     chosen: tuple[int, object] | None = None
-    if snippet:
-        for idx, sec in enumerate(matched_att.sections, 1):
-            if snippet in str(getattr(sec, "text", "") or ""):
-                chosen = (idx, sec)
-                break
-    if chosen is None and lead_loc:
+    row_number = getattr(lead, "row_number", None)
+    if isinstance(row_number, int) and not isinstance(row_number, bool) and row_number > 0:
+        row_prefix = f"Row {row_number}:"
+        target_sheet = str(getattr(lead, "sheet_name", "") or "").strip().casefold()
         for idx, sec in enumerate(matched_att.sections, 1):
             sec_label = str(getattr(sec, "label", "") or "").strip()
-            if sec_label and sec_label in lead_loc:
+            sec_sheet = sec_label.split(", rows ", 1)[0].strip().casefold()
+            if target_sheet and sec_sheet and sec_sheet != target_sheet:
+                continue
+            sec_lines = str(getattr(sec, "text", "") or "").splitlines()
+            if any(line.startswith(row_prefix) for line in sec_lines):
                 chosen = (idx, sec)
                 break
-    if chosen is None:
-        ordinal = int(getattr(lead, "unit_ordinal", 0) or 0)
-        if 1 <= ordinal <= len(matched_att.sections):
-            chosen = (ordinal, matched_att.sections[ordinal - 1])
-        else:
-            chosen = (1, matched_att.sections[0])
+        if chosen is None:
+            return None
+    else:
+        lead_digest = str(getattr(lead, "excerpt_digest", "") or "").strip()
+        snippet = str(getattr(lead, "full_text", "") or getattr(lead, "excerpt", "") or "").strip()
+        lead_loc = str(getattr(lead, "location", "") or "").strip()
+        lead_sec_label = lead_loc.split(" · ", 1)[1].strip() if " · " in lead_loc else ""
+        if lead_digest:
+            for idx, sec in enumerate(matched_att.sections, 1):
+                sec_text = str(getattr(sec, "text", "") or "")
+                sec_label = str(getattr(sec, "label", "") or "").strip()
+                sec_digest = hashlib.sha256(sec_text.encode("utf-8")).hexdigest()
+                if sec_digest == lead_digest and (not lead_sec_label or sec_label == lead_sec_label):
+                    chosen = (idx, sec)
+                    break
+        if chosen is None and lead_sec_label:
+            for idx, sec in enumerate(matched_att.sections, 1):
+                sec_label = str(getattr(sec, "label", "") or "").strip()
+                sec_text = str(getattr(sec, "text", "") or "")
+                if sec_label == lead_sec_label and (not snippet or snippet in sec_text):
+                    chosen = (idx, sec)
+                    break
+        if chosen is None and snippet:
+            for idx, sec in enumerate(matched_att.sections, 1):
+                if snippet in str(getattr(sec, "text", "") or ""):
+                    chosen = (idx, sec)
+                    break
+        if chosen is None:
+            return None
     section_idx, sec = chosen
     candidate, _sec_digest = _attachment_candidate(matter, doc, matched_att, section_idx, sec)
-    return citation_fn(matter, candidate, store=store)
+    return _build_attachment_citation(bench, matter, store, candidate, citation_fn=citation_fn)
 
 
 def hybrid_search_discovery(
@@ -223,10 +279,18 @@ def read_email_attachment_source(
         if idx < start_page or idx > stop:
             continue
         candidate, sec_digest = _attachment_candidate(matter, doc, matched, idx, sec)
-        loc = str(candidate.location_label or f"Attachment {matched.filename}, section {idx}")
-        if callable(citation_fn) and remember_citation is not None:
-            remember_citation(citation_fn(matter, candidate, store=store))
-        pages.append(SourcePage(idx, loc, candidate.text, doc.version_id, sec_digest))
+        wc = _build_attachment_citation(bench, matter, store, candidate, citation_fn=citation_fn)
+        if wc is not None:
+            if remember_citation is not None:
+                remember_citation(wc)
+            loc = wc.location
+            version_id = wc.source_version_id
+            digest = wc.excerpt_digest
+        else:
+            loc = str(candidate.location_label or f"Attachment {matched.filename} (part {matched.part_index}), section {idx}")
+            version_id = doc.version_id
+            digest = sec_digest
+        pages.append(SourcePage(idx, loc, candidate.text, version_id, digest))
     return SourceReadResult(doc.document_id, doc.display_name, total_sections, tuple(pages))
 
 
@@ -252,7 +316,9 @@ def current_attachment_workflow_citation(bench, matter, document, citation, stor
     if att is None or not (1 <= section_idx <= len(att.sections)):
         return None
     candidate, _sec_digest = _attachment_candidate(matter, document, att, section_idx, att.sections[section_idx - 1])
-    current = bench._citation(matter, candidate, store)
+    current = _build_attachment_citation(bench, matter, store, candidate)
+    if current is None:
+        return None
     if (
         citation.support_token in bench._support_tokens(candidate)
         and current.chunk_id == citation.chunk_id

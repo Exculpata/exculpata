@@ -137,7 +137,7 @@ def _reference_for_citation(bench, matter, store, document, citation: Mapping[st
     return None
 
 
-def _build_compare_pane(matter, store, token: str, unit_number: int, query_text: str) -> dict[str, object]:
+def _build_compare_pane(bench, matter, store, token: str, unit_number: int, query_text: str) -> dict[str, object]:
     if not token:
         return {"selected": False}
     try:
@@ -175,6 +175,8 @@ def _build_compare_pane(matter, store, token: str, unit_number: int, query_text:
         "selected": True,
         "action_token": token,
         "document_id": doc.document_id,
+        "source_version_id": str(getattr(doc, "version_id", "") or ""),
+        "source_basis": bench.source_note_basis(doc),
         "display_name": doc.display_name,
         "media_type": media_type,
         "state": doc.state,
@@ -436,8 +438,8 @@ def install_evidence_studio_routes(
         elif not right and source_options:
             right = str(source_options[0]["token"])
 
-        left_pane = _build_compare_pane(matter, store, left, left_unit, left_q)
-        right_pane = _build_compare_pane(matter, store, right, right_unit, right_q)
+        left_pane = _build_compare_pane(bench, matter, store, left, left_unit, left_q)
+        right_pane = _build_compare_pane(bench, matter, store, right, right_unit, right_q)
         audit(request, "evidence_studio_compare_open", "success", context=context, matter=matter)
         response = templates.TemplateResponse(
             request,
@@ -466,8 +468,12 @@ def install_evidence_studio_routes(
         slug: str,
         left_token: str = Form("", max_length=64),
         left_unit: int = Form(1, ge=1, le=5000),
+        left_version_id: str = Form("", max_length=128),
+        left_source_basis: str = Form("", max_length=64),
         right_token: str = Form("", max_length=64),
         right_unit: int = Form(1, ge=1, le=5000),
+        right_version_id: str = Form("", max_length=128),
+        right_source_basis: str = Form("", max_length=64),
         title: str = Form(..., max_length=160),
         body: str = Form(..., max_length=20_000),
         left_q: str = Form("", max_length=240),
@@ -478,28 +484,47 @@ def install_evidence_studio_routes(
         store = bench.source_store(matter)
         refs: list[dict[str, object]] = []
         seen_tokens: set[str] = set()
-        for tok, u_num in ((left_token, left_unit), (right_token, right_unit)):
-            if not tok:
-                continue
-            try:
-                doc = store.get_by_action_token(tok)
-            except KeyError:
-                continue
-            ref = _reference_for_unit(bench, matter, store, doc, u_num)
-            if ref is not None and str(ref["support_token"]) not in seen_tokens:
-                seen_tokens.add(str(ref["support_token"]))
-                refs.append(ref)
         try:
-            item, _created = bench.workspace.create_notebook_item(
-                matter.matter_id,
-                context.principal_id,
-                item_type="note",
-                status="needs_review",
-                title=title,
-                body=body,
-                origin="manual",
-                references=refs,
-            )
+            with store.mutation_guard(), bench.workspace._lock:
+                bench.workspace.membership(matter.matter_id, context.principal_id)
+                for tok, u_num, exp_ver, exp_basis in (
+                    (left_token, left_unit, left_version_id, left_source_basis),
+                    (right_token, right_unit, right_version_id, right_source_basis),
+                ):
+                    if not tok:
+                        continue
+                    clean_ver = exp_ver.strip()
+                    clean_basis = exp_basis.strip()
+                    if not clean_ver or not clean_basis:
+                        raise WorkspaceProblem("Reload the comparison before saving your note.")
+                    try:
+                        doc = store.get_by_action_token(tok)
+                    except KeyError as exc:
+                        raise WorkspaceProblem(
+                            "A compared source is no longer available. Reload the comparison before saving your note."
+                        ) from exc
+                    if doc.state != "ready" or doc.version_id != clean_ver:
+                        raise WorkspaceProblem(
+                            "A compared source changed or is unavailable. Reload the comparison before saving your note."
+                        )
+                    if clean_basis != bench.source_note_basis(doc):
+                        raise WorkspaceProblem(
+                            "A compared source text changed while you were writing. Reload and check both sources before saving your note."
+                        )
+                    ref = _reference_for_unit(bench, matter, store, doc, u_num)
+                    if ref is not None and str(ref["support_token"]) not in seen_tokens:
+                        seen_tokens.add(str(ref["support_token"]))
+                        refs.append(ref)
+                item, _created = bench.workspace.create_notebook_item(
+                    matter.matter_id,
+                    context.principal_id,
+                    item_type="note",
+                    status="needs_review",
+                    title=title,
+                    body=body,
+                    origin="manual",
+                    references=refs,
+                )
         except WorkspaceProblem as exc:
             dest = _query_href(
                 f"/matters/{matter.slug}/compare",

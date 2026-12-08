@@ -129,8 +129,12 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="left_token" value="{{ left_token }}">
       <input type="hidden" name="left_unit" value="{{ left_pane.unit if left_pane.selected else 1 }}">
+      <input type="hidden" name="left_version_id" value="{{ left_pane.source_version_id if left_pane.selected else '' }}">
+      <input type="hidden" name="left_source_basis" value="{{ left_pane.source_basis if left_pane.selected else '' }}">
       <input type="hidden" name="right_token" value="{{ right_token }}">
       <input type="hidden" name="right_unit" value="{{ right_pane.unit if right_pane.selected else 1 }}">
+      <input type="hidden" name="right_version_id" value="{{ right_pane.source_version_id if right_pane.selected else '' }}">
+      <input type="hidden" name="right_source_basis" value="{{ right_pane.source_basis if right_pane.selected else '' }}">
       <input type="hidden" name="left_q" value="{{ left_q }}">
       <input type="hidden" name="right_q" value="{{ right_q }}">
       <label for="compare-note-title">Title</label>
