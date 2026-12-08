@@ -31,6 +31,7 @@ from .generator_schema import openai_assistant_api
 from .matter_knowledge import MatterKnowledgeService
 from .review_bench_v2 import Candidate
 from .store_records import WorkspaceProblem
+from .workbench_assistant_search import email_attachment_manifest, hybrid_search_discovery, read_email_attachment_source
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 _VERIFIED_INTRO = "Verified findings from inspected discovery:"
@@ -402,22 +403,14 @@ class WorkbenchToolBackend:
                 hits=sliced, total_matches=total_matches, offset=offset,
                 has_more=has_more, excluded_unavailable_count=excluded_unavail,
             )
-        if offset >= 20:
-            raise AssistantToolError("Hybrid search returns at most the top 20 ranked passages; use mode='exact' for paginated exhaustive search.")
-        fetch_limit = min(offset + limit + 1, 20)
-        citations = self.bench.search(matter, query, limit=fetch_limit, document_ids=document_ids)
-        result: list[SearchHit] = []
-        for wc in citations:
-            self._remember_citation(wc)
-            result.append(SearchHit(wc.document_id, wc.source_name, wc.location, wc.excerpt, 1.0,
-                                    wc.source_version_id, wc.excerpt_digest, wc.evidence_kind))
-        sliced = tuple(result[offset:offset + limit])
-        hit_hybrid_cap = len(result) == 20 and (offset + len(sliced)) >= 20
-        has_more = (offset + len(sliced) < len(result)) or hit_hybrid_cap
-        return SearchResponse(hits=sliced, total_matches=len(result), offset=offset, has_more=has_more)
+        return hybrid_search_discovery(
+            self.bench, matter, query, limit=limit, offset=offset, document_ids=document_ids,
+            remember_citation=self._remember_citation, unit_citation=self._unit_citation,
+        )
 
     def read_source(
         self, matter_id: str, document_id: str, *, start_page: int = 1, end_page: int | None = None,
+        attachment: str = "",
     ) -> SourceReadResult | None:
         matter = self.bench._matter_by_id(matter_id)
         store = self.bench.source_store(matter)
@@ -426,6 +419,11 @@ class WorkbenchToolBackend:
                 doc = store.get(document_id)
             except KeyError:
                 return None
+            if attachment.strip():
+                return read_email_attachment_source(
+                    self.bench, matter, store, doc, attachment,
+                    start_page=start_page, end_page=end_page, remember_citation=self._remember_citation,
+                )
             all_units = list(enumerate(doc.iter_parsed_units(), 1))
             is_pdf = doc.media_type == "application/pdf" or bool(doc.page_count)
             total_pages = max(doc.page_count or 0, max((u.number for _, u in all_units), default=0)) if is_pdf else len(all_units)
@@ -894,6 +892,7 @@ class WorkbenchToolBackend:
                     "location": primary["location"],
                     "source_version_id": doc.version_id, "subject": node.message.subject,
                     "body": primary["text"], "body_spans": body_spans, "header_span": header_span,
+                    "attachments": email_attachment_manifest(store, doc),
                     "truncated": msg_truncated, "weak_link": node.weak_link,
                 })
             has_more = (effective_offset + len(messages)) < total_messages
@@ -1170,6 +1169,8 @@ def _result_to_answer(
     allowed_nums: set[str] = set()
     for wc in used_citations:
         allowed_nums.update(_extract_nums(str(getattr(wc, "excerpt", "") or "")))
+    for txt in (result.inspected_texts or {}).values():
+        allowed_nums.update(_extract_nums(str(txt or "")))
     for r in receipt_rows:
         allowed_nums.update(_extract_nums(str(r.get("result", ""))))
     verified_competing: list[str] = []

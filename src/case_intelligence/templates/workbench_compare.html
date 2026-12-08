@@ -1,0 +1,148 @@
+{% extends "workbench_base.html" %}
+
+{% block title %}Compare sources · {{ matter.display_name }} · {{ product_name }}{% endblock %}
+{% block body_class %}source-review-page compare-sources-page{% endblock %}
+
+{% block content %}
+<main id="main-content" tabindex="-1" class="compare-main">
+  {% with active='sources', hide_processing_status=true %}{% include "workbench_matter_tabs.html" %}{% endwith %}
+  <header class="compare-heading">
+    <div>
+      <p class="eyebrow">Evidence Studio 2.0 · Side-by-side comparison</p>
+      <h1>Compare two sources</h1>
+      <p class="compare-subtitle">Inspect two records, pages, or recordings together and capture verified discrepancies directly into case notes.</p>
+    </div>
+    <div class="compare-heading-actions">
+      <a class="button button-secondary" href="/matters/{{ matter.slug }}/triage">Discovery triage &amp; gaps</a>
+      <a class="button button-secondary" href="/matters/{{ matter.slug }}/notebook">Case notes</a>
+    </div>
+  </header>
+
+  {% if notice %}<div class="notice notice-success" role="status">{{ notice }}</div>{% endif %}
+  {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
+
+  <form class="compare-picker-bar" method="get" action="/matters/{{ matter.slug }}/compare">
+    <div class="compare-picker-group">
+      <label for="compare-left-select">Left source</label>
+      <select id="compare-left-select" name="left">
+        <option value="">Select source…</option>
+        {% for opt in source_options %}
+        <option value="{{ opt.token }}" {% if opt.token == left_token %}selected{% endif %}>{{ opt.display_name }}</option>
+        {% endfor %}
+      </select>
+      <label for="compare-left-unit">Section / Page</label>
+      <input id="compare-left-unit" name="left_unit" type="number" min="1" max="5000" value="{{ left_pane.unit if left_pane.selected else 1 }}">
+      <input name="left_q" type="search" value="{{ left_q }}" maxlength="240" placeholder="Highlight phrase…">
+    </div>
+    <div class="compare-picker-group">
+      <label for="compare-right-select">Right source</label>
+      <select id="compare-right-select" name="right">
+        <option value="">Select source…</option>
+        {% for opt in source_options %}
+        <option value="{{ opt.token }}" {% if opt.token == right_token %}selected{% endif %}>{{ opt.display_name }}</option>
+        {% endfor %}
+      </select>
+      <label for="compare-right-unit">Section / Page</label>
+      <input id="compare-right-unit" name="right_unit" type="number" min="1" max="5000" value="{{ right_pane.unit if right_pane.selected else 1 }}">
+      <input name="right_q" type="search" value="{{ right_q }}" maxlength="240" placeholder="Highlight phrase…">
+    </div>
+    <div class="compare-picker-submit">
+      <button class="button button-primary" type="submit">Load comparison</button>
+    </div>
+  </form>
+
+  <section class="compare-grid" aria-label="Side-by-side source viewer">
+    {% for side_label, pane, other_pane, unit_param, other_param in [
+      ('Left source', left_pane, right_pane, 'left_unit', 'right_unit'),
+      ('Right source', right_pane, left_pane, 'right_unit', 'left_unit'),
+    ] %}
+    <article class="compare-pane" data-compare-side="{{ 'left' if side_label == 'Left source' else 'right' }}">
+      {% if pane.selected %}
+      <header class="compare-pane-head">
+        <div>
+          <span class="eyebrow">{{ side_label }} · {{ pane.unit_label }}</span>
+          <h2>{{ pane.display_name }}</h2>
+        </div>
+        <div class="compare-pane-nav">
+          {% if pane.unit > 1 %}
+          <a class="button button-secondary" href="/matters/{{ matter.slug }}/compare?left={{ left_token|urlencode }}&amp;right={{ right_token|urlencode }}&amp;{{ unit_param }}={{ pane.unit - 1 }}&amp;{{ other_param }}={{ other_pane.unit if other_pane.selected else 1 }}&amp;left_q={{ left_q|urlencode }}&amp;right_q={{ right_q|urlencode }}">Prev</a>
+          {% endif %}
+          {% if pane.unit < pane.total_units %}
+          <a class="button button-secondary" href="/matters/{{ matter.slug }}/compare?left={{ left_token|urlencode }}&amp;right={{ right_token|urlencode }}&amp;{{ unit_param }}={{ pane.unit + 1 }}&amp;{{ other_param }}={{ other_pane.unit if other_pane.selected else 1 }}&amp;left_q={{ left_q|urlencode }}&amp;right_q={{ right_q|urlencode }}">Next</a>
+          {% endif %}
+          <a class="button button-secondary" href="{{ pane.review_href }}">Open</a>
+        </div>
+      </header>
+      {% if pane.visual_url %}
+      <div class="visual-pane" data-visual-pane>
+        <div class="visual-pane-toolbar">
+          <div class="visual-mode-group" role="group" aria-label="Display mode">
+            <button type="button" class="button button-secondary is-active" data-visual-mode="image" aria-pressed="true">Original page</button>
+            <button type="button" class="button button-secondary" data-visual-mode="text" aria-pressed="false">Text</button>
+          </div>
+          <div class="visual-zoom-group" role="group" aria-label="Zoom">
+            <button type="button" class="icon-button" data-visual-zoom="out" aria-label="Zoom out">-</button>
+            <button type="button" class="button button-secondary" data-visual-zoom="reset" aria-label="Reset zoom">100%</button>
+            <button type="button" class="icon-button" data-visual-zoom="in" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+        <figure class="visual-page-frame" data-visual-frame>
+          <img class="visual-page-img" src="{{ pane.visual_url }}" alt="{{ pane.display_name }} · {{ pane.unit_label }}" loading="lazy" data-visual-page-img>
+          <figcaption class="visual-page-fallback" data-visual-fallback hidden>Page preview unavailable; showing extracted text below.</figcaption>
+        </figure>
+      </div>
+      {% endif %}
+      {% if pane.is_media %}
+      <div class="compare-media-box">
+        {% if pane.player_kind == 'video' %}
+        <video controls preload="metadata">
+          <source src="{{ pane.playback_url }}" type="{{ pane.playback_type }}">
+        </video>
+        {% else %}
+        <audio controls preload="metadata">
+          <source src="{{ pane.playback_url }}" type="{{ pane.playback_type }}">
+        </audio>
+        {% endif %}
+      </div>
+      {% endif %}
+      <div class="compare-text-box" data-visual-text>
+        {% if pane.text %}
+        <pre>{% if pane.highlighted_text is not none %}{{ pane.highlighted_text }}{% else %}{{ pane.text }}{% endif %}</pre>
+        {% else %}
+        <p class="compare-empty-text">No extracted text for this section yet.</p>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="compare-empty-state">
+        <strong>No source selected</strong>
+        <p>Choose a source above and click Load comparison.</p>
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </section>
+
+  <section class="compare-note-card" aria-labelledby="compare-note-heading">
+    <h2 id="compare-note-heading">Record discrepancy or corroboration note</h2>
+    <p>Saves a human-authored note attached to both compared passages as Needs review.</p>
+    <form method="post" action="/matters/{{ matter.slug }}/compare/note" class="compare-note-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="left_token" value="{{ left_token }}">
+      <input type="hidden" name="left_unit" value="{{ left_pane.unit if left_pane.selected else 1 }}">
+      <input type="hidden" name="left_version_id" value="{{ left_pane.source_version_id if left_pane.selected else '' }}">
+      <input type="hidden" name="left_source_basis" value="{{ left_pane.source_basis if left_pane.selected else '' }}">
+      <input type="hidden" name="right_token" value="{{ right_token }}">
+      <input type="hidden" name="right_unit" value="{{ right_pane.unit if right_pane.selected else 1 }}">
+      <input type="hidden" name="right_version_id" value="{{ right_pane.source_version_id if right_pane.selected else '' }}">
+      <input type="hidden" name="right_source_basis" value="{{ right_pane.source_basis if right_pane.selected else '' }}">
+      <input type="hidden" name="left_q" value="{{ left_q }}">
+      <input type="hidden" name="right_q" value="{{ right_q }}">
+      <label for="compare-note-title">Title</label>
+      <input id="compare-note-title" name="title" maxlength="160" required placeholder="Time discrepancy between incident report and dispatch record">
+      <label for="compare-note-body">Comparison notes</label>
+      <textarea id="compare-note-body" name="body" rows="5" maxlength="20000" required placeholder="Document exact differences, missing facts, or impeachment points…"></textarea>
+      <button class="button button-primary" type="submit">Save comparison note to case notes</button>
+    </form>
+  </section>
+</main>
+{% endblock %}

@@ -213,6 +213,282 @@
   background: color-mix(in srgb, var(--x-selection-bg) 35%, transparent);
 }
 
+/* Visual page viewer, zoom & toggle (Evidence Studio 2.0) */
+.visual-pane {
+  margin-bottom: 14px;
+}
+
+.visual-pane-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.visual-mode-group,
+.visual-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.visual-mode-group .button.is-active {
+  border-color: var(--x-accent);
+  background: var(--x-selection-bg);
+  color: var(--x-text);
+}
+
+.visual-page-frame {
+  margin: 0;
+  padding: 10px;
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--x-border);
+  border-radius: 10px;
+  background: var(--x-bg);
+  text-align: center;
+}
+
+.visual-page-img {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--x-shadow) 24%, transparent);
+}
+
+.visual-page-fallback {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--x-text-muted);
+}
+
+/* Side-by-side Compare & Deterministic Triage */
+.compare-main,
+.triage-main {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+}
+
+.compare-heading,
+.triage-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 14px 0 18px;
+}
+
+.compare-heading-actions,
+.triage-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.compare-subtitle,
+.triage-subtitle {
+  margin: 6px 0 0;
+  color: var(--x-text-muted);
+  max-width: 72ch;
+}
+
+.compare-picker-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 12px;
+  align-items: end;
+  padding: 14px;
+  margin-bottom: 18px;
+  border: 1px solid var(--x-border);
+  border-radius: 10px;
+  background: var(--x-panel);
+}
+
+.compare-picker-group {
+  display: grid;
+  grid-template-columns: 1fr 90px;
+  gap: 8px;
+}
+
+.compare-picker-group label {
+  font-size: 12px;
+  color: var(--x-text-muted);
+}
+
+.compare-picker-group input[type="search"] {
+  grid-column: 1 / -1;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.compare-pane {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--x-border);
+  border-radius: 10px;
+  background: var(--x-panel);
+}
+
+.compare-pane-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.compare-pane-nav {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.compare-text-box pre {
+  margin: 0;
+  max-height: 46vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 10px;
+  border: 1px solid var(--x-border);
+  border-radius: 8px;
+  background: var(--x-bg);
+}
+
+.compare-media-box audio,
+.compare-media-box video {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.compare-note-card {
+  padding: 16px;
+  border: 1px solid var(--x-border);
+  border-radius: 10px;
+  background: var(--x-panel);
+}
+
+.compare-note-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.triage-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.triage-metric {
+  padding: 14px 16px;
+  border: 1px solid var(--x-border);
+  border-radius: 10px;
+  background: var(--x-panel);
+}
+
+.triage-metric span {
+  display: block;
+  font-size: 12px;
+  color: var(--x-text-muted);
+}
+
+.triage-metric strong {
+  font-size: 24px;
+  color: var(--x-text);
+}
+
+.triage-section {
+  margin-top: 22px;
+}
+
+.triage-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.triage-card {
+  padding: 14px;
+  border: 1px solid var(--x-border);
+  border-radius: 10px;
+  background: var(--x-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.triage-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.triage-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--x-border-strong);
+  font-size: 11px;
+  color: var(--x-text-muted);
+}
+
+.triage-citation-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.triage-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+
+/* Promoted assistant competing accounts & gap cards */
+.assistant-highlight-card {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--x-border-strong);
+  border-left: 3px solid var(--x-accent);
+  border-radius: 8px;
+  background: var(--x-panel-raised);
+  font-size: 13px;
+}
+
+.assistant-highlight-card strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--x-text);
+}
+
+.assistant-highlight-card ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 900px) {
+  .compare-picker-bar,
+  .compare-grid,
+  .triage-summary-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 720px) {
   .studio-palette-trigger span {
     display: none;

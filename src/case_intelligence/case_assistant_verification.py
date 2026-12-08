@@ -1,7 +1,7 @@
 """Sanitized verification diagnostics, canonical reference matching, and lossless date/time grounding."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 import logging
 import re
@@ -32,7 +32,13 @@ WORKBENCH_RECEIPT_DROP_REASONS: tuple[str, ...] = (
 )
 
 NUMBER_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:-\s*\$?(?:\d[\d,.]*|\.\d+)(?:[eE][+-]?\d+)?|(?:\d[\d,./:-]*|\.\d+)(?:[eE][+-]?\d+)?)\b"
+    r"(?<![A-Za-z0-9_.])(?:-\s*[$€£]?(?:\d[\d,.]*|\.\d+)(?:[eE][+-]?\d+)?|(?:\d[\d,./:-]*|\.\d+)(?:[eE][+-]?\d+)?)\b"
+)
+_ACCOUNTING_NEG_RE = re.compile(
+    r"\(\s*(?:[$€£]\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*\.\d{2}))\s*\)"
+)
+_ISO_DT_PARTS_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:Z|[+-]\d{2}:?\d{2})?(?![A-Za-z0-9_])"
 )
 _DASH_RE = re.compile(r"\s*[\u2010-\u2015\u2212-]\s*")
 _MONTH_MAP: Mapping[str, int] = {
@@ -53,7 +59,7 @@ _MONTH_ALT = (
     r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
     r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
 )
-_ISO_DATE_RE = re.compile(r"(?<![A-Za-z0-9_])(\d{4})-(\d{2})-(\d{2})(?![A-Za-z0-9_])")
+_ISO_DATE_RE = re.compile(r"(?<![A-Za-z0-9_])(\d{4})-(\d{2})-(\d{2})(?=$|[^A-Za-z0-9_]|T\d{2}:)")
 _MDY_DATE_RE = re.compile(
     rf"\b({_MONTH_ALT})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}})\b",
     re.IGNORECASE,
@@ -62,8 +68,8 @@ _DMY_DATE_RE = re.compile(
     rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_ALT})\.?,?\s+(\d{{4}})\b",
     re.IGNORECASE,
 )
-_HMS_TIME_RE = re.compile(r"(?<![A-Za-z0-9_:])([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)(?![0-9:])")
-_HM_TIME_RE = re.compile(r"(?<![A-Za-z0-9_:])([01]?\d|2[0-3]):([0-5]\d)(?![0-9:])")
+_HMS_TIME_RE = re.compile(r"(?:(?<![A-Za-z0-9_:])|(?<=\dT))([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)(?![0-9:])")
+_HM_TIME_RE = re.compile(r"(?:(?<![A-Za-z0-9_:])|(?<=\dT))([01]?\d|2[0-3]):([0-5]\d)(?![0-9:])")
 
 _RefT = TypeVar("_RefT")
 
@@ -273,7 +279,19 @@ def resolve_calc_source_refs(
 
 
 def norm_num(token: str) -> str:
-    clean = re.sub(r"\s+", "", token).replace("$", "").replace(",", "").rstrip(".:/-")
+    clean = (
+        re.sub(r"\s+", "", token)
+        .replace("$", "")
+        .replace("€", "")
+        .replace("£", "")
+        .replace("%", "")
+        .replace(",", "")
+        .rstrip(".:/-")
+    )
+    if clean.startswith("(") and clean.endswith(")") and len(clean) > 2:
+        inner = clean[1:-1]
+        if inner and not inner.startswith("-"):
+            clean = f"-{inner}"
     try:
         value = Decimal(clean)
         if value.is_finite():
@@ -289,7 +307,15 @@ def norm_num(token: str) -> str:
 
 
 def extract_nums(text: str) -> set[str]:
-    return {norm_num(m.group()) for m in NUMBER_RE.finditer(text)}
+    nums = {norm_num(m.group()) for m in NUMBER_RE.finditer(text)}
+    for m in _ACCOUNTING_NEG_RE.finditer(text):
+        raw_inner = m.group(1) or m.group(2)
+        if raw_inner:
+            nums.add(norm_num(f"-{raw_inner}"))
+    for m in _ISO_DT_PARTS_RE.finditer(text):
+        nums.add(norm_num(m.group(1)))
+        nums.add(norm_num(m.group(2)))
+    return nums
 
 
 def _valid_date(year: int, month: int, day: int) -> tuple[int, int, int] | None:
@@ -347,6 +373,81 @@ def date_input_grounded(value: str, source_texts: Sequence[str]) -> bool:
     return any(target_date in extract_calendar_dates(src) for src in source_texts)
 
 
+_CLOCK_OR_MEDIA_RE = re.compile(r"^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(?:\.(\d+))?$")
+_CLOCK_OR_MEDIA_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_.:+-])(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(?:\.(\d+))?(?![A-Za-z0-9_:-]|\.\d)"
+)
+_ISO_DATETIME_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?)(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?(?![A-Za-z0-9_])",
+    re.IGNORECASE,
+)
+
+
+def _parse_clock_parts(match: re.Match[str]) -> tuple[int, int, int | None, Decimal]:
+    first = int(match.group(1))
+    second = int(match.group(2))
+    third = int(match.group(3)) if match.group(3) is not None else None
+    frac = Decimal(f"0.{match.group(4)}") if match.group(4) else Decimal(0)
+    return first, second, third, frac
+
+
+def _clock_parts_seconds(parts: tuple[int, int, int | None, Decimal]) -> Decimal:
+    first, second, third, frac = parts
+    if third is not None:
+        return Decimal(first) * Decimal(3600) + Decimal(second) * Decimal(60) + Decimal(third) + frac
+    return Decimal(first) * Decimal(60) + Decimal(second) + frac
+
+
+def _clock_parts_match(target: tuple[int, int, int | None, Decimal], candidate: tuple[int, int, int | None, Decimal]) -> bool:
+    return _clock_parts_seconds(target) == _clock_parts_seconds(candidate)
+
+
+def _parse_iso_instant(raw: str) -> tuple[bool, Decimal] | None:
+    match = _ISO_DATETIME_RE.fullmatch(raw.strip())
+    if not match:
+        return None
+    base_str, frac_str, tz_str = match.group(1), match.group(2), match.group(3)
+    try:
+        dt = datetime.fromisoformat(f"{base_str}{tz_str or ''}")
+    except ValueError:
+        return None
+    frac = Decimal(f"0.{frac_str}") if frac_str else Decimal(0)
+    if dt.tzinfo is not None:
+        epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        td = dt.astimezone(timezone.utc) - epoch
+        secs = Decimal(td.days) * Decimal(86400) + Decimal(td.seconds) + frac
+        return True, secs
+    epoch_naive = datetime(1970, 1, 1)
+    td = dt - epoch_naive
+    secs = Decimal(td.days) * Decimal(86400) + Decimal(td.seconds) + frac
+    return False, secs
+
+
+def time_input_grounded(value: str, source_texts: Sequence[str]) -> bool:
+    """Return True when value is an HH:MM:SS/MM:SS timestamp or exact ISO-8601 instant present in source_texts."""
+    stripped = str(value or "").strip()
+    if not stripped:
+        return False
+    clock_match = _CLOCK_OR_MEDIA_RE.fullmatch(stripped)
+    if clock_match:
+        target_clock = _parse_clock_parts(clock_match)
+        for src in source_texts:
+            masked_src = _ISO_DATETIME_RE.sub(lambda m: " " * len(m.group(0)), src)
+            for cand_match in _CLOCK_OR_MEDIA_TOKEN_RE.finditer(masked_src):
+                if _clock_parts_match(target_clock, _parse_clock_parts(cand_match)):
+                    return True
+        return False
+    target_instant = _parse_iso_instant(stripped)
+    if target_instant is None:
+        return False
+    for src in source_texts:
+        for cand_match in _ISO_DATETIME_RE.finditer(src):
+            cand_instant = _parse_iso_instant(cand_match.group(0))
+            if cand_instant is not None and cand_instant == target_instant:
+                return True
+    return False
+
+
 def text_numbers_grounded(
     text: str,
     allowed_nums: set[str],
@@ -364,6 +465,7 @@ def text_numbers_grounded(
         source_hm_times.update(extract_hms_to_hm(src))
     for extra in extra_date_texts:
         source_dates.update(extract_calendar_dates(extra))
+        source_hm_times.update(extract_hms_to_hm(extra))
 
     mask_spans: list[tuple[int, int]] = []
     if source_dates:

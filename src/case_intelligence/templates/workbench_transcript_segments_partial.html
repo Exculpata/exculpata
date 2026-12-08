@@ -1,0 +1,26 @@
+{% set _browse = browse if browse is defined else (source_sequence.context if source_sequence is defined and request.query_params.get('browse') else '') %}
+{% set _entity_ret = entity_return_to if entity_return_to is defined else source_review_return_href(matter.slug, request.query_params.get('entity_return_to', '')) %}
+<div class="transcript-list" data-transcript-list>
+  {% for segment in segments %}
+  <article id="segment-{{ segment.ordinal }}" class="transcript-segment{% if segment.segment_id == media.focus_segment_id %} focus-segment{% endif %}" data-transcript-segment data-segment-id="{{ segment.segment_id }}" data-start-ms="{{ segment.start_ms }}" data-end-ms="{{ segment.end_ms }}">
+    <button class="transcript-time" type="button" data-seek-ms="{{ segment.start_ms }}" aria-label="Play at {{ format_timestamp(segment.start_ms) }}">{{ format_timestamp(segment.start_ms) }}</button>
+    <div class="transcript-segment-body">
+      <div class="transcript-segment-meta"><button class="transcript-speaker-button" type="button" data-speaker-review-target="{{ segment.speaker_cluster }}" data-speaker-label="{{ segment.speaker_cluster }}" aria-label="Review speaker label {{ speaker_labels[segment.speaker_cluster] }}">{{ speaker_labels[segment.speaker_cluster] }}</button><span class="speaker-state speaker-{{ 'confirmed' if segment.speaker_identity_state == 'confirmed' else 'unconfirmed' }}" data-speaker-state-for="{{ segment.speaker_cluster }}">{{ 'Confirmed' if segment.speaker_identity_state == 'confirmed' else 'Unconfirmed' }}</span>{% if segment.low_confidence %}<span class="transcript-flag low">Low confidence</span>{% endif %}{% if segment.overlap %}<span class="transcript-flag overlap">Overlapping speech</span>{% endif %}{% if segment.current_revision %}<span class="transcript-flag edited">Corrected r{{ segment.current_revision }}</span>{% endif %}</div>
+      <p>{{ segment.current_text }}</p>
+      {% if segment.translated_text %}
+      <p class="transcript-translation"><strong>English machine translation of the original transcript</strong><br><span lang="en">{{ segment.translated_text }}</span></p>
+      {% endif %}
+      <details class="transcript-editor"><summary>Review text</summary><form method="post" action="/matters/{{ matter.slug }}/sources/{{ media.row.action_token }}/segments/{{ segment.segment_id }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="expected_revision" value="{{ segment.current_revision }}"><label><span>Current reviewed text</span><textarea name="text" maxlength="20000" required>{{ segment.current_text }}</textarea></label><div><small>The machine draft is immutable. Saving adds an attributed revision and attempts to refresh search. Any pending search update is shown above.</small><button class="button button-primary" type="submit">Save correction</button></div>{% if segment.current_revision %}<details class="machine-draft"><summary>Compare machine draft</summary><p>{{ segment.model_text }}</p></details>{% endif %}</form></details>
+    </div>
+  </article>
+  {% else %}
+  <div class="reader-empty"><strong>No transcript passages match these filters.</strong><span>Clear one or more filters to continue reviewing.</span></div>
+  {% endfor %}
+</div>
+{% if segment_pages > 1 %}
+<nav class="source-pagination transcript-pagination" aria-label="Transcript pages" data-transcript-pagination>
+  {% if segment_page > 1 %}<a class="button button-secondary" data-transcript-page-link data-page-target="{{ segment_page - 1 }}" href="?browse={{ _browse|urlencode }}&amp;entity_return_to={{ _entity_ret|urlencode }}&amp;page={{ segment_page - 1 }}&amp;q={{ transcript_query|urlencode }}&amp;speaker={{ transcript_speaker|urlencode }}&amp;flag={{ transcript_flag|urlencode }}">Previous</a>{% else %}<span class="button button-secondary disabled" aria-disabled="true">Previous</span>{% endif %}
+  <span>Page {{ segment_page }} of {{ segment_pages }}</span>
+  {% if segment_page < segment_pages %}<a class="button button-secondary" data-transcript-page-link data-page-target="{{ segment_page + 1 }}" href="?browse={{ _browse|urlencode }}&amp;entity_return_to={{ _entity_ret|urlencode }}&amp;page={{ segment_page + 1 }}&amp;q={{ transcript_query|urlencode }}&amp;speaker={{ transcript_speaker|urlencode }}&amp;flag={{ transcript_flag|urlencode }}">Next</a>{% else %}<span class="button button-secondary disabled" aria-disabled="true">Next</span>{% endif %}
+</nav>
+{% endif %}

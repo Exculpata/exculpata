@@ -314,7 +314,7 @@ def _limit_process() -> None:
 def main() -> int:
     try:
         _limit_process()
-        from pypdf import PdfReader
+        from pypdf import PasswordType, PdfReader
 
         source = Path(sys.argv[1])
         stream = source.open("rb")
@@ -330,8 +330,13 @@ def main() -> int:
             stream.seek(0)
             reader = PdfReader(stream, strict=True)
             if reader.is_encrypted:
-                print(json.dumps({"error": "encrypted"}))
-                return 2
+                try:
+                    unlocked = reader.decrypt("") == PasswordType.USER_PASSWORD
+                except Exception:
+                    unlocked = False
+                if not unlocked:
+                    print(json.dumps({"error": "encrypted"}))
+                    return 2
             page_count = len(reader.pages)
             if page_count > MAX_PDF_PAGES:
                 print(json.dumps({"error": "page_limit"}))

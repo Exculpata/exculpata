@@ -3,7 +3,12 @@ from dataclasses import dataclass
 import os
 from urllib.parse import urlsplit
 
-from .generator_config import bundled_generator, generator_server, validate_generator_environment
+from .generator_config import (
+    bundled_generator,
+    generator_server,
+    solo_loopback_generator,
+    validate_generator_environment,
+)
 from .oidc_network_policy import issuer_authority, validated_https_url
 from .retrieval_endpoint_config import configured_endpoint
 
@@ -51,7 +56,7 @@ def configured_model_destination(capability: str) -> ModelDestination | None:
         validate_generator_environment(os.environ)
         generator_server(backend)
         url = os.getenv("CASE_INTELLIGENCE_GENERATOR_URL", "").strip()
-        if bundled_generator(url):
+        if bundled_generator(url) or solo_loopback_generator(url, os.environ):
             return None
         model = os.getenv("CASE_INTELLIGENCE_GENERATOR_MODEL", "").strip()
         return model_destination(capability, url, model)

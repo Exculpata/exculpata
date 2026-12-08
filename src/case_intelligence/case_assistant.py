@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, localcontext
 import json
+import os
 import re
 import time
 from types import MappingProxyType
@@ -26,6 +27,7 @@ from .case_assistant_verification import (
     norm_num as _norm_num,
     resolve_inspected_ref as _resolve_inspected_ref,
     text_numbers_grounded,
+    time_input_grounded,
 )
 from .generation import DEFAULT_TIMEOUT_SECONDS, _bounded_assistant_request, _validate_endpoint
 from .generation_errors import GenerationUnavailable
@@ -281,6 +283,14 @@ def _serialize_messages_for_provider(messages: Sequence[Mapping[str, object]], *
                     {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{b64}"}},
                 ],
             })
+        elif provider == "ollama" and isinstance(image_att, Mapping) and image_att.get("base64"):
+            b64 = str(image_att.get("base64") or "")
+            label = str(image_att.get("label") or "Inspected original page image.")
+            serialized.append({
+                "role": "user",
+                "content": label,
+                "images": [b64],
+            })
     return serialized
 
 
@@ -348,6 +358,17 @@ class OpenAIAssistantClient(_BaseAssistantClient):
         return AssistantTurn(content=str(message.get("content") or ""), tool_calls=calls)
 
 
+def _ollama_num_ctx() -> int:
+    raw = str(os.environ.get("CASE_INTELLIGENCE_OLLAMA_NUM_CTX") or "").strip()
+    if not raw:
+        return 16_384
+    try:
+        value = int(raw)
+    except ValueError:
+        return 16_384
+    return max(4_096, min(value, 131_072))
+
+
 class OllamaAssistantClient(_BaseAssistantClient):
     """Native Ollama /api/chat tool-calling adapter over the same egress boundary."""
 
@@ -356,10 +377,12 @@ class OllamaAssistantClient(_BaseAssistantClient):
             "model": self.model,
             "stream": False,
             "messages": _serialize_messages_for_provider(messages, provider="ollama"),
-            "options": {"temperature": 0.1},
+            "options": {"temperature": 0.1, "num_ctx": _ollama_num_ctx()},
         }
         if tools:
             payload["tools"] = list(tools)
+        else:
+            payload["format"] = ASSISTANT_FINAL_SCHEMA
         response = _bounded_assistant_request(
             f"{self.endpoint}/api/chat", payload, timeout=self.timeout,
             payload_validator=validate_assistant_tool_payload, headers=self._headers, opener=self._opener,
@@ -761,11 +784,16 @@ def _grounded_receipts(
                     ref_nums.update(_extract_nums(text_val))
                 if drop_reason:
                     break
-                date_grounded = receipt.operation == "days_between" and date_input_grounded(inp.value, ref_texts)
-                if norm_val not in ref_nums and not from_prior and not date_grounded:
+                if receipt.operation in {"minutes_between", "seconds_between"}:
+                    input_grounded = time_input_grounded(inp.value, ref_texts)
+                elif receipt.operation == "days_between":
+                    input_grounded = date_input_grounded(inp.value, ref_texts)
+                else:
+                    input_grounded = from_prior or (norm_val in ref_nums)
+                if not input_grounded:
                     drop_reason = "ungrounded_input_value"
                     break
-            elif not from_prior:
+            elif receipt.operation in {"days_between", "minutes_between", "seconds_between"} or not from_prior:
                 drop_reason = "ungrounded_input_value"
                 break
         if not drop_reason:
@@ -862,6 +890,9 @@ def verify_assistant_answer(
                     allowed_nums.add(_norm_num(inp.value))
                     if receipt.operation == "days_between":
                         extra_date_texts.append(inp.value)
+                    elif receipt.operation in {"minutes_between", "seconds_between"}:
+                        extra_date_texts.append(inp.value)
+                        allowed_nums.update(_extract_nums(inp.value))
             if receipt.operation == "running_balance":
                 try:
                     with localcontext() as ctx:
@@ -1109,10 +1140,12 @@ def _compact_tool_messages(
 class CaseAssistant:
     """Single investigative assistant driving matter-scoped discovery tools."""
 
-    def __init__(self, client: AssistantModelClient, *, tool_style: str = "openai", compaction_char_budget: int = 120_000) -> None:
+    def __init__(self, client: AssistantModelClient, *, tool_style: str = "openai", compaction_char_budget: int | None = None) -> None:
         self.client = client
         self.tool_schemas = ollama_tool_schemas() if tool_style == "ollama" else openai_tool_schemas()
-        self.compaction_char_budget = max(4_000, int(compaction_char_budget))
+        default_budget = 36_000 if isinstance(client, OllamaAssistantClient) else 120_000
+        resolved_budget = default_budget if compaction_char_budget is None else int(compaction_char_budget)
+        self.compaction_char_budget = max(4_000, resolved_budget)
 
     def investigate(
         self, question: str, runtime: MatterToolRuntime, *, history: Sequence[tuple[str, str]] = (),
@@ -1376,7 +1409,7 @@ class CaseAssistant:
         preview = _parse_json_preview(final_content)
         needs_format = preview is None or needs_citation_schema_repair(preview)
         if final_content.strip() and needs_format and not budget_exhausted and not (cancelled and cancelled()):
-            if stage_callback: stage_callback("investigating", "Formatting verified findings as structured JSON...")
+            if stage_callback: stage_callback("investigating", "Verifying citations and organizing findings...")
             messages.append({"role": "assistant", "content": final_content})
             messages.append({
                 "role": "user",

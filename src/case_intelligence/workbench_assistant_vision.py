@@ -12,14 +12,21 @@ import tempfile
 from typing import Mapping
 
 from .case_assistant_tools import AssistantAccessError, AssistantToolError
+from .local_tools import resolve_binary, safe_subprocess_env
+from .modules.discovery_review.tiff_preview import (
+    MAX_TIFF_BYTES,
+    TiffPreviewError,
+    render_tiff_frame_bytes,
+)
 from .pilot_uploads import PilotUnit
 from .review_bench_v2 import Candidate
 
 MAX_PAGE_IMAGE_BYTES = 2 * 1024 * 1024
+MAX_PHOTO_INSPECT_BYTES = 16 * 1024 * 1024
 MAX_PDF_SOURCE_BYTES = 50 * 1024 * 1024
 _PDF_RENDER_TIMEOUT_SECONDS = 30
 _MAX_VISUAL_SUPPORT_PAGES = 2000
-_SUPPORTED_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
+_SUPPORTED_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/webp", "image/tiff"})
 _VISUAL_MEDIA_TYPES = _SUPPORTED_IMAGE_TYPES | frozenset({"application/pdf"})
 MACHINE_DERIVED_IMAGE_NOTICE = (
     "Visual inspection output is machine-derived from a digest-verified original page; "
@@ -27,9 +34,17 @@ MACHINE_DERIVED_IMAGE_NOTICE = (
 )
 
 
-def _visual_candidate(matter, doc, page: int) -> Candidate:
+def _visual_location(doc, page: int) -> str:
     media_type = str(getattr(doc, "media_type", "") or "").strip().casefold()
-    location = f"Page {page}" if media_type == "application/pdf" else "Image"
+    if media_type == "application/pdf":
+        return f"Page {page}"
+    if media_type == "image/tiff" and (page > 1 or int(getattr(doc, "page_count", 0) or 1) > 1):
+        return f"Page {page}"
+    return "Image"
+
+
+def _visual_candidate(matter, doc, page: int) -> Candidate:
+    location = _visual_location(doc, page)
     return Candidate(
         matter_id=matter.matter_id,
         document_id=doc.document_id,
@@ -78,7 +93,7 @@ def find_visual_support(bench, matter, store, token: str):
         media_type = str(getattr(document, "media_type", "") or "").strip().casefold()
         if media_type not in _VISUAL_MEDIA_TYPES:
             continue
-        if media_type == "application/pdf":
+        if media_type in {"application/pdf", "image/tiff"}:
             page_limit = min(max(int(getattr(document, "page_count", 0) or 1), 1), _MAX_VISUAL_SUPPORT_PAGES)
             pages = range(1, page_limit + 1)
         else:
@@ -143,18 +158,45 @@ def _load_verified_original_bytes(bench, store, doc, *, max_bytes: int) -> tuple
         return None, f"Failed to read original source file: {exc}"
 
 
+def _downscale_image_to_budget(raw_bytes: bytes, *, media_type: str) -> tuple[bytes | None, str, str]:
+    """Shrink >2 MiB raster images safely into the assistant inspection budget."""
+    if len(raw_bytes) <= MAX_PAGE_IMAGE_BYTES:
+        return raw_bytes, media_type, ""
+    try:
+        from PIL import Image, ImageOps, UnidentifiedImageError
+    except ImportError:
+        return None, media_type, "Image exceeds the 2 MiB inspection budget and Pillow downscaling is unavailable."
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            transposed = ImageOps.exif_transpose(img)
+            if transposed.mode not in {"RGB", "RGBA", "L", "LA"}:
+                transposed = transposed.convert("RGBA" if "A" in transposed.getbands() else "RGB")
+            for max_edge in (1600, 1280, 960, 720):
+                working = transposed.copy()
+                if max(working.size) > max_edge:
+                    working.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+                if media_type == "image/jpeg":
+                    out = io.BytesIO()
+                    working.convert("RGB").save(out, format="JPEG", quality=85, optimize=True)
+                    payload = out.getvalue()
+                    if len(payload) <= MAX_PAGE_IMAGE_BYTES:
+                        return payload, "image/jpeg", ""
+                out_png = io.BytesIO()
+                working.save(out_png, format="PNG", optimize=True)
+                payload_png = out_png.getvalue()
+                if len(payload_png) <= MAX_PAGE_IMAGE_BYTES:
+                    return payload_png, "image/png", ""
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
+        return None, media_type, f"Image downscaling failed: {exc}"
+    return None, media_type, "Image still exceeds the 2 MiB inspection budget after downscaling."
+
+
 def _render_pdf_page_png_from_bytes(pdf_bytes: bytes, page: int) -> tuple[bytes | None, str]:
     """Render one 1-indexed PDF page from verified bytes using pdftoppm (or pypdfium2 fallback)."""
     if page < 1:
         return None, f"Requested page {page} is invalid (must be >= 1)."
-    pdftoppm_bin = "/usr/bin/pdftoppm" if Path("/usr/bin/pdftoppm").is_file() else (shutil.which("pdftoppm") or "")
+    pdftoppm_bin = shutil.which("pdftoppm") or resolve_binary("pdftoppm") or ""
     if pdftoppm_bin:
-        env = {
-            "PATH": "/usr/bin:/bin",
-            "LANG": "C.UTF-8",
-            "LC_ALL": "C.UTF-8",
-            "OMP_THREAD_LIMIT": "1",
-        }
         try:
             with tempfile.TemporaryDirectory(prefix="ci-vision-pdf-") as tmp_dir:
                 tmp_root = Path(tmp_dir)
@@ -178,20 +220,21 @@ def _render_pdf_page_png_from_bytes(pdf_bytes: bytes, page: int) -> tuple[bytes 
                     capture_output=True,
                     check=False,
                     timeout=_PDF_RENDER_TIMEOUT_SECONDS,
-                    env=env,
+                    env=safe_subprocess_env(),
                 )
                 out_png = out_prefix.with_suffix(".png")
                 if proc.returncode != 0 or not out_png.is_file():
                     return None, f"Requested page {page} could not be rendered from PDF."
                 with out_png.open("rb") as handle:
-                    data = handle.read(MAX_PAGE_IMAGE_BYTES + 1)
+                    data = handle.read(MAX_PAGE_IMAGE_BYTES * 4 + 1)
         except subprocess.TimeoutExpired:
             return None, "PDF page rendering timed out."
         except OSError as exc:
             return None, f"PDF page rendering failed: {exc}"
-        if len(data) > MAX_PAGE_IMAGE_BYTES:
-            return None, "Rendered PDF page exceeds the 2 MiB image inspection budget."
-        return data, ""
+        downscaled, _out_type, err = _downscale_image_to_budget(data, media_type="image/png")
+        if downscaled is None:
+            return None, err or "Rendered PDF page exceeds the 2 MiB image inspection budget."
+        return downscaled, ""
 
     try:
         import pypdfium2 as pdfium  # type: ignore[import-not-found]
@@ -213,9 +256,10 @@ def _render_pdf_page_png_from_bytes(pdf_bytes: bytes, page: int) -> tuple[bytes 
             pdf_page.close()
     finally:
         pdf.close()
-    if len(data) > MAX_PAGE_IMAGE_BYTES:
-        return None, "Rendered PDF page exceeds the 2 MiB image inspection budget."
-    return data, ""
+    downscaled, _out_type, err = _downscale_image_to_budget(data, media_type="image/png")
+    if downscaled is None:
+        return None, err or "Rendered PDF page exceeds the 2 MiB image inspection budget."
+    return downscaled, ""
 
 
 def inspect_page_image(
@@ -240,7 +284,7 @@ def inspect_page_image(
         raise AssistantToolError(f"Unknown document_id '{doc_id}'.")
 
     media_type = str(getattr(doc, "media_type", "") or "").strip().casefold()
-    location = f"Page {page}" if media_type == "application/pdf" else "Image"
+    location = _visual_location(doc, page)
     if media_type not in _VISUAL_MEDIA_TYPES:
         return {
             "available": False,
@@ -253,13 +297,25 @@ def inspect_page_image(
             "source_refs": [],
         }
 
-    max_read = MAX_PDF_SOURCE_BYTES if media_type == "application/pdf" else MAX_PAGE_IMAGE_BYTES
+    if media_type == "application/pdf":
+        max_read = MAX_PDF_SOURCE_BYTES
+    elif media_type == "image/tiff":
+        max_read = MAX_TIFF_BYTES
+    else:
+        max_read = MAX_PHOTO_INSPECT_BYTES
     raw_bytes, error_reason = _load_verified_original_bytes(backend.bench, store, doc, max_bytes=max_read)
     out_bytes: bytes | None = None
     out_media = media_type
     if raw_bytes is not None:
-        if media_type in _SUPPORTED_IMAGE_TYPES:
-            out_bytes = raw_bytes
+        if media_type == "image/tiff":
+            try:
+                tiff_png, _frame_count = render_tiff_frame_bytes(raw_bytes, frame=page)
+            except TiffPreviewError as exc:
+                error_reason = str(exc)
+            else:
+                out_bytes, out_media, error_reason = _downscale_image_to_budget(tiff_png, media_type="image/png")
+        elif media_type in _SUPPORTED_IMAGE_TYPES:
+            out_bytes, out_media, error_reason = _downscale_image_to_budget(raw_bytes, media_type=media_type)
         else:
             out_bytes, error_reason = _render_pdf_page_png_from_bytes(raw_bytes, page)
             out_media = "image/png"

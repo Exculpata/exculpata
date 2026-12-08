@@ -1,17 +1,25 @@
 """Matter-scoped, read-only discovery tools and deterministic calculation receipts."""
 from __future__ import annotations
 
-import csv
 from dataclasses import asdict, dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
-import io
+from decimal import Decimal, InvalidOperation, localcontext
+import inspect
 import math
 import re
 import time
 from types import MappingProxyType
 from typing import Mapping, Protocol, Sequence
 
+from .case_assistant_table_ops import (
+    compute_time_delta as _compute_time_delta,
+    ensure_unique_headers as _ops_ensure_unique_headers,
+    extract_sheet_name as _extract_sheet_name,
+    format_decimal_value as _ops_format_decimal,
+    format_exact_decimal_value as _ops_format_exact_decimal,
+    parse_decimal_value as _ops_parse_decimal,
+    parse_table_sections as _ops_parse_table_sections,
+)
 from .case_assistant_verification import (
     SOURCE_REF_ITEM_SCHEMA, resolve_calc_source_refs, source_ref_dict,
 )
@@ -23,13 +31,15 @@ ALLOWED_TOOLS = frozenset({
     "audit_missing_references", "cross_reference_entity", "read_full_text_findings",
     "inspect_page_image",
 })
-ALLOWED_CALC_OPS = frozenset({"sum", "subtract", "multiply", "divide", "percent", "days_between", "running_balance"})
+ALLOWED_CALC_OPS = frozenset({
+    "sum", "subtract", "multiply", "divide", "percent",
+    "days_between", "minutes_between", "seconds_between", "running_balance",
+})
 ALLOWED_TABLE_AGG_OPS = frozenset({"count", "sum", "min", "max", "avg"})
 ALLOWED_KNOWLEDGE_SECTIONS = frozenset({"all", "entities", "assertions", "timeline", "case_theory", "notes", "purpose"})
 MAX_LIST_LIMIT, MAX_SEARCH_LIMIT, MAX_EXCERPT_CHARS, MAX_CALC_INPUTS, MAX_TABLE_GROUPS = 100, 50, 4_000, 5_000, 100
 _CALC_PRECISION = 64
 _MAX_CALC_EXPONENT = 24
-_COMMA_NUMBER_RE = re.compile(r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
 
 
 class AssistantToolError(ValueError):
@@ -118,16 +128,17 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
         "offset": {"type": "integer", "minimum": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": MAX_SEARCH_LIMIT},
         "document_ids": {"type": "array", "items": {"type": "string"}}}, required=("query",)),
-    _tool_spec("read_source", "Read full pages or units from one authorized matter source by document_id or produced Bates label/range.", {
+    _tool_spec("read_source", "Read full pages, units, or email attachment content from one authorized matter source by document_id or produced Bates label/range.", {
         "document_id": {"type": "string", "minLength": 1, "maxLength": 128},
         "bates": {"type": "string", "minLength": 1, "maxLength": 128},
+        "attachment": {"type": "string", "minLength": 1, "maxLength": 240},
         "start_page": {"type": "integer", "minimum": 1}, "end_page": {"type": "integer", "minimum": 1},
         "char_offset": {"type": "integer", "minimum": 0}}),
     _tool_spec("get_case_knowledge", "Read saved entities, assertions, timeline events, case theory, or matter notes.", {
         "section": {"type": "string", "enum": sorted(ALLOWED_KNOWLEDGE_SECTIONS)},
         "offset": {"type": "integer", "minimum": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": 100}}),
-    _tool_spec("calculate", "Run exact deterministic arithmetic or date math over labeled, source-cited inputs. Copy exact source_ref fields (document_id, source_name, location, source_version_id) from read_source, query_table, or search_discovery.", {
+    _tool_spec("calculate", "Run exact deterministic arithmetic or date/time interval math over labeled, source-cited inputs. Copy exact source_ref fields (document_id, source_name, location, source_version_id) from read_source, query_table, or search_discovery.", {
         "operation": {"type": "string", "enum": sorted(ALLOWED_CALC_OPS)},
         "inputs": {"type": "array", "minItems": 1, "maxItems": MAX_CALC_INPUTS, "items": {
             "type": "object", "additionalProperties": False, "required": ["label", "value"],
@@ -198,38 +209,17 @@ def _int_arg(args: Mapping[str, object], key: str, default: int, *, minimum: int
     return raw
 
 def _parse_decimal(raw: object, label: str) -> Decimal:
-    text = str(raw).strip()
-    if not text:
-        raise AssistantToolError(f"Invalid numeric value for '{label}'.")
-    if "," in text:
-        if not _COMMA_NUMBER_RE.fullmatch(text):
-            raise AssistantToolError(f"Malformed comma grouping in numeric value for '{label}'.")
-        text = text.replace(",", "")
     try:
-        with localcontext() as ctx:
-            ctx.prec = _CALC_PRECISION
-            value = Decimal(text)
-    except InvalidOperation as exc:
-        raise AssistantToolError(f"Invalid numeric value for '{label}'.") from exc
-    if not value.is_finite():
-        raise AssistantToolError(f"Non-finite numeric value for '{label}'.")
-    if value != 0 and abs(value.adjusted()) > _MAX_CALC_EXPONENT + 12:
-        raise AssistantToolError(f"Numeric value out of supported range for '{label}'.")
-    return value
+        return _ops_parse_decimal(raw, label, precision=_CALC_PRECISION, max_exponent=_MAX_CALC_EXPONENT)
+    except ValueError as exc:
+        raise AssistantToolError(str(exc)) from exc
+
 
 def _format_decimal(value: Decimal, precision: int) -> str:
-    quant = Decimal(1) if precision == 0 else Decimal("1." + "0" * precision)
     try:
-        with localcontext() as ctx:
-            ctx.prec = _CALC_PRECISION
-            if not value.is_finite():
-                raise AssistantToolError("Calculation produced a non-finite result.")
-            quantized = value.quantize(quant, rounding=ROUND_HALF_UP)
-    except (InvalidOperation, ArithmeticError) as exc:
-        raise AssistantToolError("Calculation result is outside the supported precision range.") from exc
-    text = format(quantized, "f")
-    text = text.rstrip("0").rstrip(".") if "." in text else text
-    return "0" if text in {"-0", ""} else text
+        return _ops_format_decimal(value, precision)
+    except ValueError as exc:
+        raise AssistantToolError(str(exc)) from exc
 
 def _parse_ref(raw: Mapping[str, object]) -> SourceRef:
     doc_id, source_name, location = (str(raw.get(k, "")).strip() for k in ("document_id", "source_name", "location"))
@@ -275,6 +265,16 @@ def run_calculation(operation: str, *, inputs: Sequence[Mapping[str, object]],
             raise AssistantToolError("days_between inputs must be ISO YYYY-MM-DD dates.") from exc
         return CalculationReceipt(receipt_id, operation, f"{parsed[1].value} - {parsed[0].value} = {delta} days",
                                   str(delta), unit or "days", parsed)
+    if operation in {"minutes_between", "seconds_between"}:
+        if len(parsed) != 2:
+            raise AssistantToolError(f"{operation} requires exactly 2 timestamp or ISO-8601 datetime inputs.")
+        try:
+            expr, formatted, default_unit = _compute_time_delta(
+                operation, parsed[0].value, parsed[1].value, precision=precision,
+            )
+        except ValueError as exc:
+            raise AssistantToolError(str(exc)) from exc
+        return CalculationReceipt(receipt_id, operation, expr, formatted, unit or default_unit, parsed)
     numbers = [_parse_decimal(item.value, item.label) for item in parsed]
     try:
         with localcontext() as ctx:
@@ -317,122 +317,30 @@ def run_calculation(operation: str, *, inputs: Sequence[Mapping[str, object]],
     return CalculationReceipt(receipt_id, operation, f"{expr} = {formatted}", formatted, unit, parsed)
 
 
-_EXTRACTED_ROW_RE = re.compile(r"^Row\s+\d+:\s+(.*)$")
-_CELL_COORD_RE = re.compile(r"^([A-Za-z0-9]+):\s*(.*)$")
-
-
-def _format_exact_decimal(value: Decimal) -> str:
-    with localcontext() as ctx:
-        ctx.prec = _CALC_PRECISION
-        if not value.is_finite():
-            raise AssistantToolError("Calculation produced a non-finite result.")
-        if value == 0:
-            return "0"
-        text = format(value.normalize(), "f")
-    return text.rstrip("0").rstrip(".") if "." in text else text
-
-
-_XLSX_CELL_COORD_RE = re.compile(r"^([A-Za-z]+)\d+$")
-_XLSX_SHEET_LOC_RE = re.compile(r"^(.+?),\s*rows\s+\d+[–-]\d+", re.IGNORECASE)
 _ALLOWED_FILTER_OPS = frozenset({"min", "max"})
 
 
-def _extract_sheet_name(location: str) -> str | None:
-    match = _XLSX_SHEET_LOC_RE.match(location.strip())
-    return match.group(1).strip() if match else None
-
-
-def _normalize_cell_coord(coord: str) -> str:
-    match = _XLSX_CELL_COORD_RE.match(coord)
-    return match.group(1).upper() if match else coord
-
-
-def _coord_order(coord: str) -> int:
-    if coord.isdigit():
-        return int(coord)
-    if coord.isalpha():
-        order = 0
-        for ch in coord.upper():
-            order = order * 26 + (ord(ch) - ord("A") + 1)
-        return order
-    return -1
-
-
-def _parse_extracted_cells(line: str) -> list[tuple[str, str]] | None:
-    match = _EXTRACTED_ROW_RE.match(line)
-    if not match:
-        return None
-    body = match.group(1)
-    cells: list[tuple[str, str]] = []
-    prev_order = 0
-    for raw_cell in body.split(" | "):
-        cm = _CELL_COORD_RE.match(raw_cell.strip())
-        if not cm:
-            return None
-        coord = _normalize_cell_coord(cm.group(1).strip())
-        order = _coord_order(coord)
-        if order <= prev_order:
-            return None
-        prev_order = order
-        cells.append((coord, cm.group(2).strip()))
-    return cells if cells else None
+def _format_exact_decimal(value: Decimal) -> str:
+    try:
+        return _ops_format_exact_decimal(value, precision=_CALC_PRECISION)
+    except ValueError as exc:
+        raise AssistantToolError(str(exc)) from exc
 
 
 def _ensure_unique_headers(headers: Sequence[str]) -> list[str]:
-    cleaned = [str(h).strip() for h in headers if str(h).strip()]
-    seen: set[str] = set()
-    dupes: list[str] = []
-    for col in cleaned:
-        key = col.casefold()
-        if key in seen and col not in dupes:
-            dupes.append(col)
-        seen.add(key)
-    if dupes:
-        raise AssistantToolError(
-            f"Table contains duplicate column header(s): {', '.join(dupes)}; disambiguate headers before querying."
-        )
-    return cleaned
+    try:
+        return _ops_ensure_unique_headers(headers)
+    except ValueError as exc:
+        raise AssistantToolError(str(exc)) from exc
 
 
 def _parse_table_sections(
     sections: Sequence[tuple[str, str, str]],
 ) -> tuple[list[str], list[tuple[dict[str, str], str, str]]]:
-    tagged_lines: list[tuple[str, str, str]] = []
-    for loc, ver, text in sections:
-        for raw in text.splitlines():
-            stripped = raw.strip()
-            if stripped:
-                tagged_lines.append((stripped, loc, ver))
-    if not tagged_lines:
-        return [], []
-    first_line = tagged_lines[0][0]
-    header_cells = _parse_extracted_cells(first_line)
-    if header_cells is not None:
-        coord_headers = [(coord, col) for coord, col in header_cells if col]
-        headers = _ensure_unique_headers([col for _, col in coord_headers])
-        rows: list[tuple[dict[str, str], str, str]] = []
-        for line, loc, ver in tagged_lines[1:]:
-            if line.startswith("Row 1:"):
-                raise AssistantToolError(
-                    "Table source spans multiple worksheets or separate header blocks; specify 'sheet' to query one worksheet."
-                )
-            parsed = _parse_extracted_cells(line)
-            if parsed is None:
-                raise AssistantToolError(
-                    "Extracted table row contains ambiguous cell delimiters and cannot be aggregated reliably."
-                )
-            by_coord = dict(parsed)
-            rows.append(({col: by_coord.get(coord, "") for coord, col in coord_headers}, loc, ver))
-        return headers, rows
-    delim = "\t" if first_line.count("\t") > first_line.count(",") else ","
-    header_reader = csv.reader(io.StringIO(first_line), delimiter=delim)
-    headers = _ensure_unique_headers(next(header_reader, []))
-    rows = []
-    for line, loc, ver in tagged_lines[1:]:
-        vals = next(csv.reader(io.StringIO(line), delimiter=delim), [])
-        row = {col: (vals[idx].strip() if idx < len(vals) else "") for idx, col in enumerate(headers)}
-        rows.append((row, loc, ver))
-    return headers, rows
+    try:
+        return _ops_parse_table_sections(sections)
+    except ValueError as exc:
+        raise AssistantToolError(str(exc)) from exc
 
 
 def _parse_table_rows(text: str) -> tuple[list[str], list[dict[str, str]]]:
@@ -1043,12 +951,18 @@ class MatterToolRuntime:
         if tool_name == "read_source":
             raw_doc_id = str(args.get("document_id", "")).strip()
             raw_bates = str(args.get("bates", "")).strip()
+            attachment = str(args.get("attachment") or "").strip()
             if not raw_doc_id and not raw_bates:
                 raise AssistantToolError("read_source requires document_id or bates.")
             explicit_pages = args.get("start_page") is not None or args.get("end_page") is not None
             start_page = _int_arg(args, "start_page", 1, minimum=1)
             end_page = None if args.get("end_page") is None else _int_arg(args, "end_page", start_page, minimum=start_page)
             char_offset = _int_arg(args, "char_offset", 0, minimum=0)
+            read_kwargs: dict[str, object] = {}
+            if attachment:
+                if "attachment" not in inspect.signature(self.backend.read_source).parameters:
+                    raise AssistantToolError("Attachment inspection is not supported by this backend.")
+                read_kwargs["attachment"] = attachment
             bates_extra: dict[str, object] = {}
             if raw_bates:
                 matches, q_start, q_end = self._resolve_bates_matches(raw_bates)
@@ -1087,25 +1001,25 @@ class MatterToolRuntime:
                     )
                 bates_extra["requested_bates"] = raw_bates
                 bates_extra["resolved_bates"] = matched_row.bates
-                if explicit_pages:
+                if explicit_pages or attachment:
                     bates_extra["bates_page_mapping"] = "explicit_pages"
-                    result = self.backend.read_source(self.matter_id, document_id, start_page=start_page, end_page=end_page)
+                    result = self.backend.read_source(self.matter_id, document_id, start_page=start_page, end_page=end_page, **read_kwargs)
                 elif (
                     mapped_start is not None and mapped_end is not None and span_len is not None
                     and matched_row.page_count == span_len and 1 <= mapped_start <= mapped_end <= span_len
                 ):
-                    result = self.backend.read_source(self.matter_id, document_id, start_page=mapped_start, end_page=mapped_end)
+                    result = self.backend.read_source(self.matter_id, document_id, start_page=mapped_start, end_page=mapped_end, **read_kwargs)
                     if result is not None and result.total_pages == span_len:
                         bates_extra["bates_page_mapping"] = "exact_page_range"
                     elif result is not None:
-                        result = self.backend.read_source(self.matter_id, document_id, start_page=1, end_page=None)
+                        result = self.backend.read_source(self.matter_id, document_id, start_page=1, end_page=None, **read_kwargs)
                         bates_extra["bates_page_mapping"] = "document_level"
                         bates_extra["bates_note"] = (
                             f"Returned full document because produced Bates span ({span_len} labels) "
                             f"does not match total_pages ({result.total_pages if result else 0})."
                         )
                 else:
-                    result = self.backend.read_source(self.matter_id, document_id, start_page=1, end_page=None)
+                    result = self.backend.read_source(self.matter_id, document_id, start_page=1, end_page=None, **read_kwargs)
                     bates_extra["bates_page_mapping"] = "document_level"
                     if matched_row.bates.strip().casefold().startswith("team id:"):
                         bates_extra["bates_note"] = "Resolved by document-level Team ID."
@@ -1116,7 +1030,7 @@ class MatterToolRuntime:
                         )
             else:
                 document_id = self._check_doc_scope(raw_doc_id)
-                result = self.backend.read_source(self.matter_id, document_id, start_page=start_page, end_page=end_page)
+                result = self.backend.read_source(self.matter_id, document_id, start_page=start_page, end_page=end_page, **read_kwargs)
             if result is None:
                 raise AssistantAccessError("Source not found in this matter.")
             skip_left, remaining, omitted, emitted, pages, refs = char_offset, self.max_read_chars, 0, 0, [], []
@@ -1149,7 +1063,6 @@ class MatterToolRuntime:
                 raise AssistantToolError(f"Unsupported case knowledge section: {section!r}.")
             offset = _int_arg(args, "offset", 0, minimum=0)
             limit = _int_arg(args, "limit", 50, minimum=1, maximum=100)
-            import inspect
             kwargs: dict[str, object] = {"section": section, "limit": limit, "document_ids": self.allowed_document_ids}
             if "offset" in inspect.signature(self.backend.get_case_knowledge).parameters:
                 kwargs["offset"] = offset
@@ -1260,7 +1173,6 @@ class MatterToolRuntime:
             handler = getattr(self.backend, "read_transcript_window", None)
             if not callable(handler):
                 raise AssistantToolError("Transcript window reading is not supported by this backend.")
-            import inspect
             kwargs: dict[str, object] = {"start_seconds": start_s, "end_seconds": end_s, "limit": limit}
             if "offset" in inspect.signature(handler).parameters:
                 kwargs["offset"] = offset
@@ -1460,6 +1372,18 @@ class MatterToolRuntime:
             if not callable(handler):
                 raise AssistantToolError("Full-text review findings are not supported by this backend.")
             data = dict(handler(self.matter_id, run_id=run_id, decision_filter=decision_filter, limit=limit, offset=offset, document_ids=self.allowed_document_ids))
+            if self.allowed_document_ids is not None:
+                if isinstance(data.get("source_refs"), list):
+                    data["source_refs"] = [
+                        r for r in data["source_refs"]
+                        if isinstance(r, Mapping) and str(r.get("document_id") or "") in self.allowed_document_ids
+                    ]
+                for key in ("decisions", "range_findings"):
+                    if isinstance(data.get(key), list):
+                        data[key] = [
+                            row for row in data[key]
+                            if isinstance(row, Mapping) and str(row.get("document_id") or "") in self.allowed_document_ids
+                        ]
             return data, [], None
         if tool_name == "inspect_page_image":
             doc_id = str(args.get("document_id") or "").strip()

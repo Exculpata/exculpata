@@ -124,6 +124,20 @@
       {% endif %}
     </section>
 
+    <section class="cockpit-section studio-tools-section" aria-labelledby="studio-tools-heading">
+      <header><div><p class="eyebrow">Evidence Studio</p><h2 id="studio-tools-heading">Triage and comparison</h2></div></header>
+      <a class="cockpit-row" href="/matters/{{ matter.slug }}/triage">
+        <span class="cockpit-kind-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 2.7 20h18.6L12 3Zm0 6v5m0 3h.01"/></svg></span>
+        <span class="cockpit-row-copy"><strong>Discovery triage &amp; missing records</strong><small>Scan offline for unproduced Bates/records, unreadable PDFs, and statement differences.</small></span>
+        <span class="cockpit-row-action">Open <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
+      </a>
+      <a class="cockpit-row" href="/matters/{{ matter.slug }}/compare">
+        <span class="cockpit-kind-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/></svg></span>
+        <span class="cockpit-row-copy"><strong>Compare two sources side-by-side</strong><small>Place two PDFs, photos, recordings, or reports next to each other.</small></span>
+        <span class="cockpit-row-action">Compare <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
+      </a>
+    </section>
+
     {% if attention_items or media_activity.active_count %}
     <section class="cockpit-section attention-section" aria-labelledby="attention-heading">
       <header>

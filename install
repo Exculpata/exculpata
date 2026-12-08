@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+venv_python="$project_root/.venv/bin/python"
+if [ -x "$venv_python" ] && "$venv_python" -c "import case_intelligence" >/dev/null 2>&1; then
+  exec "$venv_python" "$project_root/scripts/exculpata_install.py" "$@"
+fi
 exec python3 "$project_root/scripts/exculpata_install.py" "$@"

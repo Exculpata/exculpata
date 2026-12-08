@@ -1,5 +1,12 @@
 <aside class="support-pane" id="support-pane" aria-labelledby="support-heading" tabindex="-1" data-support-pane>
   <div class="drawer-handle" aria-hidden="true"></div>
+  {% set _review_path = (support.source_review_href or '').split('#')[0] %}
+  {% set _src_base = _review_path.split('?')[0] %}
+  {% set _src_tok = source_token|default(_src_base.rsplit('/', 1)[-1] if '/sources/' in _src_base else '') %}
+  {% set _raw_unit = support.location.split(' ')[1].rstrip(',.:;') if support.location.startswith('Page ') and support.location.split(' ')|length > 1 else '1' %}
+  {% set _unit_num = unit_number|default(_raw_unit if _raw_unit.isdigit() else '1') %}
+  {% set _visual_href = visual_page_href if visual_page_href is defined else (_src_base ~ '/page-image?page=' ~ _unit_num ~ '&max_edge=1400' if support.kind in ('PDF', 'IMAGE') and _src_tok else '') %}
+  {% set _compare_href = compare_href if compare_href is defined else ('/matters/' ~ matter.slug ~ '/compare?left=' ~ _src_tok ~ '&left_unit=' ~ _unit_num if _src_tok else '') %}
   <header class="support-header">
     <div>
       <span class="support-label">{{ 'Cited recording' if support.evidence_kind == 'transcript' else 'Supporting source' }}</span>
@@ -17,6 +24,7 @@
     {% set fallback_return = support_return_to|default(request.url.path ~ '?' ~ request.url.query ~ '#support-pane') %}
     <a href="/matters/{{ matter.slug }}/entities?support={{ support.support_token }}&amp;return_to={{ (entity_return_to|default(request.query_params.get('entity_return_to', '')) or fallback_return)|urlencode }}">Attach to entity</a>
     <a href="/matters/{{ matter.slug }}/chronology?support={{ support.support_token }}&amp;return_to={{ (entity_return_to|default(request.query_params.get('entity_return_to', '')) or fallback_return)|urlencode }}">Use in event or assertion</a>
+    {% if _compare_href %}<a href="{{ _compare_href }}">Compare</a>{% endif %}
     <span class="support-position">{{ support.location }}</span>
     <form method="post" action="/matters/{{ matter.slug }}/notebook/from-support/{{ support.support_token }}" data-working-form data-working-label="Saving…">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -29,6 +37,25 @@
       <span>{{ support.kind }}</span>
       <strong>{{ support.source_name }}</strong>
     </div>
+    {% if _visual_href %}
+    <div class="visual-pane" data-visual-pane>
+      <div class="visual-pane-toolbar">
+        <div class="visual-mode-group" role="group" aria-label="Visual display mode">
+          <button type="button" class="button button-secondary is-active" data-visual-mode="image" aria-pressed="true">Original page</button>
+          <button type="button" class="button button-secondary" data-visual-mode="text" aria-pressed="false">Extracted text</button>
+        </div>
+        <div class="visual-zoom-group" role="group" aria-label="Page zoom">
+          <button type="button" class="icon-button" data-visual-zoom="out" aria-label="Zoom out">-</button>
+          <button type="button" class="button button-secondary" data-visual-zoom="reset" aria-label="Reset zoom">100%</button>
+          <button type="button" class="icon-button" data-visual-zoom="in" aria-label="Zoom in">+</button>
+        </div>
+      </div>
+      <figure class="visual-page-frame" data-visual-frame>
+        <img class="visual-page-img" src="{{ _visual_href }}" alt="Original {{ support.location|lower }} for {{ support.source_name }}" loading="lazy" data-visual-page-img>
+        <figcaption class="visual-page-fallback" data-visual-fallback hidden>Page preview unavailable; showing extracted text below.</figcaption>
+      </figure>
+    </div>
+    {% endif %}
     {% if support.evidence_kind == 'transcript' %}
     <section class="support-media-player" data-support-media data-start-ms="{{ support.start_ms }}" data-autoplay="{{ 'true' if support.autoplay else 'false' }}" aria-label="Cited recording playback">
       {% if support.player_kind == 'video' %}

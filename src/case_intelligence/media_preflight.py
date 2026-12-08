@@ -57,8 +57,10 @@ def inspect_recording(
     except (ImportError, OSError):
         result.update(outcome="uncertain", quality=["check_unavailable"])
         return result
+    from .local_tools import resolve_binary, safe_subprocess_env
+
     command = [
-        "/usr/bin/ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
+        resolve_binary("ffmpeg") or "/usr/bin/ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
         "-protocol_whitelist", "file,pipe", "-i", str(source),
         "-map", "0:a:0", "-vn", "-t", str(MAX_SECONDS),
         "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "16000",
@@ -72,7 +74,7 @@ def inspect_recording(
     try:
         process = subprocess.Popen(
             command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"},
+            env=safe_subprocess_env(),
         )
         assert process.stdout is not None
         deadline = time.monotonic() + MAX_WALL_SECONDS

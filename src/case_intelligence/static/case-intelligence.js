@@ -2272,9 +2272,56 @@
     return payload;
   };
 
+  let activeAnswerStream = null;
+  let answerStreamFailed = false;
+
+  const eventsUrlForStatus = (statusUrl) => {
+    if (!statusUrl) return "";
+    try {
+      const parsed = new URL(statusUrl, window.location.origin);
+      parsed.pathname = parsed.pathname.replace(/\/?$/, "/events");
+      return parsed.href.slice(parsed.origin.length);
+    } catch (_error) {
+      return "";
+    }
+  };
+
   const pollAnswerJob = async () => {
     window.clearTimeout(answerPollTimer);
     if (!activeAnswerStatusUrl) return;
+    if (!answerStreamFailed && typeof window.EventSource === "function" && !activeAnswerStream) {
+      const streamUrl = eventsUrlForStatus(activeAnswerStatusUrl);
+      if (streamUrl) {
+        const stream = new window.EventSource(streamUrl);
+        activeAnswerStream = stream;
+        stream.addEventListener("status", (evt) => {
+          try {
+            const job = JSON.parse(evt.data);
+            renderAnswerJob(job);
+            if (job.state === "succeeded") {
+              stream.close();
+              if (activeAnswerStream === stream) activeAnswerStream = null;
+              const completion = new CustomEvent("exculpata:answer-complete", { detail: job, cancelable: true });
+              if (window.dispatchEvent(completion)) window.location.assign(job.result_url || job.workspace_url);
+              return;
+            }
+            if (["failed", "cancelled"].includes(job.state)) {
+              stream.close();
+              if (activeAnswerStream === stream) activeAnswerStream = null;
+            }
+          } catch (_err) {
+            // Keep stream open or let error handler fall back to polling.
+          }
+        });
+        stream.onerror = () => {
+          stream.close();
+          if (activeAnswerStream === stream) activeAnswerStream = null;
+          answerStreamFailed = true;
+          answerPollTimer = window.setTimeout(pollAnswerJob, 600);
+        };
+        return;
+      }
+    }
     try {
       const response = await fetch(activeAnswerStatusUrl, {
         headers: { Accept: "application/json" },
@@ -2453,8 +2500,11 @@
   const mediaReview = document.querySelector("[data-media-review]");
   const mediaPlayer = document.querySelector("[data-media-player]");
   const mediaTime = document.querySelector("[data-media-time]");
-  const transcriptSegments = Array.from(document.querySelectorAll("[data-transcript-segment]"));
+  const transcriptContainer = document.querySelector("[data-transcript-container]");
+  let transcriptSegments = Array.from(document.querySelectorAll("[data-transcript-segment]"));
   const transcriptFollow = document.querySelector("[data-transcript-follow]");
+  const noteMediaTimeInput = document.querySelector("[data-note-media-time]");
+  const noteMediaTimeLabel = document.querySelector("[data-note-media-time-label]");
   const mediaJob = document.querySelector("[data-media-job]");
   const mediaStage = mediaJob?.querySelector("[data-media-stage]");
   const mediaMessage = mediaJob?.querySelector("[data-media-message]");
@@ -2475,7 +2525,7 @@
   let mediaResumeLastSentAt = 0;
   let mediaResumeLastPosition = Number(mediaReview?.dataset.startMs || 0);
 
-  const transcriptPage = Math.max(1, Number(mediaReview?.dataset.transcriptPage || 1));
+  let transcriptPage = Math.max(1, Number(mediaReview?.dataset.transcriptPage || 1));
   const transcriptPages = Math.max(1, Number(mediaReview?.dataset.transcriptPages || 1));
   const transcriptFiltered = mediaReview?.dataset.transcriptFiltered === "true";
   const mediaFollowResumeKey = mediaReview
@@ -2561,13 +2611,50 @@
       : `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   };
 
+  const parseMediaTime = (raw) => {
+    const clean = String(raw || "").trim();
+    if (!clean) return null;
+    if (/^\d+$/.test(clean)) return Number.parseInt(clean, 10) * 1000;
+    const parts = clean.split(":");
+    if (parts.length < 2 || parts.length > 3 || parts.some((p) => !/^\d{1,3}$/.test(p))) {
+      return null;
+    }
+    const nums = parts.map((p) => Number.parseInt(p, 10));
+    const secs = nums.length === 2
+      ? nums[0] * 60 - (-nums[1])
+      : nums[0] * 3600 - (-nums[1] * 60) - (-nums[2]);
+    return secs * 1000;
+  };
+
   const seekMedia = (milliseconds, play = true) => {
     if (!mediaPlayer) return;
-    activateMediaTool("playback");
     const seconds = Math.max(0, Number(milliseconds) / 1000);
     mediaPlayer.currentTime = seconds;
     if (play) mediaPlayer.play().catch(() => {});
   };
+
+  const mediaRateButtons = Array.from(document.querySelectorAll("[data-media-rate]"));
+  mediaRateButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!mediaPlayer) return;
+      const rate = Number.parseFloat(button.dataset.mediaRate || "1");
+      if (Number.isFinite(rate) && rate > 0) {
+        mediaPlayer.playbackRate = rate;
+        mediaRateButtons.forEach((other) => {
+          other.setAttribute("aria-pressed", other === button ? "true" : "false");
+        });
+      }
+    });
+  });
+  document.querySelectorAll("[data-media-skip]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!mediaPlayer) return;
+      const delta = Number.parseFloat(button.dataset.mediaSkip || "0");
+      if (!Number.isFinite(delta)) return;
+      const limit = Number.isFinite(mediaPlayer.duration) ? mediaPlayer.duration : Infinity;
+      mediaPlayer.currentTime = Math.max(0, Math.min(limit, (mediaPlayer.currentTime || 0) - (-delta)));
+    });
+  });
 
   const saveMediaResume = (force = false) => {
     if (!mediaResumeUrl || !mediaPlayer || !Number.isFinite(mediaPlayer.currentTime)) return;
@@ -2747,10 +2834,80 @@
     });
   };
 
-  const continueTranscriptOnPage = (targetPage, milliseconds) => {
-    if (mediaPageNavigation || transcriptFiltered || !mediaFollowResumeKey) return;
+  let updateTranscriptPosition = () => {};
+
+  const bindTranscriptContainerControls = (container) => {
+    if (!container) return;
+    container.querySelectorAll("[data-seek-ms]").forEach((button) => {
+      button.addEventListener("click", () => seekMedia(button.dataset.seekMs));
+    });
+    container.querySelectorAll("[data-speaker-review-target]").forEach((button) => {
+      button.addEventListener("click", () => openSpeakerReview(
+        button.dataset.speakerReviewTarget || "",
+        button,
+      ));
+    });
+    container.querySelectorAll("[data-transcript-page-link]").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const pageNum = Number.parseInt(link.dataset.pageTarget || "0", 10);
+        if (pageNum >= 1 && transcriptContainer?.dataset.transcriptPartialUrl) {
+          event.preventDefault();
+          const currentMs = mediaPlayer && Number.isFinite(mediaPlayer.currentTime)
+            ? mediaPlayer.currentTime * 1000
+            : 0;
+          continueTranscriptOnPage(pageNum, currentMs, { force: true });
+        }
+      });
+    });
+  };
+
+  const continueTranscriptOnPage = async (targetPage, milliseconds, { force = false } = {}) => {
+    if (mediaPageNavigation || !mediaFollowResumeKey) return;
+    if (!force && transcriptFiltered) return;
     if (targetPage < 1 || targetPage > transcriptPages) return;
     mediaPageNavigation = true;
+    const partialBase = transcriptContainer?.dataset.transcriptPartialUrl || "";
+    if (partialBase && transcriptContainer) {
+      try {
+        const partialUrl = new URL(partialBase, window.location.origin);
+        partialUrl.searchParams.set("page", String(targetPage));
+        if (transcriptContainer.dataset.transcriptQuery) {
+          partialUrl.searchParams.set("q", transcriptContainer.dataset.transcriptQuery);
+        }
+        if (transcriptContainer.dataset.transcriptSpeaker) {
+          partialUrl.searchParams.set("speaker", transcriptContainer.dataset.transcriptSpeaker);
+        }
+        if (transcriptContainer.dataset.transcriptFlag) {
+          partialUrl.searchParams.set("flag", transcriptContainer.dataset.transcriptFlag);
+        }
+        if (transcriptContainer.dataset.transcriptBrowse) {
+          partialUrl.searchParams.set("browse", transcriptContainer.dataset.transcriptBrowse);
+        }
+        if (transcriptContainer.dataset.transcriptReturn) {
+          partialUrl.searchParams.set("entity_return_to", transcriptContainer.dataset.transcriptReturn);
+        }
+        const response = await fetch(partialUrl.toString(), {
+          headers: { Accept: "text/html" },
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error("Transcript page unavailable");
+        transcriptContainer.innerHTML = await response.text();
+        transcriptSegments = Array.from(transcriptContainer.querySelectorAll("[data-transcript-segment]"));
+        transcriptPage = targetPage;
+        mediaReview.dataset.transcriptPage = String(targetPage);
+        activeTranscriptSegment = null;
+        bindTranscriptContainerControls(transcriptContainer);
+        const pageUrl = new URL(window.location.href);
+        pageUrl.searchParams.set("page", String(targetPage));
+        window.history.replaceState(window.history.state, "", pageUrl.toString());
+        mediaPageNavigation = false;
+        updateTranscriptPosition();
+        return;
+      } catch (_err) {
+        // Fall back to full page navigation below if partial swap fails.
+      }
+    }
     writeSessionValue(mediaFollowResumeKey, JSON.stringify({
       startMs: Math.max(0, Math.round(milliseconds)),
       playing: !mediaPlayer.paused,
@@ -2762,6 +2919,10 @@
     url.hash = "";
     window.location.assign(url.toString());
   };
+
+  if (transcriptContainer) {
+    bindTranscriptContainerControls(transcriptContainer);
+  }
 
   const followTranscriptPage = (milliseconds, activeRow) => {
     if (
@@ -2782,11 +2943,12 @@
     }
   };
 
-  const updateTranscriptPosition = () => {
+  updateTranscriptPosition = () => {
     if (!mediaPlayer) return;
     const milliseconds = mediaPlayer.currentTime * 1000;
     saveMediaResume();
     if (mediaTime) mediaTime.textContent = formatMediaTime(milliseconds);
+    if (noteMediaTimeLabel) noteMediaTimeLabel.textContent = formatMediaTime(milliseconds);
     const next = transcriptSegments.find((row) => {
       const start = Number(row.dataset.startMs || 0);
       const end = Number(row.dataset.endMs || start);
@@ -2799,6 +2961,12 @@
     activeTranscriptSegment = next;
     followTranscriptRow(next);
   };
+
+  if (noteMediaTimeInput && noteMediaTimeLabel) {
+    noteMediaTimeInput.addEventListener("input", () => {
+      noteMediaTimeLabel.textContent = formatMediaTime(noteMediaTimeInput.value);
+    });
+  }
 
   if (mediaPlayer && mediaReview) {
     const initialStart = Number(mediaReview.dataset.startMs || 0);
@@ -2837,7 +3005,22 @@
     const milliseconds = Math.max(0, Math.round(mediaPlayer.currentTime * 1000));
     input.value = String(milliseconds);
     display.value = formatMediaTime(milliseconds);
+    display.dataset.manualEdited = "false";
   };
+  const syncManualClipInput = (display, hidden) => {
+    if (!display || !hidden) return;
+    const parsed = parseMediaTime(display.value);
+    if (parsed !== null) hidden.value = String(parsed);
+  };
+  const onManualClipEdit = (display, hidden) => {
+    if (!display) return;
+    display.dataset.manualEdited = "true";
+    syncManualClipInput(display, hidden);
+  };
+  clipStartDisplay?.addEventListener("input", () => onManualClipEdit(clipStartDisplay, clipStart));
+  clipEndDisplay?.addEventListener("input", () => onManualClipEdit(clipEndDisplay, clipEnd));
+  clipStartDisplay?.addEventListener("change", () => onManualClipEdit(clipStartDisplay, clipStart));
+  clipEndDisplay?.addEventListener("change", () => onManualClipEdit(clipEndDisplay, clipEnd));
   document.querySelector("[data-set-clip-start]")?.addEventListener("click", () => {
     setClipBoundary(clipStart, clipStartDisplay);
   });
@@ -2846,6 +3029,8 @@
   });
 
   document.querySelector("[data-clip-form]")?.addEventListener("submit", (event) => {
+    if (clipStartDisplay?.dataset.manualEdited === "true") syncManualClipInput(clipStartDisplay, clipStart);
+    if (clipEndDisplay?.dataset.manualEdited === "true") syncManualClipInput(clipEndDisplay, clipEnd);
     const start = Number(clipStart?.value || 0);
     const end = Number(clipEnd?.value || 0);
     if (end - start < 1000 || end - start > 600000) {
@@ -3638,10 +3823,33 @@
     return payload;
   };
 
+  let assistantEventStream = null;
+  let assistantStreamFailed = false;
+
+  const closeAssistantStream = () => {
+    if (assistantEventStream) {
+      assistantEventStream.close();
+      assistantEventStream = null;
+    }
+  };
+
   const assistantStatusMessage = (job) => {
     if (job.queue_position) return `${job.stage_label || "Request saved"} · ${job.queue_position} in queue`;
     if (["failed", "cancelled"].includes(job.state)) return job.message || (job.state === "cancelled" ? "Request cancelled" : "Request needs attention");
-    return job.stage_label || job.message || "Working from the matter sources";
+    const label = job.stage_label || "Working from the matter sources";
+    const msg = (job.message || "").trim();
+    const started = Date.parse(job.started_at || "");
+    const elapsed = Number.isFinite(started) ? Math.max(0, Math.floor((Date.now() - started) / 1000)) : 0;
+    const suffix = elapsed >= 2 ? " (__ELAPSED__s)".replace("__ELAPSED__", String(elapsed)) : "";
+    if (msg && msg !== label && !msg.startsWith("Adding this question")) {
+      return "__LABEL__: __MSG____SUFFIX__"
+        .replace("__LABEL__", () => label)
+        .replace("__MSG__", () => msg)
+        .replace("__SUFFIX__", () => suffix);
+    }
+    return "__LABEL____SUFFIX__"
+      .replace("__LABEL__", () => label)
+      .replace("__SUFFIX__", () => suffix);
   };
 
   const newAssistantRequestKey = () => {
@@ -3688,6 +3896,7 @@
   const beginAssistantDraft = () => {
     if (!assistantDock) return;
     assistantEpoch += 1;
+    closeAssistantStream();
     window.clearTimeout(assistantPollTimer);
     releaseAssistantHistorySwitch();
     if (assistantDraft && assistantDock.querySelector("[data-assistant-question-form]")?.getAttribute("aria-busy") !== "true") {
@@ -3835,6 +4044,7 @@
   };
 
   const replaceAssistantDock = async (requestedFragmentUrl, operation) => {
+    closeAssistantStream();
     window.clearTimeout(assistantPollTimer);
     if (!requestedFragmentUrl) releaseAssistantHistorySwitch();
     const fragmentUrl = requestedFragmentUrl || assistantDock?.dataset.fragmentUrl;
@@ -3963,6 +4173,40 @@
     // replace a newer draft after a scope change or a bfcache restoration.
     if (!statusUrl || !["queued", "running"].includes(status?.dataset.state || "")) return;
     const operation = { epoch: assistantEpoch, dock: assistantDock };
+    if (!assistantStreamFailed && typeof window.EventSource === "function" && !assistantEventStream) {
+      const streamUrl = eventsUrlForStatus(statusUrl);
+      if (streamUrl) {
+        const stream = new window.EventSource(streamUrl);
+        assistantEventStream = stream;
+        stream.addEventListener("status", async (evt) => {
+          if (!ownsAssistantOperation(operation)) {
+            stream.close();
+            if (assistantEventStream === stream) assistantEventStream = null;
+            return;
+          }
+          try {
+            const job = JSON.parse(evt.data);
+            renderAssistantJob(job);
+            if (["succeeded", "failed", "cancelled"].includes(job.state)) {
+              stream.close();
+              if (assistantEventStream === stream) assistantEventStream = null;
+              await refreshAssistant("", operation);
+            }
+          } catch (_err) {
+            // Keep stream open or fall back on error.
+          }
+        });
+        stream.onerror = () => {
+          stream.close();
+          if (assistantEventStream === stream) assistantEventStream = null;
+          assistantStreamFailed = true;
+          if (ownsAssistantOperation(operation)) {
+            assistantPollTimer = window.setTimeout(pollAssistant, 600);
+          }
+        };
+        return;
+      }
+    }
     try {
       const response = await fetch(statusUrl, {
         headers: { Accept: "application/json" },

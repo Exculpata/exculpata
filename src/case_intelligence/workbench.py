@@ -2940,8 +2940,8 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                     )
                     if self._legacy_support_token(historical) == token:
                         return document, units, index
-        from .workbench_assistant_vision import find_visual_support
-        return find_visual_support(self, matter, store, token)
+        from .workbench_assistant_search import find_secondary_support
+        return find_secondary_support(self, matter, store, token)
 
     def support(
         self,
@@ -3010,8 +3010,8 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                 unit=str(index + 1),
             )
         else:
-            location = f"Page {unit.number}"
-            position = f"Page {unit.number} of {document.page_count or len(units)}"
+            location = unit.location_label if unit.location_label.startswith("Attachment ") else f"Page {unit.number}"
+            position = unit.location_label if unit.location_label.startswith("Attachment ") else f"Page {unit.number} of {document.page_count or len(units)}"
             source_review_href = _query_url(
                 f"/matters/{matter.slug}/sources/{action_token}",
                 unit=str(index + 1),
@@ -5242,6 +5242,9 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         if citation.chunk_id.startswith("img-p"):
             from .workbench_assistant_vision import current_visual_workflow_citation
             return current_visual_workflow_citation(self, matter, document, citation, store)
+        if citation.chunk_id.startswith("attachment-"):
+            from .workbench_assistant_search import current_attachment_workflow_citation
+            return current_attachment_workflow_citation(self, matter, document, citation, store)
         if document.state != "ready":
             return None
         for ordinal, unit in enumerate(document.iter_parsed_units(), 1):
