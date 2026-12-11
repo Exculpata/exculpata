@@ -1,22 +1,62 @@
 """Admission of portable proofs under the workbench's live matter and source authority."""
 from __future__ import annotations
 
-from dataclasses import replace
+from collections import OrderedDict
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 import hashlib
 import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import threading
 
 from fastapi import Request
 
 from .case_assistant_calculations import AssistantAccessError, SourceRef
 from .proof_bundle import (
-    ProofBundle, SCHEMA, coverage_gaps, coverage_manifest, proof_root, receipt_unit, unpack_proof, verify_proof_bundle,
+    ProofBundle, SCHEMA, canonical, coverage_gaps, coverage_manifest, proof_root, receipt_unit, unpack_proof, verify_proof_bundle,
 )
+from .review_bench_v2 import extract_pdf_pages
 from .source_locations import SourceScanItem
 from .visual_evidence import VisualEvidenceUnavailable, render_cited_page, supports_visual_render
 
 _LOG = logging.getLogger(__name__)
+_PROOF_CACHE_MAX = 256
+_PROOF_CACHE_LOCK = threading.Lock()
+
+
+@dataclass(frozen=True, slots=True)
+class _VerifiedProofEntry:
+    selected_ids: frozenset[str]
+    expected_inventory_canonical: bytes
+    bound_ids: frozenset[str]
+    span_checks: tuple[tuple[str, str, str], ...]
+    has_reference_audit: bool
+    proof: Mapping[str, object] | None = None
+
+
+_VERIFIED_PROOFS: OrderedDict[tuple[str, str, str], _VerifiedProofEntry] = OrderedDict()
+
+
+def _cache_get(key: tuple[str, str, str]) -> _VerifiedProofEntry | None:
+    with _PROOF_CACHE_LOCK:
+        entry = _VERIFIED_PROOFS.get(key)
+        if entry is not None:
+            _VERIFIED_PROOFS.move_to_end(key)
+        return entry
+
+
+def _cache_put(key: tuple[str, str, str], entry: _VerifiedProofEntry) -> None:
+    with _PROOF_CACHE_LOCK:
+        _VERIFIED_PROOFS[key] = entry
+        _VERIFIED_PROOFS.move_to_end(key)
+        while len(_VERIFIED_PROOFS) > _PROOF_CACHE_MAX:
+            _VERIFIED_PROOFS.popitem(last=False)
+
+
+def _cache_evict(key: tuple[str, str, str]) -> None:
+    with _PROOF_CACHE_LOCK:
+        _VERIFIED_PROOFS.pop(key, None)
 
 
 def _units(doc):
@@ -27,14 +67,34 @@ def _units(doc):
     return len(doc.units)
 
 
+def _inventory_row(d) -> dict:
+    return dict(
+        document_id=d.document_id, source_name=d.display_name, source_version_id=d.version_id,
+        original_sha256=d.digest, status=d.state, units=_units(d),
+        media_type=d.media_type, page_count=d.page_count, relative_path=d.relative_path,
+    )
+
+
 def inventory_for(store, scope):
     return [
-        dict(document_id=d.document_id, source_name=d.display_name, source_version_id=d.version_id,
-             original_sha256=d.digest, status=d.state, units=_units(d),
-             media_type=d.media_type, page_count=d.page_count, relative_path=d.relative_path)
+        _inventory_row(d)
         for d in sorted(store.documents.values(), key=lambda doc: doc.document_id)
         if scope is None or d.document_id in scope
     ]
+
+
+def _scoped_inventory(store, scope: frozenset[str], row_cache: dict[str, dict | None]) -> list[dict]:
+    rows = []
+    for doc_id in sorted(scope):
+        if doc_id not in row_cache:
+            try:
+                row_cache[doc_id] = _inventory_row(store.get(doc_id))
+            except KeyError:
+                row_cache[doc_id] = None
+        row = row_cache[doc_id]
+        if row is not None:
+            rows.append(row)
+    return rows
 
 
 def _original(bench, store, doc, scratch):
@@ -47,7 +107,41 @@ def _original(bench, store, doc, scratch):
     return store.source_path(doc.document_id, verify_digest=True)
 
 
-def _span(bench, matter, store, doc, wc):
+def _file_digest(path: Path) -> str:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Invalid original file.")
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _resolve_original(bench, store, doc_id: str, scratch_holder: list[TemporaryDirectory | None],
+                      originals_cache: dict[str, Path]) -> Path:
+    cached = originals_cache.get(doc_id)
+    if cached is not None:
+        return cached
+    doc = store.get(doc_id)
+    if doc.origin == "registered":
+        if scratch_holder[0] is None:
+            scratch_holder[0] = TemporaryDirectory(prefix="ci-replay-")
+        path = _original(bench, store, doc, Path(scratch_holder[0].name))
+        if _file_digest(path) != doc.digest:
+            raise ValueError("Registered original changed.")
+    else:
+        path = store.source_path(doc_id, verify_digest=True)
+    originals_cache[doc_id] = path
+    return path
+
+
+def _has_native_pdf_page_text(original: Path, page_number: int, cache: dict[Path, set[int]]) -> bool:
+    pages = cache.get(original)
+    if pages is None:
+        pages = {page.page_number for page in extract_pdf_pages(original) if page.text.strip()}
+        cache[original] = pages
+    return page_number in pages
+
+
+def _span(bench, matter, store, doc, wc, *, original: Path | None = None,
+          native_pdf_pages: dict[Path, set[int]] | None = None):
     data = dict(document_id=wc.document_id, source_version_id=wc.source_version_id,
                 original_sha256=doc.digest, source_name=wc.source_name, location=wc.location,
                 unit_number=wc.unit_number, line_start=wc.line_start, line_end=wc.line_end,
@@ -59,6 +153,14 @@ def _span(bench, matter, store, doc, wc):
         except VisualEvidenceUnavailable:
             return data
         if page.bbox:
+            if (
+                page.bbox_basis == "ocr"
+                and doc.media_type == "application/pdf"
+                and original is not None
+                and native_pdf_pages is not None
+                and _has_native_pdf_page_text(original, wc.unit_number, native_pdf_pages)
+            ):
+                return data
             data.update(bbox=[str(v) for v in page.bbox], bbox_basis=page.bbox_basis)
     return data
 
@@ -67,6 +169,7 @@ def _compile(backend, runtime, result, matter, store, scratch):
     population = inventory_for(store, runtime.allowed_document_ids)
     allowed = {row["document_id"] for row in population}
     spans, tokens, originals = [], {}, {}
+    native_pdf_pages: dict[Path, set[int]] = {}
 
     def indices(refs):
         items = []
@@ -82,7 +185,10 @@ def _compile(backend, runtime, result, matter, store, scratch):
                 if current is None or wc.excerpt != current.excerpt or wc.location != current.location:
                     raise ValueError("Stale proof citation.")
                 tokens[wc.support_token] = len(spans)
-                spans.append(_span(backend.bench, matter, store, doc, current))
+                spans.append(_span(
+                    backend.bench, matter, store, doc, current,
+                    original=originals[wc.document_id], native_pdf_pages=native_pdf_pages,
+                ))
             items.append(tokens[wc.support_token])
         return list(dict.fromkeys(items))
 
@@ -199,48 +305,183 @@ def _check_projection(proof, payload):
         check_citations(saved["citations"], refs)
 
 
-def replay_saved_proof(bench, matter, actor, payload):
-    """Revalidate a stored answer against current versions without editing retained history."""
-    bench.workspace.membership(matter.matter_id, actor)
+def _support_text(bench, matter, store, token: str, support_cache: dict[str, tuple[str, str]]) -> tuple[str, str]:
+    cached = support_cache.get(token)
+    if cached is not None:
+        return cached
+    doc, units, index = bench._find_support(matter, token, store=store)
+    result = (doc.document_id, units[index].text)
+    support_cache[token] = result
+    return result
+
+
+def _replay_saved_proof_locked(
+    bench,
+    matter,
+    actor: str,
+    store,
+    payload: Mapping[str, object],
+    *,
+    row_cache: dict[str, dict | None],
+    originals_cache: dict[str, Path],
+    support_cache: dict[str, tuple[str, str]],
+    scratch_holder: list[TemporaryDirectory | None],
+    cache_key: tuple[str, str, str] | None = None,
+):
     stored = payload["case_assistant"]["proof_bundle"]
     proof = unpack_proof(stored)
     if proof["matter_id"] != matter.matter_id:
         raise ValueError("Wrong matter.")
+    selected = frozenset(item["document_id"] for item in proof["inventory"])
+    current = _scoped_inventory(store, selected, row_cache)
+    has_audit = any(r["operation"] == "reference_audit" for r in proof["receipts"])
+    bound = {s["document_id"] for s in proof["spans"]}
+    if has_audit:
+        bound.update(r["document_id"] for r in current if r["status"] == "ready")
+    originals = {
+        key: _resolve_original(bench, store, key, scratch_holder, originals_cache)
+        for key in sorted(bound)
+        if key in selected
+    }
+    if not verify_proof_bundle(proof, originals, expected_root=stored["root_sha256"], inventory=current):
+        raise ValueError("Proof is no longer current.")
+    if has_audit:
+        from .reference_audit_proof import verify_current_reference_audits
+        verify_current_reference_audits(bench, matter, actor, store, proof)
+    span_checks = []
+    for span in proof["spans"]:
+        doc_id, excerpt = _support_text(bench, matter, store, span["support_token"], support_cache)
+        if doc_id != span["document_id"] or excerpt != span["excerpt"]:
+            raise ValueError("Passage changed.")
+        span_checks.append((span["support_token"], doc_id, excerpt))
+    _check_projection(proof, payload)
+    if cache_key is not None:
+        _cache_put(
+            cache_key,
+            _VerifiedProofEntry(
+                selected_ids=selected,
+                expected_inventory_canonical=canonical(proof["inventory"]),
+                bound_ids=frozenset(bound & selected),
+                span_checks=tuple(span_checks),
+                has_reference_audit=has_audit,
+                proof=proof if has_audit else None,
+            ),
+        )
+    return proof
+
+
+def replay_saved_proof(bench, matter, actor, payload):
+    """Revalidate a stored answer against current versions without editing retained history."""
+    bench.workspace.membership(matter.matter_id, actor)
+    stored = payload["case_assistant"]["proof_bundle"]
+    root_sha = str(stored.get("root_sha256") or "") if isinstance(stored, Mapping) else ""
+    cache_key = (matter.matter_id, root_sha, hashlib.sha256(canonical(payload)).hexdigest()) if root_sha else None
     store = bench.source_store(matter)
-    with store.mutation_guard(), TemporaryDirectory(prefix="ci-replay-") as scratch:
-        selected = frozenset(item["document_id"] for item in proof["inventory"])
-        current = inventory_for(store, selected)
-        bound = {s["document_id"] for s in proof["spans"]}
-        if any(r["operation"] == "reference_audit" for r in proof["receipts"]):
-            bound.update(r["document_id"] for r in current if r["status"] == "ready")
-        originals = {key: _original(bench, store, store.get(key), Path(scratch)) for key in bound
-                     if key in selected}
-        if not verify_proof_bundle(proof, originals, expected_root=stored["root_sha256"], inventory=current):
-            raise ValueError("Proof is no longer current.")
-        if any(r["operation"] == "reference_audit" for r in proof["receipts"]):
-            from .reference_audit_proof import verify_current_reference_audits
-            verify_current_reference_audits(bench, matter, actor, store, proof)
-        for span in proof["spans"]:
-            doc, units, index = bench._find_support(matter, span["support_token"], store=store)
-            if doc.document_id != span["document_id"] or units[index].text != span["excerpt"]:
-                raise ValueError("Passage changed.")
-        _check_projection(proof, payload)
-        bench.workspace.membership(matter.matter_id, actor)
-        return proof
+    scratch_holder: list[TemporaryDirectory | None] = [None]
+    try:
+        with store.mutation_guard():
+            proof = _replay_saved_proof_locked(
+                bench, matter, actor, store, payload,
+                row_cache={}, originals_cache={}, support_cache={},
+                scratch_holder=scratch_holder, cache_key=cache_key,
+            )
+            bench.workspace.membership(matter.matter_id, actor)
+            return proof
+    except (ValueError, OSError, KeyError, TypeError, IndexError):
+        if cache_key is not None:
+            _cache_evict(cache_key)
+        raise
+    finally:
+        if scratch_holder[0] is not None:
+            scratch_holder[0].cleanup()
+
+
+def _withhold_notice():
+    notice = "Evidence changed or is unavailable. This historical answer requires a fresh review."
+    return {
+        "kind": "not-supported",
+        "answerable": False,
+        "claims": [],
+        "introduction": notice,
+    }, notice
+
+
+def _withhold_message(message):
+    payload, notice = _withhold_notice()
+    return replace(message, content=notice, payload=payload)
+
+
+def _withhold_all_proofs(messages):
+    return tuple(
+        _withhold_message(m)
+        if (m.payload.get("case_assistant") or {}).get("proof_bundle")
+        else m
+        for m in messages
+    )
 
 
 def project_proof_messages(bench, matter, actor, messages):
+    if not any((message.payload.get("case_assistant") or {}).get("proof_bundle") for message in messages):
+        return tuple(messages)
+    try:
+        bench.workspace.membership(matter.matter_id, actor)
+    except (KeyError, ValueError):
+        return _withhold_all_proofs(messages)
+    store = bench.source_store(matter)
+    row_cache: dict[str, dict | None] = {}
+    originals_cache: dict[str, Path] = {}
+    support_cache: dict[str, tuple[str, str]] = {}
+    scratch_holder: list[TemporaryDirectory | None] = [None]
     projected = []
-    for message in messages:
-        if (message.payload.get("case_assistant") or {}).get("proof_bundle"):
-            try:
-                replay_saved_proof(bench, matter, actor, message.payload)
-            except (ValueError, OSError, KeyError, TypeError, IndexError):
-                notice = "Evidence changed or is unavailable. This historical answer requires a fresh review."
-                message = replace(message, content=notice, payload={
-                    "kind": "not-supported", "answerable": False, "claims": [], "introduction": notice,
-                })
-        projected.append(message)
+    try:
+        with store.mutation_guard():
+            for message in messages:
+                stored = (message.payload.get("case_assistant") or {}).get("proof_bundle")
+                if stored:
+                    cache_key = None
+                    try:
+                        if not isinstance(stored, Mapping):
+                            raise ValueError("Missing proof.")
+                        root_sha = str(stored.get("root_sha256") or "")
+                        if not root_sha:
+                            raise ValueError("Missing proof root.")
+                        cache_key = (
+                            matter.matter_id,
+                            root_sha,
+                            hashlib.sha256(canonical(message.payload)).hexdigest(),
+                        )
+                        entry = _cache_get(cache_key)
+                        if entry is not None:
+                            current = _scoped_inventory(store, entry.selected_ids, row_cache)
+                            if canonical(current) != entry.expected_inventory_canonical:
+                                raise ValueError("Proof population changed.")
+                            for key in sorted(entry.bound_ids):
+                                _resolve_original(bench, store, key, scratch_holder, originals_cache)
+                            if entry.has_reference_audit and entry.proof is not None:
+                                from .reference_audit_proof import verify_current_reference_audits
+                                verify_current_reference_audits(bench, matter, actor, store, entry.proof)
+                            for token, expected_doc, expected_excerpt in entry.span_checks:
+                                doc_id, excerpt = _support_text(bench, matter, store, token, support_cache)
+                                if doc_id != expected_doc or excerpt != expected_excerpt:
+                                    raise ValueError("Passage changed.")
+                        else:
+                            _replay_saved_proof_locked(
+                                bench, matter, actor, store, message.payload,
+                                row_cache=row_cache, originals_cache=originals_cache,
+                                support_cache=support_cache, scratch_holder=scratch_holder,
+                                cache_key=cache_key,
+                            )
+                    except (ValueError, OSError, KeyError, TypeError, IndexError):
+                        if cache_key is not None:
+                            _cache_evict(cache_key)
+                        message = _withhold_message(message)
+                projected.append(message)
+            bench.workspace.membership(matter.matter_id, actor)
+    except (KeyError, ValueError):
+        return _withhold_all_proofs(messages)
+    finally:
+        if scratch_holder[0] is not None:
+            scratch_holder[0].cleanup()
     return tuple(projected)
 
 

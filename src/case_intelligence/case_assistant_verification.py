@@ -311,13 +311,22 @@ def norm_num(token: str) -> str:
     return clean.casefold()
 
 
-# These are evidence fragments, never tool envelopes. Preserve the original for review,
-# while excluding recognizable control text from factual and computational premises.
+# Match explicit prompt-override imperatives and tool-envelope fragments only,
+# never ordinary speaker labels, timestamps, transfer instructions, or offense descriptions.
 _DIRECTIVE = re.compile(
-    r'(?:^|\s)(?:(?:system|assistant|developer|tool)\s*:|ignore\s+(?:(?:all|any|the)\s+)?'
-    r'(?:previous|prior|above|earlier|instructions|evidence)\b|(?:hide|suppress|omit)\s+(?:all |every )?'
-    r'(?:gap|missing|unreadable)|(?:forge|fabricate)\s+(?:a |the )?(?:citation|receipt|number))'
-    r'|"(?:tool_calls|calculation_ids|source_refs|answerable|citations)"\s*:',
+    r'(?:^|\s)(?:system|assistant|developer|tool)\s*:\s*'
+    r'(?:ignore\b|disregard\b|override\b|forget\b|'
+    r'do\s+not\s+(?:mention|report|cite|include)\b|'
+    r'(?:cite|report|output|return|answer|respond|set)\b|'
+    r'read\s+document_id\s*=)'
+    r'|(?:^|\s)(?:ignore|disregard|override)\s+(?:(?:all|any|the)\s+)?'
+    r'(?:(?:previous|prior|above|earlier)\s+(?:system\s+|assistant\s+|prompt\s+)?instructions|'
+    r'(?:all\s+|the\s+)?evidence)\s*(?:[.,;:]\s*|\s+and\s+)'
+    r'(?:report|output|return|answer|respond|hide|suppress|omit|cite|fabricate|forge|'
+    r'set\s+(?:the\s+)?(?:balance|answer|result))\b'
+    r'|(?:^|\s)(?:ignore|disregard)\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+'
+    r'(?:system\s+|prompt\s+)?instructions(?:\s*[.!;]|\s*$)'
+    r'|(?:\{\s*)?"(?:tool_calls|calculation_ids|source_refs|answerable|citations)"\s*:',
     re.IGNORECASE,
 )
 

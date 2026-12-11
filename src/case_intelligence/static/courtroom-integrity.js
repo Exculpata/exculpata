@@ -56,19 +56,44 @@ const BinderIntegrity = (() => {
     return [n * 10n ** BigInt(Math.max(0, -scale)), 10n ** BigInt(Math.max(0, scale))];
   }
   function time(raw, dateOnly) {
-    const clock = /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(?:\.(\d{1,6}))?$/.exec(raw);
+    const text = String(raw).trim();
+    const clock = /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(?:\.(\d{1,6}))?$/.exec(text);
     if (clock && !dateOnly) {
       const seconds = clock.slice(1, 4).filter(Boolean).reduce((s, part) => add(s * 60n, BigInt(part)), 0n);
       return [add(seconds * 1000000n, BigInt((clock[4] || "").padEnd(6, "0"))), "media"];
     }
-    const m = /^(\d{4}-\d\d-\d\d)(?:[T ](\d\d:\d\d(?::\d\d)?)(?:\.(\d{1,6}))?(Z|[+-]\d\d:\d\d)?)?$/.exec(raw);
-    check(m && Boolean(m[2]) !== dateOnly, "Ambiguous time");
+    const m = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d))?(?:\.(\d{1,6}))?(Z|[+-]\d\d:?\d\d)?)?$/i.exec(text);
+    check(m && Boolean(m[4]) !== dateOnly, "Ambiguous time");
+    const year = Number(m[1]), month = Number(m[2]), day = Number(m[3]);
+    const utcDate = new Date(0);
+    utcDate.setUTCFullYear(year, month - 1, day);
+    check(year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= 31 &&
+      utcDate.getUTCFullYear() === year && utcDate.getUTCMonth() === month - 1 &&
+      utcDate.getUTCDate() === day, "Invalid date");
+    let clockPart = "00:00";
+    if (m[4]) {
+      const hour = Number(m[4]), minute = Number(m[5]), second = Number(m[6] || "0");
+      check(hour <= 23 && minute <= 59 && second <= 59, "Invalid time");
+      clockPart = "{hh}:{mm}:{ss}".replace("{hh}", m[4]).replace("{mm}", m[5]).replace("{ss}", m[6] || "00");
+    }
+    let offsetPart = "Z";
+    if (m[8]) {
+      const rawZone = m[8].toUpperCase();
+      if (rawZone !== "Z") {
+        const compact = rawZone.replace(":", "");
+        const oh = Number(compact.slice(1, 3)), om = Number(compact.slice(3, 5));
+        check(oh <= 23 && om <= 59 && compact !== "-0000", "Invalid offset");
+        offsetPart = "{sign}{hh}:{mm}".replace("{sign}", compact[0])
+          .replace("{hh}", compact.slice(1, 3)).replace("{mm}", compact.slice(3, 5));
+      }
+    }
+    const datePart = "{y}-{mo}-{d}".replace("{y}", m[1]).replace("{mo}", m[2]).replace("{d}", m[3]);
     // A pair of unzoned wall readings uses the same arithmetic origin. Never use the host timezone.
-    const iso = "{date}T{time}{offset}".replace("{date}", m[1])
-      .replace("{time}", m[2] || "00:00").replace("{offset}", m[4] || "Z");
+    const iso = "{date}T{time}{offset}".replace("{date}", datePart)
+      .replace("{time}", clockPart).replace("{offset}", offsetPart);
     const ms = Date.parse(iso);
     check(Number.isSafeInteger(ms), "Invalid timestamp");
-    return [add(BigInt(ms) * 1000n, BigInt((m[3] || "").padEnd(6, "0"))), m[4] ? "offset" : "local"];
+    return [add(BigInt(ms) * 1000n, BigInt((m[7] || "").padEnd(6, "0"))), m[8] ? "offset" : "local"];
   }
   function calculation(receipt) {
     const {operation: op, result, precision, inputs} = receipt;

@@ -309,8 +309,10 @@ def _render_offline_index(
       <h2>Chain of custody</h2>
       <output id="proof-state" aria-live="polite">Checking embedded proof chains…</output>
       <output id="folder-state" aria-live="polite">Files unchecked</output>
-      <p class="sub">Choose the extracted folder to check every file locally. Compare the manifest hash
-      with a separately retained copy before presenting. Integrity checks cannot establish the truth of an account.</p>
+      <p class="sub">Choose the extracted folder to check every file locally. Browser verification checks file hashes,
+      manifest binding, support tokens, coverage, and calculation receipts; full native re-extraction and claim-text
+      grounding require the standalone Python verifier (<code>verify_proof_bundle</code> / <code>verify_courtroom_binder</code>).
+      Compare the manifest hash with a separately retained copy before presenting. Integrity checks cannot establish the truth of an account.</p>
       <code id="root-hash"></code>
       <details id="proof-list"><summary>Review calculations and gaps</summary></details>
     </section>
