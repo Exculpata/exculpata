@@ -1,12 +1,14 @@
 """Deterministic, attorney-gated discovery triage briefing generator for new productions."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import re
-from typing import Mapping
+from typing import Iterable, Mapping
 
+from .case_assistant_calculations import AssistantAccessError, CalculationReceipt
+from .evidence_clocks import account_clocks
 from .case_assistant_proposals import CATEGORY_LABELS, DISCLOSURE_NOTICE
 
 _VIDEO_KINDS = frozenset({"mp4", "mov", "webm", "avi", "mkv"})
@@ -20,23 +22,20 @@ _TOKEN_LAB_NAME = re.compile(r"(?:^|[^a-z0-9])(lab|tox|toxicology|dna|forensic)(
 _TOKEN_DASH_NAME = re.compile(r"(?:^|[^a-z0-9])(dash|dashcam|cruiser|in[-_ ]car|mvr)(?:$|[^a-z0-9])", re.IGNORECASE)
 _TOKEN_PHOTO_NAME = re.compile(r"(?:^|[^a-z0-9])(photo|photos|photograph|img)(?:$|[^a-z0-9])", re.IGNORECASE)
 
-_NARRATIVE_PATTERNS: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
+_NARRATIVE_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "bwc",
-        "Discovery deficiency demand: referenced body-worn camera (BWC) footage missing",
-        "Narrative text references body-worn camera (BWC) footage, and no video/BWC exhibit is admitted in this matter.",
+        "Check for referenced body-worn camera (BWC) footage",
         re.compile(r"\b(?:body[- ]?worn camera|body\s*cam|bwc|axon\s+body)\b", re.IGNORECASE),
     ),
     (
         "911_audio",
-        "Discovery deficiency demand: referenced 911 / emergency call audio missing",
-        "Narrative text references a 911 or emergency call recording, and no 911/audio exhibit is admitted in this matter.",
+        "Check for referenced 911 / emergency call audio",
         re.compile(r"\b(?:911\s+(?:call|audio|recording|tape)|emergency\s+call\s+recording)\b", re.IGNORECASE),
     ),
     (
         "cad_log",
-        "Discovery deficiency demand: referenced CAD / dispatch log missing",
-        "Narrative text references a CAD sheet or dispatch log, and no CAD/dispatch record is admitted in this matter.",
+        "Check for referenced CAD / dispatch log",
         re.compile(
             r"\b(?:cad\s+(?:log|report|sheet|event|printout)|computer[- ]aided\s+dispatch|dispatch\s+log)\b",
             re.IGNORECASE,
@@ -44,8 +43,7 @@ _NARRATIVE_PATTERNS: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
     ),
     (
         "lab_report",
-        "Discovery deficiency demand: referenced forensic / toxicology / DNA lab report missing",
-        "Narrative text references laboratory, toxicology, or DNA analysis results, and no lab report is admitted in this matter.",
+        "Check for referenced forensic / toxicology / DNA lab report",
         re.compile(
             r"\b(?:lab(?:oratory)?\s+report|toxicology\s+(?:report|results|screen)|dna\s+(?:report|analysis|profile)|forensic\s+lab)\b",
             re.IGNORECASE,
@@ -53,8 +51,7 @@ _NARRATIVE_PATTERNS: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
     ),
     (
         "dashcam",
-        "Discovery deficiency demand: referenced dashcam / in-car video missing",
-        "Narrative text references in-car or cruiser dashcam video, and no dashcam video is admitted in this matter.",
+        "Check for referenced dashcam / in-car video",
         re.compile(
             r"\b(?:dash[- ]?cam|in[- ]car\s+(?:video|camera)|cruiser\s+(?:video|camera)|mvr\s+video)\b",
             re.IGNORECASE,
@@ -62,8 +59,7 @@ _NARRATIVE_PATTERNS: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
     ),
     (
         "scene_photos",
-        "Discovery deficiency demand: referenced crime-scene / incident photographs missing",
-        "Narrative text references incident/scene photographs or a photo log, and no image/photo exhibit is admitted in this matter.",
+        "Check for referenced crime-scene / incident photographs",
         re.compile(
             r"\b(?:crime\s+scene\s+photo(?:graph)?s?|scene\s+photo(?:graph)?s?|photograph\s+log|photo\s+log)\b",
             re.IGNORECASE,
@@ -81,6 +77,15 @@ class TriageProposal:
     detail: str
     citations: tuple[Mapping[str, object], ...]
     disclosure_note: str = ""
+    receipt: CalculationReceipt | None = None
+    search_query: str = ""
+
+
+@dataclass(frozen=True)
+class TriageSpan:
+    citation: Mapping[str, object]
+    text: str = ""
+    gap: str = ""
 
 
 @dataclass(frozen=True)
@@ -93,6 +98,10 @@ class DiscoveryTriageBriefing:
     inconsistency_count: int
     scoped_to_document_ids: bool
     proposals: tuple[TriageProposal, ...]
+    offset: int = 0
+    total: int = 0
+    has_more: bool = False
+    scanned_units: int = 0
 
 
 def _triage_id(category: str, title: str) -> str:
@@ -100,7 +109,7 @@ def _triage_id(category: str, title: str) -> str:
     return f"triage-{digest}"
 
 
-def _admitted_categories(rows: list[object]) -> set[str]:
+def _admitted_categories(rows: Iterable[object]) -> set[str]:
     present: set[str] = set()
     for row in rows:
         kind = str(getattr(row, "kind", "") or "").strip().casefold()
@@ -110,112 +119,150 @@ def _admitted_categories(rows: list[object]) -> set[str]:
         is_video = kind in _VIDEO_KINDS or kind.startswith("video/")
         is_audio = kind in _AUDIO_KINDS or kind.startswith("audio/")
         is_image = kind in _IMAGE_KINDS or kind.startswith("image/")
-        if is_video or _TOKEN_BWC_NAME.search(meta_text):
+        if is_video and _TOKEN_BWC_NAME.search(meta_text):
             present.add("bwc")
-        if is_audio or _TOKEN_911_NAME.search(meta_text):
+        if is_audio and _TOKEN_911_NAME.search(meta_text):
             present.add("911_audio")
         if _TOKEN_CAD_NAME.search(meta_text):
             present.add("cad_log")
         if _TOKEN_LAB_NAME.search(meta_text):
             present.add("lab_report")
-        if (is_video and _TOKEN_DASH_NAME.search(meta_text)) or _TOKEN_DASH_NAME.search(meta_text):
+        if is_video and _TOKEN_DASH_NAME.search(meta_text):
             present.add("dashcam")
-        if is_image or _TOKEN_PHOTO_NAME.search(meta_text):
+        if is_image and _TOKEN_PHOTO_NAME.search(meta_text):
             present.add("scene_photos")
     return present
 
 
-def _detect_narrative_missing_references(
-    backend,
-    matter_id: str,
-    *,
-    document_ids: frozenset[str] | None = None,
-    limit: int = 25,
-) -> list[TriageProposal]:
-    list_sources = getattr(backend, "list_sources", None)
-    read_source = getattr(backend, "read_source", None)
-    if not callable(list_sources) or not callable(read_source):
-        return []
-    present: set[str] = set()
-    scoped_rows: list[object] = []
-    offset = 0
-    page_size = 200
-    for _ in range(500):
-        try:
-            listed = list_sources(matter_id, limit=page_size, offset=offset)
-        except (TypeError, ValueError, KeyError, AttributeError):
-            return []
-        if isinstance(listed, tuple):
-            batch = list(listed[0]) if listed else []
-            total = int(listed[1]) if len(listed) > 1 and isinstance(listed[1], int) else len(batch)
-        else:
-            batch = list(listed or ())
-            total = len(batch)
-        if not batch:
-            break
-        present.update(_admitted_categories(batch))
-        if len(scoped_rows) < 40:
-            for row in batch:
-                if (
-                    str(getattr(row, "status", "ready") or "ready") == "ready"
-                    and (document_ids is None or getattr(row, "document_id", "") in document_ids)
-                ):
-                    scoped_rows.append(row)
-                    if len(scoped_rows) >= 40:
-                        break
-        offset += len(batch)
-        if offset >= total or len(batch) < page_size:
-            break
-    missing_specs = [spec for spec in _NARRATIVE_PATTERNS if spec[0] not in present]
-    if not missing_specs:
-        return []
-    refs_by_key: dict[str, list[dict[str, object]]] = {spec[0]: [] for spec in missing_specs}
-    seen_doc_locs: dict[str, set[str]] = {spec[0]: set() for spec in missing_specs}
-    for row in scoped_rows:
-        doc_id = str(getattr(row, "document_id", "") or "")
-        if not doc_id:
-            continue
-        try:
-            read_res = read_source(matter_id, doc_id, start_page=1, end_page=5)
-        except (TypeError, ValueError, KeyError, AttributeError):
-            continue
-        if read_res is None:
-            continue
-        source_name = str(getattr(read_res, "source_name", "") or getattr(row, "source_name", "") or doc_id)
-        for page in (getattr(read_res, "pages", ()) or ()):
-            text = str(getattr(page, "text", "") or "")
-            if not text:
+_BENEFIT = re.compile(
+    r"\b(?:witness|informant|cooperator|testimony)\b[^.\n]{0,120}"
+    r"\b(?:promise[ds]?|paid|payment|offered|leniency|immunity|benefits?|relocation|"
+    r"assistance|reimburse\w*|reward|dismiss\w*|reduced charges)\b", re.I,
+)
+_ALTERNATE = re.compile(
+    r"\b(?:alternat(?:e|ive)|other|another|second|different)\s+(?:suspect|perpetrator|driver|person of interest)\b",
+    re.I,
+)
+_REDACTION = re.compile(r"\b(?:redacted|redaction|withheld)\b|[█▓]{3,}", re.I)
+
+
+class _Window:
+    """Count every result, retaining only the requested deterministic page."""
+
+    def __init__(self, offset, limit):
+        self.offset = offset
+        self.end = offset + limit
+        self.seen = 0
+        self.items = []
+        self.linked_tokens = set()
+        self.changed_sources = set()
+
+    def demand(self, title, ref):
+        token = ref.get("support_token")
+        detail = ("Check the production and any alternate names. "
+                  "No matching inventory label was found in the scanned scope.")
+        if token not in self.linked_tokens:
+            self.add("discovery_demand", title, detail, (ref,))
+            return
+        # Keep a co-located demand with every affected pair, even across page boundaries.
+        for index, lead in enumerate(self.items):
+            if lead.category != "disclosure_review" or len(lead.citations) != 2:
                 continue
-            loc = str(getattr(page, "location", "") or f"Page {getattr(page, 'page_number', 1)}")
-            ver = str(getattr(page, "source_version_id", "") or "")
-            for key, _title, _detail, pattern in missing_specs:
-                if len(refs_by_key[key]) >= 5 or doc_id in seen_doc_locs[key]:
-                    continue
-                if pattern.search(text):
-                    seen_doc_locs[key].add(doc_id)
-                    refs_by_key[key].append({
-                        "document_id": doc_id,
-                        "source_name": source_name,
-                        "location": loc,
-                        "source_version_id": ver,
-                        "excerpt_digest": str(getattr(page, "excerpt_digest", "") or ""),
-                    })
-    proposals: list[TriageProposal] = []
-    for key, title, detail, _pattern in missing_specs:
-        refs = tuple(refs_by_key[key])
-        if not refs:
+            if any(cite.get("support_token") == token for cite in lead.citations):
+                self.items[index] = replace(
+                    lead, detail=f"{lead.detail} {title}. {detail}",
+                    proposal_id=_triage_id(lead.category, f"{lead.proposal_id}|{title}|{token}"),
+                )
+
+    def add(self, category, title, detail, refs, *, receipt=None, search_query=""):
+        index = self.seen
+        self.seen += 1
+        if self.offset <= index < self.end:
+            identity = [(r.get("document_id"), r.get("source_version_id"), r.get("location"),
+                         r.get("excerpt_digest"), r.get("support_token")) for r in refs]
+            self.items.append(TriageProposal(
+                proposal_id=_triage_id(category, f"{title}|{detail}|{identity}"),
+                category=category, label=CATEGORY_LABELS[category],
+                title=title, detail=detail, citations=refs,
+                disclosure_note=DISCLOSURE_NOTICE if category == "disclosure_review" else "",
+                receipt=receipt, search_query=search_query,
+            ))
+
+
+def _inventory(backend, matter_id, document_ids):
+    offset = 0
+    while True:
+        batch, total = backend.list_sources(matter_id, limit=200, offset=offset)
+        if not batch:
+            return
+        for row in batch:
+            if row.status == "ready" and (document_ids is None or row.document_id in document_ids):
+                yield row
+        offset += len(batch)
+        if offset >= total:
+            return
+
+
+def _read_spans(backend, matter_id, document_ids):
+    streaming = getattr(backend, "triage_spans", None)
+    if callable(streaming):
+        yield from streaming(matter_id, document_ids)
+        return
+    for row in _inventory(backend, matter_id, document_ids):
+        start = 1
+        while True:
+            result = backend.read_source(matter_id, row.document_id, start_page=start, end_page=start + 31)
+            if result is None:
+                break
+            for page in result.pages:
+                yield TriageSpan({
+                    "document_id": row.document_id, "source_name": row.source_name,
+                    "location": page.location, "source_version_id": page.source_version_id,
+                    "excerpt_digest": page.excerpt_digest,
+                }, text=page.text)
+            start += 32
+            if start > result.total_pages:
+                break
+
+
+def _scan_exhibits(backend, matter_id, document_ids, window):
+    if not callable(getattr(backend, "list_sources", None)):
+        return 0, 0, 0
+    present = _admitted_categories(
+        row for row in _inventory(backend, matter_id, document_ids) if row.document_id not in window.changed_sources
+    )
+    missing = [spec for spec in _NARRATIVE_PATTERNS if spec[0] not in present]
+    missing_count = unavailable = scanned = 0
+    for span in _read_spans(backend, matter_id, document_ids):
+        if span.citation["document_id"] in window.changed_sources:
+            continue  # Already counted as unavailable by the digest-checked inventory.
+        refs = (span.citation,)
+        if span.gap:
+            unavailable += 1
+            window.add("investigation_plan", "Check extraction coverage", span.gap, refs)
             continue
-        proposals.append(TriageProposal(
-            proposal_id=_triage_id("discovery_demand", title),
-            category="discovery_demand",
-            label=CATEGORY_LABELS["discovery_demand"],
-            title=title[:150],
-            detail=detail,
-            citations=refs,
-        ))
-        if len(proposals) >= limit:
-            break
-    return proposals
+        scanned += 1
+        for _, title, pattern in missing:
+            if pattern.search(span.text):
+                missing_count += 1
+                window.demand(title, span.citation)
+        if _BENEFIT.search(span.text):
+            window.add("disclosure_review", "Possible witness benefit",
+                       "Review the original terms, context and disclosure history.", refs)
+        if _ALTERNATE.search(span.text):
+            window.add("disclosure_review", "Possible alternate person lead",
+                       "Check the wording and any OCR errors against the original.", refs)
+        if _REDACTION.search(span.text):
+            unavailable += 1
+            window.add("investigation_plan", "Check possible redaction",
+                       "The passage contains a redaction marker. The underlying value remains unknown.", refs)
+    return missing_count, unavailable, scanned
+
+
+def _check_access(backend, matter_id):
+    authorize = getattr(backend, "authorize", None)
+    if callable(authorize) and not authorize(matter_id, backend.actor_id):
+        raise AssistantAccessError("Matter access denied.")
 
 
 def build_discovery_triage_briefing(
@@ -224,110 +271,70 @@ def build_discovery_triage_briefing(
     *,
     document_ids: frozenset[str] | None = None,
     limit: int = 25,
+    offset: int = 0,
 ) -> DiscoveryTriageBriefing:
-    """Deterministically build cited, attorney-gated triage proposals without mutating case memory."""
+    """Return one page of review leads with exact population counts and no writes."""
+    _check_access(backend, matter_id)
     bounded = min(max(int(limit), 1), 100)
-    audit = backend.audit_missing_references(matter_id, limit=bounded, document_ids=document_ids)
-    incons = backend.list_witness_inconsistencies(matter_id, limit=bounded, document_ids=document_ids)
-
-    proposals: list[TriageProposal] = []
-    for entry in (audit.get("missing_references") or ()):
-        if not isinstance(entry, Mapping):
-            continue
-        bates = str(entry.get("normalized_bates") or entry.get("cited_as") or "").strip()
-        refs = tuple(r for r in (entry.get("referenced_in") or ()) if isinstance(r, Mapping))
-        if not bates or not refs:
-            continue
-        title = f"Discovery deficiency demand: missing referenced {bates}"
-        detail = (
-            f"Discovery text cites {entry.get('cited_as') or bates}, which does not resolve to any "
-            "admitted source in this matter. Candidate for attorney review and supplemental demand."
-        )
-        proposals.append(TriageProposal(
-            proposal_id=_triage_id("discovery_demand", title),
-            category="discovery_demand",
-            label=CATEGORY_LABELS["discovery_demand"],
-            title=title[:150],
-            detail=detail,
-            citations=refs,
-        ))
-
-    unavail_sources = [u for u in (audit.get("unavailable_sources") or ()) if isinstance(u, Mapping)]
-    if unavail_sources:
-        sample_names = ", ".join(str(u.get("source_name") or u.get("document_id") or "") for u in unavail_sources[:5])
-        title = f"Investigation plan: {len(unavail_sources)} unsearchable or pending source(s) require follow-up"
-        detail = (
-            f"Unready sources detected ({sample_names}). Review OCR/extraction status or request "
-            "readable replacement copies before relying on text search completeness."
-        )
-        unavail_refs = tuple(
-            {
-                "document_id": str(u.get("document_id") or ""),
-                "source_name": str(u.get("source_name") or ""),
-                "location": f"Status: {u.get('state') or 'unavailable'}",
-            }
-            for u in unavail_sources[:10]
-            if u.get("document_id")
-        )
-        if unavail_refs:
-            proposals.append(TriageProposal(
-                proposal_id=_triage_id("investigation_plan", title),
-                category="investigation_plan",
-                label=CATEGORY_LABELS["investigation_plan"],
-                title=title[:150],
-                detail=detail,
-                citations=unavail_refs,
-            ))
-
-    for item in (incons.get("inconsistencies") or ()):
-        if not isinstance(item, Mapping):
-            continue
-        first = item.get("first")
-        second = item.get("second")
-        refs = tuple(
-            {
-                "document_id": str(p.get("document_id") or ""),
-                "source_name": str(p.get("source_name") or ""),
-                "location": str(p.get("location") or ""),
-                "source_version_id": str(p.get("source_version_id") or ""),
-                "excerpt_digest": str(p.get("excerpt_digest") or ""),
-                "support_token": str(p.get("support_token") or ""),
-            }
-            for p in (first, second)
-            if isinstance(p, Mapping) and p.get("document_id") and p.get("location")
-        )
-        if not refs:
-            continue
-        comparison = str(item.get("comparison") or "detail").strip()
-        title = f"Statement difference ({comparison}) — candidate for attorney review"
-        detail = str(item.get("note") or "Attributed accounts contain a surface difference requiring review.")
-        proposals.append(TriageProposal(
-            proposal_id=_triage_id("disclosure_review", f"{title}|{item.get('candidate_id') or ''}"),
-            category="disclosure_review",
-            label=CATEGORY_LABELS["disclosure_review"],
-            title=title[:150],
-            detail=detail,
-            citations=refs,
-            disclosure_note=DISCLOSURE_NOTICE,
-        ))
-
-    narrative = _detect_narrative_missing_references(backend, matter_id, document_ids=document_ids, limit=bounded)
-    seen_ids = {p.proposal_id for p in proposals}
-    narrative_added = 0
-    for prop in narrative:
-        if prop.proposal_id in seen_ids:
-            continue
-        seen_ids.add(prop.proposal_id)
-        proposals.append(prop)
-        narrative_added += 1
-
+    offset = max(int(offset), 0)
+    window = _Window(offset, bounded)
+    options = {"offset": offset} if offset else {}
+    if callable(getattr(backend, "triage_spans", None)):
+        options["changed_sources"] = window.changed_sources
+    audit = backend.audit_missing_references(matter_id, limit=bounded, document_ids=document_ids, **options)
+    missing = int(audit.get("missing_reference_count") or 0)
+    window.seen = min(offset, missing)
+    for entry in audit.get("missing_references") or ():
+        bates = entry["normalized_bates"]
+        refs = tuple(entry["referenced_in"])
+        count = entry.get("location_count", len(refs))
+        shown = f" Showing {len(refs)} of {count} matching passages." if count > len(refs) else ""
+        search = ""
+        if shown and document_ids is None:
+            parts = re.fullmatch(r"([A-Z]{2,12})([0-9]{4,10})", bates)
+            if parts:
+                search = f'"{bates}" OR "{parts[1]}-{parts[2]}"'
+        window.add("discovery_demand", f"Check unresolved reference {bates}",
+                   f"The reference {entry['cited_as']} did not resolve to an admitted Bates label. "
+                   f"Check alternate identifiers before requesting the exhibit.{shown}", refs, search_query=search)
+    window.seen = missing
+    unavailable = int(audit.get("unavailable_count") or 0)
+    if unavailable and offset < missing + unavailable and window.end > missing:
+        skipped = max(0, offset - missing)
+        if offset != skipped:
+            audit = backend.audit_missing_references(
+                matter_id, limit=bounded, document_ids=document_ids, offset=skipped,
+            )
+        window.seen += skipped
+        for item in audit.get("unavailable_sources") or ():
+            ref = {**item, "location": f"Status: {item['state']}"}
+            window.add("investigation_plan", "Check an unsearchable source",
+                       f"{item['source_name']} is {item['state']}. Review processing before relying on search.", (ref,))
+    window.seen = missing + unavailable
+    start = max(0, offset - window.seen)
+    options = {"offset": start} if start else {}
+    if callable(getattr(backend, "triage_spans", None)):
+        options["linked_tokens"] = window.linked_tokens
+    accounts = backend.list_witness_inconsistencies(
+        matter_id, limit=bounded, document_ids=document_ids, **options,
+    )
+    differences = int(accounts.get("total", accounts.get("count", 0)))
+    window.seen += min(start, differences)
+    for item in accounts.get("inconsistencies") or ():
+        refs = tuple({key: row.get(key, "") for key in (
+            "document_id", "source_name", "location", "source_version_id", "excerpt_digest", "support_token",
+        )} for row in (item["first"], item["second"]))
+        clock = account_clocks(item)
+        window.add("disclosure_review", f"Statement difference ({item['comparison']})",
+                   item["note"], refs, receipt=clock.receipt if clock else None)
+    window.seen = missing + unavailable + differences
+    narrative, gaps, scanned = _scan_exhibits(backend, matter_id, document_ids, window)
+    _check_access(backend, matter_id)
     return DiscoveryTriageBriefing(
-        matter_id=matter_id,
-        generated_at=datetime.now(timezone.utc).isoformat(),
-        missing_reference_count=int(audit.get("missing_reference_count") or 0) + narrative_added,
+        matter_id=matter_id, generated_at=datetime.now(timezone.utc).isoformat(),
+        missing_reference_count=missing + narrative,
         out_of_scope_reference_count=int(audit.get("out_of_scope_reference_count") or 0),
-        unavailable_count=int(audit.get("unavailable_count") or 0),
-        inconsistency_count=int(incons.get("count") or 0),
-        scoped_to_document_ids=document_ids is not None,
-        proposals=tuple(proposals[:bounded]),
+        unavailable_count=unavailable + gaps, inconsistency_count=differences,
+        scoped_to_document_ids=document_ids is not None, proposals=tuple(window.items),
+        offset=offset, total=window.seen, has_more=window.seen > window.end, scanned_units=scanned,
     )

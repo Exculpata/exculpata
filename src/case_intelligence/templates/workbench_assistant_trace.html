@@ -15,6 +15,7 @@
   'cross_reference_entity': 'Cross-reference entity',
   'read_full_text_findings': 'Read full-text review findings',
   'inspect_page_image': 'Inspect original page image',
+  'reconcile_ledger': 'Reconcile dated accounts',
   'calculate': 'Verify calculation',
 } %}
 {% if message.payload.case_assistant.competing_accounts %}
@@ -39,6 +40,14 @@
 {% endif %}
 <details class="assistant-work-trace" data-assistant-work-trace>
   <summary>Work trace · {{ message.payload.case_assistant.turns_used }} step{% if message.payload.case_assistant.turns_used != 1 %}s{% endif %}{% if message.payload.case_assistant.receipts %} · {{ message.payload.case_assistant.receipts|length }} calculation{% if message.payload.case_assistant.receipts|length != 1 %}s{% endif %}{% endif %}{% if message.payload.case_assistant.gaps %} · {{ message.payload.case_assistant.gaps|length }} gap{% if message.payload.case_assistant.gaps|length != 1 %}s{% endif %}{% endif %}</summary>
+  {% if message.payload.case_assistant.proof_bundle %}
+  <div class="assistant-trace-section">
+    <strong>Evidence proof</strong>
+    <p>Save this SHA-256 digest separately to check the proof later.</p>
+    <code class="proof-digest">{{ message.payload.case_assistant.proof_bundle.root_sha256 }}</code>
+    <a download href="/matters/{{ matter.slug }}/conversations/{{ message.conversation_id }}/messages/{{ message.message_id }}/proof">Download proof with cited passages</a>
+  </div>
+  {% endif %}
   {% if message.payload.case_assistant.receipts %}
   <div class="assistant-trace-section">
     <strong>Verified calculations</strong>

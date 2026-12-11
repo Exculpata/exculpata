@@ -141,7 +141,10 @@ def _load_verified_original_bytes(bench, store, doc, *, max_bytes: int) -> tuple
                 staged = bench.source_registry.stage(doc.source_location_id, item, Path(tmp_dir))
                 if expected_digest and staged.sha256 != expected_digest:
                     return None, "Registered original changed on disk."
-                return _read_bounded_verified_bytes(Path(staged.staged_path), expected_digest, max_bytes)
+                # The current registry returns StagedSource.path. Older adapters
+                # expose staged_path. Recheck the actual bounded bytes for both.
+                path = getattr(staged, "path", None) or staged.staged_path
+                return _read_bounded_verified_bytes(Path(path), expected_digest, max_bytes)
         except Exception as exc:
             return None, f"Registered original verification failed: {exc}"
 

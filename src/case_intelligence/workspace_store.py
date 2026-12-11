@@ -17,13 +17,14 @@ import unicodedata
 import uuid
 
 _PAYLOAD_LOGGER = logging.getLogger("case_intelligence.workspace_store.payload_budget")
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from importlib import resources
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 from .contracts import validate_relative_path
+from .review_decision_repository import ReviewDecisionRepository
 from .derived_text import presentation_text
 from .source_locations import SourcePreflight
 from .source_admission import LOAD_FILE_MEDIA_TYPE, LOAD_FILE_SUFFIXES
@@ -9029,6 +9030,16 @@ class WorkspaceStore(ModelGrantStoreMixin, NotebookStoreMixin, ReportsStoreMixin
             raise KeyError(run_id)
         return bool(row["cancellation_requested"] or row["state"] == "cancelled")
 
+    @contextmanager
+    def _review_writes(self):
+        """Fence each worker mutation before reading its attempt or authorization."""
+        with self._lock, self.connection:
+            self.connection.execute("BEGIN IMMEDIATE")
+            yield ReviewDecisionRepository(
+                self.connection, membership=self.membership, revision_time=self._review_decision_time,
+                append_event=self._append_review_event_locked,
+            )
+
     def record_review_decision(
         self, run_id: str, document_id: str, *, decision: str, rationale: str,
         citations: Sequence[Mapping[str, object]] = (), error_message: str = "",
@@ -9045,275 +9056,29 @@ class WorkspaceStore(ModelGrantStoreMixin, NotebookStoreMixin, ReportsStoreMixin
         prepared_citations = [dict(item) for item in citations]
         if len(prepared_citations) > 12:
             raise ValueError("review citations are too large")
-        now = self._now()
-        with self._lock, self.connection:
-            self.connection.execute("BEGIN IMMEDIATE")
-            frozen = self.connection.execute(
-                "SELECT item.matter_id,item.source_version_id,item.source_basis_digest,item.updated_at,"
-                "run.actor_id,run.state,run.attempts,run.cancellation_requested,catalog.version_id AS current_version,"
-                "catalog.content_basis_digest AS current_basis,catalog.source_state "
-                "FROM workbench_review_decision item "
-                "JOIN workbench_review_run run ON run.run_id=item.run_id "
-                "LEFT JOIN workbench_source_catalog catalog "
-                "ON catalog.matter_id=item.matter_id "
-                "AND catalog.document_id=item.document_id "
-                "WHERE item.run_id=? AND item.document_id=?",
-                (run_id, document_id),
-            ).fetchone()
-            if frozen is None:
-                raise KeyError(document_id)
-            if expected_attempt is not None and (frozen["attempts"] != expected_attempt or frozen["state"] != "running" or frozen["cancellation_requested"]):
-                raise WorkspaceProblem("This review attempt is no longer active.")
-            now = self._review_decision_time(frozen["updated_at"])
-            if frozen["state"] == "running":
-                authorized = self.connection.execute(
-                    "SELECT 1 FROM workbench_effective_membership membership "
-                    "JOIN workbench_principal principal "
-                    "ON principal.principal_id=membership.principal_id "
-                    "JOIN workbench_matter_lifecycle lifecycle "
-                    "ON lifecycle.matter_id=membership.matter_id "
-                    "WHERE membership.matter_id=? AND membership.principal_id=? "
-                    "AND membership.state='active' AND principal.active=1 "
-                    "AND lifecycle.state='active'",
-                    (frozen["matter_id"], frozen["actor_id"]),
-                ).fetchone()
-                if authorized is None:
-                    raise WorkspaceProblem(
-                        "Access to this matter was removed during the every-source check."
-                    )
-            invalid_locator = any(
-                citation.get("matter_id") != frozen["matter_id"]
-                or citation.get("document_id") != document_id
-                or citation.get("source_version_id") != frozen["source_version_id"]
-                for citation in prepared_citations
-            )
-            source_changed = (
-                frozen["current_version"] != frozen["source_version_id"]
-                or frozen["source_state"] != "ready"
-                or not frozen["source_basis_digest"]
-                or frozen["current_basis"] != frozen["source_basis_digest"]
-            )
-            if source_changed or invalid_locator:
-                decision = "needs_attention"
-                reason = (
-                    "This source changed after the source list was frozen, so its replacement was not reviewed."
-                )
-                error = "Run a new source check to evaluate the current source version."
-                prepared_citations = []
-            encoded = json.dumps(
-                prepared_citations,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-            if len(encoded) > 100_000:
-                raise ValueError("review citations are too large")
-            changed = self.connection.execute(
-                "UPDATE workbench_review_decision SET machine_decision=?,rationale=?,citations_json=?,"
-                "error_message=?,updated_at=? WHERE run_id=? AND document_id=? "
-                "AND machine_decision='pending'",
-                (decision, reason, encoded, error, now, run_id, document_id),
-            ).rowcount
-            if changed != 1:
-                row = self.connection.execute(
-                    "SELECT * FROM workbench_review_run WHERE run_id=?", (run_id,)
-                ).fetchone()
-                if row is None:
-                    raise KeyError(run_id)
-                return self._review_run(row)
-            changed_run = self.connection.execute(
-                "UPDATE workbench_review_run SET reviewed_count=reviewed_count+1,"
-                "included_count=included_count+?,excluded_count=excluded_count+?,"
-                "attention_count=attention_count+?,updated_at=? "
-                "WHERE run_id=? AND state='running'",
-                (
-                    1 if decision == "included" else 0,
-                    1 if decision == "excluded" else 0,
-                    1 if decision == "needs_attention" else 0,
-                    now,
-                    run_id,
-                ),
-            ).rowcount
-            if changed_run != 1:
-                raise WorkspaceProblem("This review run is no longer active.")
-            updated = self.connection.execute(
-                "SELECT * FROM workbench_review_run WHERE run_id=?", (run_id,)
-            ).fetchone()
-            reviewed = int(updated["reviewed_count"])
-            message = f"Reviewed {reviewed:,} of {int(updated['snapshot_count']):,} frozen sources."
-            self.connection.execute(
-                "UPDATE workbench_review_run SET message=?,updated_at=? WHERE run_id=?",
-                (message, now, run_id),
-            )
-            updated = self.connection.execute(
-                "SELECT * FROM workbench_review_run WHERE run_id=?", (run_id,)
-            ).fetchone()
-            # Persist coarse progress milestones without creating 10,000 event rows.
-            if reviewed == int(updated["snapshot_count"]) or reviewed == 1 or reviewed % 25 == 0:
-                self._append_review_event_locked(
-                    run_id, state="running", stage="reviewing", message=message,
-                    reviewed_count=reviewed, snapshot_count=int(updated["snapshot_count"]),
-                    created_at=now,
-                )
-        return self._review_run(updated)
+        with self._review_writes() as repository:
+            return self._review_run(repository.record(
+                run_id, document_id, expected_attempt=expected_attempt, decision=decision,
+                rationale=reason, citations=prepared_citations, error=error,
+            ))
 
     def finish_review_run(self, run_id: str, *, expected_attempt: int | None = None) -> ReviewRunRecord:
-        now = self._now()
-        with self._lock, self.connection:
-            row = self.connection.execute(
-                "SELECT * FROM workbench_review_run WHERE run_id=?", (run_id,)
-            ).fetchone()
-            if row is None:
-                raise KeyError(run_id)
-            if expected_attempt is not None and row["attempts"] != expected_attempt:
-                raise WorkspaceProblem("This review attempt is no longer active.")
-            if row["state"] == "succeeded":
-                return self._review_run(row)
-            if row["state"] != "running":
-                raise WorkspaceProblem("This review run is no longer active.")
-            pending = int(
-                self.connection.execute(
-                    "SELECT COUNT(*) FROM workbench_review_decision WHERE run_id=? "
-                    "AND machine_decision='pending'", (run_id,)
-                ).fetchone()[0]
-            )
-            if pending:
-                raise WorkspaceProblem("The frozen review population is not complete.")
-            if int(row["cancellation_requested"]):
-                return self.fail_review_run(run_id, "Review cancelled.")
-            authorized = self.connection.execute(
-                "SELECT 1 FROM workbench_effective_membership membership "
-                "JOIN workbench_principal principal "
-                "ON principal.principal_id=membership.principal_id "
-                "JOIN workbench_matter_lifecycle lifecycle "
-                "ON lifecycle.matter_id=membership.matter_id "
-                "WHERE membership.matter_id=? AND membership.principal_id=? "
-                "AND membership.state='active' AND principal.active=1 "
-                "AND lifecycle.state='active'",
-                (row["matter_id"], row["actor_id"]),
-            ).fetchone()
-            if authorized is None:
-                raise WorkspaceProblem(
-                    "Access to this matter was removed before the every-source check could be completed."
-                )
-            message = (
-                f"Every-source check complete: {int(row['included_count']):,} included, "
-                f"{int(row['excluded_count']):,} excluded, "
-                f"{int(row['attention_count']):,} need attention."
-            )
-            self.connection.execute(
-                "UPDATE workbench_review_run SET state='succeeded',stage='complete',message=?,"
-                "worker_id=NULL,finished_at=?,updated_at=? WHERE run_id=? AND state='running'",
-                (message, now, now, run_id),
-            )
-            updated = self.connection.execute(
-                "SELECT * FROM workbench_review_run WHERE run_id=?", (run_id,)
-            ).fetchone()
-            self._append_review_event_locked(
-                run_id, state="succeeded", stage="complete", message=message,
-                reviewed_count=int(updated["reviewed_count"]),
-                snapshot_count=int(updated["snapshot_count"]), created_at=now,
-            )
-            self.connection.execute(
-                "UPDATE workbench_matter SET updated_at=? WHERE matter_id=?",
-                (now, updated["matter_id"]),
-            )
-        return self._review_run(updated)
+        with self._review_writes() as repository:
+            return self._review_run(repository.finish(run_id, expected_attempt=expected_attempt, now=self._now()))
 
     def mark_review_decision_source_changed(
-        self, run_id: str, document_id: str
+        self, run_id: str, document_id: str, *, expected_attempt: int = 1
     ) -> ReviewRunRecord:
-        """Content-minimize a completed decision whose frozen source changed."""
-
-        now = self._now()
-        with self._lock, self.connection:
-            self.connection.execute("BEGIN IMMEDIATE")
-            row = self.connection.execute(
-                "SELECT item.machine_decision,item.updated_at,run.state FROM workbench_review_decision item "
-                "JOIN workbench_review_run run ON run.run_id=item.run_id "
-                "WHERE item.run_id=? AND item.document_id=?",
-                (run_id, document_id),
-            ).fetchone()
-            if row is None:
-                raise KeyError(document_id)
-            now = self._review_decision_time(row["updated_at"])
-            prior = str(row["machine_decision"])
-            if row["state"] != "running" or prior == "pending":
-                raise WorkspaceProblem("This source check is not ready to be finalized.")
-            if prior != "needs_attention":
-                changed = self.connection.execute(
-                    "UPDATE workbench_review_decision SET machine_decision='needs_attention',"
-                    "rationale=?,citations_json='[]',error_message=?,updated_at=? "
-                    "WHERE run_id=? AND document_id=? AND machine_decision=?",
-                    (
-                        "This source changed after the frozen decision was prepared, so its replacement was not reviewed.",
-                        "Run a new source check to evaluate the current source version.",
-                        now,
-                        run_id,
-                        document_id,
-                        prior,
-                    ),
-                ).rowcount
-                if changed != 1:
-                    raise WorkspaceProblem("This source decision changed unexpectedly.")
-                self.connection.execute(
-                    "UPDATE workbench_review_run SET included_count=included_count-?,"
-                    "excluded_count=excluded_count-?,attention_count=attention_count+1,"
-                    "updated_at=? WHERE run_id=? AND state='running'",
-                    (
-                        1 if prior == "included" else 0,
-                        1 if prior == "excluded" else 0,
-                        now,
-                        run_id,
-                    ),
-                )
-            else:
-                self.connection.execute(
-                    "UPDATE workbench_review_decision SET rationale=?,citations_json='[]',"
-                    "error_message=?,updated_at=? "
-                    "WHERE run_id=? AND document_id=?",
-                    (
-                        "This source changed after the frozen decision was prepared, so its replacement was not reviewed.",
-                        "Run a new source check to evaluate the current source version.",
-                        now,
-                        run_id,
-                        document_id,
-                    ),
-                )
-            updated = self.connection.execute(
-                "SELECT * FROM workbench_review_run WHERE run_id=?", (run_id,)
-            ).fetchone()
-        return self._review_run(updated)
+        """Invalidate machine support without replacing the recorded human decision."""
+        with self._review_writes() as repository:
+            return self._review_run(repository.invalidate(run_id, document_id, expected_attempt))
 
     def fail_review_run(self, run_id: str, message: str, *, expected_attempt: int | None = None) -> ReviewRunRecord:
         value = self._safe_text(message, label="Review status", maximum=240, required=False)
-        now = self._now()
-        with self._lock, self.connection:
-            row = self.connection.execute(
-                "SELECT * FROM workbench_review_run WHERE run_id=?", (run_id,)
-            ).fetchone()
-            if row is None:
-                raise KeyError(run_id)
-            if expected_attempt is not None and row["attempts"] != expected_attempt:
-                return self._review_run(row)
-            if row["state"] != "running":
-                return self._review_run(row)
-            cancelled = bool(row["cancellation_requested"]) or value == "Review cancelled."
-            state, stage = ("cancelled", "cancelled") if cancelled else ("failed", "failed")
-            final_message = "Review cancelled." if cancelled else (value or "Review could not be completed.")
-            self.connection.execute(
-                "UPDATE workbench_review_run SET state=?,stage=?,message=?,worker_id=NULL,"
-                "finished_at=?,updated_at=? WHERE run_id=? AND state='running'",
-                (state, stage, final_message, now, now, run_id),
-            )
-            updated = self.connection.execute(
-                "SELECT * FROM workbench_review_run WHERE run_id=?", (run_id,)
-            ).fetchone()
-            self._append_review_event_locked(
-                run_id, state=state, stage=stage, message=final_message,
-                reviewed_count=int(updated["reviewed_count"]),
-                snapshot_count=int(updated["snapshot_count"]), created_at=now,
-            )
-        return self._review_run(updated)
+        with self._review_writes() as repository:
+            return self._review_run(repository.finish(
+                run_id, expected_attempt=expected_attempt, now=self._now(), failure=value,
+            ))
 
     def cancel_review_run(self, matter_id: str, actor_id: str, run_id: str) -> ReviewRunRecord:
         run = self.review_run(matter_id, actor_id, run_id)

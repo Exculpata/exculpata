@@ -334,27 +334,54 @@ def current_attachment_workflow_citation(bench, matter, document, citation, stor
     return None
 
 
+def _attachment_candidates(matter, store, doc):
+    if doc.media_type not in EMAIL_MEDIA_TYPES or not doc.stored_name or doc.state != "ready":
+        return
+    try:
+        verified_path = Path(store.source_path(doc.document_id, verify_digest=True))
+        extracted = extract_email_attachments(verified_path)
+    except (KeyError, OSError, ValueError):
+        return
+    for att in extracted.attachments:
+        for idx, sec in enumerate(att.sections, 1):
+            yield _attachment_candidate(matter, doc, att, idx, sec)[0]
+
+
+def secondary_note_candidate(bench, matter, store, doc, token: str, number: int) -> Candidate | None:
+    """Recover the actual image or attachment identity, never its parent document's first chunk."""
+    from .workbench_assistant_vision import (
+        MAX_PDF_SOURCE_BYTES, MAX_PHOTO_INSPECT_BYTES, MAX_TIFF_BYTES,
+        _MAX_VISUAL_SUPPORT_PAGES, _VISUAL_MEDIA_TYPES, _load_verified_original_bytes, _visual_candidate,
+    )
+
+    if doc.media_type in _VISUAL_MEDIA_TYPES and doc.digest:
+        pages = doc.page_count if doc.media_type in {"application/pdf", "image/tiff"} else 1
+        if 1 <= number <= min(max(pages or 1, 1), _MAX_VISUAL_SUPPORT_PAGES):
+            candidate = _visual_candidate(matter, doc, number)
+            if token in bench._support_tokens(candidate):
+                limit = {"application/pdf": MAX_PDF_SOURCE_BYTES, "image/tiff": MAX_TIFF_BYTES}
+                raw, _ = _load_verified_original_bytes(
+                    bench, store, doc, max_bytes=limit.get(doc.media_type, MAX_PHOTO_INSPECT_BYTES)
+                )
+                return candidate if raw is not None else None
+    for candidate in _attachment_candidates(matter, store, doc):
+        if candidate.page_number == number and token in bench._support_tokens(candidate):
+            return candidate
+    return None
+
+
 def find_attachment_support(bench, matter, store, token: str):
     """Resolve an email attachment support token for SupportView after digest verification."""
     for doc in store.ready_documents():
-        if getattr(doc, "media_type", "") not in EMAIL_MEDIA_TYPES or not getattr(doc, "stored_name", ""):
-            continue
-        try:
-            verified_path = Path(store.source_path(doc.document_id, verify_digest=True))
-            extracted = extract_email_attachments(verified_path)
-        except (KeyError, OSError, ValueError):
-            continue
-        for att in extracted.attachments:
-            for idx, sec in enumerate(att.sections, 1):
-                candidate, _sec_digest = _attachment_candidate(matter, doc, att, idx, sec)
-                if token in bench._support_tokens(candidate):
-                    unit = PilotUnit(
-                        number=idx,
-                        text=candidate.text,
-                        excerpt_digest=candidate.excerpt_digest,
-                        location_label=candidate.location_label,
-                    )
-                    return doc, (unit,), 0
+        for candidate in _attachment_candidates(matter, store, doc):
+            if token in bench._support_tokens(candidate):
+                unit = PilotUnit(
+                    number=candidate.page_number,
+                    text=candidate.text,
+                    excerpt_digest=candidate.excerpt_digest,
+                    location_label=candidate.location_label,
+                )
+                return doc, (unit,), 0
     raise KeyError(token)
 
 

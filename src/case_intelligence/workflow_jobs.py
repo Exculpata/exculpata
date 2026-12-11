@@ -156,10 +156,11 @@ class ReviewCoordinator:
                 rationale=result.rationale,
                 citations=result.citations,
                 error_message=result.error_message,
+                expected_attempt=run.attempts,
             )
         )
         self.finish = finish or (
-            lambda run: self.workspace.finish_review_run(run.run_id)
+            lambda run: self.workspace.finish_review_run(run.run_id, expected_attempt=run.attempts)
         )
         # Full review is intentionally conservative on a shared single host.
         self.worker_count = min(max(int(workers), 1), 2)

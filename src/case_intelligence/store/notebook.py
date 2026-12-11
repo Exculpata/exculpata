@@ -93,7 +93,11 @@ class NotebookStoreMixin:
         if (
             not _SOURCE_DOCUMENT.fullmatch(document_id)
             or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", source_version_id)
-            or not re.fullmatch(r"chunk-[1-9][0-9]{0,7}", chunk_id)
+            or not (
+                re.fullmatch(r"chunk-[1-9][0-9]{0,7}", chunk_id)
+                or chunk_id == f"img-p{unit_number}"
+                or re.fullmatch(rf"attachment-[1-9][0-9]{{0,7}}-{unit_number}", chunk_id)
+            )
             or not re.fullmatch(r"[0-9a-f]{64}", excerpt_digest)
             or not re.fullmatch(r"[0-9a-f]{40}", support_token)
             or not 1 <= unit_number <= 10_000_000

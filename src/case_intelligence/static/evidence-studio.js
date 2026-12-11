@@ -97,6 +97,196 @@
     lastTrigger = null;
   }
 
+  function percent(value) {
+    return "value%".replace("value", String(value));
+  }
+
+  // The response binds geometry and PNG to one snapshot, including on cache hits.
+  async function loadCitedImage(pane, img, frame, setZoom, setMode) {
+    const region = pane.querySelector("[data-visual-region]");
+    const location = pane.querySelector("[data-visual-location]");
+    const mark = pane.querySelector("[data-visual-highlight]");
+    const pin = pane.closest(".compare-pane, .source-paper")?.querySelector("[data-card-pin]");
+    let url;
+    try {
+      const path = new URL(img.dataset.citedSrc, window.location.origin);
+      if (path.origin !== window.location.origin) throw new Error();
+      const response = await fetch(path, { credentials: "same-origin", redirect: "error" });
+      if (!response.ok || response.headers.get("X-Excerpt-Digest") !== img.dataset.digest ||
+          response.headers.get("Content-Type") !== "image/png") throw new Error();
+      const basis = response.headers.get("X-Citation-Basis");
+      const encoded = response.headers.get("X-Citation-Bbox");
+      url = URL.createObjectURL(await response.blob());
+      img.src = url;
+      await img.decode();
+      if (!pane.isConnected) return;
+      if (pin) pin.disabled = false;
+      location.textContent = "Verified page · No unique word positions available";
+      if (!encoded || (basis !== "pdf" && basis !== "ocr")) return;
+      const box = encoded.split(",").map(Number);
+      const [left, top, right, bottom] = box;
+      if (box.length !== 4 || !box.every(Number.isFinite) ||
+          !(left >= 0 && left < right && right <= 1 && top >= 0 && top < bottom && bottom <= 1)) return;
+      img.dataset.bbox = encoded;
+      mark.hidden = false;
+      mark.style.left = percent(left * 100);
+      mark.style.top = percent(top * 100);
+      mark.style.width = percent((right - left) * 100);
+      mark.style.height = percent((bottom - top) * 100);
+      const zoom = Math.min(92 / (right - left), 90 * frame.clientHeight * img.naturalWidth /
+        (frame.clientWidth * img.naturalHeight * (bottom - top)));
+      setZoom(Math.max(100, Math.floor(zoom)));
+      frame.scrollLeft = mark.offsetLeft - (frame.clientWidth - mark.offsetWidth) / 2;
+      frame.scrollTop = mark.offsetTop - (frame.clientHeight - mark.offsetHeight) / 2;
+      location.textContent = basis === "pdf" ? "Verified page · PDF text position" :
+        "Verified page · OCR position. Check the highlighted words.";
+      region.dataset.basis = basis;
+    } catch (_error) {
+      location.textContent = "Original unavailable. Reopen this citation to check the current version.";
+      setMode("text");
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+
+  function pinPreview(img) {
+    if (!img?.naturalWidth) return null;
+    const bounds = img.dataset.bbox ? img.dataset.bbox.split(",").map(Number) : [0, 0, 1, 1];
+    const [x, y, right, bottom] = bounds;
+    const left = Math.floor(x * img.naturalWidth);
+    const top = Math.floor(y * img.naturalHeight);
+    const width = Math.ceil(right * img.naturalWidth) - left;
+    const height = Math.ceil(bottom * img.naturalHeight) - top;
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("aria-label", img.dataset.bbox ? "Pinned passage crop" : "Pinned page");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d").drawImage(img, left, top, width, height, 0, 0, width, height);
+    return canvas;
+  }
+
+  function initCards() {
+    const dialog = document.querySelector("[data-impeachment-card]");
+    if (!dialog) return;
+    const pins = [];
+    const form = dialog.querySelector("form");
+    const list = form.querySelector("[data-card-list]");
+    const status = form.querySelector("[data-card-status]");
+    const notes = form.querySelector("[data-card-notes]");
+    const fields = form.querySelector("[data-card-fields]");
+    const progress = document.querySelector("[data-card-progress]");
+    let submitting = false;
+
+    function refresh() {
+      list.replaceChildren();
+      pins.forEach((pin, index) => {
+        const item = document.createElement("li");
+        const label = document.createElement("strong");
+        label.textContent = pin.label;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "button button-secondary";
+        remove.textContent = "Remove";
+        remove.disabled = submitting;
+        remove.addEventListener("click", () => {
+          pins.splice(index, 1);
+          refresh();
+        });
+        item.append(label, remove);
+        if (pin.preview) item.append(pin.preview);
+        list.append(item);
+      });
+      progress.hidden = !pins.length || dialog.open;
+      fields.hidden = pins.length !== 2;
+      fields.disabled = fields.hidden || submitting;
+      status.textContent = pins.length === 2 ? "Both citations will be checked again when you save." :
+        "Pin two different passages on this page. Unsaved pins clear when you leave.";
+    }
+
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-card-pin]");
+      if (!button || submitting) return;
+      const { support, digest, focus, label } = button.dataset;
+      const duplicate = pins.some((pin) => pin.support === support);
+      const full = pins.length === 2;
+      if (!full && !duplicate) {
+        const img = button.closest(".compare-pane, .source-paper").querySelector("[data-visual-page-img]");
+        pins.push({ support, digest, focus, label, preview: pinPreview(img) });
+      }
+      dialog.showModal();
+      refresh();
+      if (duplicate) status.textContent = "That passage is already pinned.";
+      else if (full) status.textContent = "Remove a pin before adding another citation.";
+    });
+    progress.addEventListener("click", () => {
+      dialog.showModal();
+      refresh();
+    });
+    form.querySelector("[data-card-close]").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => { progress.hidden = !pins.length; });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (submitting || pins.length !== 2) return;
+      const data = new FormData(form);
+      data.set("body", notes.value);
+      data.set("left_support", pins[0].support);
+      data.set("left_digest", pins[0].digest);
+      data.set("left_focus", pins[0].focus);
+      data.set("right_support", pins[1].support);
+      data.set("right_digest", pins[1].digest);
+      data.set("right_focus", pins[1].focus);
+      submitting = true;
+      refresh();
+      status.textContent = "Checking both originals…";
+      let saved = false;
+      try {
+        const result = await fetch(form.action, {
+          method: "POST", credentials: "same-origin", redirect: "error", body: data,
+        });
+        if (result.status !== 201 || !(await result.json()).item_id) throw new Error();
+        pins.length = 0;
+        form.reset();
+        saved = true;
+      } catch (_error) {
+        saved = false;
+      } finally {
+        submitting = false;
+        refresh();
+        status.textContent = saved ? "Impeachment card saved to case notes for review." :
+          "Could not save. Check access and reopen both citations before trying again.";
+      }
+    });
+  }
+
+  function initComparedMedia() {
+    document.querySelectorAll("[data-compare-player]").forEach((player) => {
+      const pane = player.closest(".compare-pane");
+      const segments = pane.querySelectorAll("[data-segment-start]");
+      if (!segments.length) return;
+      function position() {
+        const ms = Math.round(player.currentTime * 1000);
+        segments.forEach((segment) => {
+          if (Number(segment.dataset.segmentStart) <= ms && ms < Number(segment.dataset.segmentEnd)) {
+            segment.setAttribute("aria-current", "true");
+          } else segment.removeAttribute("aria-current");
+        });
+      }
+      function seek(ms) {
+        const move = () => {
+          if (ms >= 0 && ms / 1000 < player.duration) player.currentTime = ms / 1000;
+        };
+        if (player.readyState >= 1) move();
+        else player.addEventListener("loadedmetadata", move, { once: true });
+      }
+      segments.forEach((segment) => {
+        segment.addEventListener("click", () => seek(Number(segment.dataset.segmentStart)));
+      });
+      player.addEventListener("timeupdate", position);
+      player.addEventListener("seeked", position);
+      seek(Number(player.dataset.startMs));
+    });
+  }
+
   function initVisualPanes(container) {
     if (!container || typeof container.querySelectorAll !== "function") return;
     Array.from(container.querySelectorAll("[data-visual-pane]") || []).forEach((pane) => {
@@ -113,7 +303,12 @@
 
       const setZoom = (nextPct) => {
         zoomPct = Math.max(60, Math.min(220, nextPct));
-        if (img) {
+        const reset = pane.querySelector('[data-visual-zoom="reset"]');
+        if (reset) reset.textContent = percent(zoomPct);
+        const region = pane.querySelector("[data-visual-region]");
+        if (region) {
+          region.style.width = percent(zoomPct);
+        } else if (img) {
           img.style.width = zoomPct === 100 ? "" : "__PCT__%".replace("__PCT__", String(zoomPct));
           img.style.maxWidth = zoomPct > 100 ? "none" : "";
         }
@@ -148,6 +343,7 @@
       });
 
       if (img) {
+        if (img.dataset.citedSrc) loadCitedImage(pane, img, frame, setZoom, setMode);
         img.addEventListener("error", () => {
           if (fallback) fallback.hidden = false;
           setMode("text");
@@ -171,7 +367,7 @@
     if (!match) return null;
     // Preserve full-page navigation for cross-page return links and entity/chronology forms.
     if (anchor.classList.contains("open-support-link")) return null;
-    if (url.searchParams.has("entity_return_to")) return null;
+    if (url.searchParams.has("entity_return_to") && !anchor.closest("[data-assistant-dock]")) return null;
     const slug = match[1];
     const activeSlug = document.body?.dataset?.activeMatterSlug || "";
     const samePathname = url.pathname === window.location.pathname;
@@ -186,6 +382,7 @@
     const conversation = url.searchParams.get("conversation");
     const play = url.searchParams.get("play");
     const entityReturnTo = url.searchParams.get("entity_return_to");
+    if (anchor.dataset.focus) partial.searchParams.set("focus", anchor.dataset.focus);
     if (conversation) partial.searchParams.set("conversation", conversation);
     if (play) partial.searchParams.set("play", play);
     if (entityReturnTo) partial.searchParams.set("entity_return_to", entityReturnTo);
@@ -222,12 +419,10 @@
       const response = await fetch(target.partialUrl, {
         credentials: "same-origin",
         headers: { "X-Requested-With": "evidence-studio" },
+        redirect: "error",
         signal: controller.signal,
       });
-      if (!response.ok) {
-        window.location.assign(target.originalUrl);
-        return;
-      }
+      if (!response.ok) throw new Error();
       const html = await response.text();
       if (controller.signal.aborted) return;
       drawer.innerHTML = html;
@@ -254,14 +449,19 @@
         heading.focus();
       }
     } catch (err) {
-      if (err && err.name === "AbortError") return;
-      window.location.assign(target.originalUrl);
+      if (controller.signal.aborted || err?.name === "AbortError") return;
+      drawer.innerHTML = '<div class="evidence-studio-status" role="alert"><strong>Cannot verify this citation</strong><p>Check access and source changes before relying on this passage.</p><button type="button" class="button button-secondary" data-evidence-close>Close</button></div>';
+      const close = drawer.querySelector("[data-evidence-close]");
+      close.addEventListener("click", closeEvidenceDrawer);
+      close.focus();
     } finally {
       if (activeFetch === controller) activeFetch = null;
     }
   }
 
   initVisualPanes(document);
+  initComparedMedia();
+  initCards();
 
   document.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -452,6 +652,7 @@
       return;
     }
 
+    if (document.querySelector("[data-impeachment-card]")?.open) return;
     if (event.key === "Escape" && drawer && drawer.classList.contains("is-open")) {
       event.preventDefault();
       closeEvidenceDrawer();

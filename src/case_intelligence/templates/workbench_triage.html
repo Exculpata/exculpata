@@ -10,7 +10,7 @@
     <div>
       <p class="eyebrow">Deterministic local scan · Zero model required</p>
       <h1>Discovery triage &amp; missing records</h1>
-      <p class="triage-subtitle">Automatically surfaces unproduced records referenced in discovery, unready or scanned PDFs needing OCR, and witness account differences.</p>
+      <p class="triage-subtitle">Scanned {{ briefing.scanned_units }} extracted passages. Check potential gaps and linked accounts against the originals. A matching label alone cannot establish production or completeness.</p>
     </div>
     <div class="triage-heading-actions">
       <a class="button button-secondary" href="/matters/{{ matter.slug }}/compare">Compare sources</a>
@@ -27,8 +27,8 @@
       <strong>{{ briefing.missing_reference_count }}</strong>
     </div>
     <div class="triage-metric">
-      <span>Unreadable / OCR needed</span>
-      <strong>{{ ocr_candidates|length if ocr_candidates|length > briefing.unavailable_count else briefing.unavailable_count }}</strong>
+      <span>Coverage gaps</span>
+      <strong>{{ briefing.unavailable_count }}</strong>
     </div>
     <div class="triage-metric">
       <span>Account differences</span>
@@ -36,12 +36,12 @@
     </div>
   </section>
 
-  {% if ocr_candidates %}
+  {% if ocr_count %}
   <section class="triage-section" aria-labelledby="triage-ocr-heading">
     <header>
       <div>
         <p class="eyebrow">Extraction coverage</p>
-        <h2 id="triage-ocr-heading">PDFs needing OCR or text extraction</h2>
+        <h2 id="triage-ocr-heading">{{ ocr_count }} PDFs with little or no searchable text</h2>
       </div>
     </header>
     <div class="triage-card-grid">
@@ -65,13 +65,19 @@
       </article>
       {% endfor %}
     </div>
+    {% if ocr_offset or ocr_offset + 50 < ocr_count %}
+    <nav aria-label="OCR candidates">
+      {% if ocr_offset %}<a href="?offset={{ briefing.offset }}&amp;ocr_offset={{ [ocr_offset - 50, 0]|max }}">Previous PDFs</a>{% endif %}
+      {% if ocr_offset + 50 < ocr_count %}<a href="?offset={{ briefing.offset }}&amp;ocr_offset={{ ocr_offset + 50 }}">Next PDFs</a>{% endif %}
+    </nav>
+    {% endif %}
   </section>
   {% endif %}
 
   <section class="triage-section" aria-labelledby="triage-proposals-heading">
     <header>
       <div>
-        <p class="eyebrow">Cited findings for attorney review</p>
+        <p class="eyebrow">{{ briefing.total }} leads for attorney review</p>
         <h2 id="triage-proposals-heading">Missing discovery &amp; statement differences</h2>
       </div>
     </header>
@@ -84,20 +90,31 @@
           <strong>{{ prop.title }}</strong>
         </div>
         <p>{{ prop.detail }}</p>
+        {% if prop.receipt %}
+        <details>
+          <summary>Clock calculation</summary>
+          <ol>{% for input in prop.receipt.inputs %}<li>{{ input.label }} → {{ input.value }}</li>{% endfor %}</ol>
+          <code>{{ prop.receipt.expression }}</code>
+        </details>
+        {% endif %}
         {% if prop.disclosure_note %}<small class="assistant-proposal-note">{{ prop.disclosure_note }}</small>{% endif %}
         {% if prop.citations %}
         <ul class="triage-citation-list">
           {% for cite in prop.citations %}
-          <li>{% if cite.href %}<a href="{{ cite.href }}">{{ cite.source_name }}</a>{% else %}{{ cite.source_name }}{% endif %}{% if cite.location %} · <span>{{ cite.location }}</span>{% endif %}</li>
+          <li>{% if cite.href %}<a href="{{ cite.href }}" data-evidence-drawer-link>{{ cite.source_name }}</a>{% else %}{{ cite.source_name }}{% endif %}{% if cite.location %} · <span>{{ cite.location }}</span>{% endif %}</li>
           {% endfor %}
         </ul>
         {% endif %}
         <div class="triage-card-actions">
+          {% if prop.search_href %}
+          <a class="button button-secondary" href="{{ prop.search_href }}">Find matching passages</a>
+          {% endif %}
           {% if prop.compare_href %}
           <a class="button button-secondary" href="{{ prop.compare_href }}">Open in Compare</a>
           {% endif %}
           <form method="post" action="/matters/{{ matter.slug }}/triage/save" data-working-form data-working-label="Saving…">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="offset" value="{{ briefing.offset }}">
             <input type="hidden" name="proposal_id" value="{{ prop.proposal_id }}">
             <button class="button button-primary" type="submit" {% if prop.already_saved %}disabled{% endif %}>{{ 'Saved in case notes' if prop.already_saved else 'Save to case notes' }}</button>
           </form>
@@ -107,9 +124,15 @@
     </div>
     {% else %}
     <div class="reader-empty">
-      <strong>No missing Bates/narrative references or account conflicts detected in ready sources.</strong>
+      <strong>No review leads on this page.</strong>
       <span>Upload discovery productions or mark entity accounts as you review to populate automated triage demands.</span>
     </div>
+    {% endif %}
+    {% if briefing.offset or briefing.has_more %}
+    <nav class="triage-card-actions" aria-label="Review leads">
+      {% if briefing.offset %}<a class="button button-secondary" href="?offset={{ [briefing.offset - 50, 0]|max }}&amp;ocr_offset={{ ocr_offset }}#triage-proposals-heading">Previous leads</a>{% endif %}
+      {% if briefing.has_more %}<a class="button button-secondary" href="?offset={{ briefing.offset + 50 }}&amp;ocr_offset={{ ocr_offset }}#triage-proposals-heading">Next leads</a>{% endif %}
+    </nav>
     {% endif %}
   </section>
 </main>

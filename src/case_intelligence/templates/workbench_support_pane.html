@@ -1,4 +1,5 @@
 <aside class="support-pane" id="support-pane" aria-labelledby="support-heading" tabindex="-1" data-support-pane>
+  {% import 'workbench_card_macros.html' as cards %}
   <div class="drawer-handle" aria-hidden="true"></div>
   {% set _review_path = (support.source_review_href or '').split('#')[0] %}
   {% set _src_base = _review_path.split('?')[0] %}
@@ -37,6 +38,7 @@
       <span>{{ support.kind }}</span>
       <strong>{{ support.source_name }}</strong>
     </div>
+    {% if pin_digest %}{{ cards.pin(support.support_token, pin_digest, support.source_name, support.location, focus, _visual_href) }}{% endif %}
     {% if _visual_href %}
     <div class="visual-pane" data-visual-pane>
       <div class="visual-pane-toolbar">
@@ -50,10 +52,14 @@
           <button type="button" class="icon-button" data-visual-zoom="in" aria-label="Zoom in">+</button>
         </div>
       </div>
+      {% if pin_digest %}
+      {{ cards.image(_visual_href, support.source_name ~ ' · ' ~ support.location, pin_digest) }}
+      {% else %}
       <figure class="visual-page-frame" data-visual-frame>
         <img class="visual-page-img" src="{{ _visual_href }}" alt="Original {{ support.location|lower }} for {{ support.source_name }}" loading="lazy" data-visual-page-img>
         <figcaption class="visual-page-fallback" data-visual-fallback hidden>Page preview unavailable; showing extracted text below.</figcaption>
       </figure>
+      {% endif %}
     </div>
     {% endif %}
     {% if support.evidence_kind == 'transcript' %}

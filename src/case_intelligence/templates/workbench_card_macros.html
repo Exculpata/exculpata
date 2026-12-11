@@ -1,0 +1,17 @@
+{% macro pin(token, digest, name, location, focus='', visual=false) -%}
+<button type="button" class="button button-secondary" data-card-pin data-support="{{ token }}"
+        data-digest="{{ digest }}" data-label="{{ name }} · {{ location }}" data-focus="{{ focus }}"
+        {% if visual %}disabled{% endif %}>Pin to impeachment card</button>
+{%- endmacro %}
+
+{% macro image(url, label, digest) -%}
+<figure class="visual-page-frame" data-visual-frame>
+  <div class="visual-region" data-visual-region>
+    <img class="visual-page-img" alt="{{ label }}" data-cited-src="{{ url }}" data-digest="{{ digest }}" data-visual-page-img>
+    <span class="visual-highlight" data-visual-highlight hidden aria-hidden="true"></span>
+  </div>
+  <noscript><img class="visual-page-img" alt="{{ label }}" src="{{ url }}&amp;highlight=1"></noscript>
+</figure>
+<p class="visual-page-fallback" data-visual-fallback role="status" hidden>Page preview unavailable. Review the extracted text below.</p>
+<p class="visual-location" data-visual-location role="status">Checking original…</p>
+{%- endmacro %}

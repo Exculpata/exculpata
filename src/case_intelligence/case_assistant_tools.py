@@ -1,9 +1,9 @@
 """Matter-scoped, read-only discovery tools and deterministic calculation receipts."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
-from datetime import date
-from decimal import Decimal, InvalidOperation, localcontext
+from copy import deepcopy
+from dataclasses import asdict, dataclass, replace
+from decimal import Decimal
 import inspect
 import math
 import re
@@ -11,14 +11,19 @@ import time
 from types import MappingProxyType
 from typing import Mapping, Protocol, Sequence
 
+from .case_assistant_calculations import (
+    ALLOWED_CALC_OPS, MAX_CALC_INPUTS, AssistantAccessError, AssistantToolError,
+    CalculationInput, CalculationReceipt, SourceRef, run_calculation,
+    _parse_decimal, _format_exact_decimal,
+)
+from .case_assistant_ledger import reconcile_ledger
+from .evidence_clocks import account_clocks
 from .case_assistant_table_ops import (
-    compute_time_delta as _compute_time_delta,
+    aggregate_decimal_values,
     ensure_unique_headers as _ops_ensure_unique_headers,
     extract_sheet_name as _extract_sheet_name,
-    format_decimal_value as _ops_format_decimal,
-    format_exact_decimal_value as _ops_format_exact_decimal,
-    parse_decimal_value as _ops_parse_decimal,
     parse_table_sections as _ops_parse_table_sections,
+    read_table_cells, table_format,
 )
 from .case_assistant_verification import (
     SOURCE_REF_ITEM_SCHEMA, resolve_calc_source_refs, source_ref_dict,
@@ -29,29 +34,12 @@ ALLOWED_TOOLS = frozenset({
     "calculate", "query_table", "read_email_thread", "read_transcript_window",
     "inspect_production", "get_evidence_graph", "list_witness_inconsistencies",
     "audit_missing_references", "cross_reference_entity", "read_full_text_findings",
-    "inspect_page_image",
-})
-ALLOWED_CALC_OPS = frozenset({
-    "sum", "subtract", "multiply", "divide", "percent",
-    "days_between", "minutes_between", "seconds_between", "running_balance",
+    "inspect_page_image", "reconcile_ledger",
 })
 ALLOWED_TABLE_AGG_OPS = frozenset({"count", "sum", "min", "max", "avg"})
 ALLOWED_KNOWLEDGE_SECTIONS = frozenset({"all", "entities", "assertions", "timeline", "case_theory", "notes", "purpose"})
-MAX_LIST_LIMIT, MAX_SEARCH_LIMIT, MAX_EXCERPT_CHARS, MAX_CALC_INPUTS, MAX_TABLE_GROUPS = 100, 50, 4_000, 5_000, 100
-_CALC_PRECISION = 64
-_MAX_CALC_EXPONENT = 24
+MAX_LIST_LIMIT, MAX_SEARCH_LIMIT, MAX_EXCERPT_CHARS, MAX_TABLE_GROUPS = 100, 50, 4_000, 100
 
-
-class AssistantToolError(ValueError):
-    """Structured, fail-closed error for invalid tool names or arguments."""
-
-class AssistantAccessError(PermissionError):
-    """Matter authorization or document-scope violation."""
-
-@dataclass(frozen=True)
-class SourceRef:
-    document_id: str; source_name: str; location: str
-    source_version_id: str = ""; excerpt_digest: str = ""
 
 @dataclass(frozen=True)
 class SourceSummary:
@@ -82,15 +70,6 @@ class SourceReadResult:
     pages: tuple[SourcePage, ...]; truncated: bool = False
 
 @dataclass(frozen=True)
-class CalculationInput:
-    label: str; value: str; source_refs: tuple[SourceRef, ...] = ()
-
-@dataclass(frozen=True)
-class CalculationReceipt:
-    receipt_id: str; operation: str; expression: str
-    result: str; unit: str; inputs: tuple[CalculationInput, ...]
-
-@dataclass(frozen=True)
 class ToolCallRecord:
     call_id: str; tool_name: str; arguments: Mapping[str, object]; status: str; elapsed_ms: int
     cited_refs: tuple[SourceRef, ...] = (); receipt: CalculationReceipt | None = None; error: str = ""
@@ -98,6 +77,7 @@ class ToolCallRecord:
 
 class MatterToolBackend(Protocol):
     def authorize(self, matter_id: str, actor_id: str) -> bool: ...
+    def verify_original(self, matter_id: str, document_id: str) -> None: ...
     def list_sources(self, matter_id: str, *, query: str = "", kind: str = "", status: str = "",
                      offset: int = 0, limit: int = 50,
                      document_ids: frozenset[str] | None = None) -> tuple[Sequence[SourceSummary], int]: ...
@@ -138,12 +118,16 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
         "section": {"type": "string", "enum": sorted(ALLOWED_KNOWLEDGE_SECTIONS)},
         "offset": {"type": "integer", "minimum": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": 100}}),
-    _tool_spec("calculate", "Run exact deterministic arithmetic or date/time interval math over labeled, source-cited inputs. Copy exact source_ref fields (document_id, source_name, location, source_version_id) from read_source, query_table, or search_discovery.", {
+    _tool_spec("reconcile_ledger", "Join selected CSV/XLSX ledgers, PDF tables, inspected scans and dated email adjustments by exact account and ISO date. Returns signed flows or share balances, split-adjusted percentages, receipt IDs and required gaps. Supply document IDs only, never values.", {
+        "document_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "account": {"type": "string", "maxLength": 120}}, required=("document_ids",)),
+    _tool_spec("calculate", "Run exact deterministic arithmetic or date/time interval math over labeled inputs. Use a receipt_id with its exact value for derived inputs. For direct evidence copy exact source_ref fields (document_id, source_name, location, source_version_id) from read_source, query_table, or search_discovery.", {
         "operation": {"type": "string", "enum": sorted(ALLOWED_CALC_OPS)},
         "inputs": {"type": "array", "minItems": 1, "maxItems": MAX_CALC_INPUTS, "items": {
             "type": "object", "additionalProperties": False, "required": ["label", "value"],
             "properties": {"label": {"type": "string", "minLength": 1, "maxLength": 120},
                            "value": {"type": "string", "minLength": 1, "maxLength": 64},
+                           "receipt_id": {"type": "string", "minLength": 1},
                            "source_refs": {"type": "array", "items": dict(SOURCE_REF_ITEM_SCHEMA)}}}},
         "unit": {"type": "string", "maxLength": 32}, "precision": {"type": "integer", "minimum": 0, "maximum": 12}}, required=("operation", "inputs")),
     _tool_spec("query_table", "Filter, sort, group, and compute exact Decimal column aggregates (count, sum, min, max, avg) over CSV/TSV/XLSX rows.", {
@@ -172,10 +156,10 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
         "entity_id": {"type": "string", "maxLength": 128},
         "name_query": {"type": "string", "maxLength": 200},
         "page": {"type": "integer", "minimum": 1, "maximum": 50}}),
-    _tool_spec("list_witness_inconsistencies", "List deterministic time, place, and quantity contradictions across attributed witness assertion accounts.", {
-        "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}}),
+    _tool_spec("list_witness_inconsistencies", "Compare attributed event accounts for clock, location, quantity, visibility, color and direction differences. Review raw times and signed elapsed seconds.", {
+        "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}}),
     _tool_spec("audit_missing_references", "Audit missing or unproduced Bates references cited inside discovery text alongside failed/unreadable sources and production gaps.", {
-        "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}}),
+        "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}}),
     _tool_spec("cross_reference_entity", "Sweep an entity and its saved aliases across discovery sources with pagination and exact source references.", {
         "entity_id": {"type": "string", "maxLength": 120}, "name_query": {"type": "string", "maxLength": 200},
         "limit": {"type": "integer", "minimum": 1, "maximum": MAX_SEARCH_LIMIT}, "offset": {"type": "integer", "minimum": 0}}),
@@ -208,123 +192,7 @@ def _int_arg(args: Mapping[str, object], key: str, default: int, *, minimum: int
         raise AssistantToolError(f"'{key}' must be an integer in range.")
     return raw
 
-def _parse_decimal(raw: object, label: str) -> Decimal:
-    try:
-        return _ops_parse_decimal(raw, label, precision=_CALC_PRECISION, max_exponent=_MAX_CALC_EXPONENT)
-    except ValueError as exc:
-        raise AssistantToolError(str(exc)) from exc
-
-
-def _format_decimal(value: Decimal, precision: int) -> str:
-    try:
-        return _ops_format_decimal(value, precision)
-    except ValueError as exc:
-        raise AssistantToolError(str(exc)) from exc
-
-def _parse_ref(raw: Mapping[str, object]) -> SourceRef:
-    doc_id, source_name, location = (str(raw.get(k, "")).strip() for k in ("document_id", "source_name", "location"))
-    if not (doc_id and source_name and location):
-        raise AssistantToolError("Source reference requires document_id, source_name, and location.")
-    return SourceRef(doc_id, source_name, location, str(raw.get("source_version_id", "")).strip(), str(raw.get("excerpt_digest", "")).strip())
-
-def _parse_calc_inputs(raw_inputs: object) -> tuple[CalculationInput, ...]:
-    if not isinstance(raw_inputs, Sequence) or isinstance(raw_inputs, (str, bytes)) or not 1 <= len(raw_inputs) <= MAX_CALC_INPUTS:
-        raise AssistantToolError(f"Calculation requires between 1 and {MAX_CALC_INPUTS} inputs.")
-    parsed: list[CalculationInput] = []
-    for item in raw_inputs:
-        if not isinstance(item, Mapping):
-            raise AssistantToolError("Each calculation input must be an object.")
-        label, value = str(item.get("label", "")).strip(), str(item.get("value", "")).strip()
-        raw_refs = item.get("source_refs")
-        if raw_refs is None:
-            raw_refs = ()
-        if not (label and value) or not isinstance(raw_refs, Sequence) or isinstance(raw_refs, (str, bytes)):
-            raise AssistantToolError("Each calculation input requires label, value, and optional source_refs list.")
-        refs: list[SourceRef] = []
-        for entry in raw_refs:
-            if not isinstance(entry, Mapping):
-                raise AssistantToolError("Each source_ref must be an object with document_id, source_name, and location.")
-            refs.append(_parse_ref(entry))
-        parsed.append(CalculationInput(label, value, tuple(refs)))
-    return tuple(parsed)
-
-
-def run_calculation(operation: str, *, inputs: Sequence[Mapping[str, object]],
-                    unit: str = "", precision: int = 6, receipt_id: str = "calc-1") -> CalculationReceipt:
-    if operation not in ALLOWED_CALC_OPS:
-        raise AssistantToolError(f"Unsupported calculation operation: {operation!r}.")
-    if type(precision) is not int or not 0 <= precision <= 12:
-        raise AssistantToolError("precision must be an integer between 0 and 12.")
-    parsed = _parse_calc_inputs(inputs)
-    if operation == "days_between":
-        if len(parsed) != 2:
-            raise AssistantToolError("days_between requires exactly 2 ISO date inputs.")
-        try:
-            delta = (date.fromisoformat(parsed[1].value) - date.fromisoformat(parsed[0].value)).days
-        except ValueError as exc:
-            raise AssistantToolError("days_between inputs must be ISO YYYY-MM-DD dates.") from exc
-        return CalculationReceipt(receipt_id, operation, f"{parsed[1].value} - {parsed[0].value} = {delta} days",
-                                  str(delta), unit or "days", parsed)
-    if operation in {"minutes_between", "seconds_between"}:
-        if len(parsed) != 2:
-            raise AssistantToolError(f"{operation} requires exactly 2 timestamp or ISO-8601 datetime inputs.")
-        try:
-            expr, formatted, default_unit = _compute_time_delta(
-                operation, parsed[0].value, parsed[1].value, precision=precision,
-            )
-        except ValueError as exc:
-            raise AssistantToolError(str(exc)) from exc
-        return CalculationReceipt(receipt_id, operation, expr, formatted, unit or default_unit, parsed)
-    numbers = [_parse_decimal(item.value, item.label) for item in parsed]
-    try:
-        with localcontext() as ctx:
-            ctx.prec = _CALC_PRECISION
-            if operation == "sum":
-                result = Decimal(0)
-                for value in numbers:
-                    result += value
-                expr = " + ".join(f"{i.label}({i.value})" for i in parsed)
-            elif operation == "subtract":
-                if len(numbers) < 2:
-                    raise AssistantToolError("subtract requires at least 2 inputs.")
-                subtrahend = Decimal(0)
-                for value in numbers[1:]:
-                    subtrahend += value
-                result = numbers[0] - subtrahend
-                expr = f"{parsed[0].label}({parsed[0].value}) - " + " - ".join(f"{i.label}({i.value})" for i in parsed[1:])
-            elif operation == "multiply":
-                if not 2 <= len(numbers) <= 50:
-                    raise AssistantToolError("multiply requires between 2 and 50 inputs.")
-                result = Decimal(1)
-                for value in numbers:
-                    result *= value
-                expr = " * ".join(f"{i.label}({i.value})" for i in parsed)
-            elif operation in {"divide", "percent"}:
-                if len(numbers) != 2 or numbers[1] == 0:
-                    raise AssistantToolError(f"{operation} requires 2 inputs with a non-zero denominator.")
-                result = (numbers[0] / numbers[1]) * (Decimal(100) if operation == "percent" else Decimal(1))
-                expr = f"({parsed[0].label}({parsed[0].value}) / {parsed[1].label}({parsed[1].value}))" + (" * 100" if operation == "percent" else "")
-                unit = unit or ("%" if operation == "percent" else "")
-            else:
-                running, steps = Decimal(0), []
-                for item, value in zip(parsed, numbers):
-                    running += value
-                    steps.append(f"{item.label}({item.value})->{_format_decimal(running, precision)}")
-                result, expr = running, "; ".join(steps)
-    except (InvalidOperation, ArithmeticError) as exc:
-        raise AssistantToolError("Calculation exceeded supported numeric bounds.") from exc
-    formatted = _format_decimal(result, precision)
-    return CalculationReceipt(receipt_id, operation, f"{expr} = {formatted}", formatted, unit, parsed)
-
-
 _ALLOWED_FILTER_OPS = frozenset({"min", "max"})
-
-
-def _format_exact_decimal(value: Decimal) -> str:
-    try:
-        return _ops_format_exact_decimal(value, precision=_CALC_PRECISION)
-    except ValueError as exc:
-        raise AssistantToolError(str(exc)) from exc
 
 
 def _ensure_unique_headers(headers: Sequence[str]) -> list[str]:
@@ -408,28 +276,16 @@ def _compute_table_aggregate(
         raise AssistantToolError(
             f"Aggregate over {len(val_rows)} values exceeds auditable receipt limit ({MAX_CALC_INPUTS}); narrow filters."
         )
-    with localcontext() as ctx:
-        ctx.prec = _CALC_PRECISION
-        if aggregate_op == "sum":
-            agg = Decimal(0)
-            for v, _, _ in val_rows:
-                agg += v
-            formatted = _format_exact_decimal(agg)
-        elif aggregate_op == "avg":
-            total = Decimal(0)
-            for v, _, _ in val_rows:
-                total += v
-            formatted = _format_decimal(total / Decimal(len(val_rows)), precision)
-        elif aggregate_op == "min":
-            formatted = _format_exact_decimal(min(v for v, _, _ in val_rows))
-        else:
-            formatted = _format_exact_decimal(max(v for v, _, _ in val_rows))
+    try:
+        formatted = aggregate_decimal_values(aggregate_op, [v for v, _, _ in val_rows], precision=precision)
+    except (ValueError, ArithmeticError) as exc:
+        raise AssistantToolError("Table calculation exceeded supported numeric bounds.") from exc
     return formatted, CalculationReceipt(
         receipt_id, aggregate_op, f"{aggregate_op}({aggregate_column}{scope_suffix} over {len(val_rows)} rows) = {formatted}",
         formatted, "", tuple(
             CalculationInput(f"row-{i}", _format_exact_decimal(v), (SourceRef(document_id, source_name, rloc, rver),))
             for i, (v, rloc, rver) in enumerate(val_rows, 1)
-        ),
+        ), precision if aggregate_op == "avg" else -1,
     )
 
 
@@ -607,6 +463,103 @@ def query_table_rows(
     return payload, receipt
 
 
+def _table_options(args: Mapping) -> dict:
+    """Keep only effective query parameters. Display limits never bound the aggregate."""
+    filters = args.get("filters", {})
+    if not isinstance(filters, Mapping):
+        raise AssistantToolError("Table filters must be an object.")
+    return {
+        "filters": {
+            key: {op: str(value) for op, value in cond.items()} if isinstance(cond, Mapping) else str(cond)
+            for key, cond in filters.items()
+        },
+        **{key: str(args.get(key, "")).strip() for key in
+           ("aggregate_column", "aggregate_op", "group_by", "sort_by")},
+        "sort_order": str(args.get("sort_order", "asc")).strip(),
+        "precision": _int_arg(args, "precision", 6, minimum=0, maximum=12),
+    }
+
+
+def _table_queries(payload, receipt, group_receipts, options, sheet):
+    if receipt is None:
+        return
+    groups = payload.get("groups", [{}])
+    for rec, group in zip(group_receipts or [receipt], groups, strict=True):
+        yield rec, {
+            "sheet": sheet, "query": options, "first_receipt": receipt.receipt_id,
+            "group": group.get("group", ""), "is_blank": group.get("is_blank", False),
+        }
+
+
+def _replay_table_batch(table, spans, inventory, originals):
+    indices = table["spans"]
+    if (type(indices) is not list or not 1 <= len(indices) <= 500
+            or any(type(i) is not int or not 0 <= i < len(spans) for i in indices)):
+        raise ValueError("Invalid table proof spans.")
+    sources = [spans[i] for i in indices]
+    doc_id = sources[0]["document_id"]
+    row = next((r for r in inventory if r["document_id"] == doc_id), None)
+    if not row or len(sources) != row["units"] or any(
+        s["document_id"] != doc_id or s["chunk_id"] != f"chunk-{ordinal}"
+        for ordinal, s in enumerate(sources, 1)
+    ):
+        raise ValueError("Table proof requires all original sections, in order.")
+    locations = [s["location"] for s in sources]
+    by_location = dict(zip(locations, indices))
+    if len(by_location) != len(indices):
+        raise ValueError("Ambiguous table section.")
+    first, sheet = table["first_receipt"], table["sheet"]
+    if not re.fullmatch(r"calc-[1-9][0-9]*", first) or not isinstance(sheet, str):
+        raise ValueError("Invalid table receipt or sheet.")
+    options = _table_options(table["query"])
+    kind = table_format(row["source_name"], row["media_type"])
+    version = row["source_version_id"]
+    if kind:
+        cols, tagged, header = read_table_cells(
+            originals[doc_id], row["original_sha256"], kind, locations, version, sheet,
+        )
+        source = dict(preparsed=(cols, tagged), source_version_id=version,
+                      location=header, header_location=header)
+    else:
+        source = dict(sections=[(s["location"], version, s["excerpt"]) for s in sources], sheet=sheet)
+    group_receipts = []
+    payload, receipt = query_table_rows(
+        doc_id, row["source_name"], receipt_id=first, extra_receipts=group_receipts, **options, **source,
+    )
+    for rec, query in _table_queries(payload, receipt, group_receipts, options, sheet):
+        inputs = [
+            dict(label=str(i), value=leaf.value, receipt_id="", spans=[by_location[leaf.source_refs[0].location]])
+            for i, leaf in enumerate(rec.inputs)
+        ]
+        yield {
+            "receipt_id": rec.receipt_id, "operation": rec.operation, "inputs": inputs, "result": rec.result,
+            "unit": rec.unit, "precision": rec.precision, "table": {**query, "spans": indices},
+        }
+
+
+def replay_table_receipt(receipt, spans, inventory, originals, *, cache=None) -> str:
+    """Replay an entire query once, consuming each expected group exactly once per proof."""
+    key = receipt["receipt_id"]
+    table = receipt.get("table")
+    if not isinstance(table, dict):
+        raise ValueError("Missing table query.")
+    pending = {} if cache is None else cache
+    if key not in pending:
+        if cache is not None and (pending or key != table["first_receipt"]):
+            raise ValueError("Missing or reordered table group.")
+        for expected in _replay_table_batch(table, spans, inventory, originals):
+            pending[expected["receipt_id"]] = expected
+    if cache is not None and key != next(iter(pending), None):
+        raise ValueError("Missing or reordered table group.")
+    expected = pending.pop(key, None)
+    if (receipt != expected or type(table["is_blank"]) is not bool
+            or type(table["query"]["precision"]) is not int
+            or any(type(i) is not int for i in table["spans"])
+            or any(type(i) is not int for item in receipt["inputs"] for i in item["spans"])):
+        raise ValueError("Table aggregate differs from the original rows.")
+    return expected["result"]
+
+
 def _extract_knowledge_doc_ids(entry: object) -> frozenset[str] | None:
     """Return all supporting document IDs declared on a knowledge entry, or None if unprovable."""
     if not isinstance(entry, Mapping):
@@ -761,8 +714,23 @@ class MatterToolRuntime:
         self.max_calls, self.max_read_chars = max(1, int(max_calls)), max(1_000, int(max_read_chars))
         self._trace: list[ToolCallRecord] = []
         self._receipts: dict[str, CalculationReceipt] = {}
+        self._ledger_queries: list[dict[str, object]] = []
+        self._table_queries: dict[str, tuple[dict, tuple[SourceRef, ...]]] = {}
+        self._visual_digests: dict[SourceRef, str] = {}
         self._cited: dict[tuple[str, str, str], SourceRef] = {}
         self._inspected: dict[tuple[str, str, str], SourceRef] = {}
+
+    def table_query(self, receipt_id: str) -> tuple[dict, tuple[SourceRef, ...]] | None:
+        """Return the full table scope, including headers and unmatched sections."""
+        return deepcopy(self._table_queries.get(receipt_id))
+
+    @property
+    def ledger_queries(self) -> list[dict[str, object]]:
+        return deepcopy(self._ledger_queries)
+
+    @property
+    def ledger_gaps(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(gap for query in self._ledger_queries for gap in query["gaps"]))
 
     @property
     def trace(self) -> tuple[ToolCallRecord, ...]: return tuple(self._trace)
@@ -1072,14 +1040,24 @@ class MatterToolRuntime:
             if self.allowed_document_ids is not None:
                 raw_knowledge = _validate_scoped_knowledge(raw_knowledge, self.allowed_document_ids)
             return raw_knowledge, (), None
+        if tool_name == "reconcile_ledger":
+            payload, refs, receipts, query = reconcile_ledger(
+                self.backend, self.matter_id, self.actor_id, args, self.allowed_document_ids,
+                first_receipt=len(self._receipts) + 1,
+            )
+            payload["visual_observations"] = [
+                {"source_ref": asdict(ref), "image_sha256": self._visual_digests[ref],
+                 "basis": "Matched inspected image to extracted text. Verify recognition against the original."}
+                for ref in refs if ref in self._visual_digests
+            ]
+            self._ledger_queries.append(deepcopy(query))
+            self._receipts.update((rec.receipt_id, rec) for rec in receipts)
+            return payload, refs, receipts[-1] if receipts else None
         if tool_name == "query_table":
             document_id = self._check_doc_scope(str(args.get("document_id", "")))
             limit = _int_arg(args, "limit", 50, minimum=1, maximum=MAX_LIST_LIMIT)
-            precision = _int_arg(args, "precision", 6, minimum=0, maximum=12)
+            options = _table_options(args)
             sheet = str(args.get("sheet", "")).strip()
-            group_by = str(args.get("group_by", "")).strip()
-            sort_by = str(args.get("sort_by", "")).strip()
-            sort_order = str(args.get("sort_order", "asc")).strip()
             receipt_id = f"calc-{len(self._receipts) + 1}"
             group_receipts: list[CalculationReceipt] = []
             structured_handler = getattr(self.backend, "read_structured_table", None)
@@ -1093,15 +1071,11 @@ class MatterToolRuntime:
                 else:
                     source_name, columns, tagged_rows, refs = structured
                     header_loc = refs[0].location if refs else "Page 1"
-                first_loc = refs[0].location if refs else "Page 1"
                 first_ver = refs[0].source_version_id if refs else ""
                 payload, receipt = query_table_rows(
                     document_id, source_name,
-                    filters=args.get("filters") if isinstance(args.get("filters"), Mapping) else None,
-                    aggregate_column=str(args.get("aggregate_column", "")).strip(),
-                    aggregate_op=str(args.get("aggregate_op", "")).strip(),
-                    group_by=group_by, sort_by=sort_by, sort_order=sort_order, precision=precision,
-                    limit=limit, source_version_id=first_ver, location=first_loc,
+                    **options,
+                    limit=limit, source_version_id=first_ver, location=header_loc,
                     header_location=header_loc, header_source_version_id=first_ver,
                     receipt_id=receipt_id, preparsed=(columns, tagged_rows),
                     extra_receipts=group_receipts,
@@ -1115,19 +1089,14 @@ class MatterToolRuntime:
                 sections = [(p.location, p.source_version_id, p.text) for p in result.pages]
                 payload, receipt = query_table_rows(
                     result.document_id, result.source_name,
-                    filters=args.get("filters") if isinstance(args.get("filters"), Mapping) else None,
-                    aggregate_column=str(args.get("aggregate_column", "")).strip(),
-                    aggregate_op=str(args.get("aggregate_op", "")).strip(),
-                    group_by=group_by, sort_by=sort_by, sort_order=sort_order, precision=precision,
+                    **options,
                     limit=limit, receipt_id=receipt_id, sections=sections, sheet=sheet,
                     extra_receipts=group_receipts,
                 )
                 refs = [SourceRef(result.document_id, result.source_name, p.location, p.source_version_id, p.excerpt_digest) for p in result.pages]
-            if group_receipts:
-                for rec in group_receipts:
-                    self._receipts[rec.receipt_id] = rec
-            elif receipt is not None:
-                self._receipts[receipt_id] = receipt
+            for rec, query in _table_queries(payload, receipt, group_receipts, options, sheet):
+                self._receipts[rec.receipt_id] = rec
+                self._table_queries[rec.receipt_id] = query, tuple(refs)
             return payload, refs, receipt
         if tool_name == "read_email_thread":
             document_id = self._check_doc_scope(str(args.get("document_id", "")))
@@ -1296,7 +1265,8 @@ class MatterToolRuntime:
             handler = getattr(self.backend, "list_witness_inconsistencies", None)
             if not callable(handler):
                 raise AssistantToolError("Witness inconsistency lookup is not supported by this backend.")
-            data = dict(handler(self.matter_id, limit=limit, document_ids=self.allowed_document_ids))
+            offset = _int_arg(args, "offset", 0, minimum=0)
+            data = dict(handler(self.matter_id, limit=limit, offset=offset, document_ids=self.allowed_document_ids))
             refs = [
                 SourceRef(
                     str(r["document_id"]), str(r.get("source_name") or ""),
@@ -1307,13 +1277,19 @@ class MatterToolRuntime:
                 if isinstance(r, Mapping) and r.get("document_id")
                 and (self.allowed_document_ids is None or str(r["document_id"]) in self.allowed_document_ids)
             ]
+            for item in data.get("inconsistencies") or ():
+                clocks = account_clocks(item)
+                receipt = clocks.receipt if clocks else None
+                if receipt and all(ref in refs for inp in receipt.inputs for ref in inp.source_refs):
+                    self._receipts[receipt.receipt_id] = receipt
             return data, refs, None
         if tool_name == "audit_missing_references":
             limit = _int_arg(args, "limit", 50, minimum=1, maximum=MAX_LIST_LIMIT)
             handler = getattr(self.backend, "audit_missing_references", None)
             if not callable(handler):
                 raise AssistantToolError("Missing reference auditing is not supported by this backend.")
-            data = dict(handler(self.matter_id, limit=limit, document_ids=self.allowed_document_ids))
+            offset = _int_arg(args, "offset", 0, minimum=0)
+            data = dict(handler(self.matter_id, limit=limit, offset=offset, document_ids=self.allowed_document_ids))
             refs = [
                 SourceRef(
                     str(r["document_id"]), str(r.get("source_name") or ""),
@@ -1322,6 +1298,16 @@ class MatterToolRuntime:
                 )
                 for r in (data.get("source_refs") or ())
                 if isinstance(r, Mapping) and r.get("document_id")
+            ]
+            # Triage uses the live support tokens for navigation. Model-visible
+            # references have the same narrow shape as every other citation.
+            data["source_refs"] = [asdict(ref) for ref in refs]
+            data["missing_references"] = [
+                {**entry, "referenced_in": [
+                    {key: value for key, value in link.items() if key in SourceRef.__annotations__}
+                    for link in entry.get("referenced_in", ())
+                ]}
+                for entry in data.get("missing_references", ())
             ]
             missing_count = int(data.get("missing_reference_count") or 0)
             unavail_count = int(data.get("unavailable_count") or 0)
@@ -1402,6 +1388,11 @@ class MatterToolRuntime:
                           str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""))
                 for r in (data.get("source_refs") or ()) if isinstance(r, Mapping) and r.get("document_id")
             ]
+            if any(ref.document_id != doc_id for ref in refs):
+                raise AssistantAccessError("Image inspection returned a different document.")
+            image_digest = str(data.get("image_sha256") or "")
+            if data.get("available") and re.fullmatch(r"[0-9a-f]{64}", image_digest):
+                self._visual_digests.update((ref, image_digest) for ref in refs)
             return data, refs, None
         receipt_id = f"calc-{len(self._receipts) + 1}"
         precision = _int_arg(args, "precision", 6, minimum=0, maximum=12)
@@ -1414,11 +1405,17 @@ class MatterToolRuntime:
                         raise AssistantAccessError("Calculation references a source outside the authorized document scope.")
         resolved_inputs: list[CalculationInput] = []
         for item in receipt.inputs:
+            if item.receipt_id:
+                previous = self._receipts.get(item.receipt_id)
+                if previous is None or previous.result != item.value:
+                    raise AssistantToolError("Derived input does not match its prior receipt.")
+                resolved_inputs.append(item)
+                continue
             canonical_refs, ref_err = resolve_calc_source_refs(self.inspected_refs, item.source_refs)
             if ref_err:
                 raise AssistantToolError(ref_err)
-            resolved_inputs.append(CalculationInput(item.label, item.value, canonical_refs))
-        receipt = CalculationReceipt(receipt.receipt_id, receipt.operation, receipt.expression, receipt.result, receipt.unit, tuple(resolved_inputs))
+            resolved_inputs.append(replace(item, source_refs=canonical_refs))
+        receipt = replace(receipt, inputs=tuple(resolved_inputs))
         calc_refs = [ref for item in receipt.inputs for ref in item.source_refs]
         self._receipts[receipt_id] = receipt
         return asdict(receipt), calc_refs, receipt

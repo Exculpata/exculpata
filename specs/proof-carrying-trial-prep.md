@@ -109,3 +109,43 @@ eb44952419fd6779e8b99761249fd9a6be33c9c670687823bf8d048b5c793cb8  tests/test_tri
 e3d1783d9832a7377c7609df6677826d3502ee96882d4f94b46ddd16e8691f72  tests/test_trial_gauntlet_proof.py
 aa8d10546a8a0de73ebf78460129bae3c42a563cdf4cf8c103288e698ee39bbc  tests/test_trial_gauntlet_triage.py
 ```
+
+## Implementation and checks
+
+The unchanged 30-case suite passed all 30 cases after the changes. It
+exercises the live tool runtime and authorization, with deterministic
+synthetic model turns for assistant scenarios. The registered-source,
+table, saved-answer and loopback regressions live outside that frozen
+suite. For reproducible test inputs, follow the test environment in the
+Makefile and run the following commands at the repository root.
+
+```sh
+.venv/bin/python -m pytest -q tests/test_trial_gauntlet*.py
+.venv/bin/python -m pytest -q -s tests/test_trial_prep_loopback.py
+```
+
+The [assistant guide](../docs/CASE_ASSISTANT.md) describes original-byte
+replay, typed receipts and how to retain an independent digest. Native
+table replay uses the same parser as the tool, recomputes the entire
+grouped query and checks every group. The verifier recomputes the
+ledger from retained passages. A reference audit scans the selected
+inventory and checks outside matches without exposing other documents.
+Live proof admission also rechecks the displayed answer, current
+membership and mutable source assignments. A cryptographic commitment
+cannot establish that a natural-language interpretation is correct.
+
+[Evidence assertions](../docs/EVIDENCE_ASSERTIONS.md) covers chronology,
+precision, and what constitutes a review lead. The comparator highlights
+a passage only when its words can be placed on the page. Saving a card
+retains its two sources and excerpts. On export, each side is resolved
+again before rendering. The [offline guide](../docs/EXPORT_READINESS.md)
+explains local file access, WebCrypto, separate digest custody and the
+limits of browser verification.
+
+The [TLA+ model](../formal/evidence_proof_integrity/README.md) checks E1,
+E2, E4 and A1 over concurrent transitions. TLC completed the control
+with 2,394 distinct states at depth 11 and caught all ten deliberate
+faults. The [worker regressions](../tests/test_review_worker_authority.py)
+exercise the corresponding write boundary. The service classifies the
+passages, and the transaction-bound repository checks the active attempt
+before writing through the existing workspace connection.

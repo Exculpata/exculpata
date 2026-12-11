@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import csv
-from datetime import datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
+from decimal import Decimal, Inexact, InvalidOperation, ROUND_HALF_UP, localcontext
+import hashlib
 import io
+from pathlib import Path
 import re
-from typing import Sequence
+from typing import Iterator, Sequence
+
+from .evidence_clock_values import parse_iso_datetime
 
 _COMMA_NUMBER_RE = re.compile(r"^\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
 _EXTRACTED_ROW_RE = re.compile(r"^Row\s+\d+:\s+(.*)$")
@@ -40,7 +43,9 @@ def format_exact_decimal_value(value: Decimal, *, precision: int = 64) -> str:
             raise ValueError("Calculation produced a non-finite result.")
         if value == 0:
             return "0"
-        text = format(value.normalize(), "f")
+        if len(value.as_tuple().digits) > precision:
+            raise ValueError("Exact calculation exceeds the supported number of digits.")
+        text = format(value, "f")
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
@@ -93,14 +98,22 @@ def parse_decimal_value(
     return value
 
 
-def _parse_iso_datetime(raw: str) -> datetime | None:
-    stripped = raw.strip()
-    if len(stripped) <= 10 or ("T" not in stripped and " " not in stripped):
-        return None
-    try:
-        return datetime.fromisoformat(stripped)
-    except ValueError:
-        return None
+def aggregate_decimal_values(operation: str, values: Sequence[Decimal], *, precision: int = 6) -> str:
+    """Reject an inexact intermediate total. Only a displayed average may be rounded."""
+    if not values:
+        raise ValueError("An aggregate requires at least one input.")
+    if operation in ("min", "max"):
+        return format_exact_decimal_value(min(values) if operation == "min" else max(values))
+    if operation not in ("sum", "avg"):
+        raise ValueError("Unsupported decimal aggregate.")
+    with localcontext() as ctx:
+        ctx.prec = 64
+        ctx.traps[Inexact] = True
+        total = sum(values, Decimal(0))
+        if operation == "sum":
+            return format_exact_decimal_value(total)
+        ctx.traps[Inexact] = False
+        return format_decimal_value(total / Decimal(len(values)), precision)
 
 
 def _parse_media_or_clock_seconds(raw: str) -> Decimal | None:
@@ -126,8 +139,8 @@ def compute_time_delta(
     """Compute exact minutes_between or seconds_between over HH:MM:SS, MM:SS, or ISO-8601 datetimes."""
     if operation not in {"minutes_between", "seconds_between"}:
         raise ValueError(f"Unsupported time delta operation: {operation!r}.")
-    dt1 = _parse_iso_datetime(first_raw)
-    dt2 = _parse_iso_datetime(second_raw)
+    dt1 = parse_iso_datetime(first_raw)
+    dt2 = parse_iso_datetime(second_raw)
     if (dt1 is None) != (dt2 is None):
         raise ValueError(f"{operation} inputs must both be timestamps or both be ISO-8601 datetimes.")
     with localcontext() as ctx:
@@ -222,6 +235,92 @@ def ensure_unique_headers(headers: Sequence[str]) -> list[str]:
     return cleaned
 
 
+def table_format(source_name: str, media_type: str) -> str:
+    """Identify native cell formats from the admitted filename and media type."""
+    suffix = Path(source_name).suffix.casefold()
+    if suffix == ".csv" or media_type == "text/csv":
+        return "csv"
+    if suffix == ".tsv" or media_type == "text/tab-separated-values":
+        return "tsv"
+    if suffix == ".xlsx" or "spreadsheetml" in media_type:
+        return "xlsx"
+    return ""
+
+
+def read_table_cells(
+    original: Path | bytes, digest: str, kind: str, locations: Sequence[str], version: str, sheet: str,
+) -> tuple[list[str], list[tuple[dict[str, str], str, str]], str]:
+    """Query and replay the same original cells, including pipes and embedded line breaks.
+
+    Locations follow the extraction order. Entirely empty row blocks have no unit.
+    """
+    from .extended_extract import (
+        MAX_CELLS, MAX_COLUMNS, MAX_ROWS, MAX_TEXT_CONTAINER_BYTES, ROWS_PER_SECTION,
+        _cell_text, extract_xlsx, extract_xlsx_structured,
+    )
+    from .pilot_uploads import PilotStore
+
+    if not locations or len(locations) > 500 or len(set(locations)) != len(locations):
+        raise ValueError("Table source exceeds complete-aggregation coverage bounds.")
+    raw = PilotStore._read_regular_file(original, MAX_TEXT_CONTAINER_BYTES) if isinstance(original, Path) else original
+    if not isinstance(raw, bytes) or len(raw) > MAX_TEXT_CONTAINER_BYTES or hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("Original table integrity check failed.")
+    if kind == "xlsx":
+        # Worksheet labels are not part of the displayed Page N citation.
+        sections = extract_xlsx(io.BytesIO(raw))
+        chosen, columns, rows, header = extract_xlsx_structured(io.BytesIO(raw), sheet=sheet)
+        blocks = {}
+        for section, loc in zip(sections, locations, strict=True):
+            match = re.fullmatch(r"(.+), rows (\d+)[–-]\d+", section.label)
+            if match and match.group(1) == chosen:
+                block = (int(match.group(2)) - 1) // ROWS_PER_SECTION
+                if block in blocks:
+                    raise ValueError("Duplicate worksheet row range.")
+                blocks[block] = loc
+
+        def location(num: int) -> str:
+            block = (num - 1) // ROWS_PER_SECTION
+            if block not in blocks:
+                raise ValueError("Missing spreadsheet row range.")
+            return blocks[block]
+
+        return columns, [(row, location(num), version) for row, num in rows], location(header)
+    if kind not in {"csv", "tsv"} or b"\x00" in raw:
+        raise ValueError("Malformed delimited table.")
+    if sheet:
+        raise ValueError("Delimited tables do not contain worksheets.")
+    tagged = []
+    header_vals = []
+    header_loc = ""
+    blocks = {}
+    cell_count = 0
+    try:
+        text = raw.decode("utf-8-sig", errors="strict")
+        reader = csv.reader(io.StringIO(text), delimiter="\t" if kind == "tsv" else ",", strict=True)
+        for num, row in enumerate(reader, 1):
+            cell_count += len(row)
+            if num > MAX_ROWS or len(row) > MAX_COLUMNS or cell_count > MAX_CELLS:
+                raise ValueError("Table source exceeds complete-aggregation coverage bounds.")
+            values = [_cell_text(v) for v in row]
+            if not any(values):
+                continue
+            index = blocks.setdefault((num - 1) // ROWS_PER_SECTION, len(blocks))
+            if index >= len(locations):
+                raise ValueError("Missing delimited table row range.")
+            loc = locations[index]
+            if not header_vals:
+                ensure_unique_headers(values)
+                header_vals, header_loc = values, loc
+                continue
+            cells = {col: values[i] if i < len(values) else "" for i, col in enumerate(header_vals) if col}
+            tagged.append((cells, loc, version))
+    except (UnicodeDecodeError, csv.Error) as exc:
+        raise ValueError("Malformed delimited table.") from exc
+    if len(blocks) != len(locations):
+        raise ValueError("Unexpected delimited table row range.")
+    return [h for h in header_vals if h], tagged, header_loc
+
+
 def parse_table_sections(
     sections: Sequence[tuple[str, str, str]],
 ) -> tuple[list[str], list[tuple[dict[str, str], str, str]]]:
@@ -268,3 +367,88 @@ def parse_table_rows(text: str) -> tuple[list[str], list[dict[str, str]]]:
     """Parse raw single-block CSV/TSV/extracted text into headers and row mappings."""
     cols, tagged = parse_table_sections([("Line 1", "", text)])
     return cols, [row for row, _, _ in tagged]
+
+
+_LEDGER_FIELDS = frozenset({
+    "account", "date", "transaction_id", "symbol", "currency", "shares", "position", "split",
+    "outstanding", "amount", "from_account", "to_account", "debit", "credit", "balance",
+})
+_LEDGER_ALIASES = {
+    "account_id": "account", "holder": "account", "shareholder": "account", "owner": "account",
+    "as_of": "date", "effective": "date", "effective_date": "date", "trade_date": "date",
+    "transaction_date": "date", "posted_date": "date", "shares_outstanding": "outstanding",
+    "outstanding_shares": "outstanding", "share_change": "shares", "share_delta": "shares",
+    "split_factor": "split", "shares_held": "position", "holdings": "position",
+    "wire_id": "transaction_id", "trade_id": "transaction_id", "id": "transaction_id",
+}
+_DATED_ENTRY = re.compile(
+    r"(\d{4}-\d{2}-\d{2})\s+([\w.-]+)\s+"
+    r"(shares|outstanding|split|position|amount|debit|credit|balance)\s*[:=]?\s+"
+    r"([^\s]+)", re.IGNORECASE,
+)
+
+
+def _field_name(raw: str) -> str:
+    name = re.sub(r"[\s-]+", "_", raw.strip().casefold())
+    return _LEDGER_ALIASES.get(name, name)
+
+
+def _ledger_header(columns: list[str]) -> bool:
+    if "date" not in columns or not {"account", "from_account", "to_account"}.intersection(columns):
+        return False
+    if len(set(columns)) != len(columns):
+        raise ValueError("Ambiguous columns in ledger. Separate the duplicated fields.")
+    return True
+
+
+def ledger_rows(pages: Sequence[str]) -> Iterator[tuple[dict[str, str], int]]:
+    """Yield typed ledger fields and the exact section index. Ignore arbitrary prose."""
+    extracted = [(str(i), "", text) for i, text in enumerate(pages)]
+    first = next((line.strip() for text in pages for line in text.splitlines() if line.strip()), "")
+    if parse_extracted_cells(first):
+        columns, tagged = parse_table_sections(extracted)
+        if _ledger_header([_field_name(c) for c in columns]):
+            for row, section, _ in tagged:
+                yield {_field_name(c): val for c, val in row.items()}, int(section)
+        return
+    for index, text in enumerate(pages):
+        header = []
+        delimiter = ""
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            dated = _DATED_ENTRY.fullmatch(line)
+            if dated:
+                day, account, field, value = dated.groups()
+                yield {"date": day, "account": account, field.casefold(): value}, index
+                continue
+            if "=" in line and ";" in line:
+                heading, sep, rest = line.partition(":")
+                kind = heading.strip().casefold() if sep else ""
+                pairs = (rest if kind in {"position", "trade", "wire"} else line).split(";")
+                fields = {}
+                for pair in pairs:
+                    key, equals, val = pair.partition("=")
+                    name = _field_name(key)
+                    if not equals or name not in _LEDGER_FIELDS or name in fields:
+                        fields = {}
+                        break
+                    fields[name] = val.strip()
+                if fields and _ledger_header(list(fields)):
+                    if kind == "position" and "shares" in fields and "position" not in fields:
+                        fields["position"] = fields.pop("shares")
+                    yield fields, index
+                continue
+            if not header or re.match(r"(?:date|account|holder|from_account)\b", line, re.I):
+                delim = next((s for s in ("\t", "|", ",") if s in line), "")
+                names = [_field_name(c) for c in line.split(delim or None)]
+                if _ledger_header(names):
+                    header, delimiter = names, delim
+                    continue
+            if header:
+                cells = next(csv.reader([line], delimiter=delimiter, strict=True)) if delimiter else line.split()
+                if len(cells) == len(header):
+                    yield dict(zip(header, (cell.strip() for cell in cells))), index
+                elif re.match(r"\d{4}-", line):
+                    raise ValueError("Malformed ledger row. Verify column boundaries.")

@@ -1440,7 +1440,7 @@ def render_clip(source: Path, clip: MediaClipRecord, *, has_video: bool, output:
             "-map",
             "0:v:0",
             "-map",
-            "0:a:0",
+            "0:a:0?",
             "-c:v",
             "libx264",
             "-preset",

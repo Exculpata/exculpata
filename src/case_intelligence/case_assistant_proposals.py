@@ -7,6 +7,7 @@ import re
 from typing import Mapping, Sequence
 
 from .case_assistant import AssistantInvestigationResult
+from .case_assistant_calculations import collect_calc_premise_refs as _collect_calc_premise_refs
 from .case_assistant_tools import SourceRef
 
 PROPOSAL_CATEGORIES = frozenset({
@@ -131,31 +132,6 @@ def _resolve_citations(raw_cites: object, inspected: Mapping[tuple[str, str], So
         if ref not in resolved:
             resolved.append(ref)
     return tuple(resolved[:12])
-
-
-def _collect_calc_premise_refs(calc_ids: Sequence[str], receipts: Mapping[str, object]) -> list[SourceRef]:
-    from .case_assistant import _norm_num
-
-    refs: list[SourceRef] = []
-    seen: set[str] = set()
-    by_result: dict[str, list[str]] = {}
-    for rid, rec in receipts.items():
-        by_result.setdefault(_norm_num(rec.result), []).append(rid)
-    queue = list(calc_ids)
-    while queue:
-        cid = queue.pop(0)
-        if cid in seen:
-            continue
-        rec = receipts.get(cid)
-        if rec is None:
-            continue
-        seen.add(cid)
-        for inp in rec.inputs:
-            refs.extend(inp.source_refs)
-            for upstream_id in by_result.get(_norm_num(inp.value), ()):
-                if upstream_id not in seen:
-                    queue.append(upstream_id)
-    return refs
 
 
 def detect_disclosure_candidates(

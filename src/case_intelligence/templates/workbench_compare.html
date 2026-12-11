@@ -4,13 +4,14 @@
 {% block body_class %}source-review-page compare-sources-page{% endblock %}
 
 {% block content %}
+{% import 'workbench_card_macros.html' as cards %}
 <main id="main-content" tabindex="-1" class="compare-main">
   {% with active='sources', hide_processing_status=true %}{% include "workbench_matter_tabs.html" %}{% endwith %}
   <header class="compare-heading">
     <div>
-      <p class="eyebrow">Evidence Studio 2.0 · Side-by-side comparison</p>
+      <p class="eyebrow">Evidence Studio · Side-by-side comparison</p>
       <h1>Compare two sources</h1>
-      <p class="compare-subtitle">Inspect two records, pages, or recordings together and capture verified discrepancies directly into case notes.</p>
+      <p class="compare-subtitle">Pin two cited passages to an impeachment card or save a comparison note for review.</p>
     </div>
     <div class="compare-heading-actions">
       <a class="button button-secondary" href="/matters/{{ matter.slug }}/triage">Discovery triage &amp; gaps</a>
@@ -32,7 +33,7 @@
       </select>
       <label for="compare-left-unit">Section / Page</label>
       <input id="compare-left-unit" name="left_unit" type="number" min="1" max="5000" value="{{ left_pane.unit if left_pane.selected else 1 }}">
-      <input name="left_q" type="search" value="{{ left_q }}" maxlength="240" placeholder="Highlight phrase…">
+      <input aria-label="Highlight words in left source" name="left_q" type="search" value="{{ left_q }}" maxlength="240" placeholder="Highlight phrase…">
     </div>
     <div class="compare-picker-group">
       <label for="compare-right-select">Right source</label>
@@ -44,7 +45,7 @@
       </select>
       <label for="compare-right-unit">Section / Page</label>
       <input id="compare-right-unit" name="right_unit" type="number" min="1" max="5000" value="{{ right_pane.unit if right_pane.selected else 1 }}">
-      <input name="right_q" type="search" value="{{ right_q }}" maxlength="240" placeholder="Highlight phrase…">
+      <input aria-label="Highlight words in right source" name="right_q" type="search" value="{{ right_q }}" maxlength="240" placeholder="Highlight phrase…">
     </div>
     <div class="compare-picker-submit">
       <button class="button button-primary" type="submit">Load comparison</button>
@@ -70,9 +71,34 @@
           {% if pane.unit < pane.total_units %}
           <a class="button button-secondary" href="/matters/{{ matter.slug }}/compare?left={{ left_token|urlencode }}&amp;right={{ right_token|urlencode }}&amp;{{ unit_param }}={{ pane.unit + 1 }}&amp;{{ other_param }}={{ other_pane.unit if other_pane.selected else 1 }}&amp;left_q={{ left_q|urlencode }}&amp;right_q={{ right_q|urlencode }}">Next</a>
           {% endif %}
-          <a class="button button-secondary" href="{{ pane.review_href }}">Open</a>
+          {% if pane.review_href %}<a class="button button-secondary" href="{{ pane.review_href }}">Open</a>{% endif %}
         </div>
       </header>
+      {% if pane.citation %}
+      <div class="compare-citation">
+        <a href="{{ pane.citation.href }}" data-evidence-drawer-link data-focus="{{ pane.focus }}">Cited passage · {{ pane.citation.location }}</a>
+        {% if not administrator_view %}{{ cards.pin(pane.citation.support_token, pane.citation.excerpt_digest, pane.display_name, pane.citation.location, pane.focus, pane.visual_url) }}{% endif %}
+      </div>
+      {% endif %}
+      {% if clock and side_label == 'Right source' %}
+      <section class="compare-clocks" aria-label="Compared source clocks">
+        {% if clock.receipt %}
+        <details data-clock-receipt data-delta-seconds="{{ clock.receipt.result }}">
+          <summary>Right minus left · {{ clock.receipt.result }} seconds <span>Calculation receipt</span></summary>
+          <p>{{ clock.detail }}</p>
+          <ol>
+            {% for input in clock.receipt.inputs %}
+            <li><a href="{{ (left_pane if loop.first else right_pane).citation.href }}" data-evidence-drawer-link>{{ input.label }}</a>
+              <span>UTC</span> <code>{{ input.value }}</code></li>
+            {% endfor %}
+          </ol>
+          <code>{{ clock.receipt.receipt_id }} · {{ clock.receipt.operation }}</code>
+        </details>
+        {% else %}
+        <p>{{ clock.detail }}</p>
+        {% endif %}
+      </section>
+      {% endif %}
       {% if pane.visual_url %}
       <div class="visual-pane" data-visual-pane>
         <div class="visual-pane-toolbar">
@@ -86,25 +112,40 @@
             <button type="button" class="icon-button" data-visual-zoom="in" aria-label="Zoom in">+</button>
           </div>
         </div>
+        {% if pane.citation %}
+        {{ cards.image(pane.visual_url, pane.display_name ~ ' · ' ~ pane.unit_label, pane.citation.excerpt_digest) }}
+        {% else %}
         <figure class="visual-page-frame" data-visual-frame>
           <img class="visual-page-img" src="{{ pane.visual_url }}" alt="{{ pane.display_name }} · {{ pane.unit_label }}" loading="lazy" data-visual-page-img>
           <figcaption class="visual-page-fallback" data-visual-fallback hidden>Page preview unavailable; showing extracted text below.</figcaption>
         </figure>
+        {% endif %}
       </div>
       {% endif %}
       {% if pane.is_media %}
       <div class="compare-media-box">
         {% if pane.player_kind == 'video' %}
-        <video controls preload="metadata">
+        <video controls preload="metadata" data-compare-player data-start-ms="{{ pane.start_ms }}">
           <source src="{{ pane.playback_url }}" type="{{ pane.playback_type }}">
         </video>
         {% else %}
-        <audio controls preload="metadata">
+        <audio controls preload="metadata" data-compare-player data-start-ms="{{ pane.start_ms }}">
           <source src="{{ pane.playback_url }}" type="{{ pane.playback_type }}">
         </audio>
         {% endif %}
       </div>
       {% endif %}
+      {% if pane.segments %}
+      <div class="compare-transcript" aria-label="Transcript window">
+        <p>Machine transcript · Check the recording. The pinned citation stays at the selected passage.</p>
+        {% for segment in pane.segments %}
+        <button type="button" data-segment-start="{{ segment.start }}" data-segment-end="{{ segment.end }}"
+                {% if segment.start == pane.start_ms %}aria-current="true"{% endif %}>
+          <time>{{ segment.label }}</time> {{ segment.text }}
+        </button>
+        {% endfor %}
+      </div>
+      {% else %}
       <div class="compare-text-box" data-visual-text>
         {% if pane.text %}
         <pre>{% if pane.highlighted_text is not none %}{{ pane.highlighted_text }}{% else %}{{ pane.text }}{% endif %}</pre>
@@ -112,9 +153,10 @@
         <p class="compare-empty-text">No extracted text for this section yet.</p>
         {% endif %}
       </div>
+      {% endif %}
       {% else %}
       <div class="compare-empty-state">
-        <strong>No source selected</strong>
+        <strong>{{ "Source unavailable or changed" if pane.missing else "No source selected" }}</strong>
         <p>Choose a source above and click Load comparison.</p>
       </div>
       {% endif %}
@@ -122,6 +164,7 @@
     {% endfor %}
   </section>
 
+  {% if not left_pane.attachment and not right_pane.attachment %}
   <section class="compare-note-card" aria-labelledby="compare-note-heading">
     <h2 id="compare-note-heading">Record discrepancy or corroboration note</h2>
     <p>Saves a human-authored note attached to both compared passages as Needs review.</p>
@@ -144,5 +187,6 @@
       <button class="button button-primary" type="submit">Save comparison note to case notes</button>
     </form>
   </section>
+  {% endif %}
 </main>
 {% endblock %}

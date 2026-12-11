@@ -13,6 +13,7 @@ from .case_assistant import (
     AnthropicAssistantClient, AssistantInvestigationResult, CaseAssistant,
     GeminiAssistantClient, OllamaAssistantClient, OpenAIAssistantClient,
 )
+from .case_assistant_calculations import collect_calc_premise_refs as _collect_calc_premise_refs
 from .case_assistant_responses import OpenAIResponsesAssistantClient
 from .case_assistant_tools import (
     AssistantAccessError, AssistantToolError, MatterToolRuntime, SearchHit, SearchResponse, SourcePage, SourceReadResult, SourceSummary,
@@ -28,6 +29,7 @@ from .generation import OllamaGenerator, OpenAICompatibleGenerator
 from .generation_errors import GenerationUnavailable
 from .generation_matter import generation_matter_scope
 from .generator_schema import openai_assistant_api
+from .proof_bundle import pack_proof
 from .matter_knowledge import MatterKnowledgeService
 from .review_bench_v2 import Candidate
 from .store_records import WorkspaceProblem
@@ -123,11 +125,23 @@ class WorkbenchToolBackend:
         return matches[0] if len(matches) == 1 else None
 
     def authorize(self, matter_id: str, actor_id: str) -> bool:
+        if actor_id != self.actor_id:
+            return False
         try:
             self.bench.workspace.membership(matter_id, actor_id)
             return True
         except KeyError:
             return False
+
+    def verify_original(self, matter_id, document_id):
+        if not self.authorize(matter_id, self.actor_id):
+            raise AssistantAccessError("Matter access denied.")
+        store = self.bench.source_store(self.bench._matter_by_id(matter_id))
+        _verify_original_integrity(self.bench, store, document_id)
+
+    def bind_proof(self, runtime, result):
+        from .workbench_proof import bind_assistant_proof
+        return bind_assistant_proof(self, runtime, result)
 
     def _unit_citation(self, matter, store, doc, ordinal: int, unit):
         candidate = Candidate(
@@ -139,23 +153,8 @@ class WorkbenchToolBackend:
         return self.bench._citation(matter, candidate, store=store)
 
     def _document_bates_map(self, matter_id: str, doc_ids: Sequence[str]) -> dict[str, str]:
-        connection = getattr(self.bench.workspace, "connection", None)
-        lock = getattr(self.bench.workspace, "_lock", None)
-        if connection is None or lock is None or not doc_ids:
-            return {}
-        from .modules import ModuleDatabase
-        from .modules.discovery_review.identifiers import IdentifierRepository
-        from .modules.discovery_review.production import ProductionRepository
-
-        db = ModuleDatabase(connection, lock)
-        repo = ProductionRepository(db)
-        store = self.bench.source_store(self.bench._matter_by_id(matter_id))
-        labels = repo.document_bates_ranges(matter_id, doc_ids, store=store)
-        assigned = IdentifierRepository(db, self.bench.workspace.membership).read(matter_id)
-        for doc_id in doc_ids:
-            if doc_id not in labels and doc_id in assigned and repo.document_status(matter_id, doc_id) == "complete":
-                labels[doc_id] = f"Team ID: {assigned[doc_id]}"
-        return labels
+        from .workbench_assistant_investigations import document_bates_map
+        return document_bates_map(self.bench, matter_id, doc_ids)
 
     def list_sources(
         self, matter_id: str, *, query: str = "", kind: str = "", status: str = "",
@@ -637,25 +636,31 @@ class WorkbenchToolBackend:
             self, matter_id, entity_id=entity_id, name_query=name_query, page=page, document_ids=document_ids,
         )
 
+    def triage_spans(self, matter_id, document_ids):
+        from .workbench_triage import triage_spans
+        return triage_spans(self, matter_id, document_ids)
+
     def list_witness_inconsistencies(
         self,
         matter_id: str,
         *,
-        limit: int = 50,
+        limit: int = 50, offset: int = 0, linked_tokens=None,
         document_ids: frozenset[str] | None = None,
     ) -> Mapping[str, object]:
-        """Return deterministic time/place/quantity inconsistencies across attributed assertion accounts."""
+        """Compare scoped accounts attached to the same event."""
         from .workbench_assistant_investigations import list_witness_inconsistencies as _list_witness_inconsistencies
 
-        return _list_witness_inconsistencies(self, matter_id, limit=limit, document_ids=document_ids)
+        return _list_witness_inconsistencies(self, matter_id, limit=limit, offset=offset, linked_tokens=linked_tokens, document_ids=document_ids)
 
     def audit_missing_references(
-        self, matter_id: str, *, limit: int = 50, document_ids: frozenset[str] | None = None,
+        self, matter_id: str, *, limit: int = 50, offset: int = 0, document_ids: frozenset[str] | None = None,
+        changed_sources: set[str] | None = None,
     ) -> Mapping[str, object]:
         """Audit Bates references cited in discovery text that do not resolve to any admitted source."""
         from .workbench_assistant_investigations import audit_missing_references as _audit_missing_references
 
-        return _audit_missing_references(self, matter_id, limit=limit, document_ids=document_ids)
+        return _audit_missing_references(self, matter_id, limit=limit, offset=offset, document_ids=document_ids,
+                                         changed_sources=changed_sources)
 
     def cross_reference_entity(
         self, matter_id: str, *, entity_id: str = "", name_query: str = "",
@@ -697,14 +702,8 @@ class WorkbenchToolBackend:
         self, matter_id: str, document_id: str, *, sheet: str = "",
     ):
         """Parse CSV/TSV/XLSX directly from the digest-verified original file with exact per-section citations."""
-        import csv
-        import io
-        from pathlib import Path
-        import re
-        from .case_assistant_tools import AssistantToolError, SourceRef
-        from .extended_extract import (
-            MAX_COLUMNS, MAX_ROWS, MAX_TEXT_CONTAINER_BYTES, _cell_text, extract_xlsx_structured,
-        )
+        from .case_assistant_table_ops import read_table_cells, table_format
+        from .case_assistant_tools import SourceRef
 
         matter = self.bench._matter_by_id(matter_id)
         store = self.bench.source_store(matter)
@@ -713,80 +712,28 @@ class WorkbenchToolBackend:
                 doc = store.get(document_id)
             except KeyError:
                 return None
-            suffix = Path(doc.display_name).suffix.casefold()
-            media = (doc.media_type or "").casefold()
-            is_csv = suffix == ".csv" or media == "text/csv"
-            is_tsv = suffix == ".tsv" or media == "text/tab-separated-values"
-            is_xlsx = suffix == ".xlsx" or "spreadsheetml" in media
-            if not (is_csv or is_tsv or is_xlsx):
-                return None
-            if doc.origin != "upload":
+            kind = table_format(doc.display_name, doc.media_type or "")
+            if not kind or doc.origin != "upload":
                 return None
             try:
                 verified_path = store.source_path(doc.document_id, verify_digest=True)
             except Exception as exc:
                 raise AssistantToolError(f"Original table integrity check failed for {doc.display_name}.") from exc
-            all_units = list(enumerate(doc.iter_parsed_units(), 1))
-            if not all_units or len(all_units) > 500:
+            units = list(doc.iter_parsed_units())
+            if not units or len(units) > 500:
                 raise AssistantToolError("Table source exceeds complete-aggregation coverage bounds.")
-            unit_meta: list[tuple[str | None, int, int, object]] = []
-            refs: list[SourceRef] = []
-            row_range_re = re.compile(r"^(?:(.+?),\s*)?rows\s+(\d+)[–-](\d+)", re.IGNORECASE)
-            for ordinal, unit in all_units:
+            refs = []
+            for ordinal, unit in enumerate(units, 1):
                 wc = self._unit_citation(matter, store, doc, ordinal, unit)
                 self._remember_citation(wc)
                 refs.append(SourceRef(wc.document_id, wc.source_name, wc.location, wc.source_version_id, wc.excerpt_digest))
-                m = row_range_re.match((unit.location_label or wc.location).strip())
-                if m:
-                    unit_meta.append(((m.group(1) or "").strip() or None, int(m.group(2)), int(m.group(3)), wc))
-                else:
-                    unit_meta.append((None, (ordinal - 1) * 100 + 1, ordinal * 100, wc))
-
-            def loc_for(row_num: int, sheet_name: str | None = None) -> str:
-                for u_sheet, start_r, end_r, wc in unit_meta:
-                    if sheet_name is not None and (u_sheet or "").casefold() != sheet_name.casefold():
-                        continue
-                    if start_r <= row_num <= end_r:
-                        return wc.location
-                return unit_meta[-1][3].location
-
-            if is_csv or is_tsv:
-                if verified_path.stat().st_size > MAX_TEXT_CONTAINER_BYTES:
-                    raise AssistantToolError("Table source exceeds complete-aggregation coverage bounds.")
-                raw = verified_path.read_bytes()
-                try:
-                    text = raw.decode("utf-8-sig", errors="strict")
-                    rows_iter = csv.reader(io.StringIO(text), delimiter="\t" if is_tsv else ",", strict=True)
-                    header_vals: list[str] | None = None
-                    header_row_num = 1
-                    tagged: list[tuple[dict[str, str], str, str]] = []
-                    for row_num, row in enumerate(rows_iter, 1):
-                        if row_num > MAX_ROWS:
-                            raise AssistantToolError("Table source exceeds complete-aggregation coverage bounds.")
-                        vals = [_cell_text(v) for v in row]
-                        if len(vals) > MAX_COLUMNS:
-                            raise AssistantToolError("Table source exceeds supported column limit.")
-                        if not any(vals):
-                            continue
-                        if header_vals is None:
-                            from .case_assistant_tools import _ensure_unique_headers
-                            _ensure_unique_headers(vals)
-                            header_vals = vals
-                            header_row_num = row_num
-                            continue
-                        row_dict = {col: (vals[idx] if idx < len(vals) else "") for idx, col in enumerate(header_vals) if col}
-                        tagged.append((row_dict, loc_for(row_num), doc.version_id))
-                except (UnicodeDecodeError, csv.Error) as exc:
-                    raise AssistantToolError(f"Malformed delimited table {doc.display_name}: {exc}") from exc
-                columns = [h for h in (header_vals or []) if h]
-                return doc.display_name, columns, tagged, refs, loc_for(header_row_num)
-
             try:
-                chosen_name, columns, sheet_rows, header_row = extract_xlsx_structured(verified_path, sheet=sheet)
-            except ValueError as exc:
+                columns, tagged, header = read_table_cells(
+                    verified_path, doc.digest, kind, [r.location for r in refs], doc.version_id, sheet,
+                )
+            except (ValueError, OSError) as exc:
                 raise AssistantToolError(str(exc)) from exc
-            tagged = [(row_dict, loc_for(sheet_row, chosen_name), doc.version_id) for row_dict, sheet_row in sheet_rows]
-            return doc.display_name, columns, tagged, refs, loc_for(header_row, chosen_name)
+            return doc.display_name, columns, tagged, refs, header
 
     def read_email_thread(
         self, matter_id: str, document_id: str, *, limit: int = 25, offset: int | None = None,
@@ -1047,32 +994,6 @@ def format_assistant_qualifications(payload: Mapping[str, object]) -> str:
     return "\n\n".join(sections)
 
 
-def _collect_calc_premise_refs(calc_ids: Sequence[str], receipts: Mapping[str, object]) -> list[object]:
-    """Collect all SourceRefs from referenced receipts and any chained upstream receipts."""
-    from .case_assistant import _norm_num
-
-    refs: list[object] = []
-    seen_receipts: set[str] = set()
-    by_result: dict[str, list[str]] = {}
-    for rid, rec in receipts.items():
-        by_result.setdefault(_norm_num(rec.result), []).append(rid)
-    queue = list(calc_ids)
-    while queue:
-        cid = queue.pop(0)
-        if cid in seen_receipts:
-            continue
-        rec = receipts.get(cid)
-        if rec is None:
-            continue
-        seen_receipts.add(cid)
-        for inp in rec.inputs:
-            refs.extend(inp.source_refs)
-            for upstream_id in by_result.get(_norm_num(inp.value), ()):
-                if upstream_id not in seen_receipts:
-                    queue.append(upstream_id)
-    return refs
-
-
 _DETERMINISTIC_OP_UNITS = {"percent": "%", "days_between": "days", "count": "rows"}
 
 
@@ -1160,10 +1081,9 @@ def _result_to_answer(
             "input_count": len(receipt.inputs),
             "inputs": [
                 {"value": inp.value}
-                for inp in receipt.inputs[:16]
+                for inp in receipt.inputs
             ],
         })
-    import re
     from .case_assistant import _extract_nums
 
     allowed_nums: set[str] = set()
@@ -1182,23 +1102,23 @@ def _result_to_answer(
             nums = _extract_nums(text)
             if nums and not nums.issubset(allowed_nums):
                 continue
-            verified_competing.append(text)
-    _system_gap_re = re.compile(
-        r"^(?:\d+\s+unavailable\b|Turn budget\b|Model returned\b|Investigation\b)",
-        re.IGNORECASE,
-    )
+            verified_competing.append(f"Review suggestion · {text}" if result.proof_bundle else text)
+    import re
+    system_gaps = (result.proof_bundle or {}).get("gaps", [])
     verified_gaps: list[str] = []
     for gap in result.gaps:
         text = str(gap or "").strip()
         if not text:
             continue
-        if _system_gap_re.match(text):
+        if text in system_gaps or (result.proof_bundle is None and re.fullmatch(
+            r"\d+ unavailable source\(s\) could not be searched: .+", text
+        )):
             verified_gaps.append(text)
             continue
         nums = _extract_nums(text)
         if nums and not nums.issubset(allowed_nums):
             continue
-        verified_gaps.append(text)
+        verified_gaps.append(f"Review suggestion · {text}" if result.proof_bundle else text)
     from .case_assistant_proposals import build_verified_proposals
 
     verified_receipts = {
@@ -1257,6 +1177,7 @@ def _result_to_answer(
         "answerable": supported, "model_called": True, "introduction": intro,
         "claims": claims_payload, "limitation": None, "missing_information": "" if supported else _ABSTENTION_INTRO,
         "case_assistant": {
+            "proof_bundle": pack_proof(result.proof_bundle),
             "receipts": receipt_rows, "gaps": verified_gaps, "competing_accounts": verified_competing,
             "proposals": proposals_payload, "trace": trace_rows, "turns_used": result.turns_used,
             "omitted_findings": result.omitted_findings + extra_omitted,
