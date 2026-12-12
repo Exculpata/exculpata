@@ -285,7 +285,7 @@ def edit_review(backend, matter_id, *, object_id, expected_revision, kind, body,
             raise ValueError("Choose a current element or chapter.")
         audit = workspace._append_audit_event_locked(
             actor_principal_id=actor, session_id=session_id, matter_id=matter_id, request_id=request_id,
-            action="trial.review", outcome="success", object_type=kind, object_id=object_id)
+            action="trial_review.save", outcome="success", object_type=kind, object_id=object_id)
         save_edit(connection, matter_id, actor, object_id=object_id, expected_revision=expected_revision,
                   kind=kind, ordinal=ordinal, body=body.strip(), anchors=anchors, updated_at=audit.occurred_at)
         check_authority()
@@ -337,7 +337,7 @@ def import_trial_drafts(backend, matter_id, rows, document_map):
                 chapter = revise_chapter(chapter, row["ordinal"], row["body"], expected_revision=revision)
                 event = workspace._append_audit_event_locked(
                     actor_principal_id=actor, session_id=None, matter_id=matter_id, request_id=uuid.uuid4().hex,
-                    action="trial.import", outcome="success", object_type="chapter", object_id=chapter["chapter_id"])
+                    action="trial_review.import_draft", outcome="success", object_type="chapter", object_id=chapter["chapter_id"])
                 save_edit(connection, matter_id, actor, object_id=chapter["chapter_id"],
                           expected_revision=revision, kind="imported_chapter", ordinal=row["ordinal"],
                           body=row["body"].strip(), anchors=pair, updated_at=event.occurred_at)

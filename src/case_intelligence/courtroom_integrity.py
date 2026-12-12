@@ -7,11 +7,11 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 
+from .portable_proof import INDEX_MEMBER, MANIFEST_MEMBER, PROOF_MEMBER, verify_directory
+
 COURTROOM_BINDER_SCHEMA = "exculpata-courtroom-binder-v4"
 _LEGACY = "exculpata-courtroom-binder-v3"
 MAX_COURTROOM_BINDER_BYTES = 250 * 1024 * 1024
-INDEX_MEMBER = PurePosixPath("index").with_suffix(".html").as_posix()
-MANIFEST_MEMBER = PurePosixPath("manifest").with_suffix(".json").as_posix()
 
 
 def canonical(value) -> bytes:
@@ -106,10 +106,8 @@ def _verify_folder(directory: Path, expected_sha256: str | None) -> bool:
                 if key not in {"evidence_sha256", "total_files", "total_bytes"}}
     outside = {INDEX_MEMBER}
     if manifest["schema"] == COURTROOM_BINDER_SCHEMA:
-        from .portable_proof import verify_directory
-
-        outside.add("proof.json")
-        proof = json.loads((directory / "proof.json").read_bytes())
+        outside.add(PROOF_MEMBER)
+        proof = json.loads((directory / PROOF_MEMBER).read_bytes())
         if "seed" not in proof:
             return False
         verify_directory(directory, expected_root=proof["root_sha256"])

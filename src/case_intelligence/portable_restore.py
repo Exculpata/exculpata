@@ -25,11 +25,13 @@ from .matter_archive_verifier import _jsonl, verify_matter_archive
 from .matter_authority import authorize_matter, matter_unit_of_work
 from .pilot_uploads import CHUNK_BYTES, PilotStore, UploadProblem, is_media_type
 from .portable_matter import MAX_PACKAGE_BYTES, open_matter, seal_matter
-from .portable_proof import merkle_evidence, verify_disclosure
+from .portable_proof import MANIFEST_MEMBER, merkle_evidence, verify_disclosure
 from .source_roles import SOURCE_ROLE_LABELS, SourceRoleService
 from .workspace_store import WorkspaceProblem
 
 _SCHEMA = "exculpata-active-handoff-v1"
+_SOURCES_MEMBER = Path("sources").with_suffix(".jsonl").name
+_SNAPSHOT = Path("snapshot").with_suffix(".zip")
 
 
 def _principal(ws, actor_id):
@@ -110,7 +112,7 @@ def _verify(path, limit):
             entry.compress_type != zipfile.ZIP_STORED for entry in bundle.infolist()
         ):
             raise ValueError("Unexpected package compression.")
-        sources = list(_jsonl(bundle, "sources.jsonl"))
+        sources = list(_jsonl(bundle, _SOURCES_MEMBER))
         proof = manifest["proof"]
         if proof["records"] != _records(
             sources, manifest["snapshot_digest"]
@@ -150,7 +152,7 @@ def export_matter(bench, matter_id: str, actor_id: str, passphrase: str) -> byte
     store = bench.source_store(matter)
     limit = min(MAX_PACKAGE_BYTES, bench.storage_policy.matter_quota_bytes)
     with archive._temporary(bench, matter_id) as root:
-        path = root / "snapshot.zip"
+        path = root / _SNAPSHOT
         with store.mutation_guard():
             _owner(ws, matter_id, actor_id)
             if sum(d.size for d in store.documents.values()) > limit:
@@ -160,7 +162,7 @@ def export_matter(bench, matter_id: str, actor_id: str, passphrase: str) -> byte
             )
             with zipfile.ZipFile(path, "a", compression=zipfile.ZIP_STORED) as bundle:
                 proof = merkle_evidence(
-                    _records(_jsonl(bundle, "sources.jsonl"), snapshot)
+                    _records(_jsonl(bundle, _SOURCES_MEMBER), snapshot)
                 )
                 manifest = dict(
                     format=archive.FORMAT,
@@ -180,7 +182,7 @@ def export_matter(bench, matter_id: str, actor_id: str, passphrase: str) -> byte
                         "Portable snapshot metadata exceeds the manifest budget."
                     )
                 archive._budget(bench, root).check(len(encoded))
-                bundle.writestr("manifest.json", encoded)
+                bundle.writestr(MANIFEST_MEMBER, encoded)
         os.chmod(path, 0o600)
         _verify(path, limit)
         sealed = seal_matter(path.read_bytes(), passphrase)
@@ -648,7 +650,7 @@ def restore_matter(
         archive_stage_reservation(bench, uuid.uuid4().hex, 2 * len(data)),
         TemporaryDirectory(dir=bench.storage.root) as root,
     ):
-        path = Path(root) / "snapshot.zip"
+        path = Path(root) / _SNAPSHOT
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as output:
             output.write(data)

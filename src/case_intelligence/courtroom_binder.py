@@ -21,6 +21,7 @@ from .courtroom_integrity import (
     COURTROOM_BINDER_SCHEMA, INDEX_MEMBER, MANIFEST_MEMBER, MAX_COURTROOM_BINDER_BYTES,
     canonical, safe_member, verify_bound_proof,
 )
+from .portable_proof import JURY_MEMBER, PROOF_MEMBER
 from .work_product_exports import ExportArtifact, ExportProblem
 from .workspace_store import WorkspaceProblem
 
@@ -676,7 +677,7 @@ def build_courtroom_binder_artifact(
                     proofs.append(proof)
                     write(f"proofs/{len(proofs):04d}.json", canonical(proof)).update(root_sha256=proof["root_sha256"])
 
-            write("jury.html", _jury_asset()[0])
+            write(JURY_MEMBER, _jury_asset()[0])
             write("verify_exculpata_proof.py", Path(__file__).with_name("portable_proof.py").read_bytes())
             evidence = {
                 "chapters": chapters, "solver_gaps": gaps, "source_roles": roles,
@@ -705,7 +706,7 @@ def build_courtroom_binder_artifact(
             metadata = {**evidence, "evidence_sha256": hashlib.sha256(canonical(evidence)).hexdigest(),
                         "files": list(checksums)}
             snapshot = build_snapshot(metadata, proofs, selected, solver_rows)
-            write("proof.json", canonical(snapshot))
+            write(PROOF_MEMBER, canonical(snapshot))
             manifest = {**metadata, "total_files": len(checksums), "total_bytes": total_bytes, "files": checksums}
             encoded = canonical(manifest)
             if total_bytes + len(encoded) > max_bytes:
@@ -900,7 +901,7 @@ def install_courtroom_binder_routes(
                 manifest = exported.read(MANIFEST_MEMBER)
                 roles = json.loads(manifest)["source_roles"]
                 digest = hashlib.sha256(manifest).hexdigest()
-                proof = json.loads(exported.read("proof.json"))
+                proof = json.loads(exported.read(PROOF_MEMBER))
                 if disclose is not None:
                     binder_artifact = package_opening(exported, proof, disclose)
                     digest = public_digest(binder_artifact.body)

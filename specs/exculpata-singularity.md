@@ -287,9 +287,9 @@ A reviewer must check the originals themselves for sensitive content.
 
 | Synthetic rehearsal | Root retained from the HTTP response |
 | --- | --- |
-| Full binder and its five derived selections | `ed24168b92972d422f700af428e1fc561d51fa1b2d2705dd9660df680f8459e8` |
-| Separate HTTP selection | `22508b31ff22fca40bdc18446a3dde673dda41bdc16c94c7370246560ba32136` |
-| Two-window presentation drill | `560043ce557295fa6bd632e6c3568ec34dd1d208195cd045d9e2d21b9f785a66` |
+| Full binder and its five derived selections | `239e437f4a24e7d2eee617adee4f167d7468d19568b82eb146c2949a5147aaa9` |
+| Separate HTTP selection | `6614c75511f6a76849fc931cd2f78a8045f511f8ce99df27304fa28b29070df4` |
+| Two-window presentation drill | `05146bcd5e465dd9e3b146685b6ec5722125760d2390a36b9deb3294944c2cd9` |
 
 Each export uses new randomness. These values identify only these runs.
 Capture the trusted root anew on every independent download. Supply it
@@ -360,7 +360,16 @@ the stated needles only. The first successful run measured 2,271.27 ms and
 2,787.37 ms exact p50 and p95. Two heavily contended repeats hit the
 unchanged five-second exact scan deadline and returned no partial result.
 Short ASCII tokenization and framing small flat unit records were optimized
-before the final measurement. CPU contention remains a limitation.
+before the two measurements reported here. CPU contention remains a limitation.
+
+A final repeat on the workspace filesystem used the same corpus digest.
+It recovered all 5,067 prior units, reopened all 10,137 and again returned
+21/21 targets on each path. Intake took 106.392 seconds including restart
+or 114.256 seconds with catalog reopen. Peak process RSS was 192,260 KiB.
+Exact search measured 1,745.45 ms first, 1,682.39 ms p50 and 2,159.61 ms
+p95. Hybrid search measured 4,331.99 ms first, 70.91 ms p50 and 91.22 ms
+p95. The temporary filesystem and background workloads differed. Treat
+these as individual observations, not a throughput guarantee.
 
 ### Safety contracts and bounded refinement
 
@@ -379,6 +388,15 @@ contracts in [IDEAL](../docs/IDEAL.md) exercise authority, transaction
 ownership, registered paths and provenance. They include negative controls.
 Static traversal reached 206 scoped routes out of 240 installed routes.
 Indirect execution and the meaning of a citation still need human review.
+
+The final network inventory retains all 1,291 original entries by kind,
+detail and digest. Seventy-two source paths moved with the route handlers.
+An intermediate checkpoint had classified local names as hosts. The final
+tree removes all 30 extra records and shares archive member constants
+between the writer and verifier. A regression test rejects any inventory
+exception for the eleven offline workflow modules. The scanner's existing
+expected failures for bare host-and-port strings and constructed hostnames
+remain. A static inventory alone cannot enforce isolation.
 
 TLC generated 3,788 states, 913 distinct, to depth 12. All 24 named
 faults returned exit 12 at the specified invariant. The older proof integrity

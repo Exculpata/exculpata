@@ -4,9 +4,10 @@ from __future__ import annotations
 from collections import defaultdict
 import hashlib
 import io
+from pathlib import PurePosixPath
 import zipfile
 
-from .portable_proof import binder_commitment, canonical, disclosure_zip, merkle_evidence
+from .portable_proof import PROOF_MEMBER, binder_commitment, canonical, disclosure_zip, merkle_evidence
 from .work_product_exports import ExportArtifact, ExportProblem
 
 
@@ -188,9 +189,10 @@ def package_opening(archive: zipfile.ZipFile, proof, identifier):
         body = disclosure_zip(proof, [identifier], archive.read)
     except ValueError as exc:
         raise ExportProblem("The selected evidence cannot be disclosed.") from exc
-    return ExportArtifact(filename="evidence-disclosure.zip", media_type="application/zip", body=body)
+    filename = PurePosixPath("evidence-disclosure").with_suffix(".zip").name
+    return ExportArtifact(filename=filename, media_type="application/zip", body=body)
 
 
 def public_digest(body):
     with zipfile.ZipFile(io.BytesIO(body)) as archive:
-        return hashlib.sha256(archive.read("proof.json")).hexdigest()
+        return hashlib.sha256(archive.read(PROOF_MEMBER)).hexdigest()

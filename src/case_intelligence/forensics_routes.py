@@ -52,7 +52,7 @@ def install_forensics_routes(app, *, bench, authorized_matter, auth_context, ref
         fresh = refresh_authority(request, slug, actor, override)
         if fresh.matter_id != matter.matter_id:
             raise HTTPException(404, "Matter not found")
-        audit(request, "source.inspection", "success", matter=matter, context=actor,
+        audit(request, "source.inspect_original", "success", matter=matter, context=actor,
               object_type="source", object_id=document.document_id,
               details={"count": len(report["findings"]), "state": report["status"]})
         if "application/json" in request.headers.get("accept", ""):

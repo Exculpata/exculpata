@@ -24,6 +24,10 @@ from fractions import Fraction
 from pathlib import Path, PurePosixPath
 
 SCHEMA = "exculpata.proof.v2"
+INDEX_MEMBER = PurePosixPath("index").with_suffix(".html").as_posix()
+JURY_MEMBER = PurePosixPath("jury").with_suffix(".html").as_posix()
+MANIFEST_MEMBER = PurePosixPath("manifest").with_suffix(".json").as_posix()
+PROOF_MEMBER = PurePosixPath("proof").with_suffix(".json").as_posix()
 _MAX_BYTES = 250 * 1024 * 1024
 _DEPTH = 96
 _ID = re.compile(r"[a-zA-Z0-9_.-]{1,200}")
@@ -396,21 +400,21 @@ def _read(member):
 
 def binder_commitment(manifest):
     """Bind the complete folder including viewer, excluding the proof's own entry."""
-    files = [entry for entry in manifest["files"] if entry["path"] != "proof.json"]
+    files = [entry for entry in manifest["files"] if entry["path"] != PROOF_MEMBER]
     metadata = {k: v for k, v in manifest.items() if k not in ("total_bytes", "total_files")}
     return _hash(canonical({**metadata, "files": files})).hex()
 
 
 def _verify_binder(files, proof):
-    manifest = _read(files["manifest.json"])
+    manifest = _read(files[MANIFEST_MEMBER])
     _require(manifest["schema"] == "exculpata-courtroom-binder-v4")
     private = [r for r in proof["records"] if r["kind"] == "private"]
     _require(private == [{"id": "binder", "kind": "private", "sha256": binder_commitment(manifest)}])
     entries = manifest["files"]
     names = {row["path"] for row in entries}
     _require(len(names) == len(entries) == manifest["total_files"])
-    _require({"index.html", "jury.html", "proof.json", _VERIFIER} <= names)
-    _require(set(files) == names | {"manifest.json"} and "manifest.json" not in names)
+    _require({INDEX_MEMBER, JURY_MEMBER, PROOF_MEMBER, _VERIFIER} <= names)
+    _require(set(files) == names | {MANIFEST_MEMBER} and MANIFEST_MEMBER not in names)
     total = 0
     for row in entries:
         member = files[row["path"]]
@@ -430,11 +434,11 @@ def _verify_members(files, expected_root, selective):
     _require(_HEX.fullmatch(expected_root))
     _require(sum(_size(member) for member in files.values()) <= _MAX_BYTES)
     _require(_bytes(files[_VERIFIER]) == Path(__file__).read_bytes())
-    proof = _read(files["proof.json"])
+    proof = _read(files[PROOF_MEMBER])
     originals = {r["id"]: files[r["path"]] for r in proof["records"] if r["kind"] == "original"}
     if "paths" in proof:
         names = {r["path"] for r in proof["records"] if r["kind"] == "original"}
-        _require("seed" not in proof and set(files) == names | {_VERIFIER, "proof.json"})
+        _require("seed" not in proof and set(files) == names | {_VERIFIER, PROOF_MEMBER})
     else:
         _require(not selective and "seed" in proof)
         _verify_binder(files, proof)
@@ -446,7 +450,7 @@ def _folder_members(directory):
     _require(not directory.is_symlink() and directory.is_dir())
     # Full binders own the entire tree. An extracted opening owns the top-level
     # files and its originals tree. Never follow links into a different folder.
-    proof = directory / "proof.json"
+    proof = directory / PROOF_MEMBER
     _require(not proof.is_symlink() and proof.is_file() and proof.stat().st_size <= _MAX_BYTES)
     opened = "paths" in _read(proof)
     files, pending = {}, [directory]
@@ -563,7 +567,7 @@ def disclosure_zip(full, selected, read):
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("verify_exculpata_proof.py", Path(__file__).read_bytes())
-        archive.writestr("proof.json", canonical(proof))
+        archive.writestr(PROOF_MEMBER, canonical(proof))
         for row in proof["records"]:
             if row["kind"] == "original":
                 archive.writestr(row["path"], files[row["id"]])

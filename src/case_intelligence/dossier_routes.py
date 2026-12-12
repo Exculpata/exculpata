@@ -88,7 +88,7 @@ def install_dossier(app, *, refresh_authority):
             for extension, content in files.items():
                 package.writestr("appendix." + extension, content)
         check()
-        ctx.audit(request, "trial.appendix", "success", context=context, matter=matter,
+        ctx.audit(request, "trial_review.export_appendix", "success", context=context, matter=matter,
                   object_type="matter", object_id=matter.matter_id, details={"count": len(selected)})
         return ctx.transfer_matter_response_lease(request, Response(body.getvalue(), media_type="application/zip",
             headers={**_HEADERS, "Content-Disposition": 'attachment; filename="review-appendix.zip"'}))

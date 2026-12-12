@@ -21,12 +21,16 @@ from tests.singularity_media import wave_record
 from tests.test_review_tools import CleanScanner
 
 
+_CHECKPOINT = Path('checkpoint').with_suffix('.json')
+
+
 def corpus(count):
     for i, production in enumerate(productions()):
         for name, raw in production.items():
             if name.endswith('.mkv'):
                 # Intake supports WAV. Preserve each camera's PCM without a lossy transcode.
-                name, raw = name[:-4] + '.wav', wave_record(name == 'camera-a.mkv')
+                camera = Path(name)
+                name, raw = camera.with_suffix('.wav').as_posix(), wave_record(camera.stem == 'camera-a')
             yield f'P{i}/{name}', raw
     for i in range(count):
         key = f"CrestlineParcel{i:06d}"
@@ -47,7 +51,7 @@ def worker(root, count, cut):
         if not cut and len(prior) != count // 2:
             raise RuntimeError(f'Unexpected recovered count: {len(prior)}')
         digest = sha256()
-        manifest = root.parent / 'checkpoint.json'
+        manifest = root.parent / _CHECKPOINT
         units = sha256()
         n_units = 0
         for i, (name, raw) in enumerate(corpus(count)):
@@ -103,7 +107,7 @@ def run(folder, count):
         result.update(states=Counter(d.state for d in docs), media=Counter(d.media_type for d in docs),
                       units=sum(1 for doc in docs for _ in doc.iter_parsed_units()),
                       with_catalog_s=round(time.perf_counter()-start, 3))
-        if result['units'] != json.loads((root.parent / 'checkpoint.json').read_text())['units']:
+        if result['units'] != json.loads((root.parent / _CHECKPOINT).read_text())['units']:
             raise RuntimeError("Catalog lost extracted units")
         print(result, flush=True)
         tool = WorkbenchToolBackend(app, actor)

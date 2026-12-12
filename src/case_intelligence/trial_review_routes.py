@@ -94,7 +94,7 @@ def install_trial_review(app, *, bench, authorized_matter, auth_context, refresh
         except (ExportProblem, ValueError):
             raise HTTPException(409, "The outline could not be prepared. Check the current accounts.") from None
         check()
-        ctx.audit(request, "trial.outline", "success", context=auth_context(request), matter=matter,
+        ctx.audit(request, "trial_review.export_outline", "success", context=auth_context(request), matter=matter,
                   object_type="chapter", object_id=chapter_id)
         response = Response(body, media_type=_FORMATS[format_name],
                         headers={**_HEADERS, "Content-Disposition": f'attachment; filename="outline.{format_name}"'})

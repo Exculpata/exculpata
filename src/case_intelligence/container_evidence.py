@@ -208,7 +208,7 @@ def _parts(raw, findings, gaps, *, root, depth=0, budget=None):
     if not root and (name or part.get_content_disposition() == "attachment" or
                      (not media.startswith("multipart/") and media not in ("text/plain", "text/html"))):
         if not name and media == "message/rfc822":
-            name = "encapsulated.eml"
+            name = Path("encapsulated").with_suffix(".eml").name
         if not name:
             yield Member("unnamed", len(body), None, "unnamed")
             return
