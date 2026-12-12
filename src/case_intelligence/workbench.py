@@ -4,11 +4,7 @@ from __future__ import annotations
 
 from .app_context import query_url as _query_url
 
-from case_intelligence.legacy_names import (
-    LEGACY_ENV_PREFIX,
-    LEGACY_HEADER_PREFIX,
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_ENV_PREFIX, LEGACY_HEADER_PREFIX, LEGACY_STEM
 
 from .generation_errors import GenerationApprovalRequired
 from .generation_matter import generation_matter_scope
@@ -42,6 +38,7 @@ import anyio
 import uvicorn
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request
 from fastapi.responses import (
+    FileResponse,
     JSONResponse,
     PlainTextResponse,
     RedirectResponse,
@@ -105,6 +102,7 @@ from .media_evidence import (
     export_media_summary,
     export_transcript,
     format_timestamp,
+    render_clip,
     transcript_summary_basis,
     transcript_summary_windows,
     transcript_processing_notices,
@@ -7081,6 +7079,8 @@ def create_workbench_app(
     from .source_review_routes import install_source_review_routes
     install_source_review_routes(
         app, _media_summary_failure_view=_media_summary_failure_view, _query_url=_query_url,
+        render_clip=lambda source, clip, **options: render_clip(source, clip, **options),
+        clip_response=lambda output, **options: FileResponse(output, **options),
         _source_coverage=_source_coverage, _source_review_return_href=_source_review_return_href,
         audit=audit, auth_context=auth_context, authorized_matter=authorized_matter,
         base_context=base_context, bench=bench, refresh_context_authority=refresh_context_authority,

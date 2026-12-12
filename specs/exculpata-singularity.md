@@ -309,6 +309,16 @@ projection contained no test note, matter name, input control or opener.
 The browser observed zero outgoing requests. Six desktop and mobile views
 of the workbench also showed no page errors or horizontal overflow.
 
+An additional offline rehearsal repacked each of eight verified ZIPs, then
+flipped one bit in the middle of each of their 102 members in turn. Repacking
+recomputed the ZIP checksums. The release verifier rejected all 102 changes,
+eight added notes, sixteen unrelated roots and both attempts to open a
+private binder record. It produced 40 valid single-record selections from
+the two binders. A separate hash implementation reconstructed the roots for
+all 71 paths in those selections and 11 paths in the retained openings.
+Mutating each of the 96 siblings on each retained path led to 1,056
+rejections. This measures these specific modifications and fixtures.
+
 Managed Chromium disallowed direct local-file navigation. The Playwright
 drill fulfilled the viewer from the extracted HTML in memory with network
 access disabled. Physical display placement, other browsers' file policies,
@@ -359,7 +369,7 @@ before the final measurement. CPU contention remains a limitation.
 | Workbench lines | 16,798 | 7,628 (−54.59%) |
 | Workspace store lines | 9,346 | 3,698 (−60.43%) |
 | Raw store fetchall calls | 75 | 0 |
-| Largest new application module | — | 1,348 lines |
+| Largest new application module | — | 1,347 lines |
 | Added forbidden imports and new strongly connected components | — | 0 and 0 |
 | Added routes and removed routes | — | 12 and 0 |
 

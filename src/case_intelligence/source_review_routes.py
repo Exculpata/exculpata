@@ -11,7 +11,6 @@ from typing import Iterator
 from urllib.parse import parse_qs, urlencode, urlparse
 from fastapi import Depends, Form, Header, HTTPException, Query, Request
 from fastapi.responses import (
-    FileResponse,
     HTMLResponse,
     JSONResponse,
     RedirectResponse,
@@ -24,7 +23,6 @@ from .media_evidence import (
     export_media_summary,
     export_transcript,
     format_timestamp,
-    render_clip,
     transcript_speaker_labels,
     transcript_processing_notices,
 )
@@ -38,6 +36,7 @@ from .work_product_exports import safe_file_stem
 def install_source_review_routes(
     app, *, _media_summary_failure_view, _query_url, _source_coverage, _source_review_return_href,
     audit, auth_context, authorized_matter, base_context, bench, refresh_context_authority,
+    render_clip, clip_response,
     require_csrf, require_csrf_header, require_matter_response_lease, response_lease_matter,
     source_browser_projection, source_catalog_href, templates, transfer_matter_response_lease,
 ):
@@ -1018,7 +1017,7 @@ def install_source_review_routes(
         except (RuntimeError, ValueError, WorkspaceProblem) as exc:
             raise HTTPException(503, "The clip could not be rendered. Try again.") from exc
 
-        response = FileResponse(
+        response = clip_response(
             output,
             media_type="video/mp4" if document.has_video else "audio/wav",
             filename=f"media-clip-{clip.clip_id[-12:]}{suffix}",
