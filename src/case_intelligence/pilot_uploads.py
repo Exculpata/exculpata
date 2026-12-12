@@ -204,7 +204,7 @@ def canonical_media_type(suffix: str) -> str:
 
 
 class RawUploadLimitMiddleware:
-    """Buffer and bound known upload routes before Starlette parses multipart data."""
+    """Bound raw bytes before multipart parsing. Stream handoffs to the file spool."""
 
     def __init__(self, app, limit: int = MAX_RAW_REQUEST_BYTES) -> None:
         self.app = app
@@ -223,23 +223,27 @@ class RawUploadLimitMiddleware:
         if scope.get("type") != "http" or scope.get("method") != "POST" or not bounded_upload:
             await self.app(scope, receive, send)
             return
-        lengths: list[int] = []
-        malformed = False
-        for key, value in scope.get("headers", ()):
-            if key.lower() != b"content-length":
-                continue
-            try:
-                decoded = value.decode("ascii")
-                if not decoded or not decoded.isdecimal():
-                    raise ValueError
-                lengths.append(int(decoded))
-            except (UnicodeDecodeError, ValueError):
-                malformed = True
-        if malformed or len(set(lengths)) > 1 or any(value < 0 or value > limit for value in lengths):
+        lengths = [v for k, v in scope.get("headers", ()) if k.lower() == b"content-length"]
+        try:
+            if any(not v.isdigit() or int(v) > limit for v in lengths) or len(set(map(int, lengths))) > 1:
+                raise ValueError
+        except ValueError:
             await self._reject(send)
             return
-        messages: list[dict] = []
         used = 0
+        if handoff:
+            from starlette.exceptions import HTTPException
+
+            async def bounded_receive():
+                nonlocal used
+                message = await receive()
+                used += len(message.get("body", b""))
+                if used > limit:
+                    raise HTTPException(413, "Package upload exceeds the handoff size limit.")
+                return message
+
+            return await self.app(scope, bounded_receive, send)
+        messages: list[dict] = []
         while True:
             message = await receive()
             kind = message.get("type")
@@ -249,23 +253,17 @@ class RawUploadLimitMiddleware:
             if kind != "http.request":
                 messages.append(message)
                 continue
-            body = message.get("body", b"")
-            used += len(body)
+            used += len(message.get("body", b""))
             if used > limit:
                 await self._reject(send)
                 return
             messages.append(message)
             if not message.get("more_body", False):
                 break
-        index = 0
+        buffered = iter(messages)
 
         async def replay():
-            nonlocal index
-            if index < len(messages):
-                value = messages[index]
-                index += 1
-                return value
-            return {"type": "http.request", "body": b"", "more_body": False}
+            return next(buffered, {"type": "http.request", "body": b"", "more_body": False})
 
         await self.app(scope, replay, send)
 
@@ -1868,6 +1866,7 @@ class PilotStore:
         relative_path: str,
         content_type: str,
         expected_size: int,
+        check_authority: Callable[[], None] = lambda: None,
     ) -> PilotDocument:
         name = self._resumable_name(item_id)
         path = self.incoming / name
@@ -1957,6 +1956,7 @@ class PilotStore:
                     if not stat.S_ISREG(linked.st_mode) or (linked.st_dev, linked.st_ino) != (before.st_dev, before.st_ino):
                         legacy = None
             if legacy is not None:
+                check_authority()
                 legacy.name_key = occurrence_key
                 try:
                     self._save((legacy.document_id,))
@@ -1985,9 +1985,7 @@ class PilotStore:
                 media_type=expected_type,
                 size=expected_size,
                 state="queued",
-                message=(
-                    "Queued to check recording" if suffix in MEDIA_TYPES else "Queued for processing"
-                ),
+                message="Queued to check recording" if suffix in MEDIA_TYPES else "Queued for processing",
                 units=[],
                 digest=hexdigest,
                 version_id=uuid.uuid4().hex,
@@ -2022,6 +2020,7 @@ class PilotStore:
                 document.stable_device = int(metadata.st_dev)
                 document.stable_inode = int(metadata.st_ino)
                 document.stable_mtime_ns = int(metadata.st_mtime_ns)
+                check_authority()
                 self.documents[document_id] = document
                 self._save((document_id,))
                 # The caller unlinks the incoming name only after the control

@@ -157,6 +157,14 @@ def _matter_route(monkeypatch, unsupported):
     return authority_diagnostics(f"def route(request, slug): return {receiver}(request, slug)", "synthetic")
 
 
+def _route_registration(monkeypatch, unsupported):
+    from tests.architecture_contract import InstalledRoute, authority_diagnostics
+
+    path = "/auth/other" if unsupported else "/matters/restore-package"
+    route = InstalledRoute(path, ("POST",), "synthetic", "restore", True)
+    return authority_diagnostics("def restore(request): return auth_context(request)", route)
+
+
 def _transaction_owner(monkeypatch, unsupported):
     from tests.architecture_contract import transaction_diagnostics
 
@@ -195,6 +203,7 @@ def _archive_coverage(monkeypatch, unsupported):
 
 
 @pytest.mark.parametrize("check,helper", [
+    pytest.param(_route_registration, "InstalledRoute", id="unknown-route"),
     pytest.param(_matter_route, "authorized_matter", id="unqualified-matter"),
     pytest.param(_transaction_owner, "matter_unit_of_work", id="split-transaction"),
     pytest.param(_shared_path, "registered workbench service", id="shadow-parser"),

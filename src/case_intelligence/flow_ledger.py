@@ -16,6 +16,7 @@ from .case_assistant_calculations import (
     CalculationInput,
     CalculationReceipt,
     SourceRef,
+    collect_calc_premise_refs,
     run_calculation,
 )
 from .case_assistant_table_ops import format_exact_decimal_value
@@ -91,20 +92,20 @@ def _transfers(rows, dag, gaps):
     for row, ref in rows:
         key = row.get("transaction_id", "")
         try:
-            sender, receiver = row["from_account"], row["to_account"]
+            sender, receiver = row.get("from_account"), row.get("to_account")
             currency = row.get("currency", "")
             if (
                 not key
                 or not sender
                 or not receiver
-                or not re.fullmatch("[A-Z]{3}", currency)
+                or ("currency" in row and not re.fullmatch("[A-Z]{3}", currency))
             ):
                 raise ValueError("Incomplete key or currency.")
-            amount = _quantity(row["amount"])
+            amount = _quantity(row.get("amount", ""))
             if not Decimal(amount):
                 raise ValueError("Not a positive transfer.")
             seen[key].append(
-                ((_date(row["date"]), sender, receiver, amount, currency), ref)
+                ((_date(row.get("date", "")), sender, receiver, amount, currency), ref)
             )
         except ValueError:
             invalid.add(key)
@@ -121,6 +122,9 @@ def _transfers(rows, dag, gaps):
             )
             continue
         ((day, sender, receiver, amount, currency),) = variants
+        if not currency:
+            gaps.append("No currency column. Check the unlabeled cash entries separately.")
+            continue
         refs = tuple(dict.fromkeys(ref for _, ref in group))
         token = sha256(key.encode()).hexdigest()
         receipt = dag.compute("sum", CalculationInput(f"wire {token}", amount, refs))
@@ -260,6 +264,11 @@ def _class_history(issuer, kind, dates, dag, gaps):
         changed, denominator = _snapshot(rows, "outstanding", gaps, positive=True)
         if changed:
             outstanding = denominator
+        denominator_refs = ()
+        if outstanding:
+            denominator_refs = outstanding.source_refs or collect_calc_premise_refs(
+                [outstanding.receipt_id], dag.nodes
+            )
         owners = defaultdict(list)
         for row, ref in rows:
             owners[row["owner"]].append((row, ref))
@@ -296,7 +305,7 @@ def _class_history(issuer, kind, dates, dag, gaps):
                     f"{day}: ownership unresolved. Inspect class figures and missing periods."
                 )
             latest[owner] = ratio
-            refs = tuple(dict.fromkeys([*s.refs, *(ref for _, ref in rows)]))
+            refs = tuple(dict.fromkeys([*s.refs, *denominator_refs, *(ref for _, ref in rows)]))
             history.append(
                 dict(
                     date=day.isoformat(),
@@ -389,16 +398,11 @@ def graph_with_receipts(spans, *, namespace=""):
     dag = _Receipts(namespace)
     gaps, wires, groups = [], [], defaultdict(lambda: defaultdict(list))
     classes = defaultdict(set)
-    for row, ref in table_rows(pages, {"date"}, gaps):
-        if {
-            "from_account",
-            "to_account",
-            "amount",
-            "currency",
-            "transaction_id",
-        }.issubset(row):
+    for row, ref in table_rows(pages, {"date"}, gaps, alternative={"transaction_id"}):
+        # A partial confirmation can still contradict a complete one by ID.
+        if "transaction_id" in row and ("from_account" in row or "to_account" in row):
             wires.append((row, ref))
-        if not {"owner", "issuer", "share_class"}.issubset(row):
+        if not {"date", "owner", "issuer", "share_class"}.issubset(row):
             continue
         try:
             day = _date(row["date"])

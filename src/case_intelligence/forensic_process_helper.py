@@ -1,14 +1,46 @@
 """Run a fixed local decoder with bounded time, address space and private output."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 
 
-def decode(binary: str, args: list[str], data: bytes, *, limit: int, timeout: int = 15) -> bytes:
+@contextmanager
+def media_input(demux: str, raw: bytes):
+    """Share one private, seekable copy across the MOV probe and decodes."""
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024**2:
+        raise ValueError("Recording outside inspection budget")
+    if demux != "mov":
+        yield ["-protocol_whitelist", "pipe", "-f", demux, "-i", "pipe:0"], raw
+        return
+    with tempfile.TemporaryDirectory(prefix="exculpata-media-") as directory:
+        source = Path(directory) / "input"
+        with source.open("xb") as staged:
+            staged.write(raw)
+            os.fchmod(staged.fileno(), 0o400)
+        yield [
+            "-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0",
+            "-use_absolute_path", "0", "-i", str(source),
+        ], None
+
+
+def pgm_pixels(raster: bytes) -> tuple[int, int, memoryview]:
+    header = re.match(rb"P5\s+([1-9][0-9]{0,4})\s+([1-9][0-9]{0,4})\s+255\s", raster)
+    if not header:
+        raise ValueError("Invalid raster")
+    width, height = map(int, header.groups())
+    pixels = memoryview(raster)[header.end():]
+    if width * height != len(pixels):
+        raise ValueError("Invalid raster geometry")
+    return width, height, pixels
+
+
+def decode(binary: str, args: list[str], data: bytes | None, *, limit: int, timeout: int = 15) -> bytes:
     from .local_tools import resolve_binary, safe_subprocess_env
 
     exe = resolve_binary(binary)
@@ -18,15 +50,20 @@ def decode(binary: str, args: list[str], data: bytes, *, limit: int, timeout: in
         try:
             process = subprocess.run(
                 [sys.executable, "-I", "-S", __file__, str(limit + 1), exe, *args],
-                input=data, stdout=output, stderr=diagnostics,
+                input=data, stdin=subprocess.DEVNULL if data is None else None,
+                stdout=output, stderr=diagnostics,
                 timeout=timeout, env=safe_subprocess_env(),
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ValueError("Local decoder unavailable") from exc
-        if binary in {"ffmpeg", "ffprobe"} and diagnostics.tell():
-            raise ValueError("Media decoder reported an error")
         if process.returncode or output.tell() > limit:
             raise ValueError("Incomplete or oversized decoder result")
+        if binary in {"ffmpeg", "ffprobe"}:
+            # ffprobe can log truncated input at error level and still exit zero.
+            diagnostics.seek(0)
+            log = diagnostics.read(65537)
+            if len(log) > 65536 or re.search(rb"\[(?:error|fatal|panic)\]", log):
+                raise ValueError("Media decoder reported an error")
         output.seek(0)
         return output.read(limit)
 

@@ -114,6 +114,7 @@ from .store_records import (
     is_full_text_synthesis as is_full_text_synthesis,
 )
 
+INCOMPLETE_PORTABLE_IMPORT = "Incomplete portable import"
 _SLUG = re.compile(r"^m-[0-9a-f]{12}$")
 _ANSWER_REQUEST = re.compile(r"^answer-request-[0-9a-f]{32}$")
 _NOTEBOOK_REFERENCE = re.compile(r"^notebook-reference-[0-9a-f]{32}$")
@@ -859,7 +860,7 @@ class WorkspaceStore(
     def rename_matter(
         self, slug: str, actor_id: str, display_name: str, *,
         expected_name: str, request_id: str, session_id: str | None = None,
-        administrator_override: bool = False,
+        administrator_override: bool = False, complete_portable_import: bool = False,
     ) -> MatterRecord:
         """Rename under already validated administrator authority, if needed.
 
@@ -870,6 +871,9 @@ class WorkspaceStore(
             raise KeyError(slug)
         name = self._safe_text(display_name, label="Matter name", maximum=140)
         expected = self._safe_text(expected_name, label="Previous matter name", maximum=140)
+        if complete_portable_import and (administrator_override or expected != INCOMPLETE_PORTABLE_IMPORT
+                                         or name.casefold() == expected.casefold()):
+            raise WorkspaceProblem("Invalid portable import completion.")
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
             row = self.connection.execute(
@@ -904,6 +908,13 @@ class WorkspaceStore(
                 object_id=matter.matter_id,
                 details={"role": "owner" if matter.owner_id == actor_id else "administrator"},
             )
+            if complete_portable_import:
+                self._append_audit_event_locked(
+                    actor_principal_id=actor_id, session_id=session_id,
+                    matter_id=matter.matter_id, request_id=request_id,
+                    action="matter.portable_restore", outcome="success",
+                    object_type="matter", object_id=matter.matter_id,
+                )
             return self.get_active_matter(slug)
 
     def list_matters(self, principal_id: str) -> tuple[MatterRecord, ...]:
@@ -1827,7 +1838,7 @@ class WorkspaceStore(
                         )
                 return self._answer_job(existing), False
             bound = self.connection.execute(
-                "SELECT c.title,(SELECT COUNT(*) FROM workbench_message existing "
+                "SELECT c.title,c.updated_at,(SELECT COUNT(*) FROM workbench_message existing "
                 "WHERE existing.conversation_id=c.conversation_id) AS message_count "
                 "FROM workbench_conversation c "
                 "JOIN workbench_conversation_organization organization "
@@ -1877,10 +1888,10 @@ class WorkspaceStore(
                 "New conversation",
             }:
                 self.connection.execute(
-                    "UPDATE workbench_conversation SET title=? "
+                    "UPDATE workbench_conversation SET title=?,updated_at=? "
                     "WHERE conversation_id=? AND matter_id=?",
                     (
-                        self._automatic_conversation_title(value),
+                        self._automatic_conversation_title(value), self._next_edit_time(bound["updated_at"]),
                         selected_conversation_id,
                         matter_id,
                     ),
@@ -1946,11 +1957,7 @@ class WorkspaceStore(
                 message="Request saved and queued.",
                 created_at=now,
             )
-            self.connection.execute(
-                "UPDATE workbench_conversation SET updated_at=? "
-                "WHERE conversation_id=? AND matter_id=?",
-                (now, selected_conversation_id, matter_id),
-            )
+            self._touch_conversation_locked(matter_id, selected_conversation_id)
             self.connection.execute(
                 "UPDATE workbench_matter SET updated_at=? WHERE matter_id=?",
                 (now, matter_id),
@@ -2042,7 +2049,7 @@ class WorkspaceStore(
             job_id = f"research-job-{uuid.uuid4().hex}"
             if conversation_ref is not None:
                 bound = self.connection.execute(
-                    "SELECT c.title,(SELECT COUNT(*) FROM workbench_message existing "
+                    "SELECT c.title,c.updated_at,(SELECT COUNT(*) FROM workbench_message existing "
                     "WHERE existing.conversation_id=c.conversation_id) AS message_count "
                     "FROM workbench_conversation c "
                     "JOIN workbench_conversation_organization organization "
@@ -2078,10 +2085,10 @@ class WorkspaceStore(
                     "New conversation",
                 }:
                     self.connection.execute(
-                        "UPDATE workbench_conversation SET title=? "
+                        "UPDATE workbench_conversation SET title=?,updated_at=? "
                         "WHERE conversation_id=? AND matter_id=?",
                         (
-                            self._automatic_conversation_title(value),
+                            self._automatic_conversation_title(value), self._next_edit_time(bound["updated_at"]),
                             conversation_ref,
                             matter_id,
                         ),
@@ -2155,11 +2162,7 @@ class WorkspaceStore(
                 "UPDATE workbench_matter SET updated_at=? WHERE matter_id=?", (now, matter_id)
             )
             if conversation_ref is not None:
-                self.connection.execute(
-                    "UPDATE workbench_conversation SET updated_at=? "
-                    "WHERE conversation_id=? AND matter_id=?",
-                    (now, conversation_ref, matter_id),
-                )
+                self._touch_conversation_locked(matter_id, conversation_ref)
             row = self.connection.execute(
                 "SELECT * FROM workbench_research_job WHERE job_id=?", (job_id,)
             ).fetchone()
@@ -2626,11 +2629,7 @@ class WorkspaceStore(
                         now,
                     ),
                 )
-                self.connection.execute(
-                    "UPDATE workbench_conversation SET updated_at=? "
-                    "WHERE conversation_id=? AND matter_id=?",
-                    (now, conversation_id, row["matter_id"]),
-                )
+                self._touch_conversation_locked(row["matter_id"], conversation_id)
             self.connection.execute(
                 "UPDATE workbench_research_job SET state='succeeded',stage='complete',"
                 "result_json=?,completed_steps=total_steps,message='Research ready.',worker_id=NULL,"
@@ -3386,7 +3385,7 @@ class WorkspaceStore(
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
             yield ReviewDecisionRepository(
-                self.connection, membership=self.membership, revision_time=self._review_decision_time,
+                self.connection, membership=self.membership, revision_time=self._next_edit_time,
                 append_event=self._append_review_event_locked,
             )
 
@@ -3588,9 +3587,9 @@ class WorkspaceStore(
             )
         return tuple(self._review_decision(row) for row in rows)
 
-    def _review_decision_time(self, previous: str) -> str:
+    def _next_edit_time(self, previous: str, *, advance: bool = True) -> str:
         earlier = datetime.fromisoformat(previous.replace("Z", "+00:00"))
-        return self._timestamp(max(self.current_time(), earlier + timedelta(microseconds=1)))
+        return self._timestamp(max(self.current_time(), earlier + timedelta(microseconds=int(advance))))
 
     def adjudicate_review_decision(
         self, matter_id: str, actor_id: str, run_id: str, document_id: str, *,
@@ -3611,7 +3610,7 @@ class WorkspaceStore(
                 )
             if current.machine_decision == "pending":
                 raise WorkspaceProblem("This source decision is still pending. Wait for it to finish before reviewing it.")
-            now = self._review_decision_time(current.updated_at)
+            now = self._next_edit_time(current.updated_at)
             self.connection.execute(
                 "UPDATE workbench_review_decision SET human_decision=?,human_note=?,reviewed_by=?,"
                 "reviewed_at=?,updated_at=? WHERE run_id=? AND matter_id=? AND document_id=?",

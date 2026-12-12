@@ -5,6 +5,7 @@ from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from .compat_env import kerberos_headers
 from .identity import SESSION_COOKIE
+from .store_records import SharedEditConflict
 from .workspace_store import NOTEBOOK_STATUSES, NOTEBOOK_TYPES, WorkspaceProblem
 
 
@@ -333,6 +334,7 @@ def install_analysis_routes(
         slug: str,
         finding_id: str,
         status: str = Form(..., max_length=24),
+        expected_updated_at: str = Form(..., max_length=64),
     ):
         context = auth_context(request)
         try:
@@ -342,7 +344,10 @@ def install_analysis_routes(
                 finding_id,
                 status,
                 context.principal_id,
+                expected_updated_at=expected_updated_at,
             )
+        except SharedEditConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(404, "Review finding not found") from exc
         except WorkspaceProblem as exc:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import asdict
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, localcontext
+from decimal import Decimal, ROUND_FLOOR, localcontext
 import hashlib
 from itertools import pairwise
 import json
@@ -22,6 +22,7 @@ _PI = Decimal("3.14159265358979323846264338327950288419716939937510582097494459"
 _MEAN_RADIUS = Decimal("6371008.8")
 # The WGS84 meridional and prime vertical radii both exceed this many meters.
 _MIN_RADIUS = Decimal("6335400")
+_TICKS_PER_SECOND = 10**12
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _CONTACT_CHANNELS = frozenset({"sms", "chat", "cdr", "call", "email"})
 _LOCATION_CHANNELS = frozenset({"alpr", "gps", "atm", "pos", "location"})
@@ -261,6 +262,10 @@ def _leads(events: list[dict]) -> list[dict]:
     return leads
 
 
+def _whole_seconds(ticks):
+    return -(-ticks // _TICKS_PER_SECOND)
+
+
 def _leg(a, b):
     with localcontext() as ctx:
         ctx.prec = 56
@@ -277,18 +282,18 @@ def _leg(a, b):
             (lower - Decimal("0.001")).quantize(Decimal("0.001"), rounding=ROUND_FLOOR),
         )
         speed = max(Decimal(a["max_kph"]), Decimal(b["max_kph"]))
-        minimum = int(
-            (lower * Decimal("3.6") / speed).to_integral_value(rounding=ROUND_CEILING)
-        )
+        # Accumulate a conservative fixed-point bound before rounding the entire run.
+        ctx.rounding = ROUND_FLOOR
+        ticks = int(lower * Decimal("3.6") * _TICKS_PER_SECOND / speed)
         return dict(
             event_ids=[a["event_id"], b["event_id"]],
             lower_m=str(lower),
             max_kph=format_exact_decimal_value(speed),
-            minimum_seconds=minimum,
-        )
+            minimum_seconds=_whole_seconds(ticks),
+        ), ticks
 
 
-def _proof(events, legs):
+def _proof(events, legs, duration_ticks):
     # Only the active lower bound, travel legs and final upper bound
     # participate. Internal windows can be omitted from this certificate.
     start, end = events[0], events[-1]
@@ -311,8 +316,11 @@ def _proof(events, legs):
                 refs=[events[i]["ref"], events[i + 1]["ref"]],
             )
         )
+    # The integer certificate uses whole-second legs. Give the final clock back
+    # all surplus rounding, so the cycle tests ceil(sum(legs)), not sum(ceil(leg)).
+    allowance = sum(leg["minimum_seconds"] for leg in legs) - _whole_seconds(duration_ticks)
     edges.append(
-        dict(left=labels[-1], right="origin", upper=end["latest"], refs=[end["ref"]])
+        dict(left=labels[-1], right="origin", upper=end["latest"] + allowance, refs=[end["ref"]])
     )
     indices = minimal_core(edges)
     if len(indices) != len(edges):
@@ -336,6 +344,7 @@ def _proof(events, legs):
         constraints=edges,
         legs=legs,
         available_seconds=duration,
+        rounding_allowance_seconds=allowance,
         extra_seconds=-sum(e["upper"] for e in edges),
         required_kph=format_exact_decimal_value(speed) if speed is not None else None,
         premise="Common moving subject. Check clock, location radii and travel limits against the originals.",
@@ -345,30 +354,31 @@ def _proof(events, legs):
 def _journey(group, gaps):
     """Propagate earliest arrival in a strictly ordered run, checking every leg."""
     first = 0
-    arrival = group[0]["earliest"]
+    elapsed = 0
     legs = []
     for i, (a, b) in enumerate(pairwise(group)):
-        leg = _leg(a, b)
+        leg, ticks = _leg(a, b)
         if a["latest"] >= b["earliest"]:
             # With symmetric uncertainty and centers sorted by UTC, forward
             # separation maximizes absolute time in either order for this pair.
             if b["latest"] - a["earliest"] < leg["minimum_seconds"]:
-                yield _proof([a, b], [leg])
+                yield _proof([a, b], [leg], ticks)
             if len(group) > 2:
                 gaps.append(
                     "Overlapping clock intervals. No multi-stop ordering inferred across this pair."
                 )
             legs = []
-            first, arrival = i + 1, b["earliest"]
+            first, elapsed = i + 1, 0
             continue
-        arrival += leg["minimum_seconds"]
+        elapsed += ticks
+        arrival = group[first]["earliest"] + _whole_seconds(elapsed)
         legs.append(leg)
         if arrival > b["latest"]:
-            yield _proof(group[first : i + 2], legs)
+            yield _proof(group[first : i + 2], legs, elapsed)
         elif arrival > b["earliest"]:
             continue
         legs = []
-        first, arrival = i + 1, b["earliest"]
+        first, elapsed = i + 1, 0
 
 
 def _passage_clocks(pages, unresolved, gaps):
@@ -440,8 +450,9 @@ def solve_movement(spans: Sequence[Mapping[str, str]]) -> dict:
             )
         by_key[event["event_id"]].append(event)
     events = list(_passage_clocks(pages, unresolved, gaps))
+    invalid_ids = {row["event_id"] for row in unresolved}
     for key, rows in by_key.items():
-        if len(rows) > 1:
+        if len(rows) > 1 or key in invalid_ids:
             gaps.append(
                 "Repeated event identifier. Verify observations before comparison."
             )
@@ -485,6 +496,8 @@ def disclosure_core(proof: Mapping) -> dict:
         }
         for edge in proof["constraints"]
     ]
+    if len(constraints) > 128 or any(abs(edge["upper"]) >= 2**53 for edge in constraints):
+        raise ValueError("Travel constraints exceed the portable proof limits.")
     if not constraints or len(minimal_core(constraints)) != len(constraints):
         raise ValueError("A disclosure requires an inclusion-minimal infeasible set.")
     key = hashlib.sha256(

@@ -202,7 +202,7 @@ def register_case_lifecycle_routes(app, *, bench, identity, templates, auth_cont
                 return downloads.complete(attempt)
             request.scope['state']['case_archive_delivery'] = ArchiveDelivery(
                 response.delivery_proof, complete=completed, discard=lambda: downloads.discard(attempt))
-            transferred = transfer_response_lease(request, response, through_send=True)
+            transferred = transfer_response_lease(request, response)
             descriptor = None
             return transferred
         except WorkspaceProblem as exc:

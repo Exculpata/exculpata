@@ -79,9 +79,9 @@
         <footer>
           <span>Machine-suggested review aid</span>
           <div>
-            {% if finding.status != 'confirmed' %}<form method="post" action="/matters/{{ matter.slug }}/analysis/findings/{{ finding.finding_id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="status" value="confirmed"><button class="confirm-action" type="submit">Confirm as reviewed</button></form>{% endif %}
-            {% if finding.status != 'needs_review' %}<form method="post" action="/matters/{{ matter.slug }}/analysis/findings/{{ finding.finding_id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="status" value="needs_review"><button type="submit">Needs follow-up</button></form>{% endif %}
-            {% if finding.status != 'dismissed' %}<form method="post" action="/matters/{{ matter.slug }}/analysis/findings/{{ finding.finding_id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="status" value="dismissed"><button type="submit">Dismiss</button></form>{% endif %}
+            {% if finding.status != 'confirmed' %}<form method="post" action="/matters/{{ matter.slug }}/analysis/findings/{{ finding.finding_id }}/status"><input type="hidden" name="expected_updated_at" value="{{ finding.updated_at }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="status" value="confirmed"><button class="confirm-action" type="submit">Confirm as reviewed</button></form>{% endif %}
+            {% if finding.status != 'needs_review' %}<form method="post" action="/matters/{{ matter.slug }}/analysis/findings/{{ finding.finding_id }}/status"><input type="hidden" name="expected_updated_at" value="{{ finding.updated_at }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="status" value="needs_review"><button type="submit">Needs follow-up</button></form>{% endif %}
+            {% if finding.status != 'dismissed' %}<form method="post" action="/matters/{{ matter.slug }}/analysis/findings/{{ finding.finding_id }}/status"><input type="hidden" name="expected_updated_at" value="{{ finding.updated_at }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="status" value="dismissed"><button type="submit">Dismiss</button></form>{% endif %}
           </div>
         </footer>
       </article>

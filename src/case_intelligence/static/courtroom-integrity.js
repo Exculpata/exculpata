@@ -254,7 +254,7 @@ const BinderIntegrity = (() => {
     const manifest = files.get("manifest.json");
     check(manifest && manifest.size <= 250 * 1024 * 1024, "Choose the extracted binder folder");
     const bytes = await manifest.arrayBuffer();
-    const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
+    const text = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true}).decode(bytes);
     const data = JSON.parse(text);
     const {evidence_sha256, total_files, total_bytes, ...rest} = data;
     rest.files = rest.files.filter(f => !["index.html", "proof.json"].includes(f.path));
@@ -267,7 +267,7 @@ const BinderIntegrity = (() => {
     for (const entry of data.files) {
       const file = files.get(entry.path);
       total = add(total, entry.bytes);
-      check(total <= 250 * 1024 * 1024, "Oversized binder");
+      check(add(total, manifest.size) <= 250 * 1024 * 1024, "Oversized binder");
       const ok = file && file.size === entry.bytes && await hash(await file.arrayBuffer()) === entry.sha256;
       report(entry.path, ok);
       check(ok, "Missing or altered file • {path}".replace("{path}", () => entry.path));

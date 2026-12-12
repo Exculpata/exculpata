@@ -8,6 +8,7 @@ from ..store_records import (
     AnalysisRunRecord,
     ReviewFindingRecord,
     ReviewFindingReferenceRecord,
+    SharedEditConflict,
     WorkspaceProblem,
 )
 
@@ -129,6 +130,7 @@ class AnalysisStoreMixin:
             )
         now = self._now()
         with self._lock, self.connection:
+            self.connection.execute("BEGIN IMMEDIATE")
             self.membership(matter_id, actor)
             run = self.connection.execute(
                 "SELECT state FROM workbench_analysis_run "
@@ -138,14 +140,12 @@ class AnalysisStoreMixin:
             if run is None or run["state"] != "running":
                 raise KeyError(analysis_id)
             self.connection.execute(
-                "UPDATE workbench_review_finding SET active=0,updated_by=?,updated_at=? "
-                "WHERE matter_id=?",
-                (actor, now, matter_id),
+                "UPDATE workbench_review_finding SET active=0 WHERE matter_id=?", (matter_id,),
             )
             active_ids: list[str] = []
             for kind, signature, title, summary, references in prepared:
                 existing = self.connection.execute(
-                    "SELECT finding_id FROM workbench_review_finding "
+                    "SELECT finding_id,updated_at FROM workbench_review_finding "
                     "WHERE matter_id=? AND kind=? AND signature=?",
                     (matter_id, kind, signature),
                 ).fetchone()
@@ -173,8 +173,8 @@ class AnalysisStoreMixin:
                     finding_id = str(existing["finding_id"])
                     self.connection.execute(
                         "UPDATE workbench_review_finding SET title=?,summary=?,active=1,"
-                        "updated_by=?,updated_at=? WHERE matter_id=? AND finding_id=?",
-                        (title, summary, actor, now, matter_id, finding_id),
+                        "updated_at=? WHERE matter_id=? AND finding_id=?",
+                        (title, summary, self._next_edit_time(existing["updated_at"]), matter_id, finding_id),
                     )
                     self.connection.execute(
                         "DELETE FROM workbench_review_finding_reference "
@@ -283,16 +283,25 @@ class AnalysisStoreMixin:
         return tuple(self._review_finding_reference(row) for row in rows)
 
     def update_review_finding_status(
-        self, matter_id: str, finding_id: str, status: str, actor_id: str
+        self, matter_id: str, finding_id: str, status: str, actor_id: str, *, expected_updated_at: str,
     ) -> ReviewFindingRecord:
         if status not in {"suggested", "confirmed", "needs_review", "dismissed"}:
             raise WorkspaceProblem("Choose a valid review status.")
         if not re.fullmatch(r"review-finding-[0-9a-f]{32}", finding_id):
             raise KeyError(finding_id)
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
-        now = self._now()
         with self._lock, self.connection:
+            self.connection.execute("BEGIN IMMEDIATE")
             self.membership(matter_id, actor)
+            current = self.connection.execute(
+                "SELECT updated_at FROM workbench_review_finding WHERE matter_id=? AND finding_id=? AND active=1",
+                (matter_id, finding_id),
+            ).fetchone()
+            if current is None:
+                raise KeyError(finding_id)
+            if not expected_updated_at or current["updated_at"] != expected_updated_at:
+                raise SharedEditConflict("This finding changed. Refresh the review map before saving a decision.")
+            now = self._next_edit_time(current["updated_at"])
             changed = self.connection.execute(
                 "UPDATE workbench_review_finding SET status=?,updated_by=?,updated_at=? "
                 "WHERE matter_id=? AND finding_id=? AND active=1",

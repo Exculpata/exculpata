@@ -150,7 +150,11 @@ def review_material(bench, matter, actor, documents):
                 spans = verified_solver_spans(backend, matter.matter_id, actor, tables, scope)
                 motion = solve_movement(spans)
                 flows = reconcile_flows(spans)
-                rows.extend(disclosure_core(proof) for proof in motion["proofs"])
+                for proof in motion["proofs"]:
+                    try:
+                        rows.append(disclosure_core(proof))
+                    except ValueError:
+                        gaps.append("A movement proof exceeded portable replay limits. Review the source table.")
                 rows.extend(disclosure_calculations(flows))
                 gaps.extend(motion["gaps"])
                 gaps.extend(flows["gaps"])
@@ -189,7 +193,7 @@ def package_opening(archive: zipfile.ZipFile, proof, identifier):
         body = disclosure_zip(proof, [identifier], archive.read)
     except ValueError as exc:
         raise ExportProblem("The selected evidence cannot be disclosed.") from exc
-    filename = PurePosixPath("evidence-disclosure").with_suffix(".zip").name
+    filename = PurePosixPath("independent-disclosure").with_suffix(".zip").name
     return ExportArtifact(filename=filename, media_type="application/zip", body=body)
 
 

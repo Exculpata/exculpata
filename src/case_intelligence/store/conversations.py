@@ -11,6 +11,7 @@ from ..store_records import (
     ConversationRecord,
     ConversationSummaryRecord,
     MessageRecord,
+    SharedEditConflict,
     WorkspaceProblem,
 )
 
@@ -167,11 +168,10 @@ class ConversationsStoreMixin:
         actor_id: str | None = None,
     ) -> ConversationRecord:
         value = self._safe_text(title, label="Conversation title", maximum=120)
-        actor = None
-        if actor_id is not None:
-            actor = self.membership(matter_id, actor_id).principal_id
         now = self._now()
         with self._lock, self.connection:
+            self.connection.execute("BEGIN IMMEDIATE")
+            actor = self.membership(matter_id, actor_id).principal_id if actor_id is not None else None
             exists = self.connection.execute(
                 "SELECT 1 FROM workbench_matter m JOIN workbench_matter_lifecycle ml "
                 "ON ml.matter_id=m.matter_id WHERE m.matter_id=? AND ml.state='active'",
@@ -190,12 +190,34 @@ class ConversationsStoreMixin:
             )
         return conversation
 
+    def _conversation_revision_locked(self, matter_id: str, conversation_id: str) -> str:
+        current = self.connection.execute(
+            "SELECT updated_at FROM workbench_conversation WHERE conversation_id=? AND matter_id=?",
+            (conversation_id, matter_id),
+        ).fetchone()
+        if current is None:
+            raise KeyError(conversation_id)
+        return current["updated_at"]
+
+    def _touch_conversation_locked(self, matter_id: str, conversation_id: str) -> None:
+        # Message writes share the revision shown on the rename form.
+        previous = self._conversation_revision_locked(matter_id, conversation_id)
+        self.connection.execute(
+            "UPDATE workbench_conversation SET updated_at=? WHERE conversation_id=? AND matter_id=?",
+            (self._next_edit_time(previous, advance=False), conversation_id, matter_id),
+        )
+
     def rename_conversation(
-        self, matter_id: str, conversation_id: str, title: str
+        self, matter_id: str, conversation_id: str, title: str, *, actor_id: str, expected_updated_at: str,
     ) -> ConversationRecord:
         value = self._safe_text(title, label="Conversation title", maximum=120)
-        now = self._now()
         with self._lock, self.connection:
+            self.connection.execute("BEGIN IMMEDIATE")
+            self.membership(matter_id, actor_id)
+            previous = self._conversation_revision_locked(matter_id, conversation_id)
+            if not expected_updated_at or previous != expected_updated_at:
+                raise SharedEditConflict("This conversation changed. Refresh the page before renaming it.")
+            now = self._next_edit_time(previous)
             changed = self.connection.execute(
                 "UPDATE workbench_conversation SET title=?,updated_at=? "
                 "WHERE conversation_id=? AND matter_id=? AND EXISTS ("
@@ -266,9 +288,10 @@ class ConversationsStoreMixin:
         actor_id: str,
         pinned: bool,
     ) -> ConversationSummaryRecord:
-        actor = self.membership(matter_id, actor_id).principal_id
         now = self._now()
         with self._lock, self.connection:
+            self.connection.execute("BEGIN IMMEDIATE")
+            actor = self.membership(matter_id, actor_id).principal_id
             changed = self.connection.execute(
                 "UPDATE workbench_conversation_organization SET is_pinned=?,"
                 "updated_by=?,updated_at=? WHERE conversation_id=? AND matter_id=? "
@@ -330,12 +353,12 @@ class ConversationsStoreMixin:
     def archive_conversation(
         self, matter_id: str, conversation_id: str, actor_id: str
     ) -> ConversationRecord:
-        actor = self.membership(matter_id, actor_id).principal_id
         now = self._now()
         with self._lock, self.connection:
             # Serialize the final active-work checks with admissions made by
             # other workspace connections before changing organization state.
             self.connection.execute("BEGIN IMMEDIATE")
+            actor = self.membership(matter_id, actor_id).principal_id
             row = self.connection.execute(
                 "SELECT state FROM workbench_conversation_organization "
                 "WHERE conversation_id=? AND matter_id=?",
@@ -370,9 +393,10 @@ class ConversationsStoreMixin:
     def restore_conversation(
         self, matter_id: str, conversation_id: str, actor_id: str
     ) -> ConversationRecord:
-        actor = self.membership(matter_id, actor_id).principal_id
         now = self._now()
         with self._lock, self.connection:
+            self.connection.execute("BEGIN IMMEDIATE")
+            actor = self.membership(matter_id, actor_id).principal_id
             row = self.connection.execute(
                 "SELECT state FROM workbench_conversation_organization "
                 "WHERE conversation_id=? AND matter_id=?",
@@ -409,9 +433,6 @@ class ConversationsStoreMixin:
         confirmed_title: str,
         acknowledged: bool,
     ) -> ConversationDeletionRecord:
-        membership = self.membership(matter_id, actor_id)
-        if membership.role != "owner":
-            raise WorkspaceProblem("Only a matter owner can permanently delete conversations.")
         if not acknowledged:
             raise WorkspaceProblem(
                 "Confirm that you understand this deletion cannot be undone."
@@ -426,6 +447,9 @@ class ConversationsStoreMixin:
             # Keep the final active-work check and deletion in the same write
             # transaction across process-local workspace connections.
             self.connection.execute("BEGIN IMMEDIATE")
+            membership = self.membership(matter_id, actor_id)
+            if membership.role != "owner":
+                raise WorkspaceProblem("Only a matter owner can permanently delete conversations.")
             row = self.connection.execute(
                 "SELECT c.title,COUNT(DISTINCT m.message_id) AS message_count,"
                 "COUNT(DISTINCT j.job_id) AS answer_job_count,"
@@ -535,10 +559,7 @@ class ConversationsStoreMixin:
                 "VALUES (?,?,?,?,?,?,?)",
                 (message_id, conversation_id, ordinal, role, value, encoded, now),
             )
-            self.connection.execute(
-                "UPDATE workbench_conversation SET updated_at=? WHERE conversation_id=? AND matter_id=?",
-                (now, conversation_id, matter_id),
-            )
+            self._touch_conversation_locked(matter_id, conversation_id)
             self.connection.execute(
                 "UPDATE workbench_matter SET updated_at=? WHERE matter_id=?", (now, matter_id)
             )

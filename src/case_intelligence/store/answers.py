@@ -457,10 +457,7 @@ class AnswersStoreMixin:
                 message="Answer ready.",
                 created_at=now,
             )
-            self.connection.execute(
-                "UPDATE workbench_conversation SET updated_at=? WHERE conversation_id=?",
-                (now, job["conversation_id"]),
-            )
+            self._touch_conversation_locked(job["matter_id"], job["conversation_id"])
             self.connection.execute(
                 "UPDATE workbench_matter SET updated_at=? WHERE matter_id=?",
                 (now, job["matter_id"]),

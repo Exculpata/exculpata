@@ -20,13 +20,20 @@ def _digest(value):
     return value
 
 
+def single_label(value):
+    """Parse a bounded, printable Bates label independently of any source path."""
+    if not isinstance(value, str) or len(value) > 66 or not value.isprintable():
+        return None
+    return re.fullmatch(r"([^\d\s/\\]{0,48})([0-9]{1,18})", value)
+
+
 def _inventory(rows):
     by_label, by_digest = defaultdict(list), defaultdict(set)
     populations = defaultdict(set)
     for row in rows:
         digest = _digest(row["sha256"])
         label = row["label"]
-        match = re.fullmatch(r"([^\d\s]{0,48})([0-9]{1,18})", label)
+        match = single_label(label)
         if not match:
             raise ValueError("Only a single, explicit Bates label can identify an occurrence.")
         prefix, digits = match.groups()
@@ -80,14 +87,16 @@ def compare_productions(before, later, dependencies=None):
     prior, prior_labels, old = _inventory(before)
     incoming, new_labels, new = _inventory(later)
     arrived, remaining = _intervals(old, new)
-    mutations, confirmations, shifted = [], [], []
+    mutations, confirmations, shifted = [], set(), []
     for label in sorted(prior.keys() & incoming.keys()):
         previous = {row["sha256"] for row in prior[label]}
         for row in incoming[label]:
             if row["sha256"] in previous:
-                confirmations.append(label)
-            else:
-                for original in prior[label]:
+                confirmations.add(label)
+                if len(previous) == 1:
+                    continue
+            for original in prior[label]:
+                if original["sha256"] != row["sha256"]:
                     mutations.append(dict(label=label, before=original, after=row))
     for digest in sorted(prior_labels.keys() & new_labels.keys()):
         for right in sorted(new_labels[digest] - prior_labels[digest]):
@@ -95,7 +104,7 @@ def compare_productions(before, later, dependencies=None):
                 shifted.append(dict(before=left, after=right, sha256=digest))
     stale = affected((m["before"]["sha256"] for m in mutations), dependencies or {})
     return dict(label="Review leads only. Different bytes do not establish why a record changed.",
-                mutations=mutations, confirmations=sorted(set(confirmations)), shifted=shifted,
+                mutations=mutations, confirmations=sorted(confirmations), shifted=shifted,
                 arrived=arrived, remaining=remaining, stale=stale)
 
 

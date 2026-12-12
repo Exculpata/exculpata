@@ -68,8 +68,9 @@ def _check_frame(lines):
             raise ValueError("Inconsistent delimited row width.")
 
 
-def table_rows(pages, columns: set[str], gaps: list[str]):
+def table_rows(pages, columns: set[str], gaps: list[str], *, alternative: set[str] | None = None):
     """Reject a malformed table as a unit so a shifted cell cannot become a fact."""
+    headings = (columns, alternative) if alternative else (columns,)
     for key, group in pages.items():
         lines = [
             line.strip()
@@ -80,7 +81,7 @@ def table_rows(pages, columns: set[str], gaps: list[str]):
         if not lines:
             continue
         first = re.sub(r"[- ]+", "_", lines[0].casefold())
-        if not all(column in first for column in columns):
+        if not any(all(column in first for column in group_names) for group_names in headings):
             continue
         try:
             _check_frame(lines)
@@ -98,7 +99,7 @@ def table_rows(pages, columns: set[str], gaps: list[str]):
         except (csv.Error, ValueError):
             gaps.append(f"{key}: ambiguous table framing. Review the original.")
             continue
-        if not columns.issubset(normalized):
+        if not any(group_names.issubset(normalized) for group_names in headings):
             continue
         for row, loc, _ in rows:
             if any(is_directive(value) for value in row.values()):

@@ -574,16 +574,16 @@ class IngestionStoreMixin:
         previous_size: int,
         received_size: int,
     ) -> UploadItemRecord:
-        item = self.upload_item(matter_id, actor_id, session_id, item_id)
-        if (
-            previous_size != item.received_size
-            or received_size < previous_size
-            or received_size > item.expected_size
-        ):
-            raise WorkspaceProblem("The upload offset changed. Refresh its saved status and resume.")
-        state = "uploaded" if received_size == item.expected_size else "uploading"
-        now = self._now()
-        with self._lock, self.connection:
+        with self._member_write(matter_id, actor_id):
+            item = self.upload_item(matter_id, actor_id, session_id, item_id)
+            if (
+                previous_size != item.received_size
+                or received_size < previous_size
+                or received_size > item.expected_size
+            ):
+                raise WorkspaceProblem("The upload offset changed. Refresh its saved status and resume.")
+            state = "uploaded" if received_size == item.expected_size else "uploading"
+            now = self._now()
             changed = self.connection.execute(
                 "UPDATE workbench_upload_item SET received_size=?,state=?,message='',updated_at=? "
                 "WHERE upload_item_id=? AND upload_session_id=? AND matter_id=? "
@@ -621,41 +621,43 @@ class IngestionStoreMixin:
         maximum_media_bytes: int = 5 * 1024 * 1024 * 1024,
     ) -> tuple[UploadItemRecord, IngestJobRecord | None]:
         document = self._source_document_id(document_id)
-        item = self.upload_item(matter_id, actor_id, session_id, item_id)
-        if item.state == "queued":
-            return item, self.ingest_job(matter_id, document)
-        if item.state != "uploaded" or item.received_size != item.expected_size:
-            raise WorkspaceProblem("Finish uploading this source before it is queued.")
-        session, _ = self.upload_session(matter_id, actor_id, session_id)
-        now = self._now()
-        job_id = f"ingest-job-{uuid.uuid4().hex}"
-        media_values: tuple[str, str, int, str, int] | None = None
-        if media_details is not None:
-            if queue_ingestion:
-                raise ValueError("media upload cannot enter document ingestion")
-            version = self._safe_text(
-                str(media_details.get("source_version_id") or ""),
-                label="Source version",
-                maximum=100,
-            )
-            digest = str(media_details.get("source_sha256") or "")
-            size = int(media_details.get("byte_size") or 0)
-            media_type = self._safe_text(
-                str(media_details.get("media_type") or ""),
-                label="Media type",
-                maximum=100,
-            )
-            duration_ms = int(media_details.get("duration_ms") or 0)
-            if (
-                not re.fullmatch(r"[0-9a-f]{32}", version)
-                or not re.fullmatch(r"[0-9a-f]{64}", digest)
-                or size != item.expected_size
-                or not 0 < size <= int(maximum_media_bytes)
-                or not 0 < duration_ms <= 12 * 60 * 60 * 1000
-            ):
-                raise ValueError("invalid media upload metadata")
-            media_values = (version, digest, size, media_type, duration_ms)
-        with self._lock, self.connection:
+        with self._member_write(matter_id, actor_id):
+            item = self.upload_item(matter_id, actor_id, session_id, item_id)
+            if item.state == "queued":
+                if item.document_id != document:
+                    raise WorkspaceProblem("The upload already refers to another source.")
+                return item, self.ingest_job(matter_id, document)
+            if item.state != "uploaded" or item.received_size != item.expected_size:
+                raise WorkspaceProblem("Finish uploading this source before it is queued.")
+            session, _ = self.upload_session(matter_id, actor_id, session_id)
+            now = self._now()
+            job_id = f"ingest-job-{uuid.uuid4().hex}"
+            media_values: tuple[str, str, int, str, int] | None = None
+            if media_details is not None:
+                if queue_ingestion:
+                    raise ValueError("media upload cannot enter document ingestion")
+                version = self._safe_text(
+                    str(media_details.get("source_version_id") or ""),
+                    label="Source version",
+                    maximum=100,
+                )
+                digest = str(media_details.get("source_sha256") or "")
+                size = int(media_details.get("byte_size") or 0)
+                media_type = self._safe_text(
+                    str(media_details.get("media_type") or ""),
+                    label="Media type",
+                    maximum=100,
+                )
+                duration_ms = int(media_details.get("duration_ms") or 0)
+                if (
+                    not re.fullmatch(r"[0-9a-f]{32}", version)
+                    or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                    or size != item.expected_size
+                    or not 0 < size <= int(maximum_media_bytes)
+                    or not 0 < duration_ms <= 12 * 60 * 60 * 1000
+                ):
+                    raise ValueError("invalid media upload metadata")
+                media_values = (version, digest, size, media_type, duration_ms)
             linked_receipt = self.connection.execute(
                 "SELECT source_version_id FROM workbench_intake_transfer WHERE matter_id=? AND upload_item_id=?",
                 (matter_id, item_id),
@@ -764,12 +766,14 @@ class IngestionStoreMixin:
         )
         now = self._now()
         with self._lock, self.connection:
-            self.connection.execute(
+            changed = self.connection.execute(
                 "UPDATE workbench_upload_item SET state='failed',message=?,updated_at=? "
                 "WHERE upload_item_id=? AND upload_session_id=? AND matter_id=? "
                 "AND state NOT IN ('queued','cancelled')",
                 (value, now, item_id, session_id, matter_id),
-            )
+            ).rowcount
+            if not changed:
+                return self.upload_item(matter_id, actor_id, session_id, item_id)
             remaining = int(
                 self.connection.execute(
                     "SELECT COUNT(*) FROM workbench_upload_item WHERE upload_session_id=? "

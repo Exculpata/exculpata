@@ -379,7 +379,7 @@ def install_source_review_routes(
     ):
         def finish(response):
             response.headers["Cache-Control"] = "no-store"
-            return transfer_matter_response_lease(request, response, through_send=True)
+            return transfer_matter_response_lease(request, response)
 
         context = auth_context(request)
         wants_json = "application/json" in request.headers.get("accept", "")

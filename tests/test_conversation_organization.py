@@ -680,6 +680,7 @@ def test_delete_page_discloses_investigations_and_offers_a_complete_export(tmp_p
             matter.matter_id,
             conversation.conversation_id,
             "Generated investigation deletion",
+            actor_id=matter.owner_id, expected_updated_at=conversation.updated_at,
         )
         bench.source_store(matter).store_stream(
             "generated-deletion-source.txt",

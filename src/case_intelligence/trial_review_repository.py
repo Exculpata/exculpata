@@ -24,7 +24,8 @@ def review_inputs(connection, matter_id, document_ids):
             "a.excerpt, a.support_token, a.stance, a.attributed_to, "
             "r.title, r.sort_date, r.revision FROM workbench_assertion_account a "
             "JOIN workbench_assertion r ON r.matter_id=a.matter_id AND r.assertion_id=a.assertion_id "
-            "WHERE a.matter_id=? AND r.status<>'dismissed' ORDER BY a.assertion_id, a.account_id",
+            "WHERE a.matter_id=? AND r.record_type='event' AND r.status<>'dismissed' "
+            "ORDER BY a.assertion_id, a.account_id",
             (matter_id,))
         if row["document_id"] in origins
     ]

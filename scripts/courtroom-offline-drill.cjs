@@ -5,6 +5,7 @@ const { join: path } = require("node:path");
 const { tmpdir } = require("node:os");
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const { chromium } = require("playwright");
 const [folder, root] = process.argv.slice(2);
 assert.match(root, /^[0-9a-f]{64}$/);
@@ -42,20 +43,64 @@ async function run() {
       const pick = async (key, expected) => {
         await page.fill("#trusted-root",key);
         await page.setInputFiles("#folder",copy);
-        await page.waitForFunction(value => document.querySelector("#merkle-state").dataset.state === value,expected);
+        await page.waitForSelector("#verify-btn:enabled");
+        assert.equal(await page.locator("#merkle-state").getAttribute("data-state"),expected);
         assert.equal(await page.isDisabled("#launch"),expected!=="pass");
       };
       await pick("0".repeat(64),"fail");
       await pick(root,"pass");
+      const raw = read("proof.json"), details = read("manifest.json");
+      const extended = JSON.parse(raw);
+      extended.unsigned = marker;
+      const modified = Buffer.from(JSON.stringify(extended));
+      const altered = JSON.parse(details);
+      const sidecar = altered.files.find(f => f.path === "proof.json");
+      altered.total_bytes -= sidecar.bytes - modified.length;
+      sidecar.bytes = modified.length;
+      sidecar.sha256 = createHash("sha256").update(modified).digest("hex");
+      fs.writeFileSync(path(copy,"proof.json"),modified);
+      fs.writeFileSync(path(copy,"manifest.json"),JSON.stringify(altered));
+      assert.equal(verify(),1);
+      await pick(root,"fail");
+      fs.writeFileSync(path(copy,"proof.json"),raw);
+      fs.writeFileSync(path(copy,"manifest.json"),details);
+      await pick(root,"pass");
       await page.fill("#notes", marker);
-      const popup = page.waitForEvent("popup");
-      await page.click("#launch");
-      const jury = await popup;
-      await page.waitForSelector("#publish:enabled");
+      const launch = async () => {
+        const popup = page.waitForEvent("popup");
+        await page.click("#launch");
+        const receiver = await popup;
+        await page.waitForSelector("#publish:enabled");
+        assert.match(await receiver.evaluate(() => location.hash),/^#[0-9a-f-]{36}$/);
+        await receiver.evaluate(() => {
+          window.observer = new BroadcastChannel(location.hash.slice(1));
+          observer.onmessage = ({data}) => {
+            if (data.action === "publish") window.saved = data;
+            if (data === "locked" || data === "shown") window.outcome = data;
+          };
+        });
+        return receiver;
+      };
+      const jury = await launch();
       const frame = await page.locator("#primary option").allTextContents();
       await page.selectOption("#primary",{index:frame.findIndex(t => t.includes("callout"))});
       await page.click("#publish");
       await jury.waitForSelector("canvas");
+      await jury.waitForFunction(() => window.saved);
+      assert.equal(await jury.evaluate(async trusted => {
+        const {row,path,bytes} = saved.items[0];
+        await EvidenceTree.verifyOpening(trusted, row, path, bytes);
+        for (let i = 0; i < path.length; i++) {
+          const forged = path.slice();
+          forged[i] = path[i].replace(/^./, digit => (parseInt(digit,16) ^ 1).toString(16));
+          try {
+            await EvidenceTree.verifyOpening(trusted, row, forged, bytes);
+            return -1;
+          } catch {}
+        }
+        return path.length;
+      },root),128);
+      console.log("WebCrypto rejected a one-bit change in every one of the 128 siblings.");
       const width = await jury.locator("canvas").evaluate(node => node.width);
       await page.click("#zoom");
       await jury.waitForFunction(full => document.querySelector("canvas")?.width < full,width);
@@ -71,6 +116,26 @@ async function run() {
       assert(!((await jury.content()).includes(manifest.matter_name)));
       await page.click("#blank");
       await jury.waitForSelector("canvas",{state:"detached"});
+      const rejectReplay = async (receiver, forge) => {
+        await receiver.evaluate(wrongNonce => {
+          window.outcome = "";
+          if (wrongNonce) saved.nonce *= 1000;
+          observer.postMessage(saved);
+        },forge);
+        await receiver.waitForFunction(() => window.outcome);
+        assert.equal(await receiver.evaluate(() => window.outcome),"locked");
+        assert.equal(await receiver.locator("figure").count(),0);
+        await page.waitForSelector("#merkle-state[data-state=fail]");
+      };
+      await rejectReplay(jury,false);
+      await pick(root,"pass");
+      const second = await launch();
+      await page.selectOption("#primary",{index:frame.findIndex(t => t.includes("callout"))});
+      await page.click("#publish");
+      await second.waitForSelector("canvas");
+      await second.waitForFunction(() => window.saved && window.outcome === "shown");
+      await rejectReplay(second,true);
+      console.log("Rejected both replay after blanking and forgery of a new display command.");
       console.log("Verified independent root, isolated pop-up, PNG callout, paired video, blanking and private sentinel exclusion.");
       for (const target of [exhibit,receipt]) {
         const file = path(copy,target.path);

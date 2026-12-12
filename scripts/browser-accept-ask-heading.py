@@ -132,7 +132,7 @@ def main():
                     conversations.append(response['conversation_id'])
                     require_response(demo.client.post(
                         prefix + '/conversations/' + response['conversation_id'] + '/rename',
-                        data={'title': title}), 303)
+                        data={'title': title, 'expected_updated_at': response['updated_at']}), 303)
                 light_before = None
                 for mode, accent in (('light', 'cyan'), *APPEARANCES, ('light', 'cyan')):
                     appearance = f'{mode}-{accent}'

@@ -577,6 +577,10 @@ def install_intake_routes(
             raise HTTPException(404, "Upload collection not found") from exc
         return upload_projection(matter, session, items)
 
+    def require_live_upload(request: Request):
+        if not request.state.matter_delivery_allowed():
+            raise HTTPException(404, "Upload item not found")
+
     @app.put(
         "/matters/{slug}/upload-sessions/{session_id}/items/{item_id}",
         dependencies=[Depends(require_csrf_header)],
@@ -662,6 +666,7 @@ def install_intake_routes(
                     raise UploadProblem(
                         f"Resume this source at byte {item.received_size}.", 409
                     )
+                require_live_upload(request)
                 new_size = store.append_resumable_chunk(
                     item.upload_item_id,
                     offset=offset,
@@ -679,6 +684,8 @@ def install_intake_routes(
                 session = bench.workspace.upload_session_record(
                     matter.matter_id, context.principal_id, session_id
                 )
+        except KeyError as exc:
+            raise HTTPException(404, "Upload item not found") from exc
         except (UploadProblem, WorkspaceProblem) as exc:
             return JSONResponse(
                 {"message": str(exc)},
@@ -714,6 +721,7 @@ def install_intake_routes(
                 relative_path=item.relative_path,
                 content_type=item.media_type,
                 expected_size=item.expected_size,
+                check_authority=lambda: require_live_upload(request),
             )
             media_source = is_media_type(document.media_type)
             item, _ = bench.workspace.finish_upload_item(
@@ -748,6 +756,8 @@ def install_intake_routes(
             session = bench.workspace.upload_session_record(
                 matter.matter_id, context.principal_id, session_id
             )
+        except KeyError as exc:
+            raise HTTPException(404, "Upload item not found") from exc
         except UploadProblem as exc:
             try:
                 store.discard_resumable_upload(item.upload_item_id)

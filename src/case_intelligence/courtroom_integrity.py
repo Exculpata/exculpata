@@ -4,10 +4,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 import hashlib
 import json
-from pathlib import Path, PurePosixPath
-import re
+from pathlib import Path
 
-from .portable_proof import INDEX_MEMBER, MANIFEST_MEMBER, PROOF_MEMBER, verify_directory
+from .portable_proof import INDEX_MEMBER, MANIFEST_MEMBER, PROOF_MEMBER, safe_member, verify_directory
 
 COURTROOM_BINDER_SCHEMA = "exculpata-courtroom-binder-v4"
 _LEGACY = "exculpata-courtroom-binder-v3"
@@ -17,12 +16,6 @@ MAX_COURTROOM_BINDER_BYTES = 250 * 1024 * 1024
 def canonical(value) -> bytes:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False,
                       separators=(",", ":")).encode("utf-8")
-
-
-def safe_member(name: str) -> bool:
-    path = PurePosixPath(name)
-    return bool(name and path.parts and not path.is_absolute() and str(path) == name
-                and ".." not in path.parts and not re.search(r"[\\:\x00-\x1f]", name))
 
 
 def verify_bound_proof(bundle: dict, matter_id: str, exhibits: Mapping, originals: Mapping,

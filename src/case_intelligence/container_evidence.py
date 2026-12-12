@@ -140,6 +140,34 @@ class Member:
     issue: str = ""
 
 
+def _zip_bytes(archive, item, raw):
+    # ZipExtFile stops at the declared length. A matching prefix CRC alone
+    # cannot establish that all the compressed bytes describe that prefix.
+    with archive.open(item):
+        flags, method, _, _, crc, size, length, name, extra = struct.unpack_from(
+            "<4H3I2H", raw, item.header_offset + 6
+        )
+        if (flags != item.flag_bits or method != item.compress_type
+                or not flags & 8 and (crc, size, length) != (item.CRC, item.compress_size, item.file_size)):
+            raise ValueError("Inconsistent ZIP member headers")
+        start = item.header_offset + 30 + name + extra
+        payload = memoryview(raw)[start:start + item.compress_size]
+        if len(payload) != item.compress_size:
+            raise ValueError("Incomplete ZIP member")
+        if method == ZIP_STORED and item.compress_size == item.file_size:
+            data = payload.tobytes()
+        elif method == ZIP_DEFLATED:
+            stream = zlib.decompressobj(-zlib.MAX_WBITS)
+            data = stream.decompress(payload, item.file_size + 1)
+            if not stream.eof or stream.unused_data or stream.unconsumed_tail:
+                raise ValueError("Inconsistent ZIP stream")
+        else:
+            raise ValueError("Invalid ZIP member")
+        if len(data) != item.file_size or zlib.crc32(data) != item.CRC:
+            raise ValueError("ZIP member verification failed")
+        return data
+
+
 def _zip(raw):
     _validate_zip(raw)
     with ZipFile(io.BytesIO(raw)) as archive:
@@ -148,8 +176,7 @@ def _zip(raw):
                 continue
 
             def read_member(item=item):
-                with archive.open(item) as member:
-                    return member.read(item.file_size + 1)
+                return _zip_bytes(archive, item, raw)
             yield Member(item.orig_filename, item.file_size, read_member, _zip_issue(item))
 
 
@@ -173,13 +200,22 @@ def _tar(raw):
     raise ValueError("Tar directory limit")
 
 
-def _body_bytes(body: bytes, encoding: str) -> bytes:
+def _attachment(name: str, body: memoryview, encoding: str) -> Member:
+    """Charge decoded size to the shared inventory before copying or decoding."""
     if encoding == "base64":
-        return base64.b64decode(b"".join(body.split()), validate=True)
+        text = body.tobytes().translate(None, b" \t\r\n")
+        if len(text) % 4 or text.endswith(b"==="):
+            raise ValueError("Invalid base64 length")
+        size = len(text) // 4 * 3 - text.endswith(b"=") - text.endswith(b"==")
+        return Member(name, size, lambda: base64.b64decode(text, validate=True))
     if encoding == "quoted-printable":
-        return quopri.decodestring(body)
+        text = body.tobytes()
+        if re.search(rb"=(?![0-9a-fA-F]{2}|\r?\n)", text):
+            raise ValueError("Incomplete quoted-printable escape")
+        size = len(text) - 2 * text.count(b"=") - text.count(b"=\r\n")
+        return Member(name, size, lambda: quopri.decodestring(text))
     if encoding in ("", "binary", "7bit", "8bit"):
-        return body
+        return Member(name, len(body), body.tobytes)
     raise ValueError("Invalid transfer encoding")
 
 
@@ -192,7 +228,7 @@ def _parts(raw, findings, gaps, *, root, depth=0, budget=None):
     split = re.search(rb"\r?\n\r?\n", raw[:_MAX_HEADERS])
     if not split:
         raise ValueError("Malformed message")
-    part = BytesHeaderParser(policy=policy.default).parsebytes(raw[:split.end()])
+    part = BytesHeaderParser(policy=policy.default).parsebytes(bytes(raw[:split.end()]))
     if part.defects:
         raise ValueError("Malformed email")
     for field in ("Content-Type", "Content-Transfer-Encoding", "Content-Disposition"):
@@ -201,7 +237,7 @@ def _parts(raw, findings, gaps, *, root, depth=0, budget=None):
             raise ValueError("Ambiguous MIME headers")
     if root:
         email_hops(part, findings, gaps)
-    body = raw[split.end():]
+    body = memoryview(raw)[split.end():]
     media = part.get_content_type()
     name = part.get_filename()
     encoding = str(part.get("Content-Transfer-Encoding", "")).casefold().strip()
@@ -213,11 +249,11 @@ def _parts(raw, findings, gaps, *, root, depth=0, budget=None):
             yield Member("unnamed", len(body), None, "unnamed")
             return
         try:
-            data = _body_bytes(body, encoding)
+            member = _attachment(name, body, encoding)
         except ValueError:
             yield Member(name, len(body), None, "encoding_error")
             return
-        yield Member(name, len(data), lambda: data)
+        yield member
     elif media.startswith("multipart/"):
         boundary = (part.get_boundary() or "").encode("ascii")
         if not 0 < len(boundary) <= 70 or encoding not in ("", "binary", "7bit", "8bit"):

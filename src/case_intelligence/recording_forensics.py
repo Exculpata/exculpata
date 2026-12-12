@@ -11,9 +11,10 @@ import json
 import math
 import re
 from statistics import median
+import struct
 import sys
 
-from .forensic_process_helper import decode
+from .forensic_process_helper import decode, media_input, pgm_pixels
 
 
 DEMUX = {
@@ -101,12 +102,22 @@ def _continuity(track: dict, packets: list[dict], findings: list[dict], gaps: li
         elif kind == "video" and nominal and following - start >= max(3 * nominal, nominal + 150):
             findings.append(dict(kind="frame_interval_change", stream=kind, start_ms=start,
                                  end_ms=following, nominal_interval_ms=nominal))
-    return ordered[0][0], ordered[-1][0] + (ordered[-1][1] or nominal)
+    start = ordered[0][0]
+    if kind == "audio":
+        # The decoder removes leading priming samples before emitting PCM.
+        for item in packets[0].get("side_data_list", []):
+            skip = item.get("skip_samples", 0)
+            if skip:
+                rate = int(track["sample_rate"])
+                if type(skip) is not int or skip < 0 or rate <= 0:
+                    raise ValueError("Invalid audio priming")
+                start += round(Decimal(skip) * 1000 / rate)
+    return start, ordered[-1][0] + (ordered[-1][1] or nominal)
 
 
 
 _STAMP = re.compile(r"(?<![0-9])[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}"
-                    r"(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:?[0-9]{2})(?![0-9])")
+                    r"(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:?[0-5][0-9])(?![0-9])")
 
 
 def overlay_delta(created: str, recognized: str) -> int | None:
@@ -126,11 +137,14 @@ def overlay_delta(created: str, recognized: str) -> int | None:
 def _overlay_review(source, raw, created, start_ms, findings, gaps):
     try:
         frame = decode("ffmpeg", [
-            "-v", "error", "-nostdin", "-xerror", "-threads", "1", *source, "-i", "pipe:0",
+            "-v", "level+error", "-nostdin", "-xerror", "-threads", "1", *source,
             "-map", "0:v:0", "-an", "-frames:v", "1",
             "-vf", "scale=1280:720:force_original_aspect_ratio=decrease",
             "-threads", "1", "-c:v", "pgm", "-f", "image2pipe", "pipe:1",
         ], raw, limit=1_000_000)
+        width, height, _ = pgm_pixels(frame)
+        if width > 1280 or height > 720:
+            raise ValueError("Oversized video frame")
         words = decode("tesseract", ["stdin", "stdout", "--psm", "11"], frame, limit=100_000)
         difference = overlay_delta(created, words.decode())
     except (ValueError, TypeError):
@@ -142,20 +156,85 @@ def _overlay_review(source, raw, created, start_ms, findings, gaps):
                              difference_from_creation_ms=difference, basis="first frame OCR candidate"))
 
 
+def _validate_movie(raw: bytes) -> None:
+    """Check atom boundaries and require self-contained data reference entries."""
+    remaining = 16384
+
+    def atoms(data):
+        nonlocal remaining
+        while data:
+            remaining -= 1
+            if remaining < 0 or len(data) < 8:
+                raise ValueError("Invalid or excessive movie atoms")
+            size, kind = struct.unpack_from(">I4s", data)
+            start = 8
+            if size == 1:
+                if len(data) < 16:
+                    raise ValueError("Incomplete movie atom")
+                size, = struct.unpack_from(">Q", data, 8)
+                start = 16
+            elif size == 0:
+                size = len(data)
+            if not start <= size <= len(data):
+                raise ValueError("Incomplete movie atom")
+            yield kind, data[start:size]
+            data = data[size:]
+
+    def inspect(data, path):
+        for kind, body in atoms(data):
+            if kind != path[0]:
+                continue
+            if len(path) > 1:
+                inspect(body, path[1:])
+                continue
+            if len(body) < 8 or body[:4] != bytes(4):
+                raise ValueError("Invalid data reference table")
+            count = 0
+            for entry, flags in atoms(body[8:]):
+                if entry not in (b"url ", b"alis") or flags != b"\0\0\0\1":
+                    raise ValueError("External movie reference")
+                count += 1
+            if not count or count != int.from_bytes(body[4:8], "big"):
+                raise ValueError("Invalid data reference count")
+
+    inspect(memoryview(raw), (b"moov", b"trak", b"mdia", b"minf", b"dinf", b"dref"))
+
+
 def recording_review(suffix: str, raw: bytes, findings: list, gaps: list) -> None:
-    """Never enable URL resolution or external files. Refuse nonstreamable sources."""
-    source = ["-protocol_whitelist", "pipe", "-f", DEMUX[suffix]]
+    """Use only the verified bytes and the explicitly selected demuxer."""
+    demux = DEMUX[suffix]
+    if demux == "mov":
+        _validate_movie(raw)
+    with media_input(demux, raw) as (source, stdin):
+        _review(source, stdin, findings, gaps)
+
+
+def _review(source, raw, findings, gaps):
     metadata = json.loads(decode("ffprobe", [
-        "-v", "error", *source, "-show_entries",
-        "packet=stream_index,pts_time,dts_time,duration_time:stream=index,codec_type,channels:format=duration:format_tags=creation_time",
-        "-of", "json", "pipe:0",
+        "-v", "level+error", "-show_entries",
+        "packet=stream_index,pts_time,dts_time,duration_time,flags:packet_side_data=skip_samples:"
+        "stream=index,codec_type,channels,sample_rate:format_tags=creation_time",
+        "-of", "json", *source,
     ], raw, limit=16 * 1024**2))
+    if (not isinstance(metadata, dict) or not isinstance(metadata.get("packets"), list)
+            or not isinstance(metadata.get("streams"), list)):
+        raise ValueError("Invalid packet inventory")
+    indices = set()
+    for stream in metadata["streams"]:
+        if (not isinstance(stream, dict) or type(stream.get("index")) is not int
+                or stream["index"] < 0 or stream["index"] in indices):
+            raise ValueError("Invalid stream identity")
+        indices.add(stream["index"])
     packets = defaultdict(list)
-    for packet in metadata.get("packets", []):
+    for packet in metadata["packets"]:
+        if (not isinstance(packet, dict) or type(packet.get("stream_index")) is not int
+                or packet["stream_index"] not in indices or not isinstance(packet.get("flags"), str)
+                or "C" in packet["flags"]):
+            raise ValueError("Invalid or corrupt packet")
         packets[packet["stream_index"]].append(packet)
     periods = {}
     streams = {}
-    for stream in metadata.get("streams", []):
+    for stream in metadata["streams"]:
         kind = stream["codec_type"]
         if kind not in ("video", "audio"):
             continue
@@ -177,14 +256,14 @@ def recording_review(suffix: str, raw: bytes, findings: list, gaps: list) -> Non
     if video and audio[0] - video[0] > 250:
         findings.append(dict(kind="leading_audio_gap", start_ms=video[0], end_ms=audio[0]))
     channels = streams["audio"].get("channels", 0)
-    if channels not in (1, 2) or audio[1] - audio[0] > _MAX_SECONDS * 1000:
+    if type(channels) is not int or channels not in (1, 2) or audio[1] - audio[0] > _MAX_SECONDS * 1000:
         gaps.append("pcm_budget")
         return
     if any(row.get("stream") == "audio" and row["kind"] == "pts_gap" for row in findings):
         gaps.append("noncontinuous_audio_pcm_placement_unresolved")
         return
     pcm = decode("ffmpeg", [
-        "-v", "error", "-nostdin", "-xerror", "-threads", "1", *source, "-i", "pipe:0",
+        "-v", "level+error", "-nostdin", "-xerror", "-threads", "1", *source,
         "-map", "0:a:0", "-vn", "-ar", str(_RATE), "-f", "s16le", "pipe:1",
     ], raw, limit=2 * channels * _RATE * _MAX_SECONDS)
     span = len(pcm) * 1000 // (2 * channels * _RATE)

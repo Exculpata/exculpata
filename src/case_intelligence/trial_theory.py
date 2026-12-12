@@ -48,6 +48,9 @@ def _row(charge, number, count, element, allegation, linked):
         if not valid_anchor(entry) or entry.get("stance") not in sides:
             gaps.append("unverified passage")
             continue
+        if entry["original_sha256"] == charge["original_sha256"]:
+            gaps.append("copy of the charging original")
+            continue
         sides[entry["stance"]].append(entry)
         if entry["stance"] == "supporting":
             name = entry.get("witness", "").strip().casefold()

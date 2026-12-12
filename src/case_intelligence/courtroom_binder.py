@@ -22,6 +22,7 @@ from .courtroom_integrity import (
     canonical, safe_member, verify_bound_proof,
 )
 from .portable_proof import JURY_MEMBER, PROOF_MEMBER
+from .source_roles import export_role_snapshot
 from .work_product_exports import ExportArtifact, ExportProblem
 from .workspace_store import WorkspaceProblem
 
@@ -158,7 +159,7 @@ def _render_offline_index(
         preview_badge = ' · Preview ready' if item.get("preview_path") else ""
         exhibit_rows.append(
             f'<article class="card" data-filter-item data-exhibit-card data-exhibit-idx="{idx}">'
-            f'<div class="card-head"><a href="{html.escape(path, quote=True)}" '
+            '<div class="card-head"><a href="#evidence-stage" '
             f'data-stage-src="{html.escape(st_src, quote=True)}" '
             f'data-stage-type="{html.escape(st_type, quote=True)}" '
             f'data-stage-title="{html.escape(name, quote=True)}"><strong>{html.escape(name)}</strong></a>'
@@ -168,7 +169,7 @@ def _render_offline_index(
             f'data-stage-src="{html.escape(st_src, quote=True)}" '
             f'data-stage-type="{html.escape(st_type, quote=True)}" '
             f'data-stage-title="{html.escape(name, quote=True)}">Open in Stage</button>'
-            f'<a class="mini-link" href="{html.escape(path, quote=True)}" download>Original File</a></div>'
+            f'<a class="mini-link" data-original="{html.escape(path, quote=True)}" download hidden>Original File</a></div>'
             f"{media_html}"
             "</article>"
         )
@@ -270,7 +271,7 @@ def _render_offline_index(
 
     wp_rows = "".join(
         '<li>'
-        f'<a href="{html.escape(member, quote=True)}" '
+        '<a href="#evidence-stage" '
         f'data-stage-src="{html.escape(member, quote=True)}" '
         f'data-stage-type="{"text/html" if member.casefold().endswith(".html") else "text/plain"}" '
         f'data-stage-title="{html.escape(member, quote=True)}">'
@@ -378,7 +379,7 @@ def _render_offline_index(
         <button type="button" class="btn" id="zoom-out-btn" hidden>-</button>
         <button type="button" class="btn" id="zoom-reset-btn" hidden>100%</button>
         <button type="button" class="btn" id="zoom-in-btn" hidden>+</button>
-        <a class="mini-link" id="stage-raw-link" href="#evidence-stage" hidden target="_blank">Open Raw</a>
+        <a class="mini-link" id="stage-raw-link" download hidden>Download file</a>
       </div>
     </div>
     <div class="stage-bar" id="projection">
@@ -872,13 +873,16 @@ def install_courtroom_binder_routes(
             )
         if disclose is not None and (not disclose or len(request.query_params.getlist("disclose")) != 1):
             return PlainTextResponse("Choose one evidence record.", status_code=422)
-        scope_mode = "cited" if scope.strip().casefold() == "cited" else "all"
+        scope_mode = scope.strip().casefold()
+        if scope_mode not in {"cited", "all"} or len(request.query_params.getlist("scope")) > 1:
+            return PlainTextResponse("Choose one scope, all or cited.", status_code=422)
         try:
-            base_artifact = prepare_matter_work_product(request, slug)
+            initial_roles = export_role_snapshot(bench.workspace, matter.matter_id, context.principal_id)
             source_store = bench.source_store(matter)
             with source_store.mutation_guard():
                 all_documents = list(source_store.documents.values())
                 snapshot = {d.document_id: (d.version_id, d.digest) for d in all_documents}
+            base_artifact = prepare_matter_work_product(request, slug)
             if scope_mode == "cited":
                 cited_ids = _collect_cited_document_ids(bench, matter.matter_id, context.principal_id, all_documents)
                 documents = [doc for doc in all_documents if doc.document_id in cited_ids]
@@ -917,9 +921,9 @@ def install_courtroom_binder_routes(
                 except (OSError, ValueError, KeyError) as exc:
                     raise ExportProblem("Original source verification failed during export.") from exc
                 ids = {doc.document_id for doc in documents}
-                current_roles = {r.document_id: r.source_role
-                                 for r in bench.workspace.source_organizations(matter.matter_id) if r.document_id in ids}
-                if roles != current_roles:
+                final_roles = export_role_snapshot(bench.workspace, matter.matter_id, context.principal_id)
+                current_roles = {r["document_id"]: r["source_role"] for r in final_roles if r["document_id"] in ids}
+                if final_roles != initial_roles or roles != current_roles:
                     raise ExportProblem("Source roles changed. Prepare the export again.")
                 bench.workspace.membership(matter.matter_id, context.principal_id)
         except (KeyError, PermissionError):
@@ -942,7 +946,9 @@ def install_courtroom_binder_routes(
         response = download_response(request, binder_artifact)
         response.headers["X-Exculpata-Root-SHA256"] = proof["root_sha256"]
         if disclose is not None:
+            response.headers["X-Exculpata-Root-Kind"] = "independent-disclosure"
             response.headers["X-Exculpata-Proof-SHA256"] = digest
         else:
+            response.headers["X-Exculpata-Root-Kind"] = "private-binder"
             response.headers["X-Courtroom-Manifest-SHA256"] = digest
         return response

@@ -5,11 +5,10 @@ from collections import Counter
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 import math
-import re
 import struct
 from xml.etree import ElementTree
 
-from .forensic_process_helper import decode
+from .forensic_process_helper import decode, pgm_pixels
 
 
 _MAX_PAGES = 12
@@ -103,17 +102,14 @@ def _compare_page(raw: bytes, number: int, page, findings: list) -> None:
     raster = decode("pdftoppm", [
         "-f", str(number), "-l", str(number), "-gray", "-singlefile", "-scale-to", "1750", "-",
     ], raw, limit=4_000_000)
-    header = re.match(rb"P5\s+(\d+)\s+(\d+)\s+255\s", raster)
-    if not header:
-        raise ValueError("Invalid raster")
-    width, height = map(int, header.groups())
-    pixels = memoryview(raster)[header.end():]
-    if not 0 < width * height == len(pixels):
-        raise ValueError("Invalid raster geometry")
+    width, height, pixels = pgm_pixels(raster)
     # Count missing words locally. Never repeat possibly concealed words in reports.
     rendered = decode("tesseract", ["stdin", "stdout", "--psm", "6"], raster, limit=1_000_000)
     recognized = Counter(_word_key(word) for word in rendered.decode().split())
-    sx, sy = width / float(page.get("width")), height / float(page.get("height"))
+    page_width, page_height = float(page.get("width")), float(page.get("height"))
+    if not all(math.isfinite(value) and value > 0 for value in (page_width, page_height)):
+        raise ValueError("Invalid page size")
+    sx, sy = width / page_width, height / page_height
     missing = dark = blank = 0
     budget = _MAX_PIXELS
     bounds = None
@@ -130,6 +126,8 @@ def _compare_page(raw: bytes, number: int, page, findings: list) -> None:
         missing += 1
         box = [float(word.get(name)) for name in ("xMin", "yMin", "xMax", "yMax")]
         x0, y0, x1, y1 = box
+        if not (0 <= x0 < x1 <= page_width and 0 <= y0 < y1 <= page_height):
+            raise ValueError("Invalid text region")
         left, right = max(0, math.floor(x0 * sx)), min(width, math.ceil(x1 * sx))
         top, bottom = max(0, math.floor(y0 * sy)), min(height, math.ceil(y1 * sy))
         if right <= left or bottom <= top:

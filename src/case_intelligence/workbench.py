@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .app_context import query_url as _query_url
+from .matter_delivery import guarded_matter_send
 
 from case_intelligence.legacy_names import LEGACY_ENV_PREFIX, LEGACY_HEADER_PREFIX, LEGACY_STEM
 
@@ -46,7 +47,6 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from starlette.background import BackgroundTask, BackgroundTasks
 
 from .compat_env import env, header, header_conflicts, kerberos_headers, response_headers
 from .header_policy import header_family_allowed
@@ -6296,6 +6296,7 @@ def _workspace_citation_href(
 
 class _MatterAuthorityDenied(HTTPException):
     """Carry the actor through transaction rollback to the denial audit handler."""
+    audit_action = "matter.access"
 
     def __init__(self, context: AuthContext):
         super().__init__(404, "Matter is no longer available")
@@ -6308,8 +6309,7 @@ class _MatterResponseSendLeaseMiddleware:
     def __init__(self, app, *, release: Callable[[str, str], None],
                  release_clip: Callable[[str, Path], bool]):
         self.app = app
-        self.release = release
-        self.release_clip = release_clip
+        self.release, self.release_clip = release, release_clip
 
     async def __call__(self, scope, receive, send):
         from .case_archive_delivery import ArchiveDelivery
@@ -6318,37 +6318,29 @@ class _MatterResponseSendLeaseMiddleware:
 
         def delivery():
             observer = scope.get("state", {}).get("case_archive_delivery")
-            return observer if isinstance(observer, ArchiveDelivery) else None
+            if isinstance(observer, ArchiveDelivery):
+                if disconnected:
+                    observer.disconnect()
+                return observer
+            return None
 
         async def outer_receive():
             nonlocal disconnected
             message = await receive()
             if message.get("type") == "http.disconnect":
                 disconnected = True
-                if (observer := delivery()) is not None:
-                    observer.disconnect()
+                delivery()
             return message
 
-        async def outer_send(message):
-            observer = delivery()
-            if observer is None:
-                await send(message)
-            else:
-                if disconnected:
-                    observer.disconnect()
-                if scope.get("method") != "GET":
-                    observer.failed = True
-                await observer.send(message, send)
-
+        outer_send = guarded_matter_send(scope, receive, send, delivery)
         try:
             await self.app(scope, outer_receive, outer_send)
             returned = True
         finally:
             try:
+                scope.get("state", {}).pop("matter_delivery_allowed", None)
                 observer = delivery()
                 if observer is not None:
-                    if disconnected:
-                        observer.disconnect()
                     await observer.finish(app_returned=returned)
             finally:
                 try:
@@ -6516,7 +6508,10 @@ def create_workbench_app(
     app.state.identity = identity
     from .case_lifecycle_authority import install_current_session_authority
     install_current_session_authority(identity)
-    from .app_context import AppContext, auth_context, present_value, requested_path
+    from .app_context import (
+        AppContext, auth_context, matter_response_dependency, present_value,
+        requested_path, response_lease_matter, transfer_matter_response_lease,
+    )
 
     templates = Jinja2Templates(directory=str(PACKAGE_ROOT / "templates"))
     templates.env.finalize = present_value
@@ -6553,13 +6548,12 @@ def create_workbench_app(
         details: Mapping[str, object] | None = None,
     ) -> None:
         current = context or getattr(request.state, "auth", None)
+        session = current.session if isinstance(current, AuthContext) else None
+        if action == _MatterAuthorityDenied.audit_action and outcome == "denied":
+            request.state.matter_access_denied = True
         bench.workspace.append_audit_event(
             actor_principal_id=(current.principal_id if isinstance(current, AuthContext) else None),
-            session_id=(
-                current.session.session_id
-                if isinstance(current, AuthContext) and current.session is not None
-                else None
-            ),
+            session_id=session.session_id if session is not None else None,
             matter_id=matter.matter_id if matter is not None else None,
             request_id=getattr(request.state, "request_id", f"request-{uuid.uuid4().hex}"),
             action=action,
@@ -6571,7 +6565,7 @@ def create_workbench_app(
 
     @app.exception_handler(_MatterAuthorityDenied)
     def audit_matter_authority_denial(request: Request, exc: _MatterAuthorityDenied):
-        audit(request, "matter.access", "denied", context=exc.context)
+        audit(request, exc.audit_action, "denied", context=exc.context)
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
     @app.middleware("http")
@@ -6652,7 +6646,7 @@ def create_workbench_app(
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
-    # Register outside the identity middleware's response buffer so an opted-in
+    # Register outside the identity middleware's response buffer so a transferred
     # lease outlives the final body send, including send errors/cancellation.
     app.add_middleware(_MatterResponseSendLeaseMiddleware, release=bench.finish_matter_response,
                        release_clip=bench.finish_media_clip_export)
@@ -6689,6 +6683,20 @@ def create_workbench_app(
             )
             raise HTTPException(403, "This page expired. Refresh it and try again.")
 
+    def bind_matter_delivery(request, matter, context, *, override=False, closure=False):
+        """Preserve the admission identity through buffered and streaming sends."""
+        def allowed():
+            try:
+                current = refresh_context_authority(request, matter.slug, context, override,
+                                                    closure=closure)
+                return current.matter_id == matter.matter_id
+            except (_MatterAuthorityDenied, KeyError, WorkspaceProblem):
+                audit(request, _MatterAuthorityDenied.audit_action, "denied", context=context)
+                return False
+
+        request.scope["state"].setdefault("matter_delivery_allowed", allowed)
+        return matter
+
     def authorized_matter(
         request: Request,
         slug: str,
@@ -6697,7 +6705,8 @@ def create_workbench_app(
     ) -> MatterRecord:
         context = auth_context(request)
         try:
-            return bench.matter(slug, context.principal_id)
+            matter = bench.matter(slug, context.principal_id)
+            return bind_matter_delivery(request, matter, context)
         except KeyError as exc:
             if not context.is_administrator:
                 audit(request, "matter.access", "denied", context=context)
@@ -6733,34 +6742,7 @@ def create_workbench_app(
             details={"role": "administrator"},
         )
         request.state.administrator_matter_override = matter.matter_id
-        return matter
-
-    def _matter_response_dependency(
-        request: Request,
-        matter: MatterRecord,
-        *,
-        allowed_states: frozenset[str],
-    ) -> Iterator[None]:
-        try:
-            lease_id = bench.begin_matter_response(
-                matter, allowed_states=allowed_states
-            )
-        except WorkspaceProblem as exc:
-            raise HTTPException(409, str(exc)) from exc
-        state = {
-            "matter": matter,
-            "lease_id": lease_id,
-            "transferred": False,
-        }
-        request.state.matter_response_lease = state
-        try:
-            yield
-        finally:
-            # FastAPI 0.116 finalizes yield dependencies before a streaming
-            # response is sent. Successful routes explicitly transfer their
-            # lease to the response background task; errors release it here.
-            if not state["transferred"]:
-                bench.finish_matter_response(matter.matter_id, lease_id)
+        return bind_matter_delivery(request, matter, context, override=True)
 
     def require_matter_response_lease(
         request: Request, slug: str
@@ -6768,7 +6750,8 @@ def create_workbench_app(
         """Admit an active source-bearing response."""
 
         matter = authorized_matter(request, slug)
-        yield from _matter_response_dependency(
+        yield from matter_response_dependency(
+            bench,
             request, matter, allowed_states=frozenset({"active"})
         )
 
@@ -6778,10 +6761,11 @@ def create_workbench_app(
         """Retain the final bundle opportunity after a failed purge attempt."""
 
         context = auth_context(request)
-        administrator_override = False
+        administrator_override = closure = False
         try:
             matter = bench.matter(slug, context.principal_id)
         except KeyError:
+            closure = True
             try:
                 matter, lifecycle = bench.matter_for_closure(
                     slug,
@@ -6808,46 +6792,15 @@ def create_workbench_app(
                     details={"role": "administrator"},
                 )
                 request.state.administrator_matter_override = matter.matter_id
-        yield from _matter_response_dependency(
+        bind_matter_delivery(request, matter, context, override=administrator_override, closure=closure)
+        yield from matter_response_dependency(
+            bench,
             request,
             matter,
             allowed_states=frozenset({"active", "closing", "purge_failed"}),
         )
 
-    def response_lease_matter(request: Request, slug: str) -> MatterRecord:
-        state = getattr(request.state, "matter_response_lease", None)
-        matter = state.get("matter") if isinstance(state, dict) else None
-        if not isinstance(matter, MatterRecord) or matter.slug != slug:
-            raise HTTPException(409, "The download admission could not be verified.")
-        return matter
-
-    def transfer_matter_response_lease(
-        request: Request, response: Response, *, through_send: bool = False,
-    ) -> Response:
-        """Keep a deletion lease through the final response body byte."""
-
-        state = getattr(request.state, "matter_response_lease", None)
-        if not isinstance(state, dict) or state.get("transferred"):
-            raise RuntimeError("matter response lease is unavailable")
-        matter = state.get("matter")
-        lease_id = state.get("lease_id")
-        if not isinstance(matter, MatterRecord) or not isinstance(lease_id, str):
-            raise RuntimeError("matter response lease is invalid")
-        if through_send:
-            state["send_owned"] = True
-            state["transferred"] = True
-            return response
-        cleanup = BackgroundTask(
-            bench.finish_matter_response, matter.matter_id, lease_id
-        )
-        if response.background is None:
-            response.background = cleanup
-        else:
-            response.background = BackgroundTasks((response.background, cleanup))
-        state["transferred"] = True
-        return response
-
-    def refresh_context_authority(request, slug, original, administrator_override, *, require_administrator=False):
+    def refresh_context_authority(request, slug, original, administrator_override, *, require_administrator=False, closure=False):
         current = identity.resolve(request.cookies.get(SESSION_COOKIE), read_only=True)
         if current is not None and identity.auth_mode == "kerberos":
             current = identity.bind_kerberos_request(current,
@@ -6857,6 +6810,12 @@ def create_workbench_app(
                     or not current.principal.active
                     or ((administrator_override or require_administrator) and not current.is_administrator)):
                 raise KeyError(original.principal_id)
+            if closure:
+                matter, lifecycle = bench.matter_for_closure(
+                    slug, current.principal_id, administrator_override=administrator_override)
+                if lifecycle.state not in {"active", "closing", "purge_failed"}:
+                    raise KeyError(slug)
+                return matter
             return bench.matter(slug, current.principal_id, administrator=administrator_override)
         except KeyError as exc:
             raise _MatterAuthorityDenied(original) from exc

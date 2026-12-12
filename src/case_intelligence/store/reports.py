@@ -61,8 +61,7 @@ class ReportsStoreMixin:
         )
         report_id = f"report-{uuid.uuid4().hex}"
         now = self._now()
-        with self._lock, self.connection:
-            self.membership(matter_id, actor)
+        with self._member_write(matter_id, actor):
             self.connection.execute(
                 "INSERT INTO workbench_report("
                 "report_id,matter_id,title,purpose,status,created_by,created_at,"

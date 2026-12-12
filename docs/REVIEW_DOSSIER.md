@@ -17,14 +17,19 @@ cited originals.
    A single label such as `CH0001` is comparable across collections.
    Confirm collection order, label prefixes and zero padding. Review
    ambiguous rows, overlapping or multi-page ranges in the production
-   summary before treating a gap as a missing record.
+   summary before treating a gap as a missing record. An unresolved range
+   or conflicting mapping withholds the member from single-label comparison.
+   A malformed or unverifiable load file can withhold its entire collection.
+   Compare the load file and originals before relying on a filename candidate.
 3. Upload the supplement to a **new** collection. Refresh the dossier and
    inspect **Production changes**. For example, an initial `CH0001` and
    `CH0006` leave a gap. A new delivery of `CH0002` and `CH0003` closes
    half of it. A different PDF at `CH0001` also flags linked work for
    review. Check the old and new passages before changing any assessment.
    Identical bytes alone cannot corroborate an account. A different hash
-   alone cannot explain a change.
+   alone cannot explain a change. A delivery can match one earlier digest
+   and differ from another at the same label. In that case the comparison
+   reports both a confirmation and a change for review.
 4. Use **Open trial review** to inspect competing accounts. Prepare a
    chapter or revisit an affected draft. A downloaded binder is a fixed
    snapshot. Rebuild it after reviewing the supplement. The app cannot
@@ -70,7 +75,9 @@ The authenticated dossier supports a JSON representation with
 `Accept: application/json`. Workbench projections can include saved edits
 and private dependencies. The assistant's discovery tools exclude private
 edits and restrict results to the authorized selection. The app checks
-authority again before delivery. State changes require CSRF protection.
+the signed-in identity and case access before sending dossier headers
+and each nonempty body chunk. Loss of access can interrupt a download.
+Bytes already sent cannot be recalled. State changes require CSRF protection.
 
 ## Choose the right export
 

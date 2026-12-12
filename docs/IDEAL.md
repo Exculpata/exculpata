@@ -81,7 +81,7 @@ Review-only entries identify gaps, not permission to skip existing checks.
 
 | Rule | Enforced by |
 | --- | --- |
-| A1 | [Installed route authority](../tests/test_authority_contract.py) and [capability isolation](../tests/test_singularity_gauntlet_authority_chaos.py) cover recognizable handlers and live rechecks. Review dynamic dispatch, every branch and worker identity. |
+| A1 | [Route checks](../tests/test_authority_contract.py) classify every installed endpoint, probe signed-out access to protected routes and inspect recognized scope and CSRF guards. [Capability isolation](../tests/test_singularity_gauntlet_authority_chaos.py) covers live rechecks. Review indirect calls, branches and worker identity. |
 | A2 | [Import boundaries](../tests/test_import_boundaries.py) and [transaction ownership](../tests/test_transaction_boundaries.py) check direct and aliased SQLite openers under workspace locks. Review external adapters and implicit callback effects. |
 | A3 | [Shared handlers](../tests/test_supported_path_contract.py), [assistant tools](../tests/test_case_assistant_tools.py), [exact search](../tests/test_exact_search_results.py) and [export readiness](../tests/test_export_readiness.py) check registered paths. Review indirect calls and functional duplication. |
 | L1 | [Network boundary and inventory](../tests/test_reference_network_boundary.py), [live synthetic egress](../tests/test_egress_proxy_live.py), [matter model grants](../tests/test_generation_matter_grants.py); operator overlays and host services remain review only because repository tests cannot attest deployed configuration. |
@@ -90,7 +90,7 @@ Review-only entries identify gaps, not permission to skip existing checks.
 | E1 | [Source/version resolution](../tests/test_source_references.py), [changed-original archive rejection](../tests/test_matter_archive.py), [review content basis](../tests/test_review_content_basis_regressions.py). |
 | E2 | [Grounded generation](../tests/test_generation.py), [exact source locators](../tests/test_source_references.py); semantic correctness is review only because deterministic checks cannot establish it. |
 | E3 | [Archive and typed evidence registry](../tests/test_provenance_audit_contract.py), [context receipts](../tests/test_answer_context.py) and [transcription manifests](../services/transcription/tests/test_model_manifest.py) check provenance fields and omissions. Review semantic completeness in rendered exports. |
-| E4 | [Report conflicts](../tests/test_report_conflicts.py), [note conflicts](../tests/test_notebook_conflicts.py), [human decision conflicts](../tests/test_review_decision_conflicts.py). |
+| E4 | [Report conflicts](../tests/test_report_conflicts.py), [note conflicts](../tests/test_notebook_conflicts.py), [human decision conflicts](../tests/test_review_decision_conflicts.py) and [conversation titles and review map decisions](../tests/test_singularity_review_authority.py) check displayed revisions. |
 
 This document's links, rule coverage and size are checked by
 [its executable contract](../tests/test_documentation.py).

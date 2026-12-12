@@ -9,25 +9,28 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import replace
 from datetime import datetime
+import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 from tempfile import TemporaryDirectory
+from typing import BinaryIO
 import uuid
 import zipfile
 
 from . import matter_archive as archive
 from .case_lifecycle_support import archive_stage_reservation
 from .matter_archive_projection import reference
-from .matter_archive_schema import coverage_manifest, exported_columns
-from .matter_archive_verifier import _jsonl, verify_matter_archive
+from .matter_archive_schema import ACTOR_COLUMNS, coverage_manifest, exported_columns
+from .matter_archive_verifier import _jsonl, _preflight_zip, verify_matter_archive
 from .matter_authority import authorize_matter, matter_unit_of_work
 from .pilot_uploads import CHUNK_BYTES, PilotStore, UploadProblem, is_media_type
-from .portable_matter import MAX_PACKAGE_BYTES, open_matter, seal_matter
+from .portable_matter import MAX_PACKAGE_BYTES, open_matter_into, seal_matter, snapshot_size
 from .portable_proof import MANIFEST_MEMBER, merkle_evidence, verify_disclosure
 from .source_roles import SOURCE_ROLE_LABELS, SourceRoleService
-from .workspace_store import WorkspaceProblem
+from .workspace_store import INCOMPLETE_PORTABLE_IMPORT, WorkspaceProblem
 
 _SCHEMA = "exculpata-active-handoff-v1"
 _SOURCES_MEMBER = Path("sources").with_suffix(".jsonl").name
@@ -101,17 +104,28 @@ class _Originals:
 def _verify(path, limit):
     if path.stat().st_size > limit:
         raise ValueError("Portable snapshot exceeds the destination budget.")
+    # The preservation reader can decode compressed ZIPs. Handoffs only
+    # contain stored members. Reject other encodings before any member read.
+    _preflight_zip(path)
+    with zipfile.ZipFile(path) as bundle:
+        if any(
+            entry.compress_type != zipfile.ZIP_STORED
+            or entry.compress_size != entry.file_size
+            or entry.orig_filename != entry.filename
+            for entry in bundle.infolist()
+        ):
+            raise ValueError("Unexpected package encoding.")
     manifest = verify_matter_archive(path, maximum_bytes=limit)
     if (
         manifest.get("purpose") != _SCHEMA
         or manifest["coverage"] != coverage_manifest()
+        or manifest["source_coverage"] != archive.source_coverage_manifest()
+        or manifest["payload_coverage"] != archive.payload_coverage_manifest()
+        or not re.fullmatch(r"ci-matter-[0-9a-f]{32}", manifest["matter_id"])
+        or manifest["table_rows"]["workbench_matter"] != 1
     ):
         raise ValueError("Unsupported portable snapshot schema.")
     with zipfile.ZipFile(path) as bundle:
-        if any(
-            entry.compress_type != zipfile.ZIP_STORED for entry in bundle.infolist()
-        ):
-            raise ValueError("Unexpected package compression.")
         sources = list(_jsonl(bundle, _SOURCES_MEMBER))
         proof = manifest["proof"]
         if proof["records"] != _records(
@@ -134,12 +148,16 @@ def _verify(path, limit):
                 raise ValueError("Invalid portable source occurrence.")
         for table in manifest["table_rows"]:
             fields = set(exported_columns(table))
+            attribution = fields & ACTOR_COLUMNS
             for row in _jsonl(bundle, f"records/{table}.jsonl"):
                 if (
                     not isinstance(row, dict)
                     or set(row) != fields
                     or row.get("matter_id", manifest["matter_id"])
                     != manifest["matter_id"]
+                    or any(row[k] not in (None, "") and not re.fullmatch(
+                        r"actor-[0-9a-f]{24}", row[k]
+                    ) for k in attribution)
                 ):
                     raise ValueError("Unexpected record identity or columns.")
     return manifest, sources
@@ -562,12 +580,14 @@ def _drafts(bench, matter, actor, bundle, reissued, gaps):
         gaps["Historical trial edits in original package"] = len(rows)
 
 
-def _restore(bench, actor, name, manifest, sources, bundle):
+def _restore(bench, actor, name, manifest, sources, bundle, check_session):
     ws = bench.workspace
     _principal(ws, actor)
     if sum(row["size"] for row in sources) > bench.storage_policy.upload_session_bytes:
         raise ValueError("Originals exceed the destination upload collection limit.")
     title = ws._safe_text(name, label="Matter name", maximum=140)
+    if title.casefold() == INCOMPLETE_PORTABLE_IMPORT.casefold():
+        raise ValueError("Choose a name distinct from the incomplete import label.")
     if any(
         row["source_role"] not in SOURCE_ROLE_LABELS
         for row in _rows(bundle, "source_organization")
@@ -576,14 +596,17 @@ def _restore(bench, actor, name, manifest, sources, bundle):
     groups = _collections(ws, bundle, sources)
     # A scanner failure, interruption or disk failure must leave an identified
     # incomplete copy. Never delete a case or grant exit consent as rollback.
+    check_session()
     matter = bench.create_matter(
-        "Incomplete portable import",
+        INCOMPLETE_PORTABLE_IMPORT,
         "Imported working copy. Review its handoff record.",
         actor,
     )
     key = matter.matter_id
+    lease = bench.begin_matter_response(matter)
     try:
         reissued = _admit(bench, matter, actor, bundle, sources, groups)
+        check_session()
         resolve = _matches(bench, matter, sources, reissued, bundle)
         gaps = defaultdict(int)
         entities = _entities(bench, matter, actor, bundle, resolve, gaps)
@@ -615,13 +638,14 @@ def _restore(bench, actor, name, manifest, sources, bundle):
             status="needs_review",
             pinned=True,
         )
-        _audit(ws, key, actor, "matter.portable_restore", "success")
+        check_session()
         return ws.rename_matter(
             matter.slug,
             actor,
             title,
             expected_name=matter.display_name,
             request_id=uuid.uuid4().hex,
+            complete_portable_import=True,
         )
     except (
         KeyError,
@@ -635,34 +659,39 @@ def _restore(bench, actor, name, manifest, sources, bundle):
         raise WorkspaceProblem(
             "Import interrupted. Inspect the separate incomplete copy before retrying."
         ) from exc
+    finally:
+        bench.finish_matter_response(key, lease)
 
 
 def restore_matter(
-    bench, actor_id: str, package: bytes, passphrase: str, *, name="Restored matter"
+    bench, actor_id: str, package: bytes | BinaryIO, passphrase: str, *,
+    name="Restored matter", check_session=lambda: None
 ):
     """Authenticate the complete snapshot before creating a new owner-only matter."""
     _principal(bench.workspace, actor_id)
-    data = open_matter(package, passphrase)
+    stream = io.BytesIO(package) if isinstance(package, bytes) else package
+    size = snapshot_size(stream.seek(0, os.SEEK_END))
     limit = min(MAX_PACKAGE_BYTES, bench.storage_policy.matter_quota_bytes)
-    if len(data) > limit:
+    if size > limit:
         raise ValueError("Snapshot exceeds the destination quota.")
     with (
-        archive_stage_reservation(bench, uuid.uuid4().hex, 2 * len(data)),
+        archive_stage_reservation(bench, uuid.uuid4().hex, 2 * size),
         TemporaryDirectory(dir=bench.storage.root) as root,
     ):
         path = Path(root) / _SNAPSHOT
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as output:
-            output.write(data)
-        del data
+            open_matter_into(stream, passphrase, output)
         try:
             manifest, sources = _verify(path, limit)
             with zipfile.ZipFile(path) as bundle:
-                return _restore(bench, actor_id, name, manifest, sources, bundle)
+                return _restore(bench, actor_id, name, manifest, sources, bundle, check_session)
         except (
             TypeError,
             KeyError,
             IndexError,
+            AttributeError,
+            NotImplementedError,
             json.JSONDecodeError,
             RecursionError,
             zipfile.BadZipFile,

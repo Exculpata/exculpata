@@ -544,6 +544,15 @@ class MediaStoreMixin:
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
             self.membership(job.matter_id, job.requested_by)
+            current = self.connection.execute(
+                "SELECT 1 FROM workbench_media_job WHERE media_job_id=? AND state='running' "
+                "AND attempts=? AND worker_id IS ? AND requested_by=? "
+                "AND dispatch_kind IS ? AND external_job_id IS ?",
+                (media_job_id, job.attempts, job.worker_id, job.requested_by,
+                 job.dispatch_kind, job.external_job_id),
+            ).fetchone()
+            if current is None:
+                raise WorkspaceProblem("This transcription job changed before import.")
             if job.dispatch_kind == "api" and (
                 not isinstance(transcription_destination, ModelDestination)
                 or transcription_destination.capability != "transcription"
@@ -1086,12 +1095,11 @@ class MediaStoreMixin:
     ) -> TranscriptSegmentRecord:
         if not _TRANSCRIPT_SEGMENT.fullmatch(segment_id or ""):
             raise KeyError(segment_id)
-        self.membership(matter_id, actor_id)
         value = self._safe_text(
             text, label="Transcript text", maximum=20_000, multiline=True
         )
         now = self._now()
-        with self._lock, self.connection:
+        with self._member_write(matter_id, actor_id) as editor:
             row = self.connection.execute(
                 "SELECT segment.segment_id,segment.model_text,transcript.transcript_id "
                 "FROM workbench_transcript_segment segment "
@@ -1125,7 +1133,7 @@ class MediaStoreMixin:
                         matter_id,
                         current_revision + 1,
                         value,
-                        actor_id,
+                        editor,
                         now,
                     ),
                 )
@@ -1140,13 +1148,10 @@ class MediaStoreMixin:
                     "updated_at=? WHERE transcript_id=? AND state IN ('queued','running','ready')",
                     (now, row["transcript_id"]),
                 )
-        return next(
-            segment
-            for segment in self.transcript_segments(
-                matter_id, document_id, source_version_id
+            return next(
+                segment for segment in self.transcript_segments(matter_id, document_id, source_version_id)
+                if segment.segment_id == segment_id
             )
-            if segment.segment_id == segment_id
-        )
 
     def revise_speaker_mapping(
         self,
@@ -1160,7 +1165,6 @@ class MediaStoreMixin:
         identity_state: str,
         actor_id: str,
     ) -> SpeakerMappingRecord:
-        self.membership(matter_id, actor_id)
         cluster = self._safe_text(
             speaker_cluster, label="Speaker cluster", maximum=100
         )
@@ -1170,7 +1174,7 @@ class MediaStoreMixin:
             display_name, label="Speaker label", maximum=120
         )
         now = self._now()
-        with self._lock, self.connection:
+        with self._member_write(matter_id, actor_id) as editor:
             row = self.connection.execute(
                 "SELECT mapping.transcript_id,mapping.revision,mapping.display_name,"
                 "mapping.identity_state FROM workbench_speaker_mapping_revision mapping "
@@ -1202,7 +1206,7 @@ class MediaStoreMixin:
                         revision + 1,
                         label,
                         identity_state,
-                        actor_id,
+                        editor,
                         now,
                     ),
                 )
@@ -1217,13 +1221,10 @@ class MediaStoreMixin:
                     "updated_at=? WHERE transcript_id=? AND state IN ('queued','running','ready')",
                     (now, row["transcript_id"]),
                 )
-        return next(
-            speaker
-            for speaker in self.transcript_speakers(
-                matter_id, document_id, source_version_id
+            return next(
+                speaker for speaker in self.transcript_speakers(matter_id, document_id, source_version_id)
+                if speaker.speaker_cluster == cluster
             )
-            if speaker.speaker_cluster == cluster
-        )
 
     def create_media_clip(
         self,
@@ -1236,27 +1237,18 @@ class MediaStoreMixin:
         end_ms: int,
         actor_id: str,
     ) -> MediaClipRecord:
-        self.membership(matter_id, actor_id)
         label = self._safe_text(title, label="Clip title", maximum=160)
-        transcript = self.media_transcript(matter_id, document_id, source_version_id)
-        if transcript is None:
-            raise KeyError(document_id)
-        if (
-            start_ms < 0
-            or end_ms <= start_ms
-            or end_ms > transcript.duration_ms
-            or end_ms - start_ms > 10 * 60 * 1000
-        ):
-            raise WorkspaceProblem(
-                "Choose a clip between one second and ten minutes within this recording."
-            )
-        if end_ms - start_ms < 1_000:
-            raise WorkspaceProblem(
-                "Choose a clip between one second and ten minutes within this recording."
-            )
         clip_id = f"media-clip-{uuid.uuid4().hex}"
         now = self._now()
-        with self._lock, self.connection:
+        with self._member_write(matter_id, actor_id) as creator:
+            transcript = self.media_transcript(matter_id, document_id, source_version_id)
+            if transcript is None:
+                raise KeyError(document_id)
+            if (start_ms < 0 or end_ms > transcript.duration_ms
+                    or not 1_000 <= end_ms - start_ms <= 10 * 60 * 1000):
+                raise WorkspaceProblem(
+                    "Choose a clip between one second and ten minutes within this recording."
+                )
             self.connection.execute(
                 "INSERT INTO workbench_media_clip("
                 "clip_id,matter_id,document_id,source_version_id,title,start_ms,end_ms,"
@@ -1269,7 +1261,7 @@ class MediaStoreMixin:
                     label,
                     start_ms,
                     end_ms,
-                    actor_id,
+                    creator,
                     now,
                 ),
             )
@@ -1304,8 +1296,7 @@ class MediaStoreMixin:
         return self._media_clip(row)
 
     def delete_media_clip(self, matter_id: str, clip_id: str, actor_id: str) -> None:
-        self.membership(matter_id, actor_id)
-        with self._lock, self.connection:
+        with self._member_write(matter_id, actor_id):
             changed = self.connection.execute(
                 "DELETE FROM workbench_media_clip WHERE matter_id=? AND clip_id=?",
                 (matter_id, clip_id),

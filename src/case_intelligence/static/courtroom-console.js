@@ -9,7 +9,7 @@ const CourtroomConsole = (() => {
   const choice = menu => display[menu.selectedIndex];
   const chapter = byId("chapter");
   let display = [], chapters = [], question = 0;
-  let popup, channel, alive, timeout, ready = false, sequence = 0, root, preview;
+  let popup, channel, key, alive, timeout, ready = false, sequence = 0, root, preview;
   function controls() {
     const a = choice(primary), b = choice(secondary);
     const both = a && b && a !== b;
@@ -35,6 +35,7 @@ const CourtroomConsole = (() => {
     clearTimeout(timeout);
     channel?.close();
     channel = null;
+    key = null;
     controls();
   }
   function reset(message, failed = false) {
@@ -57,6 +58,8 @@ const CourtroomConsole = (() => {
     if (!popup) return;
     closeChannel();
     const name = crypto.randomUUID();
+    const secret = EvidenceTree.hex(crypto.getRandomValues(new Uint8Array(32)));
+    key = EvidenceTree.projectionKey(secret);
     channel = new BroadcastChannel(name);
     channel.onmessage = event => {
       switch (event.data) {
@@ -73,14 +76,20 @@ const CourtroomConsole = (() => {
       }
     };
     const address = new URL(popup);
-    address.hash = "{name}.{root}".replace("{name}",name).replace("{root}",root);
+    address.hash = "{name}.{root}.{key}".replace("{name}",name).replace("{root}",root).replace("{key}",secret);
     status.textContent = "Waiting for display";
     window.open(address.href, "_blank", "noopener,noreferrer,popup");
     timeout = setTimeout(() => {
       closeChannel();
       status.textContent = "No display connection. Check pop-up and local-file permissions.";
     }, 5000);
-    alive = setInterval(() => channel?.postMessage({action:"keepalive"}), 1200);
+    alive = setInterval(() => {
+      const current = channel;
+      const beat = {action:"keepalive", nonce:Date.now()};
+      key.sign(beat).then(tag => {
+        if (current === channel) channel.postMessage({...beat, tag});
+      }).catch(() => { if (current === channel) closeChannel(); });
+    }, 1200);
   }
   async function send(action) {
     if (!ready || byId(action).disabled) return;
@@ -94,7 +103,10 @@ const CourtroomConsole = (() => {
         await verifyOpening(root,row,path,bytes);
         return {row,path,bytes};
       }));
-      if (current === sequence) channel.postMessage({action,items});
+      if (current !== sequence) return;
+      const command = {action, items, nonce:current};
+      const tag = await key.sign(command);
+      if (current === sequence) channel.postMessage({...command, tag});
     } catch {
       if (current === sequence) reset("Selected file failed verification", true);
     }

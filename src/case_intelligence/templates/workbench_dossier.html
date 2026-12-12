@@ -67,7 +67,7 @@
   <section><h2>Movement and transactions</h2>
     <p>{{ data.movement.events|length }} timed observations · {{ data.movement.unresolved|length }} unresolved</p>
     {% for item in data.movement.proofs %}<article><h3>Check travel assumptions</h3>
-      <p>{{ item.event_ids|join(' → ') }} · At least {{ item.extra_seconds }} additional seconds needed at the stated speed.</p>
+      <p>{{ item.event_ids|join(' → ') }} · At least {{ item.extra_seconds }} additional whole seconds needed at the stated speed.</p>
       <p>{{ item.premise }}</p><details><summary>Inspect conflicting constraints</summary><pre>{{ item.constraints|tojson(indent=2) }}</pre></details>
     </article>{% endfor %}
     <p>{{ data.flows.transfers|length }} transfers · {{ data.flows.cycles|length }} potential round trips · {{ data.flows.receipts|length }} calculation receipts</p>
@@ -114,7 +114,9 @@
   <section id="gaps"><h2>Coverage cautions</h2><ul>{% for gap in data.gaps %}<li>{{ gap|replace('_',' ') }}</li>{% else %}<li>No automated warning. Completeness still requires review.</li>{% endfor %}</ul></section>
   <section><h2>Courtroom binder</h2><p>The full binder contains private work product. Only share a verified selection.</p>
     <a href="{{ root }}/courtroom-binder" data-courtroom-download>Download private binder</a>
-    {% for item in delta.occurrences %}<p><a href="{{ root }}/courtroom-binder?disclose={{ item.document_id }}" data-courtroom-download>Selected original · {{ item.name }}</a></p>{% endfor %}
+    <p>For a saved binder root, run the trusted verifier with <code>--select</code> on that binder.
+       Each download below creates a fresh independent root and includes the complete original. Inspect it before sharing.</p>
+    {% for item in delta.occurrences %}<p><a href="{{ root }}/courtroom-binder?disclose={{ item.document_id|urlencode }}" data-courtroom-download>Independent disclosure · {{ item.name }}</a></p>{% endfor %}
   </section>
   {% if is_owner %}<section><h2>Encrypted handoff</h2>
     <p>For a trusted colleague. This includes originals and private review history. Keep the passphrase separate. The package limit is 256 MiB.</p>

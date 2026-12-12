@@ -353,7 +353,7 @@ def install_notebook_routes(
             # when target-matter access was granted through ordinary membership.
             refresh_context_authority(request, slug, context, administrator_override,
                 require_administrator=format_name == "html" and context.is_administrator)
-            return transfer_matter_response_lease(request, response, through_send=True)
+            return transfer_matter_response_lease(request, response)
 
     @app.post(
         "/matters/{slug}/conversations/{conversation_id}/messages/{message_id}/notebook/claims/{claim_index}",

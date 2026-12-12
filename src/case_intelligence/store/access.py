@@ -6,8 +6,8 @@ import json
 import re
 import sqlite3
 import uuid
-from contextlib import nullcontext
-from typing import Mapping
+from contextlib import contextmanager, nullcontext
+from typing import Iterator, Mapping
 from . import _IDENTIFIER
 from ..store_records import (
     AuditEventRecord,
@@ -68,6 +68,16 @@ _PRINCIPAL_ID = re.compile(r"^[a-z][a-z0-9-]{7,99}$")
 _PRINCIPAL_PROVIDER = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
 
 class AccessStoreMixin:
+    @contextmanager
+    def _member_write(self, matter_id: str, actor_id: str) -> Iterator[str]:
+        """Reserve the writer before reading membership on the same connection."""
+        with self._lock:
+            if self.connection.in_transaction:
+                raise RuntimeError("Member write requires its own transaction.")
+            with self.connection:
+                self.connection.execute("BEGIN IMMEDIATE")
+                yield self.membership(matter_id, actor_id).principal_id
+
     def upsert_principal(
         self,
         provider: str,
@@ -177,7 +187,6 @@ class AccessStoreMixin:
     ) -> MatterActivityRecord:
         """Remember a safe per-user resume target without retaining case content."""
 
-        actor = self.membership(matter_id, principal_id).principal_id
         kind = (activity_kind or "").strip().casefold()
         if kind not in MATTER_ACTIVITY_KINDS:
             raise WorkspaceProblem("That review activity type is unavailable.")
@@ -192,7 +201,7 @@ class AccessStoreMixin:
             raise WorkspaceProblem("That review position is unavailable.")
         now = self._now()
         activity_id = f"matter-activity-{uuid.uuid4().hex}"
-        with self._lock, self.connection:
+        with self._member_write(matter_id, principal_id) as actor:
             self.connection.execute(
                 "INSERT INTO workbench_matter_activity("
                 "activity_id,matter_id,principal_id,activity_kind,object_id,locator,"

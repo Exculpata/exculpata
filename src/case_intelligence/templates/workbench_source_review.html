@@ -15,7 +15,9 @@
 
       <p data-source-role>Role: {{ 'Background document' if source.row.source_role == 'background' else source.row.source_role|replace('_',' ')|capitalize }} · <a href="{{ request.url.path }}/role?{{ request.url.query }}">Change source role</a></p>
       {% if source.row.source_role == 'discovery_production' %}
-      <p><a href="/matters/{{ matter.slug }}/courtroom-binder?disclose={{ source.document.document_id|urlencode }}" data-courtroom-download>Export proof for this original</a> · Includes the complete original, including embedded metadata and attachments. Inspect it before sharing.</p>
+      <p><a href="/matters/{{ matter.slug }}/courtroom-binder?disclose={{ source.document.document_id|urlencode }}" data-courtroom-download>Export independent disclosure</a>
+        Each download creates a fresh root and includes the complete original, metadata and attachments. Inspect it before sharing.
+        For a saved binder root, run the trusted verifier with <code>--select</code> on that binder.</p>
       {% endif %}
       <p>{{ source.position_label }} · {{ source.row.state }}</p>
       {% if source_coverage_notice %}<p>{{ source_coverage_notice }}</p>{% endif %}

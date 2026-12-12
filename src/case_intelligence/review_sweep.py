@@ -74,6 +74,7 @@ class ReviewSweep:
         execute = action != "cancel"
         if execute and not self.slots.acquire(blocking=False):
             raise ValueError("Review queue busy.")
+        pending = None
         try:
             with matter_unit_of_work(scope, ws, mid, actor) as db:
                 row = _row(db, mid, actor)
@@ -96,10 +97,14 @@ class ReviewSweep:
                            "generation=excluded.generation,state=excluded.state,fingerprint=excluded.fingerprint,"
                            "checkpoint=excluded.checkpoint,updated_at=excluded.updated_at",
                            (mid, actor, expected + 1, basis, json.dumps(saved), ws._now()))
+            pending = (mid, actor, expected + 1)
             with self.lock:
-                self.running.add((mid, actor, expected + 1))
+                self.running.add(pending)
             self.pool.submit(self._run, _Run(backend, mid, expected+1, basis, jobs, saved, budget))
         except BaseException:
+            if pending is not None:
+                with self.lock:
+                    self.running.discard(pending)
             if execute:
                 self.slots.release()
             raise
@@ -107,6 +112,7 @@ class ReviewSweep:
     def _run(self, run):
         ws, mid, actor = self.bench.workspace, run.mid, run.backend.actor_id
         lease = None
+        scope = None
         try:
             scope = authorize_matter(ws, mid, actor)
             lease = self.bench.begin_matter_response(ws.get_matter_by_id(mid, actor))
@@ -154,10 +160,11 @@ class ReviewSweep:
         except Exception:
             # Leave the last complete checkpoint intact. A superseded worker cannot record failure.
             try:
-                with matter_unit_of_work(scope, ws, mid, actor) as db:
-                    db.execute("UPDATE workbench_review_sweep SET state='failed',updated_at=? WHERE matter_id=? "
-                               "AND actor_id=? AND generation=? AND state='running'",
-                               (ws._now(), mid, actor, run.generation))
+                if scope is not None:
+                    with matter_unit_of_work(scope, ws, mid, actor) as db:
+                        db.execute("UPDATE workbench_review_sweep SET state='failed',updated_at=? WHERE matter_id=? "
+                                   "AND actor_id=? AND generation=? AND state='running'",
+                                   (ws._now(), mid, actor, run.generation))
             except (KeyError, PermissionError, RuntimeError):
                 return
         finally:

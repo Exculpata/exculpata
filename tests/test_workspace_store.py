@@ -154,12 +154,14 @@ def test_conversation_summaries_auto_title_and_explicit_rename(tmp_path):
     assert titled.message_count == 1
 
     renamed = store.rename_conversation(
-        matter.matter_id, second.conversation_id, "Loading dock timeline"
+        matter.matter_id, second.conversation_id, "Loading dock timeline",
+        actor_id="dev-taylor", expected_updated_at=titled.updated_at,
     )
     assert renamed.title == "Loading dock timeline"
     assert store.get_conversation(matter.matter_id, first.conversation_id).title == "Case review"
     with pytest.raises(KeyError):
         store.rename_conversation(
-            matter.matter_id, "conversation-" + "f" * 32, "Wrong matter"
+            matter.matter_id, "conversation-" + "f" * 32, "Wrong matter",
+            actor_id="dev-taylor", expected_updated_at=renamed.updated_at,
         )
     store.close()

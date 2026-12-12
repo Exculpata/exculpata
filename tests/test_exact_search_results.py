@@ -861,7 +861,9 @@ def test_foreign_matter_admission_stays_private_after_membership_revocation(tmp_
                 assert client.get("/health").status_code == 200
             finally:
                 release.set()
-            assert first.result(timeout=3).status_code == 200
+            denied = first.result(timeout=3)
+            assert denied.status_code == 404 and not denied.content
+            assert denied.headers["cache-control"] == "no-store"
         assert client.get(url).status_code == 404
         assert len(calls) == 1
 

@@ -507,7 +507,9 @@ def test_sse_answer_events_closes_immediately_on_member_revocation(tmp_path, mon
                 revoked = True
                 bench.workspace.revoke_member(matter.matter_id, other_p.principal_id, owner_p.principal_id)
                 bench.workspace.rename_conversation(
-                    matter.matter_id, conv.conversation_id, "POST_REVOCATION_SECRET_TITLE"
+                    matter.matter_id, conv.conversation_id, "POST_REVOCATION_SECRET_TITLE",
+                    actor_id=matter.owner_id,
+                    expected_updated_at=bench.workspace.get_conversation(matter.matter_id, conv.conversation_id).updated_at,
                 )
                 bench.workspace.update_answer_job_stage(job.job_id, "retrieving", "Post-revocation update")
             await real_sleep(0)

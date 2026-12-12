@@ -199,7 +199,9 @@ def test_authenticated_exports_history_rename_and_owner_close_delete_end_to_end(
 
         renamed = client.post(
             f"/matters/{slug}/conversations/{conversation.conversation_id}/rename",
-            data={"title": "Loading dock timeline"},
+            data={"title": "Loading dock timeline", "expected_updated_at": bench.workspace.get_conversation(
+                matter.matter_id, conversation.conversation_id
+            ).updated_at},
             follow_redirects=False,
         )
         assert renamed.status_code == 303

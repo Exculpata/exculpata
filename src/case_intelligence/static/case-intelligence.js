@@ -282,12 +282,14 @@
           mode:"same-origin", credentials:"same-origin", cache:"no-store", redirect:"error"
         });
         const root = response.headers.get("X-Exculpata-Root-SHA256");
+        const kind = response.headers.get("X-Exculpata-Root-Kind");
         const digest = response.headers.get(limited ? "X-Exculpata-Proof-SHA256" : "X-Courtroom-Manifest-SHA256");
-        if (!response.ok || ![root,digest].every(value => /^[a-f0-9]{64}$/.test(value))) {
+        if (!response.ok || kind !== (limited ? "independent-disclosure" : "private-binder") ||
+            ![root,digest].every(value => /^[a-f0-9]{64}$/.test(value))) {
           throw Error("Unverified archive");
         }
         const file = document.createElement("a");
-        file.download = limited ? "evidence-disclosure.zip" : "courtroom-binder.zip";
+        file.download = limited ? "independent-disclosure.zip" : "courtroom-binder.zip";
         file.href = URL.createObjectURL(await response.blob());
         file.click();
         window.setTimeout(() => URL.revokeObjectURL(file.href), 60000);
@@ -295,7 +297,10 @@
         code.textContent = root;
         const checksum = document.createElement("code");
         checksum.textContent = digest;
-        report.replaceChildren("Keep these values separately on a trusted device. Merkle root ",code,
+        report.replaceChildren(limited
+          ? "This independent disclosure has a new root. To open a saved binder, use its original ZIP and --select. "
+          : "Keep this private binder and use --select for openings under its root. ",
+          "Save both values separately on a trusted device. Merkle root ",code,
           document.createElement("br"),limited ? "Proof SHA-256 " : "Manifest SHA-256 ", checksum);
       } catch {
         report.textContent = "Export unavailable. Check sign-in, access and export readiness, then try again.";

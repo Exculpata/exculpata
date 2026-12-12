@@ -227,6 +227,11 @@ d47aa890d9c03863e367abdfa7113a6062df893f9998a07c192cbec606443492  tests/test_sin
 
 ## Engineering and defense capability ledger
 
+This section records the earlier implementation measurements through
+`1b66016`. The ZIP roots, 96-bit opening paths, route counts and module
+sizes below describe that checkpoint. Use the [review results](#review-results)
+for the current protocol, coverage and compatibility limits.
+
 ### Frozen cases and existing controls
 
 The first checkpoint, `494e57f`, contains the baseline and hashes above.
@@ -382,11 +387,11 @@ these as individual observations, not a throughput guarantee.
 | Added forbidden imports and new strongly connected components | — | 0 and 0 |
 | Added routes and removed routes | — | 12 and 0 |
 
-The downward snapshots now check the actual sizes. Six earlier import
+The downward snapshots checked those sizes. Six earlier import
 cycles and 70 earlier import exceptions remain. The four executable
 contracts in [IDEAL](../docs/IDEAL.md) exercise authority, transaction
 ownership, registered paths and provenance. They include negative controls.
-Static traversal reached 206 scoped routes out of 240 installed routes.
+At that checkpoint traversal covered 206 of the 240 installed routes.
 Indirect execution and the meaning of a citation still need human review.
 
 The final network inventory retains all 1,291 original entries by kind,
@@ -428,3 +433,276 @@ schedules, physical erasure and operational security unproved.
   archive preserves history. A new installation reconstructs supported
   records and drafts, with fresh authority and fresh review. A late intake
   failure can leave an explicit incomplete copy.
+
+## PR 660 review pass
+
+### Kickoff
+
+- **Goal.** Let counsel tell a new HTTP commitment from a selection opened
+  against a retained binder. Inspect ordinary seek-dependent footage. Keep
+  uploads, review work and protected writes bounded and independently authorized.
+- **Expected files.** The courtroom, inspection, handoff, sweep and review
+  services, the verifier and browser scripts, the route contract, focused
+  synthetic regressions and corresponding guides.
+- **Acceptance.** Reproduce each defect first on
+  `1b660160d161c7fa741995a84fe788ff49391f0a`. Exercise real downloads, denied
+  access, damaged inputs and concurrent work. Require matching 128-bit paths
+  in both verifiers, unchanged frozen hashes, the two gauntlets, formal and
+  offline drills and contributor checks. Record any unavailable checks.
+- **Scope.** [Draft review](https://github.com/Exculpata/exculpata/pull/660)
+  continues the original kickoff above. Maintainer review remains pending.
+
+Fresh blinding gives independent exports different roots. Reusing a seed
+would make unchanged empty branches recognizable across snapshots. Keep
+independent exports fresh and open retained selections from verified bytes.
+A seekable input must preserve decoder isolation and resource limits.
+Concurrency changes must preserve admission limits and release leases even
+on failure. Test the installed routes so unclassified authority fails CI.
+
+### Review results
+
+The regression baseline for **every failing case below** is
+[`1b660160d161c7fa741995a84fe788ff49391f0a`](https://github.com/Exculpata/exculpata/commit/1b660160d161c7fa741995a84fe788ff49391f0a).
+Each fix started with a synthetic failure. For the combined baseline
+replay, extract that commit, copy in the new review test modules,
+`tests/test_authority_contract.py` and `tests/test_exact_search_results.py`.
+Set `PYTHONPATH` to the extracted
+`src` and check the imported workspace module path. Run the following
+with the project interpreter in the extracted root.
+
+```sh
+python -m pytest -q tests/test_singularity_review_*.py \
+  tests/test_authority_contract.py::test_every_installed_route_has_an_authority_class \
+  tests/test_exact_search_results.py::test_foreign_matter_admission_stays_private_after_membership_revocation
+```
+
+The baseline produced 106 failures and 22 passing controls. The ledger
+groups parameterized cases by test function. The count includes only
+failing parameters. The installed route test uses the baseline checker.
+The ordinary administrator override already failed upstream. The failing
+cases cover an admitted override and a revocation before unpacking.
+
+#### Authority, delivery and transactions
+
+- The installed app has 206 matter routes, 12 additional administrator
+  routes, 13 signed-in routes and nine public routes. One matter route
+  requires administrator authority too. Diagnostics add one signed-in
+  route. The contract checks installed dependencies, guard calls, explicit
+  public paths and signed-out challenges. It cannot establish correctness
+  for arbitrary Python control flow.
+- The child importer checks write authority on both sides of unpacking.
+  Shared titles and findings require the displayed revision. Automatic
+  titles advance that revision even on a repeated clock tick. Conversation,
+  catalog, note, report, activity, media and upload writes reserve the
+  SQLite writer before checking the actor. Singleton lookup and insertion
+  share a transaction. Lost worker attempts cannot publish transcripts.
+  Filesystem intake and the SQLite registry still have separate recovery
+  boundaries.
+- The app rechecks the admitted identity and matter before headers and
+  nonempty sends for ordinary matter admissions and bundle leases.
+  Revocation stops further content. A recorded denial is final for that
+  response. A loss of authority first detected during delivery produces
+  one denial receipt. Completed sends cannot be recalled.
+  A transferred response lease lasts through outer delivery and cleanup,
+  including a failed header send. The text ledger waits for acknowledged
+  headers before opening its reader. The event stream closes on lost access.
+
+#### Disclosures and presentation
+
+- Each HTTP binder or selection creates a fresh blinded root. The
+  `X-Exculpata-Root-Kind` header distinguishes `private-binder` from
+  `independent-disclosure`. For an earlier root, verify the retained
+  private ZIP and use `--select`, then verify the output with
+  `--selective` and that same trusted root. See [export readiness](../docs/EXPORT_READINESS.md).
+  Offline verification cannot observe subsequent role changes or recall
+  copies. Earlier 96-bit archives need their matching verifier.
+- Python and WebCrypto take the first 16 SHA-256 bytes in big-endian order.
+  This gives a generic birthday bound of about 2⁶⁴ trials. The standalone
+  verifier and application copy match byte for byte. The independent
+  `python3 -I -S` drill verified both unopened archives. It rejected
+  a substituted root, changed sibling and one-bit exhibit and receipt
+  changes even when the ZIP checksums were rebuilt.
+- Chromium rejected mutations at all 128 sibling positions, altered
+  originals and receipts, unsigned fields and substituted roots. Replaying
+  a signed projection after blanking and forging a new command both failed.
+  The earlier viewer accepted an unsigned extension and a replay. The
+  extracted viewer ran in memory without network traffic and kept the
+  private sentinel off the projection. Local file permissions and physical
+  display placement still require a rehearsal. Formula prefixes after
+  format controls, markup and oversized crops have separate controls.
+
+#### Inspection, calculations and trial review
+
+- Seekable tail-index MP4 and MOV fixtures retained the planted 3–21 s
+  mute and 22–24 s timestamp gap. Staging uses a private directory and a
+  read-only input. Forced demuxing, local protocols, disabled external
+  references, resource limits, severity checks and strict output parsing
+  remain in force. Packet inspection and sampled frames cannot certify
+  every video frame. Additional cases exercise AAC priming, malformed
+  clocks, ZIP and MIME truncation, expansion budgets and PDF geometry.
+- Duplicate event identities, fractional travel legs, missing confirmation
+  fields, carried denominator citations and repeated production labels now
+  retain their uncertainty or support. Unresolved or changed load files
+  contribute no inferred filename labels. A copied allegation cannot
+  supply independent support. The chapter comparisons distinguish repeated
+  descriptions from newly observed language. See [solver limits](../docs/SOLVERS.md)
+  and [trial review](../docs/TRIAL_REVIEW.md).
+
+#### Handoff, migrations and recovery
+
+- A sweep can fail before authorization or during executor admission
+  without losing its recovery path. Each app instance admits one handoff
+  per actor and two total after multipart parsing. The raw limit applies
+  during upload. Restore reads bounded chunks and authenticates before
+  staging plaintext, then authenticates again before parsing. Export,
+  verification, cryptography and source intake still consume memory.
+- Restore checks paths, compression, identity consistency and live sessions.
+  It creates fresh owner-only work with draft review state. The final name
+  and success audit commit together. A late failure can leave a separate
+  incomplete copy. No automatic purge occurs. See [handoff](../docs/PORTABLE_HANDOFF.md).
+- The two copies of 0054–0056 match. A synthetic SQLite database created
+  with `ed58961` retained source roles and audit history through upgrade.
+  The backup drill checked integrity, foreign keys, freeze guards and
+  explicit purge of source organizations, trial review rows and sweep
+  checkpoints. Both opt-in PostgreSQL and restic restore drills passed.
+
+#### Verification boundaries
+
+The current trace observes the same revision calculation under its new
+shared name. All 13 schedules retained the digest above. TLC checked 221
+observations, accepted 208 transitions and rejected the forgery. The
+three models detected 24, ten and ten faults respectively. The Python
+mutation runner detected all 32. The rolling v1.8.0 distribution changed.
+The run used the published TLC artifact with explicit SHA-256
+`60f4f0a3d591b159868005c3a00c76859b4cd709a8a7817a414b6e9380f0875f`.
+The repository's default pin and all ten frozen files remain unchanged.
+
+### Regression ledger
+
+#### [test_authority_contract.py](../tests/test_authority_contract.py)
+
+`1` failing case on `1b66016`
+
+- `test_every_installed_route_has_an_authority_class`
+
+#### [test_exact_search_results.py](../tests/test_exact_search_results.py)
+
+One failing case on `1b66016`. The earlier check expected HTTP 200 even
+after concurrent revocation of the reader. The in-flight request now
+returns an empty, non-cacheable HTTP 404.
+
+- `test_foreign_matter_admission_stays_private_after_membership_revocation`
+
+#### [test_singularity_review_authority.py](../tests/test_singularity_review_authority.py)
+
+`11` failing cases on `1b66016`
+
+- `test_member_import_checks_write_access_before_and_after_unpack` (2)
+- `test_shared_edit_rejects_stale_and_missing_displayed_revision` (2)
+- `test_conversation_rename_rechecks_revocation_at_write`
+- `test_conversation_mutations_admit_actor_in_own_write_transaction` (5)
+- `test_automatic_title_change_invalidates_an_open_rename_form`
+
+#### [test_singularity_review_delivery.py](../tests/test_singularity_review_delivery.py)
+
+`2` failing cases on `1b66016`
+
+- `test_revocation_after_headers_stops_dossier_bytes`
+- `test_failed_header_send_releases_dossier_lease`
+
+#### [test_singularity_review_disclosure.py](../tests/test_singularity_review_disclosure.py)
+
+`16` failing cases on `1b66016`
+
+- `test_independent_http_roots_and_retained_archive_opening`
+- `test_export_refuses_midflight_changes`
+- `test_opening_uses_128_bit_positions_and_rejects_each_mutated_sibling`
+- `test_frame_requires_four_bounded_coordinates`
+- `test_binder_rejects_uncommitted_sidecar_metadata` (3)
+- `test_unknown_or_duplicate_scope_cannot_widen_a_private_binder` (2)
+- `test_control_and_traversal_paths_cannot_be_committed` (2)
+- `test_hostile_source_has_no_raw_navigation_around_folder_verification`
+- `test_overflowing_movement_proof_leaves_independent_flow_available`
+- `test_gap_replay_rejects_unsafe_label_prefix` (3)
+
+#### [test_singularity_review_dossier.py](../tests/test_singularity_review_dossier.py)
+
+`6` failing cases on `1b66016`
+
+- `test_unresolved_load_file_cannot_be_replaced_by_filename` (4)
+- `test_malformed_csv_is_a_gap_instead_of_aborting_dossier`
+- `test_changed_manifest_contributes_no_labels`
+
+#### [test_singularity_review_handoff.py](../tests/test_singularity_review_handoff.py)
+
+`13` failing cases on `1b66016`
+
+- `test_sweep_before_authorization_stays_resumable`
+- `test_failed_executor_admission_does_not_leave_phantom_worker`
+- `test_slow_restore_allows_another_owner_but_limits_total_and_same_actor`
+- `test_restore_uses_bounded_reads_and_authenticates_before_parse`
+- `test_revoked_session_cannot_create_copy_after_verification`
+- `test_compressed_package_refused_without_decoding`
+- `test_failed_final_rename_records_only_failure_and_isolates_copy`
+- `test_inconsistent_record_identities_refused_before_creation` (2)
+- `test_handoff_streams_bounded_chunks_to_multipart_instead_of_retaining_request`
+- `test_incomplete_copy_cannot_be_purged_mid_admission`
+- `test_restore_refuses_reserved_incomplete_name_before_creation`
+- `test_success_audit_and_rename_share_one_transaction`
+
+#### [test_singularity_review_ingestion.py](../tests/test_singularity_review_ingestion.py)
+
+`6` failing cases on `1b66016`
+
+- `test_lost_membership_blocks_upload_commit_and_preserves_cleanup` (2)
+- `test_queued_item_cannot_be_rebound_or_downgraded_by_late_failure`
+- `test_cancelled_session_cannot_be_downgraded_by_late_failure`
+- `test_live_revocation_stops_staging_or_publication` (2)
+
+#### [test_singularity_review_media.py](../tests/test_singularity_review_media.py)
+
+`16` failing cases on `1b66016`
+
+- `test_tail_moov_preserves_mute_and_video_gap` (2)
+- `test_movie_input_is_read_only_local_and_removed_after_decode` (2)
+- `test_decoder_warning_does_not_hide_measured_silence` (2)
+- `test_invalid_raster_is_never_passed_to_overlay_ocr`
+- `test_invalid_clock_minute_cannot_be_normalized_to_a_comparable_offset`
+- `test_partial_member_cannot_be_promoted_as_a_whole_original` (2)
+- `test_out_of_page_pdf_box_is_not_published_as_a_locator`
+- `test_corrupt_packet_flag_cannot_supply_a_signal_timeline`
+- `test_streamable_movie_with_an_external_data_reference_is_rejected`
+- `test_discarded_aac_priming_never_shifts_the_reported_dropout`
+- `test_mime_expansion_budget_applies_before_decoding_base64`
+- `test_incomplete_mime_escape_cannot_disappear_from_an_admitted_original`
+
+#### [test_singularity_review_media_writes.py](../tests/test_singularity_review_media_writes.py)
+
+`8` failing cases on `1b66016`
+
+- `test_media_write_denies_revocation_before_writer_lock` (4)
+- `test_media_edit_checks_revision_after_writer_lock` (2)
+- `test_import_cannot_publish_after_worker_attempt_ends` (2)
+
+#### [test_singularity_review_solvers.py](../tests/test_singularity_review_solvers.py)
+
+`15` failing cases on `1b66016`
+
+- `test_invalid_duplicate_event_withholds_the_other_observation`
+- `test_fractional_legs_do_not_accumulate_whole_second_penalties`
+- `test_disclosure_rejects_bounds_outside_portable_integer_range`
+- `test_incomplete_confirmation_does_not_resolve_a_conflicting_destination` (2)
+- `test_carried_denominator_keeps_the_original_and_split_locators`
+- `test_repeated_label_can_confirm_one_digest_and_replace_another`
+- `test_production_label_rejects_paths_and_invisible_controls` (4)
+- `test_copy_of_charging_original_is_not_independent_discovery_support`
+- `test_non_event_assertion_cannot_ground_trial_review`
+- `test_unzoned_seconds_do_not_create_a_quantity_change`
+- `test_repeated_description_cannot_be_the_first_after_report_exposure`
+
+#### [test_singularity_review_transactions.py](../tests/test_singularity_review_transactions.py)
+
+`11` failing cases on `1b66016`
+
+- `test_revocation_before_write_reservation_stops_member_mutation` (10)
+- `test_singleton_lookup_and_insert_have_one_writer`

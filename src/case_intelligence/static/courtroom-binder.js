@@ -50,10 +50,11 @@
       stageBody.textContent = "Choose the extracted folder to load local files.";
       return;
     }
-    src = verifiedURLs.get(src) || src;
+    const path = src;
+    src = verifiedURLs.get(path);
     activeImg = null;
     if (stageTitle) stageTitle.textContent = title || src;
-    if (rawLink) { rawLink.href = src; rawLink.hidden = false; }
+    if (rawLink) { rawLink.href = src; rawLink.download = path.split("/").pop(); rawLink.hidden = false; }
     const isImg = type.startsWith("image/");
     if (zOut) zOut.hidden = !isImg;
     if (zReset) zReset.hidden = !isImg;
@@ -86,7 +87,7 @@
     } else {
       const msg = document.createElement("p");
       msg.className = "stage-empty";
-      msg.append("Binary file (", type, "). Use Open Raw above to launch locally.");
+      msg.append("Binary file (", type, "). Use Download file above to save a copy.");
       stageBody.appendChild(msg);
     }
   }
@@ -255,27 +256,37 @@
 
   pick.disabled = true;
   pick.addEventListener("click", () => { picker.value = ""; picker.click(); });
-  byId("trusted-root").addEventListener("input", () => {
+  function clearFiles() {
     present.disabled = true;
     if (deck.open) deck.close();
-    CourtroomConsole.reset("Verify the folder with the independent Merkle root");
-  });
-  picker.addEventListener("change", async () => {
-    if (pick.disabled || !picker.files.length) return;
-    CourtroomConsole.reset("Checking authenticated snapshot");
-    present.disabled = pick.disabled = true;
     for (const url of verifiedURLs.values()) URL.revokeObjectURL(url);
     verifiedURLs.clear();
+    for (const link of document.querySelectorAll("[data-original]")) {
+      link.removeAttribute("href");
+      link.hidden = true;
+    }
     document.querySelectorAll("audio,video").forEach(el => {
       el.pause();
       el.removeAttribute("src");
       el.load();
     });
     stageBody.replaceChildren();
+    rawLink.removeAttribute("href");
     rawLink.hidden = true;
     byId("root-hash").textContent = "";
-    status(folderState, ["Checking folder…"], "pending");
     badges.forEach(badge => status(badge, ["Unchecked"], "pending"));
+  }
+  byId("trusted-root").addEventListener("input", () => {
+    clearFiles();
+    status(folderState, ["Files unchecked"], "pending");
+    CourtroomConsole.reset("Verify the folder with the independent Merkle root");
+  });
+  picker.addEventListener("change", async () => {
+    if (pick.disabled || !picker.files.length) return;
+    CourtroomConsole.reset("Checking authenticated snapshot");
+    clearFiles();
+    pick.disabled = true;
+    status(folderState, ["Checking folder…"], "pending");
     try {
       const {files, digest, manifest} = await BinderIntegrity.folder(picker.files, payload.evidence, root, (path, ok) => {
         if (badges.has(path)) status(badges.get(path), [ok ? "Pass" : "Fail"], ok ? "pass" : "fail");
@@ -284,6 +295,13 @@
       for (const [path, file] of files) {
         if (members.has(path)) verifiedURLs.set(path, URL.createObjectURL(file));
       }
+      for (const link of document.querySelectorAll("[data-original]")) {
+        const url = verifiedURLs.get(link.dataset.original);
+        if (!url) continue;
+        link.href = url;
+        link.download = link.dataset.original.split("/").pop();
+        link.hidden = false;
+      }
       status(folderState, ["Pass · ", files.size - 1, " files match the manifest"], "pass");
       byId("root-hash").replaceChildren("Manifest SHA-256 ", digest);
       loadPlayers();
@@ -291,6 +309,7 @@
       present.disabled = !slides.length;
       if (slides.length) present.title = "Open the verified comparison and timeline deck.";
     } catch (error) {
+      clearFiles();
       CourtroomConsole.reset(error.message, true);
       status(folderState, ["Failed · ", error.message], "fail");
     } finally {
@@ -327,7 +346,8 @@
   }
   function loadPlayers() {
     document.querySelectorAll("[data-media-src]").forEach(player => {
-      player.src = verifiedURLs.get(player.dataset.mediaSrc) || player.dataset.mediaSrc;
+      const url = verifiedURLs.get(player.dataset.mediaSrc);
+      if (url) player.src = url;
     });
   }
   checkEmbedded();

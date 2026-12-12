@@ -17,6 +17,7 @@ import secrets
 import stat
 import struct
 import sys
+import unicodedata
 import zipfile
 import zlib
 from datetime import date, datetime, timedelta
@@ -29,7 +30,7 @@ JURY_MEMBER = PurePosixPath("jury").with_suffix(".html").as_posix()
 MANIFEST_MEMBER = PurePosixPath("manifest").with_suffix(".json").as_posix()
 PROOF_MEMBER = PurePosixPath("proof").with_suffix(".json").as_posix()
 _MAX_BYTES = 250 * 1024 * 1024
-_DEPTH = 96
+_DEPTH = 128
 _ID = re.compile(r"[a-zA-Z0-9_.-]{1,200}")
 _HEX = re.compile(r"[0-9a-f]{64}")
 _INVALID = (KeyError, IndexError, ValueError, TypeError, AttributeError, ArithmeticError,
@@ -199,10 +200,15 @@ def _unsat(row, by_id):
     return deps
 
 
-def _safe(path):
+def safe_member(path):
     member = PurePosixPath(path)
-    _require(member.parts and not member.is_absolute() and str(member) == path and
-             ".." not in member.parts and not re.search(r"[\\:\x00-\x1f]", path))
+    return bool(member.parts and not member.is_absolute() and str(member) == path
+                and ".." not in member.parts and not re.search(r"[\\:]", path)
+                and all(unicodedata.category(c) not in {"Cc", "Cf"} for c in path))
+
+
+def _safe(path):
+    _require(safe_member(path))
     return path
 
 
@@ -215,7 +221,8 @@ def _label_gap(row, by_id):
         _require((edge["basis"] == "filename candidate" and not edge["load_sha256"])
                  or (edge["basis"] == "load file" and _HEX.fullmatch(edge["load_sha256"])))
     labels = [before["label"], row["first"], row["last"], after["label"]]
-    fields = [re.fullmatch(r"([^\d\s/]{0,48})([0-9]{1,18})", text) for text in labels]
+    _require(all(type(text) is str and len(text) <= 66 and text.isprintable() for text in labels))
+    fields = [re.fullmatch(r"([^\d\s/\\]{0,48})([0-9]{1,18})", text) for text in labels]
     _require(all(fields) and len({(f[1], len(f[2])) for f in fields}) == 1)
     a, b, c, d = (int(f[2]) for f in fields)
     _require(a + 1 == b <= c == d - 1)
@@ -267,10 +274,12 @@ def _dependencies(row, by_id):
         _require(type(row["unit"]) is str and row["unit"])
     elif kind == "frame":
         _require(set(row) == {"id", "kind", "source", "sha256", "page", "bbox"})
-        _require(_HEX.fullmatch(row["sha256"]) and type(row["page"]) is int and row["page"] >= 1)
+        _require(_HEX.fullmatch(row["sha256"]) and type(row["page"]) is int and 1 <= row["page"] < 2**53)
         if row["bbox"] is not None:
+            _require(type(row["bbox"]) is list and len(row["bbox"]) == 4)
             x0, y0, x1, y1 = map(_number, row["bbox"])
             _require(0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1)
+            _require(float(x0) < float(x1) and float(y0) < float(y1))
     elif kind == "clip":
         _require(set(row) == {"id", "kind", "source", "sha256", "start_ms", "end_ms",
                               "media_type", "subtitle"})
@@ -411,6 +420,11 @@ def _verify_binder(files, proof):
     private = [r for r in proof["records"] if r["kind"] == "private"]
     _require(private == [{"id": "binder", "kind": "private", "sha256": binder_commitment(manifest)}])
     entries = manifest["files"]
+    _require(type(manifest["total_bytes"]) is int and type(manifest["total_files"]) is int)
+    # The sidecar cannot hash itself. Its location, shape, length and digest
+    # must all be determined by the verified proof bytes alone.
+    _require(entries[-1]["path"] == PROOF_MEMBER and set(entries[-1]) == {"path", "bytes", "sha256"})
+    _require(type(entries[-1]["bytes"]) is int)
     names = {row["path"] for row in entries}
     _require(len(names) == len(entries) == manifest["total_files"])
     _require({INDEX_MEMBER, JURY_MEMBER, PROOF_MEMBER, _VERIFIER} <= names)
@@ -580,7 +594,8 @@ def main():
     parser.add_argument("source", type=Path, help="unopened ZIP or extracted folder")
     parser.add_argument("--selective", action="store_true", help="reject full binders and require a selective opening")
     parser.add_argument("--root", required=True, help="independently retained SHA-256 Merkle root")
-    parser.add_argument("--select", action="append", help="record ID to disclose, including all supporting originals")
+    parser.add_argument("--select", action="append",
+                        help="open this record and its supporting originals under the retained private binder root")
     parser.add_argument("--output", type=Path, help="new selective ZIP outside the folder")
     args = parser.parse_args()
     try:
@@ -589,14 +604,17 @@ def main():
         proof = _verify_members(files, args.root, args.selective)
         _require(bool(args.select) == bool(args.output))
         if args.select:
+            _require("seed" in proof)
             _require(not folder or not args.output.resolve().is_relative_to(args.source.resolve()))
 
             def read(name):
                 return _bytes(files[name])
 
             body = disclosure_zip(proof, args.select, read)
+            verify_zip(body, expected_root=args.root, selective=True)
             with args.output.open("xb") as stream:
                 stream.write(body)
+            print("Selective ZIP verified against the retained private binder root.")
         label = "Selective opening" if "paths" in proof else "Private binder"
         print(f"{label} verified. Review all interpretations independently.")
         return 0

@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import csv
 from hashlib import sha256
 import json
 from pathlib import PurePosixPath
-import re
 
 from .case_assistant_calculations import AssistantAccessError, AssistantToolError, SourceRef
 from .case_assistant_ledger import recheck_solver_sources, verified_solver_spans
@@ -13,14 +13,13 @@ from .case_assistant_tools import MatterToolRuntime
 from .flow_ledger import reconcile_flows
 from .matter_authority import authorize_matter, require_scope
 from .movement_solver import solve_movement
-from .production_delta import compare_productions
+from .production_delta import compare_productions, single_label
 from .production_summary import parse_load_file, parse_dat_load_file, _resolve_dat_rows
 from .trial_review_repository import review_inputs
 from .trial_theory import build_trial_review
 
 _TABLES = {".csv", ".tsv", ".xlsx"}
 _INSPECT = {".zip", ".tar", ".eml", ".pdf", ".jpg", ".jpeg", ".tif", ".tiff"}
-_LABEL = re.compile(r"[^\d\s/]{0,48}[0-9]{1,18}")
 
 
 def commitment(value):
@@ -62,6 +61,7 @@ def agenda_for(backend, matter_id):
 
 def _linked_labels(backend, mid, store, docs, order):
     labels, gaps = defaultdict(list), []
+    unresolved, unverified = set(), set()
     paths = defaultdict(list)
     for key, doc in docs.items():
         paths[order[key], doc.relative_path].append(key)
@@ -83,19 +83,27 @@ def _linked_labels(backend, mid, store, docs, order):
             else:
                 rows = _resolve_dat_rows([d for k,d in docs.items() if order[k] == order[key]],
                                          parse_dat_load_file(path), doc)
+            backend.verify_original(mid, key)
             for row in rows:
-                target = paths[order[key], row["path"]]
+                target = paths.get((order[key], row["path"]), ())
                 if len(target) != 1:
+                    unresolved.update(target)
                     gaps.append(f"{doc.display_name} names a missing or ambiguous member. Check {row['path']}.")
                 elif row["end_bates"] and row["end_bates"] != row["begin_bates"]:
+                    unresolved.add(target[0])
                     gaps.append(f"Review the multi-page range in {doc.display_name} against its production summary.")
-                elif _LABEL.fullmatch(row["begin_bates"]):
+                elif single_label(row["begin_bates"]):
                     labels[target[0]].append((row["begin_bates"], doc.digest))
                 else:
+                    unresolved.add(target[0])
                     gaps.append(f"{doc.display_name} has an unresolved label.")
-            backend.verify_original(mid, key)
-        except (ValueError, OSError, KeyError):
+        except (csv.Error, ValueError, OSError, KeyError):
+            unverified.add(order[key])
             gaps.append(f"Could not verify the load file {doc.display_name}.")
+    # A filename is a candidate only when no manifest claims the member.
+    for key in docs:
+        if key in unresolved or order[key] in unverified:
+            labels[key] = []
     return labels, gaps
 
 
@@ -140,7 +148,9 @@ def _delta(backend, mid, store, docs, order, *, private=False):
     groups = defaultdict(list)
     for key, doc in docs.items():
         name = PurePosixPath(doc.display_name)
-        options = labels.get(key) or ([(name.stem, "")] if _LABEL.fullmatch(name.stem) else [])
+        options = labels.get(key)
+        if options is None:
+            options = [(name.stem, "")] if single_label(name.stem) else []
         if len(options) != 1:
             gaps.append(f"{doc.display_name} has no unique single production label.")
             continue
@@ -234,7 +244,7 @@ def _appendix(items, docs):
         offer("Chronology", f"{event['subject']} · {event['channel']} · {event['timestamp']}", [event["ref"]])
     for proof in items["movement"].get("proofs", []):
         refs = [r for edge in proof["constraints"] for r in edge["refs"]]
-        offer("Travel bounds", f"{', '.join(proof['event_ids'])} · At least {proof['extra_seconds']} additional seconds "
+        offer("Travel bounds", f"{', '.join(proof['event_ids'])} · At least {proof['extra_seconds']} additional whole seconds "
               f"needed under the stated assumptions. {proof['premise']}", refs)
     return list(rows.values())
 

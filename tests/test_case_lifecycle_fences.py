@@ -18,10 +18,13 @@ def test_content_fence_blocks_direct_and_indirect_mutations_and_survives_restart
                                    'Generated pre-exit message')
     store.case_lifecycle.begin_exit(matter.slug, OWNER, session_id=lifecycle_session(store, OWNER, administrator_override=False).session_id)
     original = store.get_conversation_any(matter.matter_id, conversation.conversation_id)
-    with pytest.raises(sqlite3.IntegrityError, match='frozen'):
-        store.rename_conversation(matter.matter_id, conversation.conversation_id, 'Generated stale rename')
+    with pytest.raises(KeyError):
+        store.rename_conversation(matter.matter_id, conversation.conversation_id, 'Generated stale rename',
+                                  actor_id=OWNER, expected_updated_at=original.updated_at)
     assert store.get_conversation_any(matter.matter_id, conversation.conversation_id) == original
     for statement, parameters in [
+        ('UPDATE workbench_conversation SET title=? WHERE conversation_id=?',
+         ('Generated stale rename', conversation.conversation_id)),
         ('UPDATE workbench_message SET content=? WHERE message_id=?', ('Generated late edit', message.message_id)),
         ('DELETE FROM workbench_message WHERE message_id=?', (message.message_id,)),
         ('INSERT INTO workbench_message VALUES (?,?,?,?,?,?,?)',
@@ -34,8 +37,13 @@ def test_content_fence_blocks_direct_and_indirect_mutations_and_survives_restart
     try:
         assert reopened.get_conversation_any(matter.matter_id, conversation.conversation_id) == original
         assert reopened.matter_lifecycle(matter.matter_id).state == 'closing'
+        with pytest.raises(KeyError):
+            reopened.rename_conversation(matter.matter_id, conversation.conversation_id, 'Generated restart edit',
+                                         actor_id=OWNER, expected_updated_at=original.updated_at)
         with pytest.raises(sqlite3.IntegrityError, match='frozen'):
-            reopened.rename_conversation(matter.matter_id, conversation.conversation_id, 'Generated restart edit')
+            with fixture_write(reopened) as connection:
+                connection.execute('UPDATE workbench_conversation SET title=? WHERE conversation_id=?',
+                                   ('Generated restart edit', conversation.conversation_id))
     finally:
         reopened.close()
 

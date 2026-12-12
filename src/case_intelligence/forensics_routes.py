@@ -72,15 +72,22 @@ def install_forensics_routes(app, *, bench, authorized_matter, auth_context, ref
                           occurrence: str = Form(..., pattern="^[a-f0-9]{64}$")):
         actor = auth_context(request)
         matter, store, document = resolve(request, slug, token)
+        if getattr(request.state, "administrator_matter_override", None) == matter.matter_id:
+            raise HTTPException(403, "Administrator review is read-only until you join the case team.")
+
+        def check_membership():
+            fresh = refresh_authority(request, slug, actor, False)
+            if fresh.matter_id != matter.matter_id:
+                raise HTTPException(404, "Matter not found")
+
+        check_membership()
         try:
             child, data = materialize_child(store, document, occurrence)
             if not _importable(child):
                 raise ValueError("Not an intake document")
         except ValueError as exc:
             raise HTTPException(409, "Reinspect the original. This member is unavailable.") from exc
-        fresh = refresh_authority(request, slug, actor, False)
-        if fresh.matter_id != matter.matter_id:
-            raise HTTPException(404, "Matter not found")
+        check_membership()
         member = PurePosixPath(child["name"])
         mime = canonical_media_type(member.suffix)
         name = f"{occurrence}-{member.name}"

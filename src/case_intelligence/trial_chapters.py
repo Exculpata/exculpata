@@ -16,6 +16,7 @@ from .work_product_exports import ExportBlock, blocks_to_docx, blocks_to_markdow
 
 
 _DISCOVERY = "discovery_production"
+_UNDATED_CLOCK = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\b", re.I)
 _EXPOSURE = re.compile(
     r"\bafter (?:I )?(?:viewing|reading|watching|reviewing|seeing|viewed|read|watched|reviewed)"
     r"\s+(?:the |a |an )?(?:[a-z]{1,24}['’]s )?(?:report|video|footage|statement|recording)\b", re.I,
@@ -44,16 +45,20 @@ def valid_anchor(row):
             and not is_directive(row["excerpt"]))
 
 
-def _attributes(text):
+def _attributes(text, *, seen=None):
     plain = without_clocks(text)
     found = {}
-    for key, pattern in (("visibility", _VISIBILITY), ("color", _COLOR), ("direction", _DIRECTION)):
-        hits = pattern.findall(plain.casefold())
+    for key, hits in (
+        ("visibility", _VISIBILITY.findall(plain.casefold())),
+        ("color", _COLOR.findall(plain.casefold())),
+        ("direction", _DIRECTION.findall(plain.casefold())),
+        ("quantity", _QUANTITY.findall(_TIME.sub("", _UNDATED_CLOCK.sub(" ", plain)))),
+    ):
+        # Multiple mentions preclude a one-to-one comparison but still establish prior mention.
+        if hits and seen is not None:
+            seen.add(key)
         if len(hits) == 1:
             found[key] = hits[0]
-    quantities = _QUANTITY.findall(_TIME.sub("", plain))
-    if len(quantities) == 1:
-        found["quantity"] = quantities[0]
     return found
 
 
@@ -76,7 +81,7 @@ def _compare(first, second, seen, ordered):
         differences.append(difference)
     if difference == "time" and read_clock(left).instant and read_clock(right).instant:
         differences.append("time")
-    before, after = _attributes(left), _attributes(right)
+    before, after = _attributes(left, seen=seen), _attributes(right)
     for kind in sorted(before.keys() & after.keys()):
         a, b = before[kind], after[kind]
         if kind in {"color", "visibility"} and a[1] != b[1]:
@@ -88,7 +93,6 @@ def _compare(first, second, seen, ordered):
         if a != b and kind not in differences:
             differences.append(kind)
     new = sorted(after.keys() - seen) if ordered else []
-    seen.update(after)
     if not differences and not new:
         return None
     exposure = _EXPOSURE.search(right) if ordered else None
@@ -127,7 +131,7 @@ def witness_drift(records, *, witness=""):
         if not ordered:
             gaps.append(f"Recording order unresolved for {rows[0]['witness']} · {rows[0]['source_name']}.")
         accounts.extend(rows)
-        seen = set(_attributes(rows[0]["excerpt"]))
+        seen = set()
         for first, second in zip(rows, rows[1:]):
             change = _compare(first, second, seen, ordered)
             if change:

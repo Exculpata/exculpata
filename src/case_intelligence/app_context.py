@@ -13,11 +13,11 @@ from markupsafe import Markup
 
 from .derived_text import presentation_text
 from .identity import AuthContext, IdentityService
+from .store_records import MatterRecord, WorkspaceProblem
 
 if TYPE_CHECKING:
     from .work_product_exports import ExportArtifact
     from .workbench import CaseIntelligenceWorkbench
-    from .workspace_store import MatterRecord
 
 
 def query_url(path: str, **values: str) -> str:
@@ -77,3 +77,56 @@ def requested_path(request: Request) -> str:
     if request.url.query:
         value += "?" + request.url.query
     return IdentityService.safe_next(value)
+
+
+def matter_response_dependency(
+    bench: CaseIntelligenceWorkbench,
+    request: Request,
+    matter: MatterRecord,
+    *,
+    allowed_states: frozenset[str],
+) -> Iterator[None]:
+    try:
+        lease_id = bench.begin_matter_response(
+            matter, allowed_states=allowed_states
+        )
+    except WorkspaceProblem as exc:
+        raise HTTPException(409, str(exc)) from exc
+    state = {
+        "matter": matter,
+        "lease_id": lease_id,
+        "transferred": False,
+    }
+    request.state.matter_response_lease = state
+    try:
+        yield
+    finally:
+        # Transferred leases belong to the outer ASGI send, including
+        # cancellation and errors. Release untransferred admissions here.
+        if not state["transferred"]:
+            bench.finish_matter_response(matter.matter_id, lease_id)
+
+
+def response_lease_matter(request: Request, slug: str) -> MatterRecord:
+    state = getattr(request.state, "matter_response_lease", None)
+    matter = state.get("matter") if isinstance(state, dict) else None
+    if not isinstance(matter, MatterRecord) or matter.slug != slug:
+        raise HTTPException(409, "The download admission could not be verified.")
+    return matter
+
+
+def transfer_matter_response_lease(
+    request: Request, response: Response,
+) -> Response:
+    """Keep a deletion lease through the final response body byte."""
+
+    state = getattr(request.state, "matter_response_lease", None)
+    if not isinstance(state, dict) or state.get("transferred"):
+        raise RuntimeError("matter response lease is unavailable")
+    matter = state.get("matter")
+    lease_id = state.get("lease_id")
+    if not isinstance(matter, MatterRecord) or not isinstance(lease_id, str):
+        raise RuntimeError("matter response lease is invalid")
+    state["send_owned"] = True
+    state["transferred"] = True
+    return response

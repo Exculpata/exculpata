@@ -4,10 +4,13 @@
   "use strict";
   const {check, verifyOpening} = EvidenceTree;
   const screen = document.getElementById("screen");
-  const [channelName, root] = location.hash.slice(1).split(".");
-  if (!/^[0-9a-f-]{36}$/.test(channelName) || !/^[0-9a-f]{64}$/.test(root)) return;
+  const [channelName, root, secret] = location.hash.slice(1).split(".");
+  if (!/^[0-9a-f-]{36}$/.test(channelName) || ![root,secret].every(s => /^[0-9a-f]{64}$/.test(s))) return;
+  history.replaceState(null, "", location.hash.split(".")[0]);
+  const key = EvidenceTree.projectionKey(secret);
   const channel = new BroadcastChannel(channelName);
   let serial = 0;
+  let lastCommand = 0, lastBeat = 0, locked = false;
   let keepAlive = Date.now();
   function erase() {
     serial++;
@@ -66,7 +69,7 @@
     figure.append(stamp);
     return figure;
   }
-  async function play() {
+  async function play(current) {
     const [primary, other] = screen.querySelectorAll("audio,video");
     check(primary && other);
     const stop = () => { primary.pause(); other.pause(); };
@@ -83,38 +86,54 @@
       await start();
     } catch {
       stop();
+      if (serial !== current) return false;
       // A disconnected browser can require a gesture on the second display.
-      screen.addEventListener("click", () => start().catch(() => {
-        erase();
-        channel.postMessage("locked");
-      }), {once:true});
+      screen.addEventListener("click", () => {
+        if (serial === current) start().catch(() => { if (serial === current) lock(); });
+      }, {once:true});
       channel.postMessage("gesture");
       return false;
     }
     return true;
   }
+  function lock() {
+    if (locked) return;
+    locked = true;
+    erase();
+    channel.postMessage("locked");
+    channel.close();
+  }
   channel.onmessage = async event => {
-    const {action, items} = event.data || {};
-    if (action === "keepalive") { keepAlive = Date.now(); return; }
+    const {action, items, nonce} = event.data || {};
+    if (action === "keepalive") {
+      try {
+        check(Number.isSafeInteger(nonce) && Math.abs(Date.now() - nonce) < 6000);
+        check(nonce > lastBeat && await key.verify(event.data));
+        lastBeat = nonce;
+        keepAlive = Date.now();
+      } catch { lock(); }
+      return;
+    }
     const current = erase();
     if (action === "blank") return;
     try {
       check(["publish", "zoom", "pair", "play"].includes(action));
       check(Array.isArray(items) && items.length === (["pair","play"].includes(action) ? 2 : 1));
+      check(Number.isSafeInteger(nonce) && nonce > lastCommand);
+      lastCommand = nonce;
+      check(await key.verify(event.data));
+      if (serial !== current) return;
       const panels = await Promise.all(items.map(item => panel(item,action)));
       if (serial !== current) return;
       screen.replaceChildren(...panels);
-      if (action === "play" && !await play()) return;
+      if (action === "play" && !await play(current)) return;
       if (serial === current) channel.postMessage("shown");
     } catch {
-      if (serial === current) {
-        erase();
-        channel.postMessage("locked");
-      }
+      if (serial === current) lock();
     }
   };
   screen.addEventListener("dblclick", () => document.documentElement.requestFullscreen());
-  window.addEventListener("pagehide", () => { erase(); channel.postMessage("closed"); channel.close(); });
-  setInterval(() => { if (Date.now() - keepAlive > 6000 && screen.childElementCount) erase(); }, 1000);
+  window.addEventListener("pagehide", () => { erase(); if (!locked) channel.postMessage("closed"); channel.close(); });
+  setInterval(() => { if (Date.now() - keepAlive > 6000) lock(); }, 1000);
   channel.postMessage("ready");
 })();

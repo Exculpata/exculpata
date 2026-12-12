@@ -918,7 +918,6 @@ def install_review_routes(
                 object_type="review_run", object_id=run_id, details={"format": format_name})
             response = stream_text_ledger(stream,
                 media_type="application/json" if format_name == "json" else "text/csv",
-                release_lease=lambda: bench.finish_matter_response(matter.matter_id, request.state.matter_response_lease["lease_id"]),
                 headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="full-text-review.{format_name}"'})
             return transfer_matter_response_lease(request, response)
         except BaseException:

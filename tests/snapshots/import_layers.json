@@ -145,6 +145,7 @@
   "case_intelligence.matter_context_exports": "modules.deliverables",
   "case_intelligence.matter_context_repository": "core.storage",
   "case_intelligence.matter_context_routes": "app_shell",
+  "case_intelligence.matter_delivery": "app_shell",
   "case_intelligence.matter_knowledge": "modules.workflows",
   "case_intelligence.matter_knowledge_repository": "core.storage",
   "case_intelligence.matter_management_routes": "app_shell",

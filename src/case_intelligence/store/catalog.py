@@ -90,9 +90,8 @@ class CatalogStoreMixin:
     ) -> SourceCollectionRecord:
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         now = self._now()
-        with self._lock, self.connection:
+        with self._member_write(matter_id, actor):
             self._active_matter_locked(matter_id)
-            self.membership(matter_id, actor)
             return self._create_source_collection_locked(
                 matter_id, name, kind, actor, now
             )
@@ -1005,12 +1004,11 @@ class CatalogStoreMixin:
     def rename_source_collection(
         self, matter_id: str, collection_id: str, name: str, actor_id: str
     ) -> SourceCollectionRecord:
-        current = self.source_collection(matter_id, collection_id)
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         value = self._safe_text(name, label="Collection name", maximum=160)
         now = self._now()
-        with self._lock, self.connection:
-            self.membership(matter_id, actor)
+        with self._member_write(matter_id, actor):
+            current = self.source_collection(matter_id, collection_id)
             collision = self.connection.execute(
                 "SELECT 1 FROM workbench_source_collection WHERE matter_id=? "
                 "AND name_key=? AND collection_id<>?",
@@ -1050,8 +1048,7 @@ class CatalogStoreMixin:
             for document_id, relative_path in sources
         ]
         now = self._now()
-        with self._lock, self.connection:
-            self.membership(matter_id, actor)
+        with self._member_write(matter_id, actor):
             self.source_collection(matter_id, collection_id)
             for document_id, relative_path in prepared:
                 self.connection.execute(
@@ -1102,8 +1099,7 @@ class CatalogStoreMixin:
             raise WorkspaceProblem("Choose a valid review state.")
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         now = self._now()
-        with self._lock, self.connection:
-            self.membership(matter_id, actor)
+        with self._member_write(matter_id, actor):
             values = self._require_sources_locked(matter_id, document_ids)
             changed = self.connection.execute(
                 "UPDATE workbench_source_organization SET review_state=?,updated_by=?,updated_at=? "
@@ -1123,8 +1119,7 @@ class CatalogStoreMixin:
     ) -> int:
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         now = self._now()
-        with self._lock, self.connection:
-            self.membership(matter_id, actor)
+        with self._member_write(matter_id, actor):
             self.source_collection(matter_id, collection_id)
             values = self._require_sources_locked(matter_id, document_ids)
             changed = self.connection.execute(
@@ -1145,25 +1140,29 @@ class CatalogStoreMixin:
         self, matter_id: str, name: str, document_ids: Sequence[str], actor_id: str
     ) -> SourceSetRecord:
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
-        now = self._now()
-        with self._lock, self.connection:
-            self.membership(matter_id, actor)
+        with self._member_write(matter_id, actor):
             values = self._require_sources_locked(matter_id, document_ids)
-            final_name, name_key = self._unique_library_name_locked(
-                "workbench_source_set", matter_id, name
-            )
-            source_set_id = f"source-set-{uuid.uuid4().hex}"
-            self.connection.execute(
-                "INSERT INTO workbench_source_set("
-                "source_set_id,matter_id,name,name_key,created_by,created_at,updated_by,updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (source_set_id, matter_id, final_name, name_key, actor, now, actor, now),
-            )
-            self.connection.executemany(
-                "INSERT INTO workbench_source_set_item("
-                "source_set_id,matter_id,document_id,added_by,added_at) VALUES (?,?,?,?,?)",
-                [(source_set_id, matter_id, value, actor, now) for value in values],
-            )
+            return self._insert_source_set_locked(matter_id, name, values, actor)
+
+    def _insert_source_set_locked(
+        self, matter_id: str, name: str, values: Sequence[str], actor: str
+    ) -> SourceSetRecord:
+        now = self._now()
+        final_name, name_key = self._unique_library_name_locked(
+            "workbench_source_set", matter_id, name
+        )
+        source_set_id = f"source-set-{uuid.uuid4().hex}"
+        self.connection.execute(
+            "INSERT INTO workbench_source_set("
+            "source_set_id,matter_id,name,name_key,created_by,created_at,updated_by,updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (source_set_id, matter_id, final_name, name_key, actor, now, actor, now),
+        )
+        self.connection.executemany(
+            "INSERT INTO workbench_source_set_item("
+            "source_set_id,matter_id,document_id,added_by,added_at) VALUES (?,?,?,?,?)",
+            [(source_set_id, matter_id, value, actor, now) for value in values],
+        )
         return SourceSetRecord(
             source_set_id, matter_id, final_name, actor, now, actor, now, len(values)
         )
@@ -1175,8 +1174,7 @@ class CatalogStoreMixin:
 
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         value = self._source_document_id(document_id)
-        with self._lock, self.connection:
-            self.membership(matter_id, actor)
+        with self._member_write(matter_id, actor):
             self._require_sources_locked(matter_id, (value,))
             row = self.connection.execute(
                 "SELECT s.source_set_id,s.matter_id,s.name,s.created_by,s.created_at,"
@@ -1193,7 +1191,7 @@ class CatalogStoreMixin:
             ).fetchone()
             if row is not None:
                 return self._source_set(row)
-        return self.create_source_set(matter_id, name, (value,), actor)
+            return self._insert_source_set_locked(matter_id, name, (value,), actor)
 
     def add_sources_to_set(
         self,
@@ -1204,8 +1202,7 @@ class CatalogStoreMixin:
     ) -> int:
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         now = self._now()
-        with self._lock, self.connection:
-            self.membership(matter_id, actor)
+        with self._member_write(matter_id, actor):
             self.source_set(matter_id, source_set_id)
             values = self._require_sources_locked(matter_id, document_ids)
             before = self.connection.total_changes

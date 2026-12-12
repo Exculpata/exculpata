@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from .store_records import SharedEditConflict
 from .workspace_store import WorkspaceProblem
 
 
@@ -37,6 +38,7 @@ def install_conversation_routes(
                 {
                     "conversation_id": conversation.conversation_id,
                     "title": conversation.title,
+                    "updated_at": conversation.updated_at,
                     "fragment_url": _query_url(
                         f"/matters/{slug}/assistant",
                         conversation=conversation.conversation_id,
@@ -63,12 +65,17 @@ def install_conversation_routes(
         slug: str,
         conversation_id: str,
         title: str = Form(..., max_length=120),
+        expected_updated_at: str = Form(..., max_length=64),
     ):
+        context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             conversation = bench.workspace.rename_conversation(
-                matter.matter_id, conversation_id, title
+                matter.matter_id, conversation_id, title, actor_id=context.principal_id,
+                expected_updated_at=expected_updated_at,
             )
+        except SharedEditConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(404, "Matter or conversation not found") from exc
         except WorkspaceProblem as exc:

@@ -48,7 +48,7 @@ not edit source, Report, membership, assignment, lifecycle or deletion state.
 Its content-minimized audit records only completion/attention and problem count;
 normal temporary activity bookkeeping remains within the existing boundary.
 
-## Validation and recovery
+## Original issue #28 validation and recovery
 
 Generated HTTP regressions first reproduced the absent check route. Fourteen
 new cases cover ready and blocked results, multiple Report repair links,
@@ -94,14 +94,15 @@ excludes originals.
    undismissed dual-cited notes, cited events and dated entries, and rendered
    clips. Review status stays visible. Review the deck privately before
    using it, especially when it includes unconfirmed material.
-2. Download and extract the complete ZIP into a clean folder. Keep the SHA-256
+2. Download the complete ZIP. Keep the SHA-256
    of `manifest.json` separately from the folder on a trusted device. The
    download also reports this value in `X-Courtroom-Manifest-SHA256`.
    Save the independent Merkle root shown beside the download link as well.
-   API clients obtain it from `X-Exculpata-Root-SHA256`. Each new ZIP has a
-   fresh root, even on unchanged evidence. Retain a root for each copy.
-   Use the trusted verifier described below before opening any downloaded
-   program or HTML page. An altered viewer could falsely report success.
+   API clients obtain it from `X-Exculpata-Root-SHA256`. Each HTTP download
+   gets a fresh root, even on unchanged evidence. Keep it with the download
+   date and filename. Use the trusted verifier described below on the unopened
+   ZIP, then extract it into a clean folder. An altered viewer could falsely
+   report success.
 3. Open `index.html` in a browser that permits local files, WebCrypto and
    folder selection. The initial badge checks the embedded evidence list,
    proof chains, citation digests, coverage and receipt math. Paste the
@@ -132,7 +133,9 @@ recognition accuracy, completeness of production, credibility or legal meaning.
 The uncompressed binder budget is 250 MiB. The optional `?scope=cited`
 selection narrows originals only. It still includes work product and omits
 proofs whose recorded inventory extends beyond those originals. The viewer
-reports the omitted count. Only answers saved with a proof can supply one.
+reports the omitted count. Omit the parameter or use `?scope=all` for all
+originals. Unknown or repeated scope values block export. Only answers saved
+with a proof can supply one.
 Page previews depend on local rendering support. Unresolved coordinates leave
 the full page visible. Trimming requires FFmpeg and a supported recording
 interval from one second to ten minutes. Check the actual rendered clip list
@@ -165,7 +168,10 @@ saved questions in the authorized workspace before exporting.
    It provides no automatic clock calibration or frame-accurate guarantee.
 4. **Blank display** or Escape clears the projection. Verify blanking in
    the room. A disconnected receiver also clears itself after missing the
-   console's heartbeat. Close both windows when finished.
+   console's heartbeat. Close both windows when finished. The receiver checks
+   a separate per-launch authentication key and increasing command numbers
+   alongside the Merkle paths. An invalid or replayed display command locks
+   the receiver. Verify the folder again and launch a new display.
 
 The browser must support WebCrypto, BroadcastChannel, local file reads,
 blob windows and the selected codecs. Restrictive browser policies can
@@ -175,6 +181,18 @@ private screen as a workaround. A browser or operating system under hostile
 control falls outside this trust model.
 
 ### Independent proof and selective disclosure
+
+**To prove membership in a previously downloaded binder, use that exact
+private ZIP and its separately recorded root.** A new HTTP request always
+commits a new snapshot. The response includes `X-Exculpata-Root-SHA256`
+and identifies the commitment in `X-Exculpata-Root-Kind`.
+
+| Download | Root kind | What to retain |
+| --- | --- | --- |
+| Private binder | `private-binder` | Binder root and `X-Courtroom-Manifest-SHA256` |
+| Independent HTTP disclosure | `independent-disclosure` | Its new root and `X-Exculpata-Proof-SHA256` |
+
+**Opening a retained binder** uses the same root for all three commands.
 
 Use a trusted copy of [the standalone verifier](../tools/verify_exculpata_proof.py)
 with Python 3.12. Retain the root separately and check the unopened ZIP
@@ -189,7 +207,9 @@ python3 -I -S tools/verify_exculpata_proof.py binder.zip --root "$TRUSTED_ROOT" 
 python3 -I -S tools/verify_exculpata_proof.py selected.zip --root "$TRUSTED_ROOT" --selective
 ```
 
-Use `--selective` before sharing. It requires a selective opening with
+The selector verifies the private binder, constructs a new opening and
+verifies that ZIP against the retained root before writing it. Verify
+the resulting file with `--selective` before sharing. It requires a selective opening with
 membership paths and rejects full binders and private seeds. The only
 permitted ZIP members are the verifier, the proof and the exact originals
 named by that proof. The verifier rejects unsafe and duplicate paths,
@@ -210,20 +230,31 @@ new archive opens those records, their supporting dependencies and the
 **complete original bytes** for every selected source. A callout does
 not redact the rest of the page or document. Examine the selected originals,
 embedded text, attachments and metadata before distribution. Keep the
-private ZIP, its seed and work product separate.
+private ZIP, its seed and work product separate. Offline selection has no
+connection to the current workspace. Recheck access, roles and source
+versions there before sharing a historical opening.
 
-For a new single-original snapshot, use **Export proof for this original**
+**For a new independent snapshot**, use **Export independent disclosure**
 in the source details for a discovery production. The authenticated route
-`GET /matters/{slug}/courtroom-binder?disclose={document_id}` also returns
-the trusted root in the response headers. A separate HTTP request creates
-a fresh commitment. Use the command above to open a previously retained
-root. Background, investigation and charging sources stay private. Check
+`GET /matters/{slug}/courtroom-binder?disclose={document_id}` prepares a
+fresh blinded snapshot and returns one selection with its dependencies.
+The export rechecks originals, role revisions and membership after packaging.
+Use the root from **that response** to verify the downloaded ZIP.
+
+```sh
+python3 -I -S tools/verify_exculpata_proof.py independent-disclosure.zip \
+  --root "$INDEPENDENT_ROOT" --selective
+```
+
+Background, investigation and charging sources stay private. Check
 classifications on legacy unclassified sources, which can still be selected
 explicitly. A source label cannot establish privilege.
 
 The v2 tree uses SHA-256 with distinct leaf, parent, key and padding domains,
-96-bit sparse positions and per-export blinded empty subtrees. Each opening
-has a fixed number of sibling digests. Public proofs omit the full tree's
+128-bit sparse positions and per-export blinded empty subtrees. Each path
+has 128 sibling digests. Keep the matching trusted verifier for any earlier
+96-bit rehearsal archives. The two formats cannot exchange roots or paths.
+Public proofs omit the full tree's
 seed, inventory counts, unselected filenames, private binder record and
 unselected original bytes. A matching commitment authenticates the records
 in the opening. It cannot establish that a chosen subset is complete.
@@ -239,24 +270,30 @@ remains a human decision.
 The verifier independently recomputes supported receipt arithmetic, including
 rounding, upstream results, clock differences and minimal negative cycles of
 integer difference constraints. Movement conflicts remain conditional on
-the input locations, times, speed bounds and identities. A selective verifier
+the input locations, times, speed bounds and identities. The binder records
+a gap for movement proofs beyond portable replay limits. A selective verifier
 checks committed locators and original digests. It cannot reconstruct OCR,
 transcription, geodesic assumptions or the meaning of an extracted assertion.
 Native extraction, production and reference audits still require the live
 application verifier. Private notes and other matter files are covered by
 the full snapshot commitment and omitted from public openings.
 
-For an automated synthetic rehearsal, run the existing trial loopback test
-with a dedicated pytest temporary directory. Supply its extracted binder
-and corresponding trusted root to the optional Node and Playwright drill.
+For an automated synthetic rehearsal, run the trial loopback test with a
+fresh temporary directory. Set `TRUSTED_ROOT` to the **Synthetic trusted
+binder root** printed from the HTTP header. Supply its extracted binder
+to the Node and Playwright drill.
 
 ```sh
+drill=$(mktemp -d)
+.venv/bin/python -m pytest -s tests/test_trial_prep_loopback.py --basetemp="$drill/run"
+BINDER_DIRECTORY=$(find "$drill/run" -type d -name binder -print -quit)
 node scripts/courtroom-offline-drill.cjs "$BINDER_DIRECTORY" "$TRUSTED_ROOT"
 ```
 
 The drill uses a temporary copy, Chromium with networking disabled and
 an in-memory response containing the extracted viewer. It exercises the
 folder picker, the actual second window, a cropped page beside video,
-blanking, private notes, a wrong root and independent one-bit changes to an
-original and a receipt. It does not test a particular browser's local-file
+blanking, private notes, a wrong root, unsigned proof fields, replayed display
+commands and independent one-bit changes to every sibling in a frame path,
+an original and a receipt. It does not test a particular browser's local-file
 policy, a physical projector or an operating system's window placement.

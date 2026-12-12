@@ -105,7 +105,7 @@ def _edit_race(store, peer, key, original, rng):
             else:
                 contending.set()
 
-        watched = writer._review_decision_time if slot == 0 else writer.adjudicate_review_decision
+        watched = writer._next_edit_time if slot == 0 else writer.adjudicate_review_decision
         if slot:
             require(held.wait(10), "First editor did not acquire a write lock.")
         with hook(watched, sync):
