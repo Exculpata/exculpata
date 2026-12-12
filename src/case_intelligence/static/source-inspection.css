@@ -1,0 +1,25 @@
+.source-inspection {
+  max-inline-size: 64rem;
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 3rem);
+  overflow-wrap: anywhere;
+}
+.source-inspection header, .source-inspection section { margin-block: 1.8rem; }
+.source-inspection summary { cursor: pointer; }
+.source-inspection dl {
+  display: grid;
+  grid-template-columns: minmax(6em, 25%) 1fr;
+  gap: .375rem 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.source-inspection dt { font-weight: 600; }
+.source-inspection dd { margin: 0; }
+.source-inspection p, .source-inspection li { line-height: 1.55; }
+.inspection-line {
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: .75rem;
+  padding: 1rem;
+  margin-bottom: .875rem;
+}
+.inspection-line h3 { margin: 0 0 .5rem; }
+.inspection-line form { margin-top: 1rem; }

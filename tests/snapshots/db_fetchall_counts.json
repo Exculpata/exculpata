@@ -19,6 +19,5 @@
   "src/case_intelligence/review_bench_v2.py": 3,
   "src/case_intelligence/store/notebook.py": 6,
   "src/case_intelligence/store/reports.py": 4,
-  "src/case_intelligence/workbench.py": 1,
-  "src/case_intelligence/workspace_store.py": 75
+  "src/case_intelligence/workbench.py": 1
 }

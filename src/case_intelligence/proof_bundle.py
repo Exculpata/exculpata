@@ -5,18 +5,15 @@ the recorded population, extraction and claim wording against a hostile editor.
 """
 from __future__ import annotations
 
-import base64
 import csv
 from collections import Counter, defaultdict
 from decimal import Decimal, localcontext
 import hashlib
 import hmac
-import json
 from pathlib import Path
 import re
 from types import SimpleNamespace
-from typing import Mapping, TypedDict
-import zlib
+from typing import Mapping
 
 from .case_assistant_calculations import ALLOWED_CALC_OPS, run_calculation
 from .case_assistant_table_ops import parse_decimal_value
@@ -26,34 +23,13 @@ from .case_assistant_verification import (
 )
 
 
-class ProofBundle(TypedDict):
-    schema: str
-    matter_id: str
-    inventory: list[dict]
-    spans: list[dict]
-    receipts: list[dict]
-    claims: list[dict]
-    ledger: list[dict]
-    coverage: dict
-    gaps: list[str]
-    root_sha256: str
+from .proof_serialization import (
+    ProofBundle as ProofBundle, SCHEMA as SCHEMA, canonical as canonical,
+    pack_proof as pack_proof, proof_root as proof_root, unpack_proof as unpack_proof,
+)
 
-
-SCHEMA = "exculpata.proof.v1"
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 Original = Path | bytes
-
-
-def canonical(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-                      allow_nan=False).encode("utf-8")
-
-
-def proof_root(bundle: Mapping) -> str:
-    chain = bytes(32)
-    for key in sorted(set(bundle) - {"root_sha256"}):
-        chain = hashlib.sha256(chain + canonical([key, bundle[key]])).digest()
-    return chain.hex()
 
 
 def coverage_manifest(inventory, spans):
@@ -274,6 +250,9 @@ def _verify_claim(claim, spans, receipts):
 def verify_proof_bundle(bundle: Mapping, originals: Mapping[str, Original], *,
                         expected_root: str | None = None, inventory: list[dict] | None = None) -> bool:
     """Replay a JSON proof using caller-supplied originals, never paths supplied by discovery."""
+    if isinstance(bundle, Mapping) and bundle.get("schema") == "exculpata.proof.v2":
+        return bool(expected_root and inventory is None and verify_disclosure(
+            bundle, originals, expected_root=expected_root))
     try:
         _require(set(bundle) == set(ProofBundle.__annotations__) and bundle["schema"] == SCHEMA)
         _require(bundle["matter_id"] and hmac.compare_digest(proof_root(bundle), bundle["root_sha256"]))
@@ -323,37 +302,10 @@ def verify_proof_bundle(bundle: Mapping, originals: Mapping[str, Original], *,
         return False
 
 
-# The existing saved-answer budget includes all receipts. Pack large proofs
-# losslessly and leave their independent commitment visible to the reviewer.
-_MAX_REPLAY_BYTES = 64 * 1024 * 1024
-
-
-def pack_proof(bundle):
-    if not bundle:
-        return None
-    raw = canonical(bundle)
-    if len(raw) < 16_384:
-        return bundle
-    return {"root_sha256": bundle["root_sha256"], "encoding": "zlib+base64",
-            "data": base64.b64encode(zlib.compress(raw, level=9)).decode("ascii")}
-
-
-def unpack_proof(data):
-    if not isinstance(data, dict):
-        raise ValueError("Missing proof.")
-    if "encoding" not in data:
-        return data
-    if data.get("encoding") != "zlib+base64" or not isinstance(data.get("data"), str):
-        raise ValueError("Unsupported proof encoding.")
-    try:
-        reader = zlib.decompressobj()
-        raw = reader.decompress(base64.b64decode(data["data"], validate=True), _MAX_REPLAY_BYTES)
-        if not reader.eof or reader.unused_data or reader.unconsumed_tail:
-            raise ValueError("Invalid proof length.")
-        proof = json.loads(raw)
-        if (not isinstance(proof, dict) or proof.get("root_sha256") != data.get("root_sha256")
-                or proof_root(proof) != data.get("root_sha256")):
-            raise ValueError("Invalid proof digest.")
-        return proof
-    except (zlib.error, RecursionError) as exc:
-        raise ValueError("Invalid proof encoding.") from exc
+# Keep saved v1 answers replayable and expose the same v2 implementation
+# that is delivered to recipients without the application or any dependencies.
+from .portable_proof import (
+    disclose_evidence as disclose_evidence,
+    merkle_evidence as merkle_evidence,
+    verify_disclosure as verify_disclosure,
+)

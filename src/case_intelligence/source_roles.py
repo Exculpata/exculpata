@@ -1,8 +1,19 @@
-"""Reviewer source designations; never retrieval policy or model input."""
+"""Explicit trial origins are separate from general search and model settings."""
 import json
 from importlib import resources
 
+from .case_lifecycle_guards import install_content_guards
 from .workspace_store import WorkspaceProblem
+
+
+SOURCE_ROLE_LABELS = {
+    'unclassified': 'Unclassified',
+    'background': 'Background document',
+    'charging_document': 'Charging document',
+    'defense_background': 'Defense background',
+    'discovery_production': 'Discovery production',
+    'defense_investigation': 'Defense investigation',
+}
 
 
 class SourceRoleConflict(WorkspaceProblem):
@@ -14,11 +25,24 @@ def migrate_source_roles(connection):
     with connection:
         connection.execute('BEGIN IMMEDIATE')
         columns = {row[1] for row in connection.execute('PRAGMA table_info(workbench_source_organization)')}
+        migrations = []
         if 'source_role' not in columns:
-            sql = resources.files('case_intelligence').joinpath('migrations/sqlite/0039_source_roles.sql').read_text()
+            migrations.append(resources.files('case_intelligence').joinpath('migrations/sqlite/0039_source_roles.sql').read_text())
+        current = connection.execute(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name='workbench_source_organization'"
+        ).fetchone()
+        if "'charging_document'" not in current[0]:
+            migrations.append(resources.files('case_intelligence').joinpath('migrations/sqlite/0054_trial_roles.sql').read_text())
+        if not connection.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workbench_trial_review'").fetchone():
+            migrations.append(resources.files('case_intelligence').joinpath('migrations/sqlite/0055_trial_review.sql').read_text())
+        for sql in migrations:
             for statement in sql.split(';'):
                 if statement.strip():
                     connection.execute(statement)
+        if migrations and connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workbench_case_policy'"
+        ).fetchone():
+            install_content_guards(connection)
 
 
 class SourceRoleService:
@@ -62,8 +86,8 @@ class SourceRoleService:
             self._active(matter_id, actor_id)
             if type(expected_revision) is not int or expected_revision < 0:
                 raise WorkspaceProblem('A displayed source role revision is required.')
-            if source_role not in ('unclassified', 'background'):
-                raise WorkspaceProblem('Choose Unclassified or Background document.')
+            if not isinstance(source_role, str) or source_role not in SOURCE_ROLE_LABELS:
+                raise WorkspaceProblem('Choose an available source role.')
             current = self._current(matter_id, token)
             if current['revision'] != expected_revision:
                 raise SourceRoleConflict('The source role changed in another tab. Review the current role before saving again.')

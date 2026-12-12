@@ -7,7 +7,8 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 
-COURTROOM_BINDER_SCHEMA = "exculpata-courtroom-binder-v3"
+COURTROOM_BINDER_SCHEMA = "exculpata-courtroom-binder-v4"
+_LEGACY = "exculpata-courtroom-binder-v3"
 MAX_COURTROOM_BINDER_BYTES = 250 * 1024 * 1024
 INDEX_MEMBER = PurePosixPath("index").with_suffix(".html").as_posix()
 MANIFEST_MEMBER = PurePosixPath("manifest").with_suffix(".json").as_posix()
@@ -59,7 +60,7 @@ def _verify_folder(directory: Path, expected_sha256: str | None) -> bool:
     if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
         return False
     manifest = json.loads(raw)
-    if canonical(manifest) != raw or manifest["schema"] != COURTROOM_BINDER_SCHEMA:
+    if canonical(manifest) != raw or manifest["schema"] not in (_LEGACY, COURTROOM_BINDER_SCHEMA):
         return False
     files = manifest["files"]
     expected = {item["path"] for item in files}
@@ -103,7 +104,16 @@ def _verify_folder(directory: Path, expected_sha256: str | None) -> bool:
     # The page pins everything except itself. The separate manifest pins the page too.
     evidence = {key: value for key, value in manifest.items()
                 if key not in {"evidence_sha256", "total_files", "total_bytes"}}
-    evidence["files"] = [item for item in files if item["path"] != INDEX_MEMBER]
+    outside = {INDEX_MEMBER}
+    if manifest["schema"] == COURTROOM_BINDER_SCHEMA:
+        from .portable_proof import verify_directory
+
+        outside.add("proof.json")
+        proof = json.loads((directory / "proof.json").read_bytes())
+        if "seed" not in proof:
+            return False
+        verify_directory(directory, expected_root=proof["root_sha256"])
+    evidence["files"] = [item for item in files if item["path"] not in outside]
     root = hashlib.sha256(canonical(evidence)).hexdigest()
     if root != manifest["evidence_sha256"] or (
         f'<meta name="evidence-sha256" content="{root}">'.encode() not in (directory / INDEX_MEMBER).read_bytes()

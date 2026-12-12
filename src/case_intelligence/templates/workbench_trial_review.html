@@ -1,0 +1,108 @@
+{% extends "workbench_base.html" %}
+{% block title %}Trial review · {{ matter.display_name }} · {{ product_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ asset_url('trial-review.css') }}">{% endblock %}
+{% block content %}
+{% set root = '/matters/' ~ matter.slug %}
+{% set base = root ~ '/trial-review' %}
+{% macro source(ref) -%}
+  <a href="{{ root }}?support={{ ref.support_token }}{% if ref.clip_ms %}&amp;play=1{% endif %}#support-pane">{{ ref.source_name }} · {{ ref.location }}{% if ref.bates %} · {{ ref.bates }}{% endif %}</a>
+  {% if ref.bbox %} · <a href="{{ root }}/support/{{ ref.support_token }}/page-image?highlight=1">View highlight</a>{% endif %}
+{%- endmacro %}
+{% macro passage(ref) %}
+  <blockquote>{{ ref.excerpt }}<footer>{{ ref.witness }} · {{ source(ref) }}{% if ref.recorded_at %} · {{ ref.recorded_at }}{% endif %}</footer></blockquote>
+{% endmacro %}
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
+<main id="main-content" tabindex="-1" class="work-product-shell trial-review">
+  {% with active='work_product' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
+  <header><p class="eyebrow">{{ matter.display_name }} · Private working draft</p><h1>Trial review</h1>
+    <p>Source links show reported accounts. Check meaning and completeness before relying on them.</p>
+    <nav aria-label="Trial review sections">
+      <a href="#elements">Elements ({{ trial.matrix|length }})</a>
+      <a href="#stress">Test a theory</a>
+      <a href="#accounts">Accounts ({{ trial.accounts|length }})</a>
+      <a href="#chapters">Chapters ({{ trial.chapters|length }})</a>
+    </nav>
+  </header>
+  {% if error %}<aside class="notice notice-error" role="alert">{{ error }}<p>Your unsaved entry was “{{ attempted }}”.</p></aside>{% endif %}
+  <details {% if not trial.matrix %}open{% endif %}><summary>How to link charges and discovery</summary>
+    <ol>
+      <li>Open <a href="{{ root }}/setup?view=list">a source</a>. Under Source details &amp; extraction, choose Change source role. Tag charges and discovery separately.</li>
+      <li>In <a href="{{ root }}/chronology">Timeline</a>, cite a charging passage and title the record <code>Count 1 | Presence</code>, using your own count and element. Structured charge lines such as <code>Count 1 | Presence | A van arrived.</code> also appear automatically.</li>
+      <li>Attach production passages to that record as supporting or competing accounts. Enter a witness name. To order statements, append a verified recording time, for example <code>Observer | 2026-09-01T01:00:00Z</code>.</li>
+    </ol>
+    <p>Only accounts linked by a reviewer and tagged as a discovery production can support an element. Unlinked sources stay outside this comparison.</p>
+  </details>
+  {% if trial.gaps %}<details open><summary>Coverage and unresolved items</summary><ul>{% for gap in trial.gaps %}<li>{{ gap }}</li>{% endfor %}</ul></details>{% endif %}
+  <section class="trial-section" aria-labelledby="elements"><h2 id="elements">Elements and proof gaps</h2>
+  {% for row in trial.matrix %}
+    <article id="review-{{ row.element_id }}">
+      <header><p class="eyebrow">{{ row.count }} · {{ row.assessment|replace('_',' ') }}</p><h3>{{ row.element }}</h3></header>
+      <p>Allegation · {{ row.allegation }}</p>
+      <p>{{ source(row.charge) }}{% if row.charge_line %} · extracted line {{ row.charge_line }}{% endif %}</p>
+      <div class="trial-sides">{% for label, group in [('Supporting', row.supporting), ('Competing', row.competing)] %}
+        <div><h4>{{ label }} accounts</h4>{% for ref in group %}{{ passage(ref) }}{% else %}<p>No linked production passage</p>{% endfor %}</div>
+      {% endfor %}</div>
+      {% if row.gaps %}<p class="trial-gaps">Review leads · {{ row.gaps|join(' · ') }}</p>{% endif %}
+      <form method="post" action="{{ base }}/elements/{{ row.element_id }}">
+        {{ csrf() }}<input type="hidden" name="expected_revision" value="{{ row.revision }}">
+        <label>Reviewer assessment <select name="assessment">{% for value in assessments %}<option value="{{ value }}" {% if value == row.assessment %}selected{% endif %}>{{ value|replace('_',' ')|capitalize }}</option>{% endfor %}</select></label>
+        <button type="submit" class="button button-secondary">Save assessment</button>
+        <small>Revision {{ row.revision }}</small>
+      </form>
+    </article>
+  {% else %}<p>Tag a charging document and identify the elements to review.</p>{% endfor %}
+  </section>
+  <section class="trial-section" aria-labelledby="stress"><h2 id="stress">Test a theory</h2>
+    <p>{{ trial.stress.label }}</p>
+    <form method="post" action="{{ base }}/stress#stress">{{ csrf() }}
+      <label class="trial-grow">Theory or question <input type="text" name="theory" maxlength="2000" placeholder="No van arrived at the gate" value="{{ theory }}" required></label>
+      <button type="submit" class="button button-primary">Find challenges</button>
+    </form>
+    {% if theory %}
+      {% for branch in trial.stress.branches %}<article>
+        <h3>{{ branch.count }} · {{ branch.element }}</h3>
+        <p>Matching terms · {{ branch.shared_terms|join(', ') }}</p>
+        <div class="trial-sides"><div><h4>Possible challenge</h4>{{ passage(branch.attack) }}</div>
+        <div><h4>Competing accounts</h4>{% for rebuttal in branch.rebuttals %}{{ passage(rebuttal) }}{% else %}<p>None linked.</p>{% endfor %}</div></div>
+      </article>{% endfor %}
+      {% if trial.stress.leads %}<h3>Investigation leads</h3><ul>{% for lead in trial.stress.leads %}<li>{% if lead.element %}{{ lead.count }} · {{ lead.element }} · {% endif %}{{ lead.issue }}</li>{% endfor %}</ul>{% endif %}
+    {% endif %}
+  </section>
+  <section class="trial-section" aria-labelledby="accounts"><h2 id="accounts">Attributed accounts</h2>
+    {% for record in trial.accounts %}{{ passage(record) }}{% else %}<p>No attributed production passages are linked.</p>{% endfor %}
+    {% for change in trial.changes %}<article>
+      <h3>{{ change.first.witness }} · {{ (change.differences + change.new_details)|join(', ') }}</h3>
+      <p>{{ change.label }} {% if not change.ordered %}Recording order is unresolved.{% endif %}</p>
+      {% if change.new_details %}<p>First recorded detail in these accounts · {{ change.new_details|join(', ') }}</p>{% endif %}
+      {% if change.exposure %}<p>Review the reference to “{{ change.exposure }}”.</p>{% endif %}
+      <div class="trial-sides">{{ passage(change.first) }}{{ passage(change.second) }}</div>
+    </article>{% endfor %}
+  </section>
+  <section class="trial-section" aria-labelledby="chapters"><h2 id="chapters">Examination chapters</h2>
+    {% for chapter in trial.chapters %}
+    <article id="review-{{ chapter.chapter_id }}">
+      <h3>{{ chapter.witness }} · {{ chapter.topics|join(', ') }}</h3>
+      <nav aria-label="Outline downloads"><a href="{{ base }}/chapters/{{ chapter.chapter_id }}.docx" data-download>Word outline</a>
+        <a href="{{ base }}/chapters/{{ chapter.chapter_id }}.md" data-download>Markdown outline</a>
+        <span>Revision {{ chapter.revision }}</span>
+      </nav>
+      {% for q in chapter.questions %}
+      <div id="{{ chapter.chapter_id }}-{{ q.step }}" class="trial-question">
+        {% if q.imported %}<p class="trial-gaps">Imported draft. Check the wording before use.</p>{% endif %}
+        <form method="post" action="{{ base }}/chapters/{{ chapter.chapter_id }}">
+          {{ csrf() }}<input type="hidden" name="expected_revision" value="{{ chapter.revision }}"><input type="hidden" name="index" value="{{ loop.index0 }}">
+          <label class="trial-grow">{{ loop.index }} · {{ q.step|replace('_',' ')|capitalize }}<input type="text" name="question" value="{{ q.question }}" maxlength="2000" required></label>
+          <button class="button button-secondary" type="submit">Save question</button>
+        </form>
+        <p>If admitted, {% if q.if_admits == 'end' %}end the chapter.{% else %}<a href="#{{ chapter.chapter_id }}-{{ q.if_admits }}">go to {{ q.if_admits|replace('_',' ') }}</a>.{% endif %}
+          If denied or forgotten, open {{ source(q.if_denies_or_forgets) }}.</p>
+        <details><summary>Check exact wording</summary>{{ passage(q.anchor) }}</details>
+      </div>
+      {% endfor %}
+      <h4>Credibility topics for review</h4>
+      <ul>{% for credit in chapter.credit %}<li>{{ credit.kind|capitalize }} · {{ source(credit.anchor) }}</li>{% endfor %}</ul>
+    </article>
+    {% else %}<p>Link accounts attributed to the same witness on the same event. Cited differences will appear here.</p>{% endfor %}
+  </section>
+</main>
+{% endblock %}

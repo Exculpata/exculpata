@@ -1,0 +1,24 @@
+.trial-review { overflow-wrap:anywhere; }
+.trial-review :is(h1,h2,h3,h4) { margin:0 0 .5rem; }
+.trial-review > header { margin:1.5rem 0 .6rem; }
+.trial-review h1 { font-size:clamp(1.7rem,3vw,2.3rem); letter-spacing:-.035em; }
+.trial-review h2 { font-size:1.18rem; letter-spacing:-.015em; }
+.trial-review h3 { font-size:1.1rem; }
+.trial-review > header nav { padding:.9rem 0; border-block:1px solid var(--x-border); }
+.trial-review .trial-section { margin-top:1.6rem; }
+.trial-review :is(h2,article,.trial-question) { scroll-margin-top:6rem; }
+.trial-review article { border:1px solid var(--x-border); background:var(--x-panel); padding:clamp(.8rem,2vw,1.5rem); margin:.8rem 0; border-radius:12px; }
+.trial-review nav:not([class]), .trial-review .trial-section form { display:flex; align-items:end; gap:.9rem; flex-wrap:wrap; }
+.trial-review summary { color:var(--x-accent); cursor:pointer; padding:.45rem 0; }
+.trial-review :is(p,ul,ol,blockquote) { line-height:1.55; }
+.trial-review .trial-sides { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:1rem; margin:1.2rem 0; }
+.trial-review blockquote { margin:.5rem 0; padding:.7rem 1rem; background:var(--x-panel-raised); border-inline-start:3px solid var(--x-accent); white-space:pre-wrap; }
+.trial-review blockquote footer { font-size:.84rem; margin-top:.45rem; white-space:normal; }
+.trial-review :is(.trial-section, details, header) a { color:var(--x-accent); }
+.trial-review :is(.trial-section, details, header) a:hover { text-decoration:underline; }
+.trial-review .eyebrow { font-size:.83rem; color:var(--x-text-muted); margin:0 0 .55rem; }
+.trial-review .trial-section p { margin-block:.55rem; }
+.trial-review .trial-gaps { color:var(--x-warning); }
+.trial-review .trial-grow { flex:1 1 18rem; min-width:0; }
+.trial-review .trial-question { margin-top:1.2rem; padding-top:1rem; border-top:1px solid var(--x-border); }
+.trial-review :is(input[type=text],select) { display:block; margin-top:.4rem; width:100%; padding:.65rem; color:var(--x-text); background:var(--x-bg); border:1px solid var(--x-border-strong); border-radius:6px; }

@@ -81,7 +81,7 @@ references automatically. `make check` passes **1059 application tests** with ni
 **194 transcription tests**, compilation, both Compose graphs and publication
 inspection. Follow the [review policy](QUALITY_GATES.md#review-policy) before merge.
 
-## Offline Courtroom Binder 3.0
+## Offline Courtroom Binder 4.0
 
 Choose **Export Offline Courtroom Binder** to take a copy of the matter into
 a disconnected room. The binder contains original evidence and work product.
@@ -93,24 +93,32 @@ excludes originals.
    both original passages and the exact playback boundaries. The deck includes
    undismissed dual-cited notes, cited events and dated entries, and rendered
    clips. Review status stays visible. Review the deck privately before
-   projecting it, especially when it includes unconfirmed material.
+   using it, especially when it includes unconfirmed material.
 2. Download and extract the complete ZIP into a clean folder. Keep the SHA-256
    of `manifest.json` separately from the folder on a trusted device. The
    download also reports this value in `X-Courtroom-Manifest-SHA256`.
+   Save the independent Merkle root shown beside the download link as well.
+   API clients obtain it from `X-Exculpata-Root-SHA256`. Each new ZIP has a
+   fresh root, even on unchanged evidence. Retain a root for each copy.
+   Use the trusted verifier described below before opening any downloaded
+   program or HTML page. An altered viewer could falsely report success.
 3. Open `index.html` in a browser that permits local files, WebCrypto and
    folder selection. The initial badge checks the embedded evidence list,
-   proof chains, citation digests, coverage and receipt math. Click **Verify
+   proof chains, citation digests, coverage and receipt math. Paste the
+   independently retained Merkle root. Click **Verify
    folder** and select the extracted folder. This authorizes local reads of
    sibling files. Nothing is uploaded. Check that all files pass and that
    the displayed manifest hash matches the separately retained value.
-4. Click **Present deck** after verification. Use the arrow keys to step,
+4. Click **Present deck** on the private screen after verification. Use the arrow keys to step,
    **Show page** to widen a crop and **Exit** to return. A missing or
    altered file disables the deck. Re-extract a trusted archive or regenerate
    it from the authorized workspace. Never repair a mismatch by replacing
    the recorded digest with the digest of the suspect copy.
 
 The canonical manifest lists every member except itself, including the
-viewer. The viewer commits to the evidence subset excluding its own bytes.
+viewer. The viewer commits to the evidence list excluding itself and the v2 sidecar.
+The independent v2 root binds that viewer, every original, the manifest
+metadata and hashes of all other members except the v2 sidecar itself.
 An attacker able to replace both can recompute both digests. A trusted
 external hash is essential for authenticating a copy. For independent
 verification with the matching Exculpata Python package installed, use
@@ -132,3 +140,109 @@ before travel. Where trimming is unavailable, a comparison can mark the
 source interval on the original. Browser codec support and fullscreen
 permissions vary. A raw recording position is relative to that recording,
 and only explicitly dated, comparable clocks produce a signed difference.
+
+### Two screens
+
+Keep the entire main browser window on a private monitor. Disable screen
+mirroring and system notifications. The console's notes, questions, answer
+branches, receipt details and **Present deck** are private work product.
+Notes entered into the offline console last only for the open page. Edit
+saved questions in the authorized workspace before exporting.
+
+1. After verification, choose **Launch Jury Display**. Move the blank
+   pop-up to the second monitor. Confirm **Display ready** before publishing.
+   Double-click its background for full screen where supported.
+2. Select a stamped page or clip in the console. Use Ctrl+K or Cmd+K to
+   search the exhibit list. **Denies or forgets** retrieves the original
+   quotation in the console. Check its context. **Publish Exhibit** is a
+   separate action. Only verified PNGs or rendered audio and video clips
+   are eligible. The display uses a digest prefix as the exhibit stamp.
+3. Use **Zoom Callout Box** when a measured box exists. **Side-by-Side
+   Impeachment** accepts two pages or a page and a clip. Two different
+   clips require reviewer confirmation that their trimmed start instants
+   coincide. Playback uses elapsed-time correction in the receiving
+   browser. Check synchronization and sound on the actual hardware.
+   It provides no automatic clock calibration or frame-accurate guarantee.
+4. **Blank display** or Escape clears the projection. Verify blanking in
+   the room. A disconnected receiver also clears itself after missing the
+   console's heartbeat. Close both windows when finished.
+
+The browser must support WebCrypto, BroadcastChannel, local file reads,
+blob windows and the selected codecs. Restrictive browser policies can
+prevent local-window messaging or audio playback. Rehearse with a
+synthetic matter on the exact presentation equipment. Never mirror the
+private screen as a workaround. A browser or operating system under hostile
+control falls outside this trust model.
+
+### Independent proof and selective disclosure
+
+Use a trusted copy of [the standalone verifier](../tools/verify_exculpata_proof.py)
+with Python 3.12. The script takes an extracted directory and a separately
+obtained root. Copies are embedded in full and selective ZIPs for offline use.
+Verify the script itself against a trusted release before running it.
+
+```sh
+python3 -I -S tools/verify_exculpata_proof.py binder --root "$TRUSTED_ROOT"
+python3 -I -S tools/verify_exculpata_proof.py binder --root "$TRUSTED_ROOT" \
+  --select "$RECORD_ID" --output selected.zip
+python3 -I -S tools/verify_exculpata_proof.py selected --root "$TRUSTED_ROOT"
+```
+
+Extract `selected.zip` into a new empty directory named `selected` before
+running the third command. Select a record ID from the private
+`proof.json` file. Repeat `--select` to include additional records. The
+new archive opens those records, their supporting dependencies and the
+**complete original bytes** for every selected source. A callout does
+not redact the rest of the page or document. Examine the selected originals,
+embedded text, attachments and metadata before distribution. Keep the
+private ZIP, its seed and work product separate.
+
+For a new single-original snapshot, use **Export proof for this original**
+in the source details for a discovery production. The authenticated route
+`GET /matters/{slug}/courtroom-binder?disclose={document_id}` also returns
+the trusted root in the response headers. A separate HTTP request creates
+a fresh commitment. Use the command above to open a previously retained
+root. Background, investigation and charging sources stay private. Check
+classifications on legacy unclassified sources, which can still be selected
+explicitly. A source label cannot establish privilege.
+
+The v2 tree uses SHA-256 with distinct leaf, parent, key and padding domains,
+96-bit sparse positions and per-export blinded empty subtrees. Each opening
+has a fixed number of sibling digests. Public proofs omit the full tree's
+seed, inventory counts, unselected filenames, private binder record and
+unselected original bytes. A matching commitment authenticates the records
+in the opening. It cannot establish that a chosen subset is complete.
+Inspect any files outside the opening separately.
+
+Label-gap openings include the two adjacent production records and the
+claimed interval. Replay checks prefix, digit width and both endpoints.
+This attests to the recorded comparison, never to nonproduction. Check
+unresolved ranges and later deliveries. Stream calibration openings carry
+the source table, cited rows and offsets. Replay intersects each clock's
+stated uncertainty ranges. Associating those clocks with selected clips
+remains a human decision.
+
+The verifier independently recomputes supported receipt arithmetic, including
+rounding, upstream results, clock differences and minimal negative cycles of
+integer difference constraints. Movement conflicts remain conditional on
+the input locations, times, speed bounds and identities. A selective verifier
+checks committed locators and original digests. It cannot reconstruct OCR,
+transcription, geodesic assumptions or the meaning of an extracted assertion.
+Native extraction, production and reference audits still require the live
+application verifier. Private notes and other matter files are covered by
+the full snapshot commitment and omitted from public openings.
+
+For an automated synthetic rehearsal, run the existing trial loopback test
+with a dedicated pytest temporary directory. Supply its extracted binder
+and corresponding trusted root to the optional Node and Playwright drill.
+
+```sh
+node scripts/courtroom-offline-drill.cjs "$BINDER_DIRECTORY" "$TRUSTED_ROOT"
+```
+
+The drill uses a temporary copy, Chromium with networking disabled and
+an in-memory response containing the extracted viewer. It exercises the
+folder picker, the actual second window, a cropped page beside video,
+blanking, private notes, a wrong root and independent one-bit changes to an
+original and a receipt. It does not test a particular browser's local-file
+policy, a physical projector or an operating system's window placement.

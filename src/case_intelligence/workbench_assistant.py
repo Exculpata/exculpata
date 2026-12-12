@@ -139,6 +139,20 @@ class WorkbenchToolBackend:
         store = self.bench.source_store(self.bench._matter_by_id(matter_id))
         _verify_original_integrity(self.bench, store, document_id)
 
+    def verify_solver_role(self, matter_id, document_id):
+        if not self.authorize(matter_id, self.actor_id):
+            raise AssistantAccessError("Matter access denied.")
+        try:
+            source = self.bench.workspace.source_catalog_record(matter_id, document_id)
+        except KeyError:
+            raise AssistantAccessError("Solver source unavailable in this matter.") from None
+        if source.source_role not in {"unclassified", "discovery_production"}:
+            raise AssistantAccessError("A ledger cannot treat an allegation or defense context as discovery.")
+
+    def trial_analysis(self, matter_id, name, *, document_ids, theory, witness):
+        from .trial_dossier import analyze
+        return analyze(self, matter_id, name, document_ids=document_ids, theory=theory, witness=witness)
+
     def bind_proof(self, runtime, result):
         from .workbench_proof import bind_assistant_proof
         return bind_assistant_proof(self, runtime, result)

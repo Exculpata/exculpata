@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
+from .container_evidence import ARCHIVE_MINIMUM
 from .managed_storage import format_bytes
 from .pilot_uploads import (
     EXTENDED_SOURCE_SUFFIXES,
@@ -142,6 +143,12 @@ def evaluate_loose_file_preflight(
         result["path_safety_validated"] = True
         del relative_path
         result["display_name"] = filename
+        if suffix in ARCHIVE_MINIMUM and type(raw_size) is int and 0 < raw_size < ARCHIVE_MINIMUM[suffix]:
+            result["state"] = "unsupported"
+            result["message"] = "An archive of this size cannot contain a complete directory."
+            counts["unsupported"] += 1
+            items.append(result)
+            continue
         expected_type = canonical_media_type(suffix)
         result["expected_type"] = expected_type
         scan_required = malware_scan_mode == "all" or (

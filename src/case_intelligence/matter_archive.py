@@ -199,18 +199,17 @@ def _snapshot_controls(workspace, matter_id, root, budget, documents):
     unavailable = root / 'unavailable-references.jsonl'
     refs_fd = os.open(unavailable, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(refs_fd, 'wb') as refs:
-        with workspace._lock:
-            if workspace.connection.in_transaction:
-                raise ArchiveProblem('Preservation requires an independent consistent read snapshot.')
-            db = sqlite3.connect(workspace.path.absolute().as_uri() + '?mode=ro', uri=True)
+        db = sqlite3.connect(workspace.path.absolute().as_uri() + '?mode=ro', uri=True)
+        try:
             db.row_factory = sqlite3.Row
             db.execute('PRAGMA query_only=ON')
             db.execute('PRAGMA trusted_schema=OFF')
-            db.execute('BEGIN')
-            # Establish the independent WAL snapshot while the control lock is
-            # held. Spooling and storage-capacity checks then release that lock.
-            db.execute('SELECT matter_id FROM workbench_matter WHERE matter_id=?', (matter_id,)).fetchone()
-        try:
+            with workspace._lock:
+                if workspace.connection.in_transaction:
+                    raise ArchiveProblem('Preservation requires an independent consistent read snapshot.')
+                # Pin the read-only WAL snapshot under the lock before spooling.
+                db.execute('BEGIN')
+                db.execute('SELECT matter_id FROM workbench_matter WHERE matter_id=?', (matter_id,)).fetchone()
             validate_schema(db)
             catalog = {row[0]: row[1] for row in db.execute(
                 'SELECT document_id,version_id FROM workbench_source_catalog WHERE matter_id=?', (matter_id,))}

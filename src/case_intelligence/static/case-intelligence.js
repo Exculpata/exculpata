@@ -262,6 +262,49 @@
     });
   });
 
+  document.querySelectorAll("[data-courtroom-download]").forEach(link => {
+    const report = document.createElement("div");
+    report.className = "notice notice-neutral download-status";
+    report.setAttribute("role", "status");
+    report.hidden = true;
+    link.after(report);
+    link.addEventListener("click", async event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (link.hasAttribute("aria-busy")) return;
+      report.hidden = false;
+      report.textContent = "Verifying original files and preparing the offline archive…";
+      link.setAttribute("aria-busy", "true");
+      try {
+        const target = new URL(link.href);
+        const limited = target.searchParams.has("disclose");
+        const response = await fetch(target, {
+          mode:"same-origin", credentials:"same-origin", cache:"no-store", redirect:"error"
+        });
+        const root = response.headers.get("X-Exculpata-Root-SHA256");
+        const digest = response.headers.get(limited ? "X-Exculpata-Proof-SHA256" : "X-Courtroom-Manifest-SHA256");
+        if (!response.ok || ![root,digest].every(value => /^[a-f0-9]{64}$/.test(value))) {
+          throw Error("Unverified archive");
+        }
+        const file = document.createElement("a");
+        file.download = limited ? "evidence-disclosure.zip" : "courtroom-binder.zip";
+        file.href = URL.createObjectURL(await response.blob());
+        file.click();
+        window.setTimeout(() => URL.revokeObjectURL(file.href), 60000);
+        const code = document.createElement("code");
+        code.textContent = root;
+        const checksum = document.createElement("code");
+        checksum.textContent = digest;
+        report.replaceChildren("Keep these values separately on a trusted device. Merkle root ",code,
+          document.createElement("br"),limited ? "Proof SHA-256 " : "Manifest SHA-256 ", checksum);
+      } catch {
+        report.textContent = "Export unavailable. Check sign-in, access and export readiness, then try again.";
+      } finally {
+        link.removeAttribute("aria-busy");
+      }
+    });
+  });
+
   const readDesktopRailPreference = () => {
     try {
       return window.localStorage.getItem(railPreferenceKey) === "true";

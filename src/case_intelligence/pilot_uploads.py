@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .container_evidence import ARCHIVE_MEDIA_TYPES, ARCHIVE_NOTICE, MAX_MEMBER, validate_archive
 from .pilot_source_changes import SourceChanges, registry_documents
 
 from case_intelligence.legacy_names import (
@@ -100,32 +101,18 @@ SPREADSHEET_MEDIA_TYPES = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 EXTENDED_SOURCE_SUFFIXES = {
-    *LOAD_FILE_SUFFIXES,
-    ".jpg",
-    ".jpeg",
-    ".png",
-    ".tif",
-    ".tiff",
-    ".eml",
-    ".csv",
-    ".tsv",
-    ".xlsx",
+    *LOAD_FILE_SUFFIXES, *ARCHIVE_MEDIA_TYPES, ".jpg", ".jpeg", ".png", ".tif", ".tiff",
+    ".eml", ".csv", ".tsv", ".xlsx",
 }
 AUDIO_MEDIA_TYPES = {
-    ".wav": "audio/wav",
-    ".mp3": "audio/mpeg",
-    ".m4a": "audio/mp4",
-    ".ogg": "audio/ogg",
-    ".opus": "audio/ogg",
+    ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg",
 }
-VIDEO_MEDIA_TYPES = {
-    ".mp4": "video/mp4",
-    ".mov": "video/quicktime",
-    ".webm": "video/webm",
-}
+VIDEO_MEDIA_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
 MEDIA_TYPES = {**AUDIO_MEDIA_TYPES, **VIDEO_MEDIA_TYPES}
-_ALLOWED = {**DOCUMENT_MEDIA_TYPES, **MEDIA_TYPES}
+_ALLOWED = {**DOCUMENT_MEDIA_TYPES, **MEDIA_TYPES, **ARCHIVE_MEDIA_TYPES}
 _MEDIA_TYPE_ALIASES = {
+    ".zip": {"", "application/zip", "application/x-zip-compressed", "application/octet-stream"},
+    ".tar": {"", "application/x-tar", "application/tar", "application/octet-stream"},
     **{suffix: {"", LOAD_FILE_MEDIA_TYPE, "application/octet-stream"} for suffix in LOAD_FILE_SUFFIXES},
     ".wav": {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"},
     ".mp3": {"audio/mpeg", "audio/mp3"},
@@ -176,6 +163,11 @@ class LoadFileUploadProblem(UploadProblem):
 
 
 def _validate_load_file(path: Path, suffix: str) -> None:
+    if suffix in ARCHIVE_MEDIA_TYPES:
+        try:
+            validate_archive(PilotStore._read_regular_file(path, MAX_MEMBER), suffix)
+        except (OSError, ValueError) as exc:
+            raise UploadProblem("The archive directory is unsupported, damaged or too large.", 422) from exc
     if suffix in LOAD_FILE_SUFFIXES:
         try:
             validate_load_file(path, suffix=suffix)
@@ -220,7 +212,12 @@ class RawUploadLimitMiddleware:
 
     async def __call__(self, scope, receive, send) -> None:
         path = scope.get("path", "")
-        bounded_upload = path == "/matters/pilot/uploads" or bool(
+        limit = self.limit
+        handoff = path == "/matters/restore-package"
+        if handoff:
+            from .portable_matter import MAX_PACKAGE_BYTES
+            limit = MAX_PACKAGE_BYTES + 1024**2
+        bounded_upload = handoff or path == "/matters/pilot/uploads" or bool(
             re.fullmatch(r"/matters/m-[0-9a-f]{12}/uploads", path)
         )
         if scope.get("type") != "http" or scope.get("method") != "POST" or not bounded_upload:
@@ -238,7 +235,7 @@ class RawUploadLimitMiddleware:
                 lengths.append(int(decoded))
             except (UnicodeDecodeError, ValueError):
                 malformed = True
-        if malformed or len(set(lengths)) > 1 or any(value < 0 or value > self.limit for value in lengths):
+        if malformed or len(set(lengths)) > 1 or any(value < 0 or value > limit for value in lengths):
             await self._reject(send)
             return
         messages: list[dict] = []
@@ -254,7 +251,7 @@ class RawUploadLimitMiddleware:
                 continue
             body = message.get("body", b"")
             used += len(body)
-            if used > self.limit:
+            if used > limit:
                 await self._reject(send)
                 return
             messages.append(message)
@@ -1537,7 +1534,7 @@ class PilotStore:
         if suffix not in _ALLOWED:
             raise UploadProblem(
                 "Supported sources are PDF, DOCX, UTF-8 TXT, JPEG, PNG, TIFF, "
-                "EML, CSV, TSV, XLSX, DAT, OPT, LFP, DII, WAV, MP3, M4A, OGG, Opus, MP4, MOV, and WebM."
+                "EML, ZIP, TAR, CSV, TSV, XLSX, DAT, OPT, LFP, DII, WAV, MP3, M4A, OGG, Opus, MP4, MOV, and WebM."
             )
         key = normalized.rstrip(" .").casefold()
         return normalized, suffix, key
@@ -2124,11 +2121,12 @@ class PilotStore:
         ocr_mode_override: str | None = None,
     ) -> None:
         source = path or (self.files / document.stored_name)
-        if is_stored_load_file(document.origin, document.media_type, document.display_name):
+        archive = document.media_type in ARCHIVE_MEDIA_TYPES.values()
+        if archive or is_stored_load_file(document.origin, document.media_type, document.display_name):
             self._drop_units(document)
             document.page_count = document.completed_units = document.total_units = 0
             document.state = "ready"
-            document.message = LOAD_FILE_COMPLETION_MESSAGE
+            document.message = ARCHIVE_NOTICE if archive else LOAD_FILE_COMPLETION_MESSAGE
             document.processing_stage = "Stored without searchable text"
             return
         if is_media_type(document.media_type):
@@ -2874,7 +2872,7 @@ class PilotStore:
             raise
         with self._lock:
             self._ensure_writable()
-            document.processing_stage = ("Stored without searchable text" if is_stored_load_file(
+            document.processing_stage = ("Stored without searchable text" if document.media_type in ARCHIVE_MEDIA_TYPES.values() or is_stored_load_file(
                 document.origin, document.media_type, document.display_name) else "Ready")
             self._save((document_id,))
         return document

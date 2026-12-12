@@ -1149,28 +1149,12 @@
           "source_line_sha256": "5fca22c4713c2a97a67128067c70ae24d76492771ea96c220c2063ab16009c5a"
         },
         {
-          "line": 11596,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "loose_file_upload_preflight",
-          "reason": "Record the existing loose-file preflight audit detail through the unchanged audit adapter; the retained format marker remains scanned.",
-          "validation": "tests/test_milestone_a_workbench.py",
-          "source_line_sha256": "417d36cef567221d9252c2e9d59d162f05b5cd0f6de91d9ff762eafa6e6ee371"
-        },
-        {
           "line": 6556,
           "identifier": "unsupported legacy syntax (explicit legacy arguments to ambiguous callable); use immutable contract-based construction",
           "function": "create_workbench_app",
           "reason": "Check the existing local diagnostic-header proof through the identity service configured with resolver callbacks; this boolean authorization check consumes a header value and does not emit an identifier.",
           "validation": "tests/test_auth_entrypoints.py",
           "source_line_sha256": "02d8ae0e69deccf74f3ab1c0f227cd4a700d3636e447b6c5dd6f4bca79536a06"
-        },
-        {
-          "line": 11569,
-          "identifier": "unsupported legacy syntax (unmodeled callable consumer with legacy data); use immutable contract-based construction",
-          "function": "create_workbench_app",
-          "reason": "Consume scanner-status projection and the registered matter-scoped duplicate-token namespace in content-free upload admission; the helper hashes the scope and path into a token rather than emitting a new legacy identifier.",
-          "validation": "tests/test_loose_file_preflight.py",
-          "source_line_sha256": "809b5ccbb74af395075281975b3d05cb9a5492c418cbceceaa969e960b8985e2"
         },
         {
           "line": 823,
@@ -1203,14 +1187,6 @@
           "reason": "Emit fixed content-free warning messages through the existing retained logger namespace; the call does not construct a new logger name.",
           "validation": "tests/test_automatic_discovery.py; tests/test_automatic_discovery_transactions.py",
           "source_line_sha256": "a50c47bde7ffab13f0f12088ad483977ee6e2b47a71b93b4d804fdc52aeed61e"
-        },
-        {
-          "line": 11607,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "loose_file_upload_preflight",
-          "reason": "Return the validated loose-file preflight result as a no-store JSON response, preserving the existing registered preflight format.",
-          "validation": "tests/test_loose_file_preflight.py",
-          "source_line_sha256": "5f07f8e8170077ef629a4b61d86bdcf6717048906a26d09d37c6694a779ed2ab"
         },
         {
           "line": 1087,
@@ -5235,6 +5211,18 @@
           "reason": "Separate each unavailable saved heading with a comma for the lookup status. This list is solely diagnostic; the exact field-role pairs remain separately validated.",
           "validation": "tests/test_production_inspection.py::test_mapping_headers_keep_exact_spelling_and_omit_ambiguous_suggestions; scripts/browser-accept-loose-file-preflight.py::_image_index_intake_regression; tests/test_rename_javascript_consumers.py::test_producer_mapping_messages_are_display_text",
           "source_line_sha256": "e23f01d3ab2e9b07ae32a4d2b78f61265c5c777b89c55b2f432e9bb220f14944"
+        }
+      ]
+    },
+    "src/case_intelligence/intake_routes.py": {
+      "diagnostics": [
+        {
+          "line": 337,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "loose_file_upload_preflight",
+          "reason": "Return the validated loose-file preflight result as a no-store JSON response, preserving the existing registered preflight format.",
+          "validation": "tests/test_loose_file_preflight.py",
+          "source_line_sha256": "5f07f8e8170077ef629a4b61d86bdcf6717048906a26d09d37c6694a779ed2ab"
         }
       ]
     }

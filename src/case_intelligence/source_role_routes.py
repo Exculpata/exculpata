@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from .source_roles import SourceRoleConflict, SourceRoleService
+from .source_roles import SOURCE_ROLE_LABELS, SourceRoleConflict, SourceRoleService
 from .workspace_store import WorkspaceProblem
 
 
@@ -37,7 +37,7 @@ def install_source_roles(app, *, bench, authorized_matter, auth_context, refresh
                 return JSONResponse(saved, headers={'Cache-Control': 'no-store'})
             response = templates.TemplateResponse(request=request, name='workbench_source_role.html',
                 context={**base_context(request, matter), 'matter': matter, 'source_name': name,
-                         'saved': saved, 'proposed': proposed, 'error': error, 'can_edit': not admin,
+                         'labels': SOURCE_ROLE_LABELS, 'saved': saved, 'proposed': proposed, 'error': error, 'can_edit': not admin,
                          'reader_href': reader_href(request, slug, token)},
                 status_code=status, headers={'Cache-Control': 'no-store'})
             check()
@@ -80,7 +80,7 @@ def install_source_roles(app, *, bench, authorized_matter, auth_context, refresh
 
     @app.post('/matters/{slug}/sources/{token}/role', dependencies=[Depends(require_csrf)])
     def post_role(request: Request, slug: str, token: str, expected_revision: int = Form(..., ge=0),
-                  source_role: str = Form(..., max_length=20)):
+                  source_role: str = Form(..., max_length=32)):
         try:
             save(request, slug, token, dict(expected_revision=expected_revision, source_role=source_role))
         except WorkspaceProblem as exc:

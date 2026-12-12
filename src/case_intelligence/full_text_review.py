@@ -355,12 +355,14 @@ def iter_text_export(workspace, matter_id, actor_id, run_id, format_name='json',
     """
     if format_name not in ('json', 'csv'):
         raise ValueError('Choose JSON or CSV for the full-text ledger.')
+    # Creating the lazy iterator opens no database. Only after admission and
+    # lease acquisition may the consumer start its independent read snapshot.
+    stream = _LeasedTextExport(workspace, run_id, _iter_text_export(
+        workspace, matter_id, actor_id, run_id, format_name, administrator_override=administrator_override, _snapshot=_snapshot))
     with workspace._lock:
         workspace.review_run(matter_id, actor_id, run_id, administrator_override=administrator_override)
         if not FullTextReviewLedger(workspace).enabled(run_id):
             raise KeyError(run_id)
-        stream = _LeasedTextExport(workspace, run_id, _iter_text_export(
-            workspace, matter_id, actor_id, run_id, format_name, administrator_override=administrator_override, _snapshot=_snapshot))
         leases = workspace._text_review_export_leases
         leases[run_id] = leases.get(run_id, 0) + 1
         return stream

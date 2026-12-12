@@ -9,7 +9,12 @@
     input.addEventListener("input", () => {
       const q = input.value.trim().toLowerCase();
       document.querySelectorAll("[data-filter-item]").forEach((el) => {
-        el.hidden = Boolean(q && !el.textContent.toLowerCase().includes(q));
+        const label = el.textContent.toLowerCase();
+        let next = -1;
+        el.hidden = !Array.from(q).every(c => {
+          next = label.indexOf(c, add(next,1));
+          return next >= 0;
+        });
       });
     });
   }
@@ -41,7 +46,7 @@
   function openOnStage(src, type, title) {
     if (!stageBody || !src) return;
     stageBody.replaceChildren();
-    if (!verifiedURLs.has(src) && location.protocol !== "file:") {
+    if (!verifiedURLs.has(src)) {
       stageBody.textContent = "Choose the extracted folder to load local files.";
       return;
     }
@@ -93,6 +98,7 @@
     const card = trigger.closest("[data-exhibit-card]");
     document.querySelectorAll("[data-exhibit-card]").forEach((c) => c.classList.remove("is-active"));
     if (card) card.classList.add("is-active");
+    CourtroomConsole.select(trigger.getAttribute("data-stage-src"));
     openOnStage(
       trigger.getAttribute("data-stage-src"),
       trigger.getAttribute("data-stage-type") || "",
@@ -249,8 +255,14 @@
 
   pick.disabled = true;
   pick.addEventListener("click", () => { picker.value = ""; picker.click(); });
+  byId("trusted-root").addEventListener("input", () => {
+    present.disabled = true;
+    if (deck.open) deck.close();
+    CourtroomConsole.reset("Verify the folder with the independent Merkle root");
+  });
   picker.addEventListener("change", async () => {
     if (pick.disabled || !picker.files.length) return;
+    CourtroomConsole.reset("Checking authenticated snapshot");
     present.disabled = pick.disabled = true;
     for (const url of verifiedURLs.values()) URL.revokeObjectURL(url);
     verifiedURLs.clear();
@@ -265,9 +277,10 @@
     status(folderState, ["Checking folder…"], "pending");
     badges.forEach(badge => status(badge, ["Unchecked"], "pending"));
     try {
-      const {files, digest} = await BinderIntegrity.folder(picker.files, payload.evidence, root, (path, ok) => {
+      const {files, digest, manifest} = await BinderIntegrity.folder(picker.files, payload.evidence, root, (path, ok) => {
         if (badges.has(path)) status(badges.get(path), [ok ? "Pass" : "Fail"], ok ? "pass" : "fail");
       });
+      await CourtroomConsole.verify(files, manifest, payload.evidence, openOnStage);
       for (const [path, file] of files) {
         if (members.has(path)) verifiedURLs.set(path, URL.createObjectURL(file));
       }
@@ -278,6 +291,7 @@
       present.disabled = !slides.length;
       if (slides.length) present.title = "Open the verified comparison and timeline deck.";
     } catch (error) {
+      CourtroomConsole.reset(error.message, true);
       status(folderState, ["Failed · ", error.message], "fail");
     } finally {
       pick.disabled = false;
@@ -315,10 +329,6 @@
     document.querySelectorAll("[data-media-src]").forEach(player => {
       player.src = verifiedURLs.get(player.dataset.mediaSrc) || player.dataset.mediaSrc;
     });
-  }
-  if (location.protocol === "file:") {
-    loadPlayers();
-    if (cards.length) selectExhibit(0);
   }
   checkEmbedded();
 })();

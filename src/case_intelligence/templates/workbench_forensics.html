@@ -1,0 +1,71 @@
+{% extends "workbench_base.html" %}
+{% block title %}Inspect original · {{ document.display_name }} · {{ product_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ asset_url('source-inspection.css') }}">{% endblock %}
+{% block content %}
+<main id="main-content" tabindex="-1" class="matter-home-main">
+  {% with active='sources' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
+  <article class="source-inspection">
+    <a class="back-link" href="/matters/{{ matter.slug }}/sources/{{ token }}">← Return to source</a>
+    <header>
+      <p class="eyebrow">Original inspection · {{ report.status }}</p>
+      <h1>{{ document.display_name }}</h1>
+      <p>Review each observation against the original. Silence, timestamp changes and unreadable text can have ordinary causes.</p>
+      <details><summary>Source identity</summary>
+        <dl><dt>Version</dt><dd>{{ report.source_version_id }}</dd>
+          <dt>SHA-256</dt><dd>{{ report.sha256 }}</dd><dt>Method</dt><dd>{{ report.revision }}</dd></dl>
+      </details>
+    </header>
+    <section aria-labelledby="leads">
+      <h2 id="leads">Review leads</h2>
+      {% for item in report.findings %}
+      <article class="inspection-line">
+        <h3>{{ item.kind|replace('_', ' ')|capitalize }}</h3>
+        {% if item.page %}<a href="/matters/{{ matter.slug }}/sources/{{ token }}?unit={{ item.page }}">View page {{ item.page }}</a>{% endif %}
+        <dl>{% for key, value in item.items() if key not in ('sha256','kind','occurrence','page') %}
+          <dt>{{ key|replace('_',' ')|capitalize }}</dt><dd>{{ value if value is not none else 'Undefined' }}</dd>
+        {% endfor %}</dl>
+      </article>
+      {% else %}<p>No leads returned by the available checks. Review coverage below.</p>{% endfor %}
+    </section>
+    {% if report.alignment %}
+    <section aria-labelledby="anchors">
+      <h2 id="anchors">Clock anchors</h2>
+      <p>Add the interval of permissible offsets above to the corresponding stream time to place it on the shared clock. Check each supplied anchor before comparing recordings. A conflicting stream has no accepted offset.</p>
+      <ol>{% for anchor in report.alignment.anchors %}
+        <li>{{ anchor.support }} · {{ anchor.stream }} · {{ anchor.local_ms }} ms local, {{ anchor.master_ms }} ms on the shared clock ± {{ anchor.uncertainty_ms }} ms</li>
+      {% endfor %}</ol>
+    </section>
+    {% endif %}
+    {% if report.children %}
+    <section aria-labelledby="members">
+      <h2 id="members">Attachments and archive members</h2>
+      <p>Adding a member sends its verified bytes through normal intake as a separate, unclassified source. Its name includes the occurrence digest. Review its source role before using it.</p>
+      {% for child in report.children %}
+      <article class="inspection-line">
+        <h3>{{ child.path|join(' › ') }}</h3>
+        <p>{{ child.size }} bytes · {{ child.status }}{% if child.reason %} · {{ child.reason|replace('_', ' ') }}{% endif %}</p>
+        <details><summary>Provenance</summary>
+          <dl><dt>Parent SHA-256</dt><dd>{{ child.parent_sha256 }}</dd>
+          <dt>Occurrence</dt><dd>{{ child.occurrence }}</dd>
+          {% if child.sha256 %}<dt>Member SHA-256</dt><dd>{{ child.sha256 }}</dd>{% endif %}</dl>
+        </details>
+        {% for lead in child.findings %}<p>{{ lead.kind|replace('_',' ')|capitalize }} · {{ lead.difference_seconds }} seconds</p>{% endfor %}
+        {% if can_add and importable(child) %}
+        <form method="post" action="/matters/{{ matter.slug }}/sources/{{ token }}/forensics/import">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="occurrence" value="{{ child.occurrence }}">
+          <button type="submit" class="button button-secondary" aria-label="Add {{ child.name }} as a source">Add as a source</button>
+        </form>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </section>
+    {% endif %}
+    <section aria-labelledby="gaps">
+      <h2 id="gaps">Coverage</h2>
+      {% if report.gaps %}<ul>{% for gap in report.gaps %}<li>{{ gap|replace('_', ' ') }}</li>{% endfor %}</ul>{% endif %}
+      <p>Inspection checks this upload only. Member inventory does not search member contents. PDF comparison checks up to 12 pages. Signal analysis checks the first audio track of recordings up to 10 minutes, at 8 kHz. Times are in milliseconds on the recording clock. A clean check cannot establish completeness or authenticity.</p>
+    </section>
+  </article>
+</main>
+{% endblock %}

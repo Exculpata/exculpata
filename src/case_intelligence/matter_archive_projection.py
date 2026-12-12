@@ -195,6 +195,74 @@ def reference(matter_id, value, *, actor=False):
     return domain + '-' + hashlib.sha256((domain + '\0' + matter_id + '\0' + str(value)).encode()).hexdigest()[:24]
 
 
+_PROOF_FIELDS = frozenset("""
+    schema matter_id inventory spans receipts claims ledger coverage gaps
+    unreadable unsearched partial bound document_id source_name source_version_id original_sha256
+    status units media_type page_count relative_path location unit_number line_start line_end
+    chunk_id evidence_kind support_token excerpt excerpt_digest bbox bbox_basis
+    text calculation_ids visual_image_digests receipt_id operation inputs result unit precision
+    table sheet query first_receipt group is_blank audit bates outside derived scan_sha256
+    account label value
+""".split())
+
+
+def _historical_proof(data, matter_id):
+    """Retain an explicitly historical projection. No exported token is live."""
+    from .proof_serialization import ProofBundle, SCHEMA, canonical, proof_root, unpack_proof
+
+    if data is None:
+        return None
+    if isinstance(data, dict) and 'encoding' in data and set(data) != {'encoding', 'data', 'root_sha256'}:
+        raise ValueError('Unexpected proof envelope.')
+    bundle = unpack_proof(data)
+    if (set(bundle) != set(ProofBundle.__annotations__) or bundle['schema'] != SCHEMA
+            or bundle['matter_id'] != matter_id or proof_root(bundle) != bundle['root_sha256']):
+        raise ValueError('Historical proof identity or digest mismatch.')
+
+    def project(value, depth):
+        if depth > 24:
+            raise ValueError('Excessive proof nesting.')
+        if isinstance(value, list):
+            return [project(item, depth + 1) for item in value]
+        if isinstance(value, dict):
+            out = {}
+            for key, child in value.items():
+                if key not in _PROOF_FIELDS and not re.fullmatch('[0-9a-f]{32}', key):
+                    raise ValueError('Unreviewed historical proof field.')
+                if key == 'support_token':
+                    out[key] = reference(matter_id, child)
+                elif key == 'matter_id' and child != matter_id:
+                    raise ValueError('Historical proof crosses a matter boundary.')
+                elif key == 'query':
+                    # Column names and filter objects are user-defined. Preserve
+                    # the query commitment and arithmetic, never arbitrary keys.
+                    out['query_sha256'] = hashlib.sha256(canonical(child)).hexdigest()
+                else:
+                    out[key] = project(child, depth + 1)
+            return out
+        if value is None or type(value) in (str, bool, int):
+            return value
+        raise ValueError('Unsupported historical proof field.')
+
+    result = project({k:v for k,v in bundle.items() if k not in ('root_sha256','schema')},0)
+    result['historical_root_sha256'] = bundle['root_sha256']
+    result['format'] = 'exculpata-historical-answer-v1'
+    return result
+
+
+def _trace_summary(value):
+    if value == {}:
+        return {}
+    if not isinstance(value, dict) or set(value) != {'total_steps','tool_counts'}:
+        raise ValueError('Invalid historical tool summary.')
+    counts, total = value['tool_counts'], value['total_steps']
+    if (not isinstance(counts, dict) or type(total) is not int
+            or any(not re.fullmatch('[a-z][a-z0-9_]{0,79}', name) or type(n) is not int or n < 0
+                   for name,n in counts.items()) or sum(counts.values()) != total):
+        raise ValueError('Invalid historical tool counts.')
+    return value
+
+
 def portable(value, matter_id, *, depth=0):
     if depth > 48:
         raise ValueError('Preservation payload nesting exceeds the reviewed format.')
@@ -202,6 +270,18 @@ def portable(value, matter_id, *, depth=0):
         out = {}
         for key, child in value.items():
             if key in _DROP_KEYS:
+                continue
+            if key == 'proof_bundle':
+                out[key] = _historical_proof(child, matter_id)
+                continue
+            if key == 'trace_summary':
+                out[key] = _trace_summary(child)
+                continue
+            if key == 'disclosure_note' and (child is None or isinstance(child, str)):
+                out[key] = child
+                continue
+            if key in {'trace_omitted', 'inputs_omitted', 'unsearched_omitted'} and type(child) is int and child >= 0:
+                out[key] = child
                 continue
             if key not in _SAFE_KEYS and not _DYNAMIC_REFERENCE.fullmatch(key):
                 raise ValueError('Preservation payload contains an unreviewed field.')
@@ -266,6 +346,7 @@ def selection_reference(matter_id, value):
 
 def payload_coverage_manifest():
     return {
+        'historical_answer_proof': 'Original v1 root, pseudonymized support tokens and digest-only table queries. Revalidate against originals before reuse.',
         'unknown_fields': 'Creation blocked pending explicit format review',
         'omitted_nested_fields': sorted(_DROP_KEYS | {'inspection_id'}),
         'typed_metadata': {'review_recommended': 'boolean',

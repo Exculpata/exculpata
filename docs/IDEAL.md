@@ -81,15 +81,15 @@ Review-only entries identify gaps, not permission to skip existing checks.
 
 | Rule | Enforced by |
 | --- | --- |
-| A1 | [Matter isolation](../tests/test_milestone_a_workbench.py), [hybrid retrieval isolation](../tests/test_review_bench_v2.py); ownership of new services is review only because no global authority checker exists. |
-| A2 | [Import boundaries](../tests/test_import_boundaries.py); transaction boundaries across routes remain review only because static imports do not verify SQLite/Postgres transaction scopes. |
-| A3 | [Case Assistant tools](../tests/test_case_assistant_tools.py), [exact search](../tests/test_exact_search_results.py), [full-text review](../tests/test_full_text_review.py), [export readiness](../tests/test_export_readiness.py); reuse by new callers is review only because no duplicate-path detector exists. |
+| A1 | [Installed route authority](../tests/test_authority_contract.py) and [capability isolation](../tests/test_singularity_gauntlet_authority_chaos.py) cover recognizable handlers and live rechecks. Review dynamic dispatch, every branch and worker identity. |
+| A2 | [Import boundaries](../tests/test_import_boundaries.py) and [transaction ownership](../tests/test_transaction_boundaries.py) check direct and aliased SQLite openers under workspace locks. Review external adapters and implicit callback effects. |
+| A3 | [Shared handlers](../tests/test_supported_path_contract.py), [assistant tools](../tests/test_case_assistant_tools.py), [exact search](../tests/test_exact_search_results.py) and [export readiness](../tests/test_export_readiness.py) check registered paths. Review indirect calls and functional duplication. |
 | L1 | [Network boundary and inventory](../tests/test_reference_network_boundary.py), [live synthetic egress](../tests/test_egress_proxy_live.py), [matter model grants](../tests/test_generation_matter_grants.py); operator overlays and host services remain review only because repository tests cannot attest deployed configuration. |
 | L2 | [Model staging](../tests/test_operator_model_staging.py), [offline retrieval startup](../tests/test_review_bench_v2.py), [manifest integrity](../services/transcription/tests/test_model_manifest.py); license, asset completeness and representative model quality are review only because fixtures cannot attest deployment acceptance. |
 | L3 | [Real gateway header stripping](../tests/test_gateway_nginx.py), [authentication entry points](../tests/test_auth_entrypoints.py), [network topology](../tests/test_reference_network_boundary.py). |
 | E1 | [Source/version resolution](../tests/test_source_references.py), [changed-original archive rejection](../tests/test_matter_archive.py), [review content basis](../tests/test_review_content_basis_regressions.py). |
 | E2 | [Grounded generation](../tests/test_generation.py), [exact source locators](../tests/test_source_references.py); semantic correctness is review only because deterministic checks cannot establish it. |
-| E3 | [Context receipts and exports](../tests/test_answer_context.py), [transcription manifests](../services/transcription/tests/test_model_manifest.py); completeness across every derived format is review only because there is no universal provenance audit. |
+| E3 | [Archive and typed evidence registry](../tests/test_provenance_audit_contract.py), [context receipts](../tests/test_answer_context.py) and [transcription manifests](../services/transcription/tests/test_model_manifest.py) check provenance fields and omissions. Review semantic completeness in rendered exports. |
 | E4 | [Report conflicts](../tests/test_report_conflicts.py), [note conflicts](../tests/test_notebook_conflicts.py), [human decision conflicts](../tests/test_review_decision_conflicts.py). |
 
 This document's links, rule coverage and size are checked by

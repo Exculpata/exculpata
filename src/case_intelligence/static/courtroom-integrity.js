@@ -257,11 +257,11 @@ const BinderIntegrity = (() => {
     const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
     const data = JSON.parse(text);
     const {evidence_sha256, total_files, total_bytes, ...rest} = data;
-    rest.files = rest.files.filter(f => f.path !== "index.html");
+    rest.files = rest.files.filter(f => !["index.html", "proof.json"].includes(f.path));
     check(canonical(data) === text && evidence_sha256 === root &&
       canonical(rest) === canonical(evidence), "Folder manifest differs from this binder");
     check(total_files === data.files.length && files.size - 1 === total_files &&
-      new Set(data.files.map(i => i.path)).size === total_files && total_files - 1 === evidence.files.length,
+      new Set(data.files.map(i => i.path)).size === total_files && total_files - 2 === evidence.files.length,
       "Missing, extra or duplicate file");
     let total = 0;
     for (const entry of data.files) {
@@ -273,7 +273,7 @@ const BinderIntegrity = (() => {
       check(ok, "Missing or altered file • {path}".replace("{path}", () => entry.path));
     }
     check(total === total_bytes, "Size mismatch");
-    return {files, digest: await hash(bytes)};
+    return {files, digest: await hash(bytes), manifest:data};
   }
   return {embedded, folder, calculation, add};
 })();
