@@ -24,6 +24,7 @@ MAX_PROXIMITY_GAP = 100
 MAX_QUERY_CHARS = 512
 MAX_QUERY_TOKENS = 128
 MAX_QUERY_DEPTH = 16
+_ASCII_WORDS = re.compile(r"[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*")
 _APOSTROPHES = str.maketrans({"’": "'", "‘": "'"})
 _PROXIMITY = re.compile(r"^(NEAR|BEFORE)/([0-9]+)$", re.I)
 _UNSUPPORTED_V1 = re.compile(r"^(?:NEAR|WITHIN|ADJ|W/\d+|PRE/\d+)(?:/\d+)?$", re.I)
@@ -40,6 +41,8 @@ class QuerySyntaxError(ValueError):
 
 
 def _normalize_text(text: str) -> str:
+    if text.isascii():
+        return text.casefold()
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold()).translate(_APOSTROPHES)
 
 
@@ -50,6 +53,12 @@ def tokenize_text(text: str, *, budget_check: Callable[[], None] | None = None) 
     A phrase is consecutive tokens within one extracted unit, never across units.
     """
     normalized = _normalize_text(text)
+    # One budget interval at most. ASCII has neither combining marks nor
+    # normalization changes, so only internal joiners need special treatment.
+    if len(normalized) <= 4096 and normalized.isascii():
+        if normalized and budget_check is not None:
+            budget_check()
+        return tuple(_ASCII_WORDS.findall(normalized))
     words: list[str] = []
     word: list[str] = []
     for index, char in enumerate(normalized):

@@ -208,6 +208,10 @@ def test_long_proximity_preview_keeps_both_operands_with_an_explicit_omission():
 
 def test_single_word_conjunctions_use_shared_lookup_without_positional_rescans(monkeypatch):
     import case_intelligence.exact_search as module
+    # The short ASCII path agrees with the Unicode path at internal and
+    # consecutive punctuation, case folding and all ASCII separator bytes.
+    sample = "A-b--23 it's a_1" + "".join(chr(i) for i in range(128))
+    assert module.tokenize_text(sample) == module.tokenize_text(sample + " " * 4097)
     original = module.matching_spans
     calls = []
     def positions(tokens, node, **kwargs):

@@ -14,8 +14,11 @@ import json
 import math
 import re
 import secrets
+import stat
+import struct
 import sys
 import zipfile
+import zlib
 from datetime import date, datetime, timedelta
 from fractions import Fraction
 from pathlib import Path, PurePosixPath
@@ -26,7 +29,7 @@ _DEPTH = 96
 _ID = re.compile(r"[a-zA-Z0-9_.-]{1,200}")
 _HEX = re.compile(r"[0-9a-f]{64}")
 _INVALID = (KeyError, IndexError, ValueError, TypeError, AttributeError, ArithmeticError,
-            OSError, RecursionError)
+            OSError, RecursionError, zipfile.BadZipFile, zlib.error, struct.error, EOFError, NotImplementedError)
 
 
 def canonical(obj):
@@ -376,17 +379,16 @@ def verify_disclosure(proof, originals, *, expected_root):
         return False
 
 
-def _path(directory, name):
-    path = directory
-    for part in PurePosixPath(_safe(name)).parts:
-        path = path / part
-        _require(not path.is_symlink())
-    _require(path.is_file() and path.stat().st_size <= _MAX_BYTES)
-    return path
+def _bytes(member):
+    return member.read_bytes() if isinstance(member, Path) else member
 
 
-def _read(directory, name):
-    raw = _path(directory, name).read_bytes()
+def _size(member):
+    return member.stat().st_size if isinstance(member, Path) else len(member)
+
+
+def _read(member):
+    raw = _bytes(member)
     data = json.loads(raw)
     _require(canonical(data) == raw)
     return data
@@ -399,46 +401,159 @@ def binder_commitment(manifest):
     return _hash(canonical({**metadata, "files": files})).hex()
 
 
-def _verify_binder(directory, proof, size):
-    manifest = _read(directory, "manifest.json")
+def _verify_binder(files, proof):
+    manifest = _read(files["manifest.json"])
     _require(manifest["schema"] == "exculpata-courtroom-binder-v4")
     private = [r for r in proof["records"] if r["kind"] == "private"]
     _require(private == [{"id": "binder", "kind": "private", "sha256": binder_commitment(manifest)}])
     entries = manifest["files"]
     names = {row["path"] for row in entries}
     _require(len(names) == len(entries) == manifest["total_files"])
-    _require({"index.html", "jury.html", "proof.json", "verify_exculpata_proof.py"} <= names)
-    _require(not any(path.is_symlink() for path in directory.rglob("*")))
-    _require({p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
-             == names | {"manifest.json"})
+    _require({"index.html", "jury.html", "proof.json", _VERIFIER} <= names)
+    _require(set(files) == names | {"manifest.json"} and "manifest.json" not in names)
     total = 0
     for row in entries:
-        path = _path(directory, row["path"])
-        _require(path.stat().st_size == row["bytes"])
+        member = files[row["path"]]
+        _require(_size(member) == row["bytes"])
         total += row["bytes"]
-        _require(total <= _MAX_BYTES)
-        with path.open("rb") as stream:
-            _require(hashlib.file_digest(stream, "sha256").hexdigest() == row["sha256"])
-    _require(total == manifest["total_bytes"] and total >= size)
+        _require(_hash(_bytes(member)).hex() == row["sha256"])
+    _require(total == manifest["total_bytes"])
 
 
-def verify_directory(directory, *, expected_root):
-    """Verify extracted data. Always run a trusted copy of this verifier."""
-    directory = Path(directory)
-    _require(not directory.is_symlink() and directory.is_dir())
-    proof = _read(directory, "proof.json")
-    originals = {r["id"]: _path(directory, r["path"]) for r in proof["records"] if r["kind"] == "original"}
-    size = sum(p.stat().st_size for p in originals.values())
-    _require(size <= _MAX_BYTES)
-    _verify_proof(proof, originals, expected_root)
-    if any(r["kind"] == "private" for r in proof["records"]):
-        _verify_binder(directory, proof, size)
+_VERIFIER = "verify_exculpata_proof.py"
+_MAX_FILES = 65_534
+_MAX_DIRECTORY = 16 * 1024**2
+_END = struct.Struct("<4s4H2IH")
+
+
+def _verify_members(files, expected_root, selective):
+    _require(_HEX.fullmatch(expected_root))
+    _require(sum(_size(member) for member in files.values()) <= _MAX_BYTES)
+    _require(_bytes(files[_VERIFIER]) == Path(__file__).read_bytes())
+    proof = _read(files["proof.json"])
+    originals = {r["id"]: files[r["path"]] for r in proof["records"] if r["kind"] == "original"}
+    if "paths" in proof:
+        names = {r["path"] for r in proof["records"] if r["kind"] == "original"}
+        _require("seed" not in proof and set(files) == names | {_VERIFIER, "proof.json"})
     else:
-        # Authenticate only files beneath the opening's own originals tree.
-        tree = directory / "originals"
-        _require(not tree.is_symlink() and not any(p.is_symlink() for p in tree.rglob("*")))
-        _require({p for p in tree.rglob("*") if p.is_file()} == set(originals.values()))
+        _require(not selective and "seed" in proof)
+        _verify_binder(files, proof)
+    _verify_proof(proof, originals, expected_root)
     return proof
+
+
+def _folder_members(directory):
+    _require(not directory.is_symlink() and directory.is_dir())
+    # Full binders own the entire tree. An extracted opening owns the top-level
+    # files and its originals tree. Never follow links into a different folder.
+    proof = directory / "proof.json"
+    _require(not proof.is_symlink() and proof.is_file() and proof.stat().st_size <= _MAX_BYTES)
+    opened = "paths" in _read(proof)
+    files, pending = {}, [directory]
+    ignored = False
+    while pending:
+        folder = pending.pop()
+        for path in folder.iterdir():
+            _require(not path.is_symlink() and not path.is_junction())
+            if path.is_dir():
+                if opened and folder == directory and path.name != "originals":
+                    ignored = True
+                else:
+                    pending.append(path)
+            else:
+                _require(path.is_file() and len(files) < _MAX_FILES)
+                files[_safe(path.relative_to(directory).as_posix())] = path
+    if ignored:
+        print("Warning: unrelated subfolders outside the opening are not authenticated. "
+              "Never share this folder. Verify and share only the selective ZIP.", file=sys.stderr)
+    return files
+
+
+def verify_directory(directory, *, expected_root, selective=False):
+    """Verify extracted data. Use selective=True to require an opening."""
+    try:
+        return _verify_members(_folder_members(Path(directory)), expected_root, selective)
+    except _INVALID as exc:
+        raise ValueError("Invalid binder or disclosure directory.") from exc
+
+
+def _archive_index(stream):
+    """Preflight the single-disk ZIP profile emitted by this exporter before ZipFile allocates."""
+    end = stream.seek(0, io.SEEK_END)
+    _require(_END.size <= end <= _MAX_BYTES + 2 * _MAX_DIRECTORY + 1024**2)
+    stream.seek(end - _END.size)
+    signature, disk, first, local, count, size, start, comment = _END.unpack(stream.read(_END.size))
+    _require(signature == b"PK\x05\x06" and disk == first == comment == 0)
+    _require(0 < local == count <= _MAX_FILES and size <= _MAX_DIRECTORY and start + size == end - _END.size)
+    # ZipFile follows a ZIP64 locator immediately before the end record, even
+    # when the ordinary index claims to fit. Do not let it replace these bounds.
+    _require(size >= 46 * count)
+    stream.seek(end - _END.size - 20)
+    _require(stream.read(4) != b"PK\x06\x07")
+    return count, size, start
+
+
+def _archive_member(stream, info):
+    # Requiring contiguous, matching headers excludes alternate paths, hidden
+    # local entries, data descriptors and prepended content.
+    _require(stream.tell() == info.header_offset)
+    header = info.FileHeader(False)
+    _require(stream.read(len(header)) == header)
+    remaining = info.compress_size
+    inflater = zlib.decompressobj(-15) if info.compress_type == zipfile.ZIP_DEFLATED else None
+    body = io.BytesIO()
+    while remaining:
+        chunk = stream.read(min(65536, remaining))
+        _require(chunk)
+        remaining -= len(chunk)
+        if inflater:
+            chunk = inflater.decompress(chunk, info.file_size - body.tell() + 1)
+            _require(not inflater.unused_data and not inflater.unconsumed_tail)
+        _require(body.tell() + len(chunk) <= info.file_size)
+        body.write(chunk)
+    _require((not inflater or inflater.eof) and body.tell() == info.file_size)
+    data = body.getvalue()
+    _require(zlib.crc32(data) == info.CRC)
+    return data
+
+
+def _archive_members(stream):
+    count, size, start = _archive_index(stream)
+    with zipfile.ZipFile(stream) as archive:
+        entries = archive.infolist()
+        _require(len(entries) == count and archive.start_dir == start and not archive.comment)
+        _require(size == sum(46 + len(i.filename.encode("utf-8")) for i in entries))
+        _require(sum(i.file_size for i in entries) <= _MAX_BYTES)
+        _require(len({i.filename.casefold() for i in entries}) == count)
+        for info in entries:
+            _require(_safe(info.filename) == info.orig_filename and not info.is_dir())
+            _require(not info.extra and not info.comment and info.flag_bits in (0, 0x800))
+            _require(info.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED))
+            _require(stat.S_IFMT(info.external_attr >> 16) in (0, stat.S_IFREG))
+            _require(not info.external_attr & 0x10)
+        stream.seek(0)
+        files = {i.filename: _archive_member(stream, i) for i in entries}
+        _require(stream.tell() == start)
+    return files
+
+
+def _zip_files(source):
+    if isinstance(source, bytes):
+        return _archive_members(io.BytesIO(source))
+    if hasattr(source, "read"):
+        return _archive_members(source)
+    path = Path(source)
+    _require(not path.is_symlink() and path.is_file())
+    with path.open("rb") as stream:
+        return _archive_members(stream)
+
+
+def verify_zip(source, *, expected_root, selective=False):
+    """Verify an unopened ZIP path, bytes or seekable binary stream. Never extract members."""
+    try:
+        return _verify_members(_zip_files(source), expected_root, selective)
+    except _INVALID as exc:
+        raise ValueError("Invalid binder or disclosure ZIP.") from exc
 
 
 def disclosure_zip(full, selected, read):
@@ -458,24 +573,28 @@ def disclosure_zip(full, selected, read):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path)
+    parser.add_argument("source", type=Path, help="unopened ZIP or extracted folder")
+    parser.add_argument("--selective", action="store_true", help="reject full binders and require a selective opening")
     parser.add_argument("--root", required=True, help="independently retained SHA-256 Merkle root")
     parser.add_argument("--select", action="append", help="record ID to disclose, including all supporting originals")
     parser.add_argument("--output", type=Path, help="new selective ZIP outside the folder")
     args = parser.parse_args()
     try:
-        proof = verify_directory(args.directory, expected_root=args.root)
+        folder = args.source.is_dir()
+        files = _folder_members(args.source) if folder else _zip_files(args.source)
+        proof = _verify_members(files, args.root, args.selective)
         _require(bool(args.select) == bool(args.output))
         if args.select:
-            _require(not args.output.resolve().is_relative_to(args.directory.resolve()))
+            _require(not folder or not args.output.resolve().is_relative_to(args.source.resolve()))
 
             def read(name):
-                return _path(args.directory, name).read_bytes()
+                return _bytes(files[name])
 
             body = disclosure_zip(proof, args.select, read)
             with args.output.open("xb") as stream:
                 stream.write(body)
-        print("Verified commitment and opened originals. Review all interpretations independently.")
+        label = "Selective opening" if "paths" in proof else "Private binder"
+        print(f"{label} verified. Review all interpretations independently.")
         return 0
     except _INVALID:
         print("Rejected. Check the trusted root, proofs, original bytes and selection.", file=sys.stderr)

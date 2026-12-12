@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import replace
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,8 @@ from .case_lifecycle_support import archive_stage_reservation
 from .matter_archive_projection import reference
 from .matter_archive_schema import coverage_manifest, exported_columns
 from .matter_archive_verifier import _jsonl, verify_matter_archive
-from .pilot_uploads import PilotStore
+from .matter_authority import authorize_matter, matter_unit_of_work
+from .pilot_uploads import CHUNK_BYTES, PilotStore, UploadProblem, is_media_type
 from .portable_matter import MAX_PACKAGE_BYTES, open_matter, seal_matter
 from .portable_proof import merkle_evidence, verify_disclosure
 from .source_roles import SOURCE_ROLE_LABELS, SourceRoleService
@@ -200,36 +202,112 @@ def _group(bundle, table, column):
     return grouped
 
 
-def _admit(bench, matter, actor_id, bundle, sources):
+def _collections(ws, bundle, sources):
+    """Keep the intake order from the producing workspace, never its capabilities."""
+    known = {row["document_id"] for row in sources}
+    collections = {}
+    for row in _rows(bundle, "source_collection"):
+        old = row["collection_id"]
+        stamp = row["created_at"]
+        when = datetime.fromisoformat(stamp)
+        if old in collections or not old or ws._timestamp(when) != stamp:
+            raise ValueError("Ambiguous original collection or intake date.")
+        name = ws._safe_text(row["name"], label="Collection name", maximum=160)
+        collections[old] = (stamp, name, [])
+    seen = set()
+    for row in _rows(bundle, "source_organization"):
+        old, group = row["document_id"], row["collection_id"]
+        if old in seen or old not in known or (group and group not in collections):
+            raise ValueError("Ambiguous original collection membership.")
+        seen.add(old)
+        if group:
+            collections[group][2].append(old)
+    ordered = defaultdict(list)
+    for old in sorted(collections):
+        stamp, name, members = collections[old]
+        ordered[stamp].append((name, members))
+    return ordered
+
+
+def _register_collections(ws, key, actor, groups, reissued):
+    scope = authorize_matter(ws, key, actor)
+    expected = {}
+    for stamp, batches in sorted(groups.items()):
+        # Preserve the dossier's exact (time, ID) ordering, including ties
+        # and their ambiguity warnings. When intake times coincide, pair
+        # the sorted fresh IDs with the original collections in ID order.
+        tied = len(batches) > 1
+        fresh = []
+        for name, _ in batches:
+            title = "Pending import " + uuid.uuid4().hex if tied else name
+            with matter_unit_of_work(scope, ws, key, actor):
+                _owner(ws, key, actor)
+                collection = ws._create_source_collection_locked(
+                    key, title, "migrated", actor, stamp
+                )
+                fresh.append(collection.collection_id)
+        for group, (name, members) in zip(sorted(fresh), batches, strict=True):
+            if tied:
+                ws.rename_source_collection(key, group, name, actor)
+            if members:
+                links = [
+                    (reissued[k].document_id, reissued[k].relative_path)
+                    for k in members
+                ]
+                ws.register_source_organizations(key, group, links, actor)
+                expected.update((doc_id, group) for doc_id, _ in links)
+    actual = {o.document_id: o.collection_id for o in ws.source_organizations(key)}
+    if any(actual.get(k) != group for k, group in expected.items()):
+        raise ValueError("Original collection assignment changed during import.")
+
+
+def _readmit(store, stream, row):
+    """Use intake occurrence IDs so two deliveries may use the exact same path."""
+    path, name, _, _ = PilotStore.validate_relative_upload_path(
+        row["relative_path"] or row["display_name"]
+    )
+    item_id = "upload-item-" + uuid.uuid4().hex
+    offset = 0
+    try:
+        while chunk := stream.read(CHUNK_BYTES):
+            offset = store.append_resumable_chunk(
+                item_id, offset=offset, expected_size=row["size"], chunk=chunk
+            )
+        document = store.finalize_resumable_upload(
+            item_id,
+            display_name=name,
+            relative_path=path,
+            content_type=row["media_type"],
+            expected_size=row["size"],
+        )
+    finally:
+        store.discard_resumable_upload(item_id)
+    if document.digest != row["digest"] or document.size != row["size"]:
+        raise ValueError("Original changed on admission.")
+    store.source_path(document.document_id, verify_digest=True)
+    if not is_media_type(document.media_type):
+        try:
+            store.process(document.document_id)
+        except UploadProblem:
+            if document.state != "failed":
+                raise
+    return document
+
+
+def _admit(bench, matter, actor_id, bundle, sources, groups):
     key, ws = matter.matter_id, bench.workspace
     store = bench.source_store(matter)
     roles = SourceRoleService(ws)
-    reissued, paths = {}, set()
+    reissued = {}
     with store.mutation_guard():
         for row in sources:
             _owner(ws, key, actor_id)
             old = row["document_id"]
-            relative, name, _, _ = PilotStore.validate_relative_upload_path(
-                row["relative_path"] or row["display_name"]
-            )
-            if relative.casefold() in paths:
-                relative = f"occurrence-{old}/{name}"
-            paths.add(relative.casefold())
             with bundle.open(f"originals/{old}") as stream:
-                document, _ = store.store_stream(
-                    name,
-                    row["media_type"],
-                    stream,
-                    relative_path=relative,
-                    request_limit=bench.storage_policy.upload_session_bytes,
-                    retain_extraction_failure=True,
-                )
-            if document.digest != row["digest"] or document.size != row["size"]:
-                raise ValueError("Original changed on admission.")
-            store.source_path(document.document_id, verify_digest=True)
-            reissued[old] = document
+                reissued[old] = _readmit(store, stream, row)
         if len(store.documents) != len(sources):
             raise ValueError("Original occurrence count changed on admission.")
+        _register_collections(ws, key, actor_id, groups, reissued)
         bench._ensure_source_organizations(matter, store)
         for row in _rows(bundle, "source_organization"):
             document = reissued.get(row["document_id"])
@@ -493,6 +571,7 @@ def _restore(bench, actor, name, manifest, sources, bundle):
         for row in _rows(bundle, "source_organization")
     ):
         raise ValueError("Unsupported source designation.")
+    groups = _collections(ws, bundle, sources)
     # A scanner failure, interruption or disk failure must leave an identified
     # incomplete copy. Never delete a case or grant exit consent as rollback.
     matter = bench.create_matter(
@@ -502,7 +581,7 @@ def _restore(bench, actor, name, manifest, sources, bundle):
     )
     key = matter.matter_id
     try:
-        reissued = _admit(bench, matter, actor, bundle, sources)
+        reissued = _admit(bench, matter, actor, bundle, sources, groups)
         resolve = _matches(bench, matter, sources, reissued, bundle)
         gaps = defaultdict(int)
         entities = _entities(bench, matter, actor, bundle, resolve, gaps)

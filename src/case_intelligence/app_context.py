@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from urllib.parse import urlencode
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Iterator, Mapping
 
 from anyio import CapacityLimiter
@@ -17,6 +18,11 @@ if TYPE_CHECKING:
     from .work_product_exports import ExportArtifact
     from .workbench import CaseIntelligenceWorkbench
     from .workspace_store import MatterRecord
+
+
+def query_url(path: str, **values: str) -> str:
+    filtered = {key: value for key, value in values.items() if value}
+    return path + (("?" + urlencode(filtered)) if filtered else "")
 
 
 @dataclass(frozen=True)
@@ -48,6 +54,7 @@ class AppContext:
     report_work_choices: Callable[..., tuple[list[dict[str, object]], list[str]]]
     render_report_compilation: Callable[..., Response]
     add_report_material: Callable[..., Response]
+    query_url: Callable[..., str] = query_url
 
 
 def present_value(value):

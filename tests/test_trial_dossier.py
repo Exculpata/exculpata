@@ -67,7 +67,7 @@ def test_dossier_uses_real_movement_wires_and_reviewable_proposals(linked):
     assert any(item["section"] == "Travel bounds" for item in data["candidates"])
 
 
-def test_sweep_can_resume_a_checkpoint_and_fences_stale_actions(linked):
+def test_sweep_can_resume_a_checkpoint_and_fences_stale_actions(linked, monkeypatch):
     from time import monotonic, sleep
 
     client, backend, matter, _ = linked
@@ -95,17 +95,25 @@ def test_sweep_can_resume_a_checkpoint_and_fences_stale_actions(linked):
     assert len(outline["questions"]) == 4
     assert outline["chapter_id"] in client.get(path).text
     assert action("cancel", 0) == 409
-    assert action("resume", 1, 10) == 303
+    from case_intelligence.artifact_inspection import _gap
+    with monkeypatch.context() as pending:
+        pending.setattr(backend.bench.artifact_inspection, "_result",
+                        lambda key, **kwargs: _gap(key, "inspection_pending", "pending"))
+        assert action("resume", 1, 10) == 303
+        waiting = settled()
+        assert waiting["state"] == "paused"
+        assert [r["proposal"]["tool"] for r in waiting["proposals"]] == ["stress_test_theory", "compare_productions"]
+    assert action("resume", 2, 10) == 303
     finished = settled()
     assert finished["state"] == "complete"
     assert finished["proposals"][:1] == first["proposals"]
     assert len(finished["proposals"]) == len(before["agenda"])
     assert "Private hypothesis" not in str(finished)
-    assert action("start", 2) == 303
+    assert action("start", 3) == 303
     assert settled()["state"] == "paused"
-    assert action("cancel", 3) == 303
+    assert action("cancel", 4) == 303
     assert settled()["state"] == "cancelled"
-    assert action("resume", 4) == 409
+    assert action("resume", 5) == 409
     assert not sweep.status(matter.matter_id, backend.actor_id, "changed")["proposals"]
     assert client.get(path, headers={"Accept": "application/json"}).json()["review"] == before["review"]
 

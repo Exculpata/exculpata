@@ -146,6 +146,10 @@ def run_agenda(agenda, saved, visit, checkpoint, *, budget, cancelled=lambda: Fa
         proposal = visit(step)
         if cancelled():
             return save("cancelled")
+        # A bounded inspection wait can finish while the local job is still processing.
+        # Retry the same source on resume instead of counting a pending report as reviewed.
+        if isinstance(proposal, dict) and proposal.get("status") == "pending":
+            return save("paused")
         rows.append(dict(step=step, proposal=proposal))
         budget -= 1
         save("running")

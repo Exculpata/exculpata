@@ -8,6 +8,8 @@ import zipfile
 
 import pytest
 
+import case_intelligence.portable_proof as portable
+
 from case_intelligence.portable_proof import (
     disclose_evidence, merkle_evidence, verify_directory, verify_disclosure,
 )
@@ -60,6 +62,11 @@ def test_originals_only_export_rejects_private_source_and_preserves_review_bound
     response = client.get(endpoint)
     assert response.status_code == 200, response.text[:100]
     root = response.headers["X-Exculpata-Root-SHA256"]
+    binder = tmp_path / "binder.zip"
+    binder.write_bytes(response.content)
+    assert portable.verify_zip(binder, expected_root=root)["seed"]
+    with pytest.raises(ValueError):
+        portable.verify_zip(binder, expected_root=root, selective=True)
     folder = tmp_path / "private"
     with zipfile.ZipFile(io.BytesIO(response.content)) as package:
         package.extractall(folder)
@@ -70,7 +77,7 @@ def test_originals_only_export_rejects_private_source_and_preserves_review_bound
         statement.document_id, call.document_id}
     assert any(r["kind"] == "frame" and r["bbox"] for r in proof["records"])
     selected = tmp_path / "selected.zip"
-    command = [sys.executable, "-I", "-S", "tools/verify_exculpata_proof.py", str(folder),
+    command = [sys.executable, "-I", "-S", "tools/verify_exculpata_proof.py", str(binder),
                "--root", root, "--select", statement.document_id, "--output", str(selected)]
     assert subprocess.run(command, timeout=15).returncode == 0
     with zipfile.ZipFile(selected) as package:
@@ -80,7 +87,80 @@ def test_originals_only_export_rejects_private_source_and_preserves_review_bound
             assert all(value not in payload for value in (
                 background.document_id.encode(), b"Private hypothesis", b"charge.txt",
                 b"call.txt", b"work-product/", call.document_id.encode(), b"Observer"))
-    assert verify_directory(tmp_path / "opened", expected_root=root)["schema"] == "exculpata.proof.v2"
+    folder = tmp_path / "opened"
+    part = verify_directory(folder, expected_root=root, selective=True)
+    assert part == portable.verify_zip(selected, expected_root=root, selective=True)
+    assert part == portable.verify_zip(selected.read_bytes(), expected_root=root, selective=True)
+    check = [*command[:4], str(selected), "--root", root, "--selective"]
+    assert subprocess.run(check, timeout=15).returncode == 0
+    _check_archive_tampering(selected, root)
+    _check_folder_tampering(folder, part, root, check)
+
+
+def _check_archive_tampering(selected, root):
+    with zipfile.ZipFile(selected) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+
+    def reject(members):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for name, data in members:
+                archive.writestr(name, data)
+        with pytest.raises(ValueError):
+            portable.verify_zip(buffer, expected_root=root)
+
+    for path in ("work-product/private.md", "unknown", "../outside", "/outside", "PROOF.JSON", "manifest.json"):
+        reject([*files.items(), (path, b"extra")])
+    with pytest.warns(UserWarning, match="Duplicate"):
+        reject([*files.items(), ("proof.json", files["proof.json"])])
+    script = "verify_exculpata_proof.py"
+    reject([(name, data) for name, data in files.items() if name != script])
+    reject({**files, script: b"changed"}.items())
+    link = zipfile.ZipInfo(script)
+    link.external_attr = 0o120777 << 16
+    reject([(link if name == script else name, data) for name, data in files.items()])
+    raw = selected.read_bytes()
+    # Keep the central directory intact while changing only the local filename.
+    renamed = raw.replace(script.encode(), b"X" + script.encode()[1:], 1)
+    for data in (raw + b"trailing", raw[:-1], b"prefix" + raw, renamed):
+        with pytest.raises(ValueError):
+            portable.verify_zip(io.BytesIO(data), expected_root=root)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(portable, "_MAX_BYTES", sum(map(len, files.values())) - 1)
+        with pytest.raises(ValueError):
+            portable.verify_zip(selected, expected_root=root)
+
+
+def _check_folder_tampering(folder, part, root, check):
+    for name in ("index.html", "manifest.json", "unexpected"):
+        extra = folder / name
+        extra.write_bytes(b"private")
+        with pytest.raises(ValueError):
+            verify_directory(folder, expected_root=root)
+        extra.unlink()
+    extra = folder / "other"
+    extra.mkdir()
+    (extra / "private").write_bytes(b"private")
+    result = subprocess.run([*check[:4], str(folder), *check[5:]], timeout=15, capture_output=True)
+    assert result.returncode == 0 and b"never share" in result.stderr.lower()
+    link = folder / "linked"
+    link.symlink_to(extra, target_is_directory=True)
+    with pytest.raises(ValueError):
+        verify_directory(folder, expected_root=root)
+    link.unlink()
+    (extra / "private").unlink()
+    extra.rmdir()
+    script = folder / "verify_exculpata_proof.py"
+    trusted = script.read_bytes()
+    script.write_bytes(b"changed")
+    with pytest.raises(ValueError):
+        verify_directory(folder, expected_root=root)
+    script.write_bytes(trusted)
+    # Even a cryptographically valid full seed without a private leaf is not an opening.
+    full = merkle_evidence(part["records"])
+    (folder / "proof.json").write_bytes(portable.canonical(full))
+    with pytest.raises(ValueError):
+        verify_directory(folder, expected_root=full["root_sha256"])
 
 
 def test_tagged_tables_supply_openable_unsat_and_ownership_receipts(linked, tmp_path, monkeypatch):

@@ -32,8 +32,13 @@ close or purge the matter. Follow the existing closure procedure separately.
 
 A successful import creates a separate matter owned by the signed-in
 recipient. Originals pass through destination intake and scanning controls.
-Documents and versions receive fresh identifiers. Source classifications
-carry over. Existing accounts, credentials, permissions, sessions and
+Documents, versions and source collections receive fresh identifiers.
+The copy retains relative paths, collection membership, intake order and
+source classifications. Two deliveries of the same path remain distinct,
+even when their filenames and bytes match. Collection times reflect the
+sending workspace, including tied intake times. Registered files become
+local copies without any connection to the sender's storage.
+Existing accounts, credentials, permissions, sessions and
 background jobs cannot be activated from the package.
 
 Matter purpose, eligible entities, attributed accounts, notes, reports

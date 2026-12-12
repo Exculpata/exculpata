@@ -13,6 +13,9 @@ answer model continue using the standard non-generative fallback automatically.
 Operators can explicitly opt out to legacy single-turn grounded generation with
 `CASE_INTELLIGENCE_CASE_ASSISTANT=0`.
 
+See the [review dossier](REVIEW_DOSSIER.md) for the local investigation tools,
+linked examination drafts, supplemental review and checkpointed sweep.
+
 ## Architecture and boundaries
 
 The Case Assistant runs inside the application shell (`modules.answers`) and obeys

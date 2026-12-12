@@ -194,6 +194,13 @@ def _handoff(client, matter):
     chapter, = refreshed.json()["review"]["chapters"]
     assert chapter["questions"][1]["question"] == _PRIVATE
     assert chapter["questions"][1]["imported"] is True
+    delta = refreshed.json()["delta"]
+    assert delta["arrived"] == [["CH0002", "CH0003"]], delta
+    assert delta["remaining"] == [["CH0004", "CH0005"]], delta
+    assert [m["label"] for m in delta["mutations"]] == ["CH0001"]
+    repeats = [r for r in delta["occurrences"] if r["label"] == "CH0001"]
+    assert [r["name"] for r in repeats] == ["CH0001.pdf", "CH0001.pdf"]
+    assert len({r["production"] for r in repeats}) == 2
     print("Authenticated handoff", len(package.content), "bytes")
 
 

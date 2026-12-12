@@ -13,6 +13,8 @@ def test_stream_preserves_unicode_escapes_field_order_and_container_validation()
         def read(self, count=-1):
             assert 0 < count <= 65_536
             return super().read(min(count, 17))
+    rows.extend([{"number": 11, "text": "mixed } ] { [ punctuation"}, {"nested": [{"val": 7}]}])
+    assert list(iter_unit_records(io.StringIO(json.dumps({"version": 1, "units": rows})))) == rows
     for payload in ({'version': 1, 'units': rows}, {'units': rows, 'version': 1}):
         for escaped in (True, False):
             assert list(iter_unit_records(SmallReads(json.dumps(payload, ensure_ascii=escaped)))) == rows

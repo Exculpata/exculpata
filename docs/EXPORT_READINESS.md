@@ -177,20 +177,35 @@ control falls outside this trust model.
 ### Independent proof and selective disclosure
 
 Use a trusted copy of [the standalone verifier](../tools/verify_exculpata_proof.py)
-with Python 3.12. The script takes an extracted directory and a separately
-obtained root. Copies are embedded in full and selective ZIPs for offline use.
-Verify the script itself against a trusted release before running it.
+with Python 3.12. Retain the root separately and check the unopened ZIP
+before extracting anything. The verifier reads the ZIP in memory and
+compares the bundled script byte for byte against the trusted copy.
+Run the trusted copy from the same release, outside the package.
 
 ```sh
-python3 -I -S tools/verify_exculpata_proof.py binder --root "$TRUSTED_ROOT"
-python3 -I -S tools/verify_exculpata_proof.py binder --root "$TRUSTED_ROOT" \
+python3 -I -S tools/verify_exculpata_proof.py binder.zip --root "$TRUSTED_ROOT"
+python3 -I -S tools/verify_exculpata_proof.py binder.zip --root "$TRUSTED_ROOT" \
   --select "$RECORD_ID" --output selected.zip
-python3 -I -S tools/verify_exculpata_proof.py selected --root "$TRUSTED_ROOT"
+python3 -I -S tools/verify_exculpata_proof.py selected.zip --root "$TRUSTED_ROOT" --selective
 ```
 
-Extract `selected.zip` into a new empty directory named `selected` before
-running the third command. Select a record ID from the private
-`proof.json` file. Repeat `--select` to include additional records. The
+Use `--selective` before sharing. It requires a selective opening with
+membership paths and rejects full binders and private seeds. The only
+permitted ZIP members are the verifier, the proof and the exact originals
+named by that proof. The verifier rejects unsafe and duplicate paths,
+symlinks, unsupported ZIP metadata, altered bytes and contents exceeding
+250 MiB. Keep the exported ZIP intact. Repacking can change its format.
+
+For local integration, `portable_proof.verify_zip(source, expected_root=root,
+selective=True)` accepts a path, ZIP bytes or a seekable binary stream.
+It returns the verified proof or raises `ValueError`. The CLI and
+`verify_directory` also support extracted folders. Use a fresh empty
+folder. In an extracted opening, verification covers all top-level files
+and the originals tree. The CLI warns about unrelated subfolders outside
+that scope. Never share such a folder. Verify the selective ZIP itself.
+
+Select a record ID from the private `proof.json` file. Repeat `--select`
+to include additional records. The
 new archive opens those records, their supporting dependencies and the
 **complete original bytes** for every selected source. A callout does
 not redact the rest of the page or document. Examine the selected originals,
@@ -212,7 +227,6 @@ has a fixed number of sibling digests. Public proofs omit the full tree's
 seed, inventory counts, unselected filenames, private binder record and
 unselected original bytes. A matching commitment authenticates the records
 in the opening. It cannot establish that a chosen subset is complete.
-Inspect any files outside the opening separately.
 
 Label-gap openings include the two adjacent production records and the
 claimed interval. Replay checks prefix, digit width and both endpoints.

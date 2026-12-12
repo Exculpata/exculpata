@@ -1,6 +1,6 @@
 # Trial review
 
-Use **Work product → Trial review** in an authorized matter. The case dossier links to the same review. No model is required. The examples below use synthetic records.
+Use **Case file → Trial review** in an authorized matter. The case dossier links to the same review. No model is required. The examples below use synthetic records.
 
 ## Link an allegation to the record
 

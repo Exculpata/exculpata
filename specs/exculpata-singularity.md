@@ -224,3 +224,179 @@ d47aa890d9c03863e367abdfa7113a6062df893f9998a07c192cbec606443492  tests/test_sin
 | solvers | `test_no_round_trip_across_currency_without_conversion` | Fail | ModuleNotFoundError: No module named 'case_intelligence.flow_ledger' |
 | solvers | `test_one_byte_change_invalidates_only_dependent_paths` | Fail | ModuleNotFoundError: No module named 'case_intelligence.flow_ledger' |
 | solvers | `test_changed_text_under_old_digest_rejected` | Fail | ModuleNotFoundError: No module named 'case_intelligence.flow_ledger' |
+
+## Engineering and defense capability ledger
+
+### Frozen cases and existing controls
+
+The first checkpoint, `494e57f`, contains the baseline and hashes above.
+All ten files match that checkpoint byte for byte. The implementation
+passed every frozen case, with no skips or retries within the measured run.
+
+| Suite | Passed before | Passed after |
+| --- | ---: | ---: |
+| Source roles, matrix and theory | 0/20 | 20/20 |
+| Attributed accounts and examination | 0/18 | 18/18 |
+| Containers, media and document inspection | 0/24 | 24/24 |
+| Motion, transfers and ownership | 0/27 | 27/27 |
+| Presentation and selective disclosure | 0/22 | 22/22 |
+| Supplements, sweep and appendix | 0/15 | 15/15 |
+| Proof and refinement | 0/14 | 14/14 |
+| Authority and competing writes | 2/10 | 10/10 |
+| **Frozen total** | **2/150** | **150/150** |
+
+The earlier trial controls passed 30/30, comprising 12 triage, 7 ledger,
+7 proof and 4 authority cases. Both loopback tests passed. To replay the
+checks, run from the repository root with its test environment.
+
+```sh
+git show 494e57f:specs/exculpata-singularity.md | grep -E '^[a-f0-9]{64}  tests/' | sha256sum -c -
+.venv/bin/python -m pytest -q tests/test_singularity_gauntlet_*.py tests/test_trial_gauntlet*.py tests/test_trial_prep_loopback.py tests/test_singularity_loopback.py
+PYTHONPATH=.:src .venv/bin/python scripts/singularity-scale.py
+```
+
+### What the live workflow demonstrated
+
+A real loopback server accepted a synthetic charge and two deliveries via
+intake receipts. The reviewer tagged source roles, linked a witness and
+competing accounts to one event and saved a chapter. A stale edit returned
+409. A scripted model selected the actual read-only Case Assistant tool.
+Its answer cited the retrieved passage. A later PDF changed the original
+digest at CH0001. CH0002–CH0003 arrived. CH0004–CH0005 remained outstanding.
+The dossier linked the replaced digest to an answer, proof and chapter.
+The handoff reopened the saved question as an imported draft and retained
+the separate deliveries, including both occurrences of the repeated path.
+
+An additional handoff rehearsal included five tables for movement, wires,
+confirmation, positions and calibration. A fresh installation directory and
+a different principal received 12 new original IDs with all 12 digests
+unchanged. The changed production, new and outstanding ranges, imported
+question, travel conflict and financial return path survived. The review
+appendix contained nine selected rows in DOCX, Markdown and CSV. The Word
+and Markdown chapter preserved its revision and confrontation locators.
+
+The retained full synthetic binder had 33 graph records including 11
+eligible originals, 13 calculations, two clock calibrations, one conditional
+travel conflict and one label gap. Independent verification succeeded on
+the full ZIP and on five separate ZIPs opened against that same root. Each
+opening carried only its requested records and necessary originals. A
+separately requested HTTP disclosure had its own fresh root. The selected
+archives excluded the private edited question and work-product folders.
+An authorized recipient still receives complete selected source bytes.
+A reviewer must check the originals themselves for sensitive content.
+
+| Synthetic rehearsal | Root retained from the HTTP response |
+| --- | --- |
+| Full binder and its five derived selections | `ed24168b92972d422f700af428e1fc561d51fa1b2d2705dd9660df680f8459e8` |
+| Separate HTTP selection | `22508b31ff22fca40bdc18446a3dde673dda41bdc16c94c7370246560ba32136` |
+| Two-window presentation drill | `560043ce557295fa6bd632e6c3568ec34dd1d208195cd045d9e2d21b9f785a66` |
+
+Each export uses new randomness. These values identify only these runs.
+Capture the trusted root anew on every independent download. Supply it
+separately to a trusted copy of the matching verifier. The rehearsal
+used Python 3.12 with `-I -S`. For public selections use `--selective`.
+
+### Presentation and integrity
+
+The separate media drill verified 30 listed files, three originals, a
+40-frame clip from 500 to 2,500 ms, a 30-second calculation and an anchored
+PDF preview. The service stopped before offline replay. The standalone
+verifier and browser WebCrypto each rejected separate one-bit changes to
+an exhibit and a calculation receipt. A wrong root kept projection locked.
+The extracted console opened a second window over BroadcastChannel, showed
+a page, zoomed a crop, paired it with video and cleared the screen. The
+projection contained no test note, matter name, input control or opener.
+The browser observed zero outgoing requests. Six desktop and mobile views
+of the workbench also showed no page errors or horizontal overflow.
+
+Managed Chromium disallowed direct local-file navigation. The Playwright
+drill fulfilled the viewer from the extracted HTML in memory with network
+access disabled. Physical display placement, other browsers' file policies,
+frame-accurate multi-device playback and an actual courtroom remain
+unverified. See [export readiness](../docs/EXPORT_READINESS.md) for replay
+instructions, sender checks and the standalone verifier's trust boundary.
+
+### Scale and restart
+
+The timed run used a temporary local PilotStore, test scanner, no learned
+retriever and one forced worker exit after 5,000 durable admissions. A
+fresh process reread the inputs, verified the prior digest over 5,067
+extracted units and resumed. Catalog reopen found 10,000 distinct paths
+and 10,137 extracted units. Zero committed units were lost. This exit was
+between admissions. The separate concurrency harness also killed a writer
+inside a database transaction.
+
+- The corpus digest was
+  `ee05b64bd777e26d689ff5abf3f9457422fc84524c1f4c3945085d811e4f7b3e`.
+  It included 9,306 text, 524 CSV, 141 email, 24 PDF, three WAV, one TIFF
+  and one JPEG original. Two camera tracks used the fixture PCM as WAV.
+  Dedicated media tests covered the timestamp splice and 18-second dropout.
+- Intake including restart took 45.666 seconds, or 52.899 seconds with
+  catalog reopen. Peak RSS of the largest measured process was 192,336 KiB
+  (187.8 MiB). This excludes aggregate concurrent memory and disk cache.
+- Of the originals, 9,997 were ready and three WAV files were queued.
+  No speech service was running. Full transcription, forensic processing
+  of every item, a live antivirus engine and model quality were outside
+  this storage and search measurement.
+
+| Search via the workbench backend | Named targets | First query | p50 | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Exact | 21/21 | 1,930.22 ms | 1,853.06 ms | 2,235.66 ms |
+| Hybrid with learned retrieval off | 21/21 | 2,729.27 ms | 102.86 ms | 147.98 ms |
+
+These nearest-rank percentiles include the first query. Each hit had to
+contain the planted key and identify the correct source. This is recall on
+the stated needles only. The first successful run measured 2,271.27 ms and
+2,787.37 ms exact p50 and p95. Two heavily contended repeats hit the
+unchanged five-second exact scan deadline and returned no partial result.
+Short ASCII tokenization and framing small flat unit records were optimized
+before the final measurement. CPU contention remains a limitation.
+
+### Safety contracts and bounded refinement
+
+| Metric | Initially | After |
+| --- | ---: | ---: |
+| Workbench lines | 16,798 | 7,628 (−54.59%) |
+| Workspace store lines | 9,346 | 3,698 (−60.43%) |
+| Raw store fetchall calls | 75 | 0 |
+| Largest new application module | — | 1,348 lines |
+| Added forbidden imports and new strongly connected components | — | 0 and 0 |
+| Added routes and removed routes | — | 12 and 0 |
+
+The downward snapshots now check the actual sizes. Six earlier import
+cycles and 70 earlier import exceptions remain. The four executable
+contracts in [IDEAL](../docs/IDEAL.md) exercise authority, transaction
+ownership, registered paths and provenance. They include negative controls.
+Static traversal reached 206 scoped routes out of 240 installed routes.
+Indirect execution and the meaning of a citation still need human review.
+
+TLC generated 3,788 states, 913 distinct, to depth 12. All 24 named
+faults returned exit 12 at the specified invariant. The older proof integrity
+and purge controls explored 2,394 and 1,358 distinct states respectively.
+Each caught all ten designated faults. The Python harness detected all
+32 targeted mutations using assertion failures. Thirteen seeded schedules
+produced 221 observations and 208 adjacent transitions. TLC accepted all
+208 and rejected a forged trace. The combined observation digest was
+`1a7d7a68972930f639f038e2cf7b6b341b86a72f0295f64f01dfb873cec55be5`.
+The [model and harness](../formal/exculpata_singularity/README.md)
+describe exactly what the trace observes. A finite replay leaves unobserved
+schedules, physical erasure and operational security unproved.
+
+### Operating limits
+
+- [Review dossier](../docs/REVIEW_DOSSIER.md) and [trial review](../docs/TRIAL_REVIEW.md)
+  require explicit source roles and linked accounts. The charge parser
+  accepts structured lines or reviewer links. Shared words rank possible
+  challenges. The app cannot infer law, credibility or exhaustive testimony.
+- [Original inspection](../docs/ORIGINAL_INSPECTION.md) is bounded.
+  Child promotion requires review. Media analysis covers the first audio
+  track up to ten minutes. PDF review covers up to twelve pages. An anomaly
+  cannot establish manipulation.
+- [Movement and finance](../docs/SOLVERS.md) require defensible assumptions.
+  The verifier checks the stated inequalities and arithmetic. It cannot
+  prove an identity, interpret a tower location as a personal fix, recover
+  missing records or exhaust every possible ordering of overlapping events.
+- [Handoff](../docs/PORTABLE_HANDOFF.md) is limited to 256 MiB. The encrypted
+  archive preserves history. A new installation reconstructs supported
+  records and drafts, with fresh authority and fresh review. A late intake
+  failure can leave an explicit incomplete copy.

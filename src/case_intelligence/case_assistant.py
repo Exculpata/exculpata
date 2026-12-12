@@ -1192,7 +1192,8 @@ class CaseAssistant:
             review["outlines"] = [dict(chapter_id=c["chapter_id"], witness=c["witness"], topics=c["topics"],
                                        questions=[dict(question=q["question"], anchor=q["anchor"]["support_token"])
                                                   for q in c["questions"]]) for c in result["chapters"]]
-        return dict(tool=name, review=review, observations={k: len(result[k]) for k in topics if k in result},
+        return dict(tool=name, status=result.get("status", "review"), review=review,
+                    observations={k: len(result[k]) for k in topics if k in result},
                     gaps=result.get("gaps", []), source_refs=refs)
 
     def investigate(

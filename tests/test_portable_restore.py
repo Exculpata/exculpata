@@ -1,6 +1,7 @@
 """Synthetic cross-installation handoff and authorization regressions."""
 
 from contextlib import closing
+from datetime import datetime
 import io
 from uuid import uuid4
 import zipfile
@@ -92,8 +93,25 @@ def packet(tmp_path):
         yield bench, matter, actor, peer, secret, doc
 
 
-def test_verified_offline_copy_reissues_identifiers_and_rechecks_work(tmp_path, packet):
+def test_verified_offline_copy_reissues_identifiers_and_rechecks_work(
+    tmp_path, packet, monkeypatch
+):
     old, source, owner, peer, secret, doc = packet
+    (prior,) = old.workspace.source_collections(source.matter_id)
+    old.workspace.rename_source_collection(
+        source.matter_id, prior.collection_id, "Production A", owner
+    )
+    with monkeypatch.context() as clock:
+        clock.setattr(
+            old.workspace, "_clock", lambda: datetime.fromisoformat(prior.created_at)
+        )
+        old.workspace.create_source_collection(
+            source.matter_id, "Production B", "upload", owner
+        )
+    original_order = sorted(
+        old.workspace.source_collections(source.matter_id),
+        key=lambda c: c.collection_id,
+    )
     payload = export_matter(old, source.matter_id, owner, secret)
     assert b"Private work product" not in payload
     clear = open_matter(payload, secret)
@@ -111,6 +129,19 @@ def test_verified_offline_copy_reissues_identifiers_and_rechecks_work(tmp_path, 
         assert fresh.digest == doc.digest and fresh.document_id != doc.document_id
         assert fresh.version_id != doc.version_id
         assert fresh.relative_path == doc.relative_path == "First batch/CH0001/dock.txt"
+        copies = sorted(
+            bench.workspace.source_collections(key), key=lambda c: c.collection_id
+        )
+        assert [(c.name, c.created_at) for c in copies] == [
+            (c.name, c.created_at) for c in original_order
+        ]
+        batch = next(c for c in copies if c.name == "Production A")
+        (occurrence,) = bench.workspace.source_organizations(key)
+        assert batch.name == "Production A" and batch.source_count == 1
+        assert prior.collection_id != batch.collection_id == occurrence.collection_id
+        assert batch.created_by == receiver and batch.created_at == prior.created_at
+        assert occurrence.relative_path == fresh.relative_path
+        assert occurrence.document_id == fresh.document_id
         assert (
             bench.workspace.source_catalog_record(key, fresh.document_id).source_role
             == "discovery_production"

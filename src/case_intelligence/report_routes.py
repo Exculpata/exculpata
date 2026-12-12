@@ -11,7 +11,7 @@ from .work_product_exports import ExportProblem
 
 
 def install_report_routes(
-    app, *, _query_url, app_context, require_csrf, require_matter_response_lease,
+    app, *, app_context, require_csrf, require_matter_response_lease,
 ):
     @app.get("/matters/{slug}/reports/new", response_class=HTMLResponse)
     def new_compiled_report(request: Request, slug: str,
@@ -25,7 +25,7 @@ def install_report_routes(
         try:
             active = app_context.bench.report_compilation.jobs.get(matter.matter_id, actor, job) if job else None
             if active and active.state == "succeeded" and active.report_id:
-                return RedirectResponse(_query_url(f"/matters/{slug}/reports", report=active.report_id, notice="Your draft is ready to read and refine."), status_code=303)
+                return RedirectResponse(app_context.query_url(f"/matters/{slug}/reports", report=active.report_id, notice="Your draft is ready to read and refine."), status_code=303)
             return app_context.render_report_compilation(request, matter, job=active, selected_from=selected_from, error=error)
         except KeyError as exc:
             raise HTTPException(404, "Saved review work not found") from exc
@@ -49,7 +49,7 @@ def install_report_routes(
         app_context.bench.report_compilation.notify()
         app_context.audit(request, "report.compile", "success", context=app_context.auth_context(request), matter=matter,
               object_type="report_compilation", object_id=job.job_id, details={"state": job.state, "count": len(selection)})
-        return RedirectResponse(_query_url(f"/matters/{slug}/reports/new", job=job.job_id), status_code=303)
+        return RedirectResponse(app_context.query_url(f"/matters/{slug}/reports/new", job=job.job_id), status_code=303)
 
     @app.get("/matters/{slug}/reports/compile/{job_id}/status")
     def compiled_report_status(request: Request, slug: str, job_id: str):
@@ -58,7 +58,7 @@ def install_report_routes(
             job = app_context.bench.report_compilation.jobs.get(matter.matter_id, app_context.auth_context(request).principal_id, job_id)
         except KeyError as exc:
             raise HTTPException(404, "Report preparation not found") from exc
-        target = _query_url(f"/matters/{slug}/reports", report=job.report_id) if job.state == "succeeded" and job.report_id else _query_url(f"/matters/{slug}/reports/new", job=job.job_id)
+        target = app_context.query_url(f"/matters/{slug}/reports", report=job.report_id) if job.state == "succeeded" and job.report_id else app_context.query_url(f"/matters/{slug}/reports/new", job=job.job_id)
         message = "This draft was deleted. Retry to create another draft." if job.state == "succeeded" and not job.report_id else job.message
         return JSONResponse({"state": job.state, "message": message,
             "terminal": job.state in {"succeeded", "failed", "cancelled"}, "result_url": target}, headers={"Cache-Control": "no-store"})
@@ -72,7 +72,7 @@ def install_report_routes(
             raise HTTPException(404, "Report preparation not found") from exc
         app_context.audit(request, "report.cancel", "success", context=app_context.auth_context(request), matter=matter,
               object_type="report_compilation", object_id=job.job_id, details={"state": job.state})
-        return RedirectResponse(_query_url(f"/matters/{slug}/reports/new", job=job_id), status_code=303)
+        return RedirectResponse(app_context.query_url(f"/matters/{slug}/reports/new", job=job_id), status_code=303)
 
     @app.post("/matters/{slug}/reports/compile/{job_id}/retry", dependencies=[Depends(require_csrf)])
     def retry_compiled_report(request: Request, slug: str, job_id: str):
@@ -86,7 +86,7 @@ def install_report_routes(
         app_context.audit(request, "report.retry", "success", context=app_context.auth_context(request), matter=matter,
               object_type="report_compilation", object_id=job.job_id, details={"state": job.state})
         app_context.bench.report_compilation.notify()
-        return RedirectResponse(_query_url(f"/matters/{slug}/reports/new", job=job_id), status_code=303)
+        return RedirectResponse(app_context.query_url(f"/matters/{slug}/reports/new", job=job_id), status_code=303)
 
     @app.get("/matters/{slug}/reports", response_class=HTMLResponse)
     def matter_reports(
@@ -226,7 +226,7 @@ def install_report_routes(
             raise HTTPException(404, "Matter not found") from exc
         except WorkspaceProblem as exc:
             return RedirectResponse(
-                _query_url(f"/matters/{slug}/reports", error=str(exc)),
+                app_context.query_url(f"/matters/{slug}/reports", error=str(exc)),
                 status_code=303,
             )
         app_context.audit(
@@ -239,7 +239,7 @@ def install_report_routes(
             object_id=created.report_id,
         )
         return RedirectResponse(
-            _query_url(
+            app_context.query_url(
                 f"/matters/{slug}/reports",
                 report=created.report_id,
                 notice="Report draft created",
@@ -289,7 +289,7 @@ def install_report_routes(
             details={"state": updated.status},
         )
         return RedirectResponse(
-            _query_url(
+            app_context.query_url(
                 f"/matters/{slug}/reports",
                 report=report_id,
                 notice="Report details saved",
@@ -336,7 +336,7 @@ def install_report_routes(
             object_id=section.section_id,
         )
         return RedirectResponse(
-            _query_url(
+            app_context.query_url(
                 f"/matters/{slug}/reports",
                 report=report_id,
                 notice="Section added",
@@ -413,7 +413,7 @@ def install_report_routes(
             object_id=section.section_id,
         )
         return RedirectResponse(
-            _query_url(
+            app_context.query_url(
                 f"/matters/{slug}/reports",
                 report=report_id,
                 notice="Answer and its current citations added to report",
@@ -465,7 +465,7 @@ def install_report_routes(
             object_id=section.section_id,
         )
         return RedirectResponse(
-            _query_url(
+            app_context.query_url(
                 f"/matters/{slug}/reports", report=report_id, notice="Section saved"
             )
             + f"#{section.section_id}",
@@ -502,7 +502,7 @@ def install_report_routes(
                                         status_code=409 if isinstance(exc, ReportEditConflict) else 400)
 
         return RedirectResponse(
-            _query_url(f"/matters/{slug}/reports", report=report_id)
+            app_context.query_url(f"/matters/{slug}/reports", report=report_id)
             + f"#{section_id}",
             status_code=303,
         )
@@ -542,7 +542,7 @@ def install_report_routes(
             details={"state": "deleted"},
         )
         return RedirectResponse(
-            _query_url(
+            app_context.query_url(
                 f"/matters/{slug}/reports",
                 report=report_id,
                 notice="Section removed",
@@ -579,7 +579,7 @@ def install_report_routes(
             details={"state": "deleted"},
         )
         return RedirectResponse(
-            _query_url(f"/matters/{slug}/reports", notice="Report deleted"),
+            app_context.query_url(f"/matters/{slug}/reports", notice="Report deleted"),
             status_code=303,
         )
 

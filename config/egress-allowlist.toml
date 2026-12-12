@@ -8294,6 +8294,19 @@ kind = "host"
 digest = "446dd94d2efebb4e6ca8d4db437076c4bff3e8901d52d3b7872e32e2d56d9b4d"
 detail = "source.inspection"
 
+# Exact inert member-name comparisons for strict verification of unopened ZIPs.
+[[source]]
+path = "src/case_intelligence/portable_proof.py"
+kind = "host"
+digest = "ffa5b716b5a57837f7929dfcca4b4dfdeb97210a7fd5a12d2f1978846d6f1743"
+detail = "manifest.json"
+
+[[source]]
+path = "src/case_intelligence/portable_proof.py"
+kind = "host"
+digest = "241d2551c334294af10366940bd4602be4d985d5a4e4a9c0cfe6c2dba8a66259"
+detail = "proof.json"
+
 [[source]]
 path = "src/case_intelligence/portable_proof.py"
 kind = "host"

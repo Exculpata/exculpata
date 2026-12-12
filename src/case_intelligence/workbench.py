@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .app_context import query_url as _query_url
+
 from case_intelligence.legacy_names import (
     LEGACY_ENV_PREFIX,
     LEGACY_HEADER_PREFIX,
@@ -6228,11 +6230,6 @@ _READER_STATE_KEYS = frozenset(
     {"unit", "start_ms", "segment", "q", "speaker", "speaker_review", "flag", "page"})
 
 
-def _query_url(path: str, **values: str) -> str:
-    filtered = {key: value for key, value in values.items() if value}
-    return path + (("?" + urlencode(filtered)) if filtered else "")
-
-
 def _source_browse_href(href: str, browse: str) -> str:
     if not href:
         return href
@@ -7213,7 +7210,7 @@ def create_workbench_app(
 
     from .report_routes import install_report_routes
     install_report_routes(
-        app, _query_url=_query_url, app_context=app_context, require_csrf=require_csrf,
+        app, app_context=app_context, require_csrf=require_csrf,
         require_matter_response_lease=require_matter_response_lease,
     )
 

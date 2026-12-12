@@ -91,12 +91,13 @@
     <p class="eyebrow">Case Assistant · Local tools</p><h2>Review sweep</h2>
     <p><strong>{{ job.state|capitalize }}</strong> · {{ job.proposals|length }} of {{ data.agenda|length }} steps</p>
     <p>Each step runs a read-only check. No model or remote request is needed. You can resume an interrupted review while its sources remain current.</p>
+    {% if job.state == 'paused' %}<p>The step budget was reached or an inspection is still running. Resume to continue with the first unfinished step.</p>{% endif %}
     <details><summary>Inspect agenda</summary><ol>{% for name,args in data.agenda %}<li>{{ name|replace('_', ' ') }}{% if args.document_id %} · <code>{{ args.document_id }}</code>{% endif %}</li>{% endfor %}</ol></details>
     <form method="post" action="{{ root }}/dossier/sweep">{{ csrf() }}<input type="hidden" name="generation" value="{{ job.generation }}">
       {% if job.state != 'running' %}<label>Steps this run <input type="number" min="1" max="1000" name="budget" value="20" required></label>{% endif %}
       <div class="dossier-line">
       {% if job.state in ['paused','failed','interrupted'] %}<button class="button button-primary" name="action" value="resume">Resume</button>{% endif %}
-      {% if job.state == 'running' %}<button class="button button-secondary" name="action" value="cancel">Cancel sweep</button>
+      {% if job.state in ['running','paused'] %}<button class="button button-secondary" name="action" value="cancel">Cancel sweep</button>
       {% else %}<button class="button button-secondary" name="action" value="start">Start new sweep</button>{% endif %}
       <a href="{{ root }}/dossier#sweep">Refresh</a></div>
     </form>
@@ -110,7 +111,7 @@
       {% endif %}
       <details><summary>Inspect proposal and sources</summary><pre>{{ row.proposal|tojson(indent=2) }}</pre></details></details>{% endfor %}
   </section>
-  <section id="gaps"><h2>Coverage cautions</h2><ul>{% for gap in data.gaps %}<li>{{ gap }}</li>{% else %}<li>No automated warning. Completeness still requires review.</li>{% endfor %}</ul></section>
+  <section id="gaps"><h2>Coverage cautions</h2><ul>{% for gap in data.gaps %}<li>{{ gap|replace('_',' ') }}</li>{% else %}<li>No automated warning. Completeness still requires review.</li>{% endfor %}</ul></section>
   <section><h2>Courtroom binder</h2><p>The full binder contains private work product. Only share a verified selection.</p>
     <a href="{{ root }}/courtroom-binder" data-courtroom-download>Download private binder</a>
     {% for item in delta.occurrences %}<p><a href="{{ root }}/courtroom-binder?disclose={{ item.document_id }}" data-courtroom-download>Selected original · {{ item.name }}</a></p>{% endfor %}
