@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import io
+import math
 from pathlib import Path
 import struct
 import subprocess
@@ -42,6 +43,8 @@ _MAX_VISUAL_PIXELS = 25_000_000
 _MAX_PAGES = 5_000
 _RENDER_TIMEOUT_SECONDS = 30
 _CACHE_MAX_ENTRIES = 64
+_MAX_COORDINATE_BYTES = 4 * 1024 * 1024
+BBox = tuple[float, float, float, float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +56,8 @@ class RenderedPage:
     width: int
     height: int
     source_digest: str
+    bbox: BBox | None = None
+    bbox_basis: str = "page"
 
 
 class VisualEvidenceUnavailable(Exception):
@@ -375,6 +380,7 @@ def render_document_page(
     *,
     page: int = 1,
     max_edge: int = 1800,
+    excerpt: str = "",
 ) -> RenderedPage:
     """Render one 1-indexed page or frame of a digest-verified visual source to bounded PNG bytes."""
     if type(page) is not int or page < 1 or page > _MAX_PAGES:
@@ -403,6 +409,17 @@ def render_document_page(
         raise VisualEvidenceUnavailable(status, error_reason or "Original source bytes are unavailable.")
 
     digest = hashlib.sha256(raw_bytes).hexdigest()
+    if digest != document.digest:
+        _cache_evict_document(matter_id, document_id)
+        raise VisualEvidenceUnavailable(409, "The admitted original digest is unavailable or changed.")
+
+    def locate(rendered: RenderedPage) -> RenderedPage:
+        if not excerpt.strip():
+            return rendered
+        pdf = raw_bytes if media_type == "application/pdf" else None
+        box, basis = measure_excerpt_bbox(pdf, rendered, excerpt)
+        return replace(rendered, bbox=box, bbox_basis=basis)
+
     cache_key = (
         matter_id,
         document_id,
@@ -413,7 +430,7 @@ def render_document_page(
     )
     cached = _cache_get(cache_key)
     if cached is not None:
-        return cached
+        return locate(cached)
 
     if media_type == "application/pdf":
         out_bytes, width, height, inferred_pages = _render_pdf_page(raw_bytes, page=page, max_edge=clamped_edge)
@@ -435,4 +452,136 @@ def render_document_page(
         source_digest=digest,
     )
     _cache_put(cache_key, rendered)
-    return rendered
+    return locate(rendered)
+
+
+def _word_metadata(tool: str, args: list[str], content: bytes) -> str:
+    executable = resolve_binary(tool)
+    if not executable:
+        return ""
+    try:
+        # Keep malformed files from causing an unbounded stdout allocation.
+        with tempfile.TemporaryFile() as out:
+            process = subprocess.run(
+                [executable, *args], input=content, stdout=out, stderr=subprocess.DEVNULL,
+                check=False, timeout=_RENDER_TIMEOUT_SECONDS, env=safe_subprocess_env(),
+            )
+            if process.returncode != 0 or out.tell() > _MAX_COORDINATE_BYTES:
+                return ""
+            out.seek(0)
+            return out.read(_MAX_COORDINATE_BYTES).decode("utf-8")
+    except (OSError, UnicodeDecodeError, subprocess.TimeoutExpired):
+        return ""
+
+
+def _unique_box(metadata: str, rendered: RenderedPage, excerpt: str) -> BBox | None:
+    """Poppler and Tesseract TSV both describe words in top-left page coordinates."""
+    width = height = 0.0
+    words: list[str] = []
+    rectangles: list[BBox] = []
+    for row in metadata.splitlines()[1:]:
+        parts = row.split("\t")
+        if len(parts) != 12:
+            return None
+        if parts[0] not in ("1", "5"):
+            continue
+        try:
+            x, y, w, h = map(float, parts[6:10])
+        except ValueError:
+            return None
+        if not all(math.isfinite(v) for v in (x, y, w, h)) or min(x, y) < 0 or min(w, h) <= 0:
+            return None
+        if parts[0] == "1":
+            if width or x or y:
+                return None
+            width, height = w, h
+            # Reject rotated or cropped layouts whose coordinate space differs from the raster.
+            if abs(width * rendered.height - height * rendered.width) > max(width, height):
+                return None
+            continue
+        if x + w > width or y + h > height or not parts[11].strip():
+            return None
+        words.append(parts[11].casefold())
+        rectangles.append((x / width, y / height, (x + w) / width, (y + h) / height))
+    sought = excerpt.casefold().split()
+    if not sought or not words:
+        return None
+    # Whole token boundaries retain punctuation, signs and accounting parentheses.
+    text = "\n" + "\n".join(words) + "\n"
+    phrase = "\n" + "\n".join(sought) + "\n"
+    start = text.find(phrase)
+    if start < 0:
+        return None
+    if text.find(phrase, start + 1) != -1:
+        raise ValueError("The same words occur in more than one position.")
+    first = text.count("\n", 0, start)
+    selected = rectangles[first:first + len(sought)]
+    return (
+        min(r[0] for r in selected), min(r[1] for r in selected),
+        max(r[2] for r in selected), max(r[3] for r in selected),
+    )
+
+
+def _native_box(pdf: bytes, rendered: RenderedPage, excerpt: str) -> BBox | None:
+    page = str(rendered.page_number)
+    words = _word_metadata("pdftotext", ["-f", page, "-l", page, "-tsv", "-", "-"], pdf)
+    return _unique_box(words, rendered, excerpt)
+
+
+def measure_native_pdf_bbox(pdf: bytes, page: int, excerpt: str) -> BBox | None:
+    """Replay a native-text measurement against supplied original bytes, without OCR."""
+    if (type(page) is not int or not 1 <= page <= _MAX_PAGES or not excerpt.strip()
+            or not pdf or len(pdf) > MAX_PDF_SOURCE_BYTES):
+        return None
+    try:
+        png, width, height, count = _render_pdf_page(pdf, page=page, max_edge=1600)
+        rendered = RenderedPage(png, "image/png", page, count, width, height, hashlib.sha256(pdf).hexdigest())
+        return _native_box(pdf, rendered, excerpt)
+    except (VisualEvidenceUnavailable, ValueError, OSError, RuntimeError):
+        return None
+
+
+def measure_excerpt_bbox(
+    raw_pdf: bytes | None, rendered: RenderedPage, excerpt: str,
+) -> tuple[BBox | None, str]:
+    """Locate one unique word sequence. Never infer a rectangle from character counts."""
+    try:
+        if raw_pdf is not None:
+            box = _native_box(raw_pdf, rendered, excerpt)
+            if box is not None:
+                return box, "pdf"
+        words = _word_metadata("tesseract", ["stdin", "stdout", "tsv"], rendered.content)
+        box = _unique_box(words, rendered, excerpt)
+        if box is not None:
+            return box, "ocr"
+    except ValueError:
+        # Another extractor missing one occurrence cannot disambiguate two matches.
+        return None, "page"
+    return None, "page"
+
+
+def render_cited_page(
+    bench, matter, store, document, *, page: int, excerpt: str, max_edge: int = 1600,
+) -> RenderedPage:
+    return render_document_page(
+        bench, matter, store, document, page=page, max_edge=max_edge, excerpt=excerpt,
+    )
+
+
+def highlighted_png(rendered: RenderedPage) -> bytes | None:
+    """Outline the measured region in a derivative, keeping the cached render untouched."""
+    if not rendered.bbox:
+        return None
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return None
+    with Image.open(io.BytesIO(rendered.content)) as original:
+        image = original.convert("RGB")
+        edges = tuple(round(n * size) for n, size in zip(rendered.bbox, image.size * 2))
+        ImageDraw.Draw(image, "RGBA").rectangle(
+            edges, fill=(255, 202, 64, 60), outline=(168, 85, 0, 255), width=2,
+        )
+        output = io.BytesIO()
+        image.save(output, format="PNG")
+        return output.getvalue() if output.tell() <= MAX_VISUAL_IMAGE_BYTES else None

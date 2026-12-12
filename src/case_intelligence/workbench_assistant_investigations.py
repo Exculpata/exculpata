@@ -1,13 +1,17 @@
 """Defense investigation backend helpers for WorkbenchToolBackend (graph, inconsistencies, reference audit)."""
 from __future__ import annotations
 
-from dataclasses import asdict, is_dataclass, replace as dc_replace
+from dataclasses import asdict, replace as dc_replace
+import hashlib
+from itertools import batched
 import re
 from typing import Mapping
 import unicodedata
 
-from .case_assistant_tools import match_bates_span
+from .case_assistant_tools import AssistantAccessError, match_bates_span
+from .case_assistant_verification import evidence_text
 from .evidence_graph import EvidenceGraphService
+from .evidence_clocks import account_clocks
 from .exact_search import tokenize_text
 from .full_text_review import FullTextReviewLedger
 from .matter_knowledge import MatterKnowledgeService
@@ -168,72 +172,88 @@ def get_evidence_graph(
     }
 
 
+def _live_account_refs(backend, matter, store, items):
+    """Resolve only the selected passages. Never invent an account location on a failed lookup."""
+    requested = {}
+    for item in items:
+        for passage in (item["first"], item["second"]):
+            pending = requested.setdefault(passage["document_id"], {})
+            pending.setdefault(passage["support_token"], []).append(passage)
+    source_refs = []
+    for doc_id, pending in requested.items():
+        doc = store.get(doc_id)
+        for ordinal, unit in enumerate(doc.iter_parsed_units(), 1):
+            candidate = backend.bench._candidate(matter, doc, unit, ordinal)
+            matches = backend.bench._support_tokens(candidate).intersection(pending)
+            if not matches:
+                continue
+            wc = backend._unit_citation(matter, store, doc, ordinal, unit)
+            if hashlib.sha256(unit.text.encode()).hexdigest() != wc.excerpt_digest:
+                raise ValueError("The account passage changed during the comparison.")
+            ref = dict(document_id=wc.document_id, source_name=wc.source_name, location=wc.location,
+                       source_version_id=wc.source_version_id, excerpt_digest=wc.excerpt_digest)
+            for token in matches:
+                for row in pending.pop(token):
+                    if any(key in row and row[key] != value for key, value in ref.items()):
+                        raise ValueError("The account changed during the comparison.")
+                    row.update(ref)
+                    row["support_token"] = wc.support_token
+            backend._remember_citation(wc)
+            source_refs.append(ref)
+            if not pending:
+                break
+        if pending:
+            raise ValueError("The cited passage is no longer current.")
+        backend.verify_original(matter.matter_id, doc_id)
+    return source_refs
+
+
 def list_witness_inconsistencies(
     backend,
     matter_id: str,
     *,
-    limit: int = 50,
+    limit: int = 50, offset: int = 0, linked_tokens=None,
     document_ids: frozenset[str] | None = None,
 ) -> Mapping[str, object]:
-    """Return deterministic time/place/quantity inconsistencies across attributed assertion accounts."""
+    """Compare only current, scoped accounts attached to the same event."""
+    if not backend.authorize(matter_id, backend.actor_id):
+        raise AssistantAccessError("Matter access denied.")
     matter = backend.bench._matter_by_id(matter_id)
     assertion_svc = backend.bench.assertion_service(matter)
-    svc = WitnessInconsistencyService(assertion_svc.repository, assertion_svc.entities)
-    found = svc.find(matter_id, backend.actor_id)
-    upstream_not_shown = int(getattr(found, "not_shown", 0) or 0)
-    raw_items = list(found.get("inconsistencies") or found.get("items") or ()) if isinstance(found, Mapping) else list(found)
     store = backend.bench.source_store(matter)
-    matched_items: list[dict[str, object]] = []
-    for raw in raw_items:
-        item = asdict(raw) if is_dataclass(raw) else (dict(raw) if isinstance(raw, Mapping) else None)
-        if not isinstance(item, Mapping):
-            continue
-        first = item.get("first")
-        second = item.get("second")
-        if document_ids is not None:
-            if not isinstance(first, Mapping) or not isinstance(second, Mapping):
-                continue
-            if str(first.get("document_id") or "") not in document_ids or str(second.get("document_id") or "") not in document_ids:
-                continue
-        matched_items.append(dict(item))
-    items = matched_items[:limit]
-    slice_omitted = max(0, len(matched_items) - len(items))
-    if document_ids is not None:
-        total_out = len(matched_items)
-        omitted_out = slice_omitted
-        has_more_out = slice_omitted > 0
-    else:
-        total_out = len(matched_items) + upstream_not_shown
-        omitted_out = slice_omitted + upstream_not_shown
-        has_more_out = omitted_out > 0
-    source_refs: list[dict[str, object]] = []
-    seen_ref_keys: set[tuple[str, str, str]] = set()
+    verified = {}
+
+    def current(doc_id):
+        if doc_id not in verified:
+            try:
+                backend.verify_original(matter_id, doc_id)
+                verified[doc_id] = True
+            except AssistantAccessError:
+                raise
+            except (ValueError, OSError, KeyError):
+                verified[doc_id] = False
+        return verified[doc_id]
+
+    with store.mutation_guard():
+        svc = WitnessInconsistencyService(
+            assertion_svc.repository, assertion_svc.entities, verify_source=current, evidence_filter=evidence_text,
+        )
+        found = svc.find(matter_id, backend.actor_id, offset=offset, linked_tokens=linked_tokens, document_ids=document_ids)
+        items = [asdict(raw) for raw in found[:limit]]
+        source_refs = _live_account_refs(backend, matter, store, items)
+        if not backend.authorize(matter_id, backend.actor_id):
+            raise AssistantAccessError("Matter access denied.")
+    upstream_not_shown = found.not_shown
+    omitted_out = len(found) - len(items) + upstream_not_shown
+    total_out = found.total
+    has_more_out = omitted_out > 0
     for item in items:
-        for passage in (item.get("first"), item.get("second")):
-            if not isinstance(passage, Mapping):
-                continue
-            doc_id = str(passage.get("document_id") or "").strip()
-            loc = str(passage.get("location") or "").strip()
-            ver = str(passage.get("source_version_id") or "").strip()
-            if not doc_id or not loc:
-                continue
-            ref = register_account_citation(
-                backend,
-                matter,
-                store,
-                document_id=doc_id,
-                source_name=str(passage.get("source_name") or ""),
-                location=loc,
-                source_version_id=ver,
-                excerpt=str(passage.get("excerpt") or ""),
-                excerpt_digest=str(passage.get("excerpt_digest") or ""),
-                support_token=str(passage.get("support_token") or ""),
-            )
-            rkey = (str(ref["document_id"]), str(ref["location"]), str(ref["source_version_id"]))
-            if rkey not in seen_ref_keys:
-                seen_ref_keys.add(rkey)
-                source_refs.append(ref)
+        comparison = account_clocks(item)
+        if comparison:
+            item["note"] += " " + comparison.detail
+            item["receipt"] = asdict(comparison.receipt) if comparison.receipt else None
     return {
+        "offset": offset,
         "count": len(items),
         "total": total_out,
         "omitted": omitted_out,
@@ -245,95 +265,161 @@ def list_witness_inconsistencies(
     }
 
 
+BATES_REFERENCE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2,12})-?([0-9]{4,10})(?![A-Za-z0-9])")
+
+
+class BatesLabels:
+    """Resolve production labels and file metadata identically in live and offline audits."""
+
+    def __init__(self):
+        self.tokens = set()
+        self.ranges = []
+
+    def add(self, display_name, relative_path, bates):
+        if bates:
+            self.ranges.append(bates)
+        for raw in (bates or "", display_name, relative_path or ""):
+            for prefix, number in BATES_REFERENCE.findall(raw):
+                self.tokens.add(f"{prefix.upper()}{number}")
+
+    def contains(self, raw_label, normalized):
+        return normalized in self.tokens or any(
+            match_bates_span(span, raw_label, raw_label)[0] or match_bates_span(span, normalized, normalized)[0]
+            for span in self.ranges
+        )
+
+
+def _reference_groups(store, document_ids, admitted, outside, excluded):
+    """Sorted distinct labels with bounded memory, revisiting units only on overflow.
+
+    Compact positions are sufficient until we know a label falls on the requested
+    page. The notebook accepts twelve displayed references per saved item.
+    """
+    block = 4096
+    after = None
+    while True:
+        groups = {}
+        through = None
+        for doc in store.documents.values():
+            if doc.state != "ready" or doc.document_id in excluded:
+                continue
+            if document_ids is not None and doc.document_id not in document_ids:
+                continue
+            for ordinal, unit in enumerate(doc.iter_parsed_units(), 1):
+                position = (doc.document_id, ordinal)
+                for match in BATES_REFERENCE.finditer(unit.text):
+                    raw = match.group()
+                    label = match[1].upper() + match[2]
+                    if admitted.contains(raw, label):
+                        continue
+                    key = (label, outside.contains(raw, label))
+                    if (after and key <= after) or (through and key > through):
+                        continue
+                    if key not in groups:
+                        groups[key] = dict(cited_as=raw, positions=[], last=None, location_count=0)
+                    entry = groups[key]
+                    if entry["last"] != position:
+                        entry["last"] = position
+                        entry["location_count"] += 1
+                        if len(entry["positions"]) < 12:
+                            entry["positions"].append(position)
+                    if len(groups) >= 2 * block:
+                        ordered = sorted(groups)[:block]
+                        through = ordered[-1]
+                        groups = {k: groups[k] for k in ordered}
+        for key in sorted(groups):
+            yield key, groups[key]
+        if through is None:
+            break
+        after = through
+
+
 def audit_missing_references(
     backend,
     matter_id: str,
     *,
-    limit: int = 50,
+    limit: int = 50, offset: int = 0,
     document_ids: frozenset[str] | None = None,
+    changed_sources: set[str] | None = None,
 ) -> Mapping[str, object]:
-    """Audit Bates references cited in discovery text that do not resolve to any admitted source."""
+    """Page the exact distinct labels. Only selected sources contribute text and citations."""
+    if not backend.authorize(matter_id, backend.actor_id):
+        raise AssistantAccessError("Matter access denied.")
     matter = backend.bench._matter_by_id(matter_id)
     store = backend.bench.source_store(matter)
-    all_docs = list(store.documents.values())
-    docs = [d for d in all_docs if d.document_id in document_ids] if document_ids is not None else all_docs
-    all_bates_map = backend._document_bates_map(matter_id, [d.document_id for d in all_docs])
-    scoped_doc_ids = {d.document_id for d in docs}
-    scoped_bates_values = [all_bates_map[d.document_id] for d in docs if all_bates_map.get(d.document_id)]
-    other_bates_values = [
-        all_bates_map[d.document_id]
-        for d in all_docs
-        if d.document_id not in scoped_doc_ids and all_bates_map.get(d.document_id)
-    ]
-    scoped_known_tokens: set[str] = set()
-    other_known_tokens: set[str] = set()
-    bates_re = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2,12})-?([0-9]{4,10})(?![A-Za-z0-9])")
-    for doc in all_docs:
-        target_set = scoped_known_tokens if doc.document_id in scoped_doc_ids else other_known_tokens
-        for raw in (all_bates_map.get(doc.document_id, ""), doc.display_name, doc.relative_path or ""):
-            for match in bates_re.findall(raw):
-                target_set.add(f"{match[0].upper()}{match[1]}")
-    missing_refs: dict[str, dict[str, object]] = {}
-    out_of_scope_refs: dict[str, dict[str, object]] = {}
-    source_refs: list[dict[str, object]] = []
-    seen_ref_keys: set[tuple[str, str]] = set()
-    unavailable: list[dict[str, object]] = []
-    for doc in docs:
-        if doc.state != "ready":
-            unavailable.append({
-                "document_id": doc.document_id,
-                "source_name": doc.display_name,
-                "state": doc.state,
-                "status_detail": str(getattr(doc, "failure_reason", "") or ""),
-            })
-            continue
-        for page_no, unit in enumerate(doc.iter_parsed_units(), 1):
-            for m in bates_re.finditer(unit.text):
-                raw_label = m.group(0)
-                normalized = f"{m.group(1).upper()}{m.group(2)}"
-                if normalized in scoped_known_tokens:
+    admitted, outside = BatesLabels(), BatesLabels()
+    missing, elsewhere, unavailable = [], [], []
+    totals = [0, 0]
+    unavailable_count = 0
+    excluded = set()
+    positions = {}
+    with store.mutation_guard():
+        for batch in batched(store.documents.values(), 200):
+            labels = backend._document_bates_map(matter_id, [doc.document_id for doc in batch])
+            for doc in batch:
+                selected = document_ids is None or doc.document_id in document_ids
+                target = admitted if selected else outside
+                target.add(doc.display_name, doc.relative_path, labels.get(doc.document_id, ""))
+                if not selected:
                     continue
-                if any(
-                    match_bates_span(doc_bates, raw_label, raw_label)[0]
-                    or match_bates_span(doc_bates, normalized, normalized)[0]
-                    for doc_bates in scoped_bates_values
-                ):
+                status = doc.state
+                if status == "ready":
+                    try:
+                        backend.verify_original(matter_id, doc.document_id)
+                        continue
+                    except AssistantAccessError:
+                        raise
+                    except (ValueError, OSError, KeyError):
+                        status = "changed or unavailable"
+                        excluded.add(doc.document_id)
+                if offset <= unavailable_count < offset + limit:
+                    unavailable.append(dict(document_id=doc.document_id, source_name=doc.display_name,
+                                            state=status, status_detail=doc.message))
+                unavailable_count += 1
+        if changed_sources is not None:
+            changed_sources.update(excluded)
+        first_witness = None
+        for (label, other), entry in _reference_groups(store, document_ids, admitted, outside, excluded):
+            if first_witness is None:
+                first_witness = entry["positions"][0]
+            if offset <= totals[other] < offset + limit:
+                refs = []
+                target = elsewhere if other else missing
+                target.append(dict(normalized_bates=label, cited_as=entry["cited_as"], referenced_in=refs,
+                                   location_count=entry["location_count"]))
+                for doc_id, ordinal in entry["positions"]:
+                    positions.setdefault(doc_id, {}).setdefault(ordinal, []).append(refs)
+            totals[other] += 1
+        # A page beyond the last label still makes a claim about the global counts.
+        if first_witness and not positions:
+            doc_id, ordinal = first_witness
+            positions[doc_id] = {ordinal: []}
+        source_refs = []
+        for doc_id, requested in positions.items():
+            doc = store.get(doc_id)
+            backend.verify_original(matter_id, doc_id)
+            for ordinal, unit in enumerate(doc.iter_parsed_units(), 1):
+                if ordinal not in requested:
                     continue
-                admitted_out_of_scope = normalized in other_known_tokens or any(
-                    match_bates_span(doc_bates, raw_label, raw_label)[0]
-                    or match_bates_span(doc_bates, normalized, normalized)[0]
-                    for doc_bates in other_bates_values
-                )
-                wc = backend._unit_citation(matter, store, doc, page_no, unit)
+                wc = backend._unit_citation(matter, store, doc, ordinal, unit)
                 backend._remember_citation(wc)
-                ref = {
-                    "document_id": wc.document_id,
-                    "source_name": wc.source_name,
-                    "location": wc.location,
-                    "source_version_id": wc.source_version_id,
-                    "excerpt_digest": wc.excerpt_digest,
-                }
-                bucket = out_of_scope_refs if admitted_out_of_scope else missing_refs
-                entry = bucket.setdefault(
-                    normalized,
-                    {"normalized_bates": normalized, "cited_as": raw_label, "referenced_in": []},
-                )
-                refs_list = entry["referenced_in"]
-                if isinstance(refs_list, list) and len(refs_list) < 5:
-                    refs_list.append(ref)
-                rkey = (wc.document_id, wc.location)
-                if rkey not in seen_ref_keys and len(source_refs) < 50:
-                    seen_ref_keys.add(rkey)
-                    source_refs.append(ref)
-    ordered_missing = [missing_refs[k] for k in sorted(missing_refs)][:limit]
-    ordered_oos = [out_of_scope_refs[k] for k in sorted(out_of_scope_refs)][:limit]
+                ref = dict(document_id=wc.document_id, source_name=wc.source_name, location=wc.location,
+                           source_version_id=wc.source_version_id, excerpt_digest=wc.excerpt_digest,
+                           support_token=wc.support_token)
+                for links in requested.pop(ordinal):
+                    links.append(ref)
+                source_refs.append(ref)
+                if not requested:
+                    break
+            if requested:
+                raise ValueError("A reference passage changed during the audit.")
+        if not backend.authorize(matter_id, backend.actor_id):
+            raise AssistantAccessError("Matter access denied.")
     return {
-        "missing_reference_count": len(missing_refs),
-        "missing_references": ordered_missing,
-        "out_of_scope_reference_count": len(out_of_scope_refs),
-        "out_of_scope_references": ordered_oos,
-        "unavailable_count": len(unavailable),
-        "unavailable_sources": unavailable[:25],
+        "missing_reference_count": totals[0], "missing_references": missing,
+        "out_of_scope_reference_count": totals[1], "out_of_scope_references": elsewhere,
+        "unavailable_count": unavailable_count, "unavailable_sources": unavailable,
+        "offset": offset, "has_more": max(*totals, unavailable_count) > offset + limit,
         "source_refs": source_refs,
     }
 
@@ -633,3 +719,23 @@ def read_full_text_findings(
         "has_more": (omitted > 0) or (range_omitted > 0),
         "scoped_to_document_ids": document_ids is not None,
     }
+
+
+def document_bates_map(bench, matter_id: str, doc_ids) -> dict[str, str]:
+    connection = getattr(bench.workspace, "connection", None)
+    lock = getattr(bench.workspace, "_lock", None)
+    if connection is None or lock is None or not doc_ids:
+        return {}
+    from .modules import ModuleDatabase
+    from .modules.discovery_review.identifiers import IdentifierRepository
+    from .modules.discovery_review.production import ProductionRepository
+
+    db = ModuleDatabase(connection, lock)
+    repo = ProductionRepository(db)
+    store = bench.source_store(bench._matter_by_id(matter_id))
+    labels = repo.document_bates_ranges(matter_id, doc_ids, store=store)
+    assigned = IdentifierRepository(db, bench.workspace.membership).read(matter_id)
+    for doc_id in doc_ids:
+        if doc_id not in labels and doc_id in assigned and repo.document_status(matter_id, doc_id) == "complete":
+            labels[doc_id] = f"Team ID: {assigned[doc_id]}"
+    return labels

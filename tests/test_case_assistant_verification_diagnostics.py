@@ -300,7 +300,7 @@ def test_malformed_citation_json_triggers_strict_schema_repair_turn(tmp_path, mo
         model = _MalformedThenStrictModel()
         fresh_runtime = MatterToolRuntime(matter.matter_id, actor_id, WorkbenchToolBackend(bench, actor_id))
         result = CaseAssistant(model).investigate("How many shares were issued?", fresh_runtime)
-        assert model.calls == [15, 15, 0]
+        assert model.calls == [16, 16, 0]
         assert result.answerable is True
         assert len(result.findings) == 1
         assert result.omitted_findings == 0

@@ -187,12 +187,52 @@ The dated synthetic receipt retains its preparation-time observations.
 
 ## Witness review leads
 
-The witness inconsistency service compares current cited accounts on the same event.
-`find()` returns active leads; `list_dismissed()` returns dismissed leads with the
-same paired citations. Each tuple-compatible result has at most 500 candidates
-and an exact `not_shown` count. These leads remain possible inconsistencies for review.
-`mark_reviewed()` can reverse a dismissal; `reopen()` returns a decision to unreviewed.
-Stored decisions remain reversible if their sources become unavailable, but unavailable
-citations are never returned as current leads. Each state change and its matter-scoped
-audit entry commit together. Existing archive policy retains audit chronology,
-excluding audit details and target IDs. This service is not yet wired to a browser route.
+Discovery triage and the Case Assistant compare current, attributed accounts
+attached to the same event. Link each account to its original passage before
+comparing statements. A shared name, similar wording or nearby time does not
+link events. Every pair remains a lead for human review, including a pair with
+an exact elapsed-time calculation. A difference in wording cannot establish
+distance, travel feasibility, credibility, legal significance or what happened.
+
+The comparison checks stated time, place, quantity, visibility, color and
+direction. It shows the original time wording and preserves uncertainty. One
+explicit calendar date (`YYYY-MM-DD`), clock and zone in each passage can support a
+signed calculation. Accepted zones include Z, UTC, GMT and numeric offsets.
+Clocks may use AM or PM. An explicit statement such as “clock 90 seconds fast”
+subtracts 90 seconds from that reading. A slow clock adds the stated amount.
+The receipt shows each original reading, correction, UTC value and the signed
+difference in seconds (second passage minus first). It binds both citations and
+can be replayed independently. Subsecond precision extends through microseconds.
+A slash date, conflicting readings, an unclear correction or an unknown zone
+leaves the comparison unresolved. No comparison writes a chronology date or
+changes the date ordering of evidence assertions.
+
+`find(offset=…)` returns a page of active leads with the exact `total` and
+`not_shown` (remaining after this page). `list_dismissed()` returns dismissed
+leads with paired citations. Each tuple-compatible result holds up to 500
+candidates. `mark_reviewed()` can reverse a dismissal and `reopen()` returns
+a decision to unreviewed. Stored decisions remain reversible if their sources
+become unavailable. Each state change and its matter-scoped audit entry commit
+together. Existing archive policy retains audit chronology, excluding audit
+details and target IDs.
+
+## Reviewing a production
+
+The triage page scans the selected searchable passages, including transcript
+cues and supported email attachments, and offers pages of 50 leads. It flags
+possible witness benefits, alternate-person references, redaction markers and
+references to recording, dispatch, laboratory or photographic exhibits whose
+labels could not be matched in the selected inventory. Check alternate names
+and the underlying originals. A matching label alone cannot establish completeness.
+A missing-text page range uses an explicitly identified adjacent passage as
+its navigation anchor.
+
+The Bates audit counts distinct unresolved identifiers. For a repeatedly cited
+label the notebook can hold up to 12 supporting references. The lead discloses
+the total when it exceeds the references shown. **Find matching passages**
+searches for both hyphenated and unhyphenated spellings across the matter.
+Out-of-scope matches are
+counted separately. Changed originals are excluded from paired leads and listed
+as unavailable. Saving a lead rechecks the current page, source version,
+support identity and excerpt digest. It creates a case note for review without
+modifying the source accounts or their decisions.

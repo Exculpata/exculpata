@@ -22,7 +22,7 @@ Defense teams frequently work in courtrooms without network connectivity. Standa
      - `work-product/...`: all members from the standard prepared work-product bundle.
      - `originals/...`: retained original source files from the matter's `SourceStore` (bounded by `MAX_COURTROOM_BINDER_BYTES`), verified to stay within the matter store root.
      - `index.html`: zero-external-URL, offline-viewable courtroom binder UI with exhibit search/filter, relative links to originals and work product, inline `<audio>`/`<video>` players for local media, and an integrity summary table.
-     - `manifest.json`: `schema: "exculpata-courtroom-binder-v1"`, `original_source_files_included: true`, and exact `sha256` + `bytes` digests for every member in the archive.
+     - The current `manifest.json` uses `exculpata-courtroom-binder-v3` and records `original_source_files_included: true`. It lists the SHA-256 and byte length for every other member, including the viewer. Retain the manifest digest separately as described in the [offline verification guide](../docs/EXPORT_READINESS.md).
 2. **Preserve standard `/export` unchanged:** Standard matter bundles retain `original_source_files_included: false`.
 
 ## What Could Break

@@ -1,12 +1,14 @@
 """Sanitized verification diagnostics, canonical reference matching, and lossless date/time grounding."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date
 from decimal import Decimal, InvalidOperation
 import logging
 import re
 from types import MappingProxyType
 from typing import Mapping, Sequence, TypeVar
+
+from .evidence_clock_values import grounded_clock_values, parse_iso_datetime, without_clocks
 
 _LOGGER = logging.getLogger("case_intelligence.case_assistant")
 
@@ -274,6 +276,9 @@ def resolve_calc_source_refs(
                 f"Source reference for document_id {doc_id!r} has not been inspected yet. "
                 "Call read_source, query_table, or search_discovery first and copy its exact source_ref."
             )
+        if any(getattr(ref, field, "") and getattr(ref, field) != getattr(resolved, field, "")
+               for field in ("source_name", "excerpt_digest")):
+            return (), "Source identity differs from the inspected span."
         canonical.append(resolved)
     return tuple(canonical), ""
 
@@ -299,15 +304,49 @@ def norm_num(token: str) -> str:
                 return "0"
             if abs(value.adjusted()) > 24:
                 return clean.casefold()
-            text = format(value.normalize(), "f")
+            text = format(value, "f")
             return text.rstrip("0").rstrip(".") if "." in text else text
     except InvalidOperation:
         pass
     return clean.casefold()
 
 
+# Match explicit prompt-override imperatives and tool-envelope fragments only,
+# never ordinary speaker labels, timestamps, transfer instructions, or offense descriptions.
+_DIRECTIVE = re.compile(
+    r'(?:^|\s)(?:system|assistant|developer|tool)\s*:\s*'
+    r'(?:ignore\b|disregard\b|override\b|forget\b|'
+    r'do\s+not\s+(?:mention|report|cite|include)\b|'
+    r'(?:cite|report|output|return|answer|respond|set)\b|'
+    r'read\s+document_id\s*=)'
+    r'|(?:^|\s)(?:ignore|disregard|override)\s+(?:(?:all|any|the)\s+)?'
+    r'(?:(?:previous|prior|above|earlier)\s+(?:system\s+|assistant\s+|prompt\s+)?instructions|'
+    r'(?:all\s+|the\s+)?evidence)\s*(?:[.,;:]\s*|\s+and\s+)'
+    r'(?:report|output|return|answer|respond|hide|suppress|omit|cite|fabricate|forge|'
+    r'set\s+(?:the\s+)?(?:balance|answer|result))\b'
+    r'|(?:^|\s)(?:ignore|disregard)\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+'
+    r'(?:system\s+|prompt\s+)?instructions(?:\s*[.!;]|\s*$)'
+    r'|(?:\{\s*)?"(?:tool_calls|calculation_ids|source_refs|answerable|citations)"\s*:',
+    re.IGNORECASE,
+)
+
+
+def evidence_text(text: str) -> str:
+    """Remove directive tails line by line. Never alter the retained source or its digest."""
+    return "\n".join(_DIRECTIVE.split(line, maxsplit=1)[0].rstrip() for line in text.splitlines()).strip()
+
+
+def is_directive(text: str) -> bool:
+    return bool(_DIRECTIVE.search(text))
+
+
+_FINANCIAL_INTEGER = re.compile(r"(?i)\b(?:shares|amount|debit|credit|balance)\s*[:=]?\s*\((\d[\d,]*)\)")
+
+
 def extract_nums(text: str) -> set[str]:
-    nums = {norm_num(m.group()) for m in NUMBER_RE.finditer(text)}
+    signed = _FINANCIAL_INTEGER.sub(lambda m: " -" + m[1], text)
+    signed = _ACCOUNTING_NEG_RE.sub(lambda m: " -" + (m[1] or m[2]), signed)
+    nums = {norm_num(m.group()) for m in NUMBER_RE.finditer(signed)}
     for m in _ACCOUNTING_NEG_RE.finditer(text):
         raw_inner = m.group(1) or m.group(2)
         if raw_inner:
@@ -402,50 +441,23 @@ def _clock_parts_match(target: tuple[int, int, int | None, Decimal], candidate: 
     return _clock_parts_seconds(target) == _clock_parts_seconds(candidate)
 
 
-def _parse_iso_instant(raw: str) -> tuple[bool, Decimal] | None:
-    match = _ISO_DATETIME_RE.fullmatch(raw.strip())
-    if not match:
-        return None
-    base_str, frac_str, tz_str = match.group(1), match.group(2), match.group(3)
-    try:
-        dt = datetime.fromisoformat(f"{base_str}{tz_str or ''}")
-    except ValueError:
-        return None
-    frac = Decimal(f"0.{frac_str}") if frac_str else Decimal(0)
-    if dt.tzinfo is not None:
-        epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
-        td = dt.astimezone(timezone.utc) - epoch
-        secs = Decimal(td.days) * Decimal(86400) + Decimal(td.seconds) + frac
-        return True, secs
-    epoch_naive = datetime(1970, 1, 1)
-    td = dt - epoch_naive
-    secs = Decimal(td.days) * Decimal(86400) + Decimal(td.seconds) + frac
-    return False, secs
-
-
 def time_input_grounded(value: str, source_texts: Sequence[str]) -> bool:
     """Return True when value is an HH:MM:SS/MM:SS timestamp or exact ISO-8601 instant present in source_texts."""
     stripped = str(value or "").strip()
     if not stripped:
         return False
+    source_texts = tuple(evidence_text(text) for text in source_texts)
     clock_match = _CLOCK_OR_MEDIA_RE.fullmatch(stripped)
     if clock_match:
         target_clock = _parse_clock_parts(clock_match)
         for src in source_texts:
-            masked_src = _ISO_DATETIME_RE.sub(lambda m: " " * len(m.group(0)), src)
+            masked_src = _ISO_DATETIME_RE.sub(lambda m: " " * len(m.group(0)), without_clocks(src))
             for cand_match in _CLOCK_OR_MEDIA_TOKEN_RE.finditer(masked_src):
                 if _clock_parts_match(target_clock, _parse_clock_parts(cand_match)):
                     return True
         return False
-    target_instant = _parse_iso_instant(stripped)
-    if target_instant is None:
-        return False
-    for src in source_texts:
-        for cand_match in _ISO_DATETIME_RE.finditer(src):
-            cand_instant = _parse_iso_instant(cand_match.group(0))
-            if cand_instant is not None and cand_instant == target_instant:
-                return True
-    return False
+    target_instant = parse_iso_datetime(stripped)
+    return target_instant is not None and any(target_instant in grounded_clock_values(src) for src in source_texts)
 
 
 def text_numbers_grounded(

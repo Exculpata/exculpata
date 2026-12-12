@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import shutil
 
-ALLOWED_LOCAL_TOOLS = frozenset({"pdftoppm", "tesseract", "ffmpeg", "ffprobe", "identify"})
+ALLOWED_LOCAL_TOOLS = frozenset({"pdftoppm", "pdftotext", "tesseract", "ffmpeg", "ffprobe", "identify"})
 _STANDARD_BIN_DIRS = (
     Path("/usr/bin"),
     Path("/opt/homebrew/bin"),
@@ -62,6 +62,7 @@ def local_tool_capabilities() -> dict[str, bool]:
     """Report availability of local PDF rendering, OCR, and media tools without running them."""
     return {
         "pdftoppm": resolve_binary("pdftoppm") is not None,
+        "pdftotext": resolve_binary("pdftotext") is not None,
         "tesseract": resolve_binary("tesseract") is not None,
         "ffmpeg": resolve_binary("ffmpeg") is not None,
         "ffprobe": resolve_binary("ffprobe") is not None,

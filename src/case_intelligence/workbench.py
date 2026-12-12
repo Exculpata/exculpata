@@ -12,6 +12,7 @@ from case_intelligence.legacy_names import (
 from .generation_errors import GenerationApprovalRequired
 from .generation_matter import generation_matter_scope
 from .review_budget import DEFAULT_REVIEW_BUDGET, ReviewBudget, validate_primary_limit
+from .review_decision_service import changed_source, review_passages, source_is_current
 from .investigation_planner import PLANNER_VERSION, initial_query, propose_searches, query_key, validate_proposal
 from time import monotonic
 
@@ -3241,14 +3242,20 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         document, units, index = self._find_support(matter, token, store=store)
         unit = units[index]
         candidate = self._candidate(matter, document, unit, index + 1)
-        self._citation(matter, candidate, store=store)
+        location = candidate.citation
         if token not in self._support_tokens(candidate):
-            raise KeyError(token)
+            from .workbench_assistant_search import secondary_note_candidate
+            store = store if store is not None else self.source_store(matter)
+            candidate = secondary_note_candidate(self, matter, store, document, token, unit.number)
+            if candidate is None or candidate.text != unit.text or candidate.excerpt_digest != unit.excerpt_digest:
+                raise KeyError(token)
+            location = candidate.location_label or candidate.citation
+        self._citation(matter, candidate, store=store)
         return {
             "document_id": candidate.document_id,
             "source_version_id": candidate.source_version_id,
             "source_name": candidate.source_name,
-            "location": candidate.citation,
+            "location": location,
             "unit_number": unit.number,
             "chunk_id": candidate.chunk_id,
             "excerpt_digest": candidate.excerpt_digest,
@@ -3271,10 +3278,18 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                 document = store.get(document_id)
             except KeyError:
                 continue
-            if document.state != "ready":
-                continue
-            units = document.parsed_units()
+            units = document.parsed_units() if document.state == "ready" else ()
             for reference in expected:
+                if reference.chunk_id.startswith(("img-p", "attachment-")):
+                    from .workbench_assistant_search import secondary_note_candidate
+                    selected = secondary_note_candidate(
+                        self, matter, store, document, reference.support_token, reference.unit_number
+                    )
+                    if (selected and selected.chunk_id == reference.chunk_id
+                            and selected.source_version_id == reference.source_version_id
+                            and selected.excerpt_digest == reference.excerpt_digest):
+                        available.add(reference.support_token)
+                    continue
                 try:
                     ordinal = int(reference.chunk_id.removeprefix("chunk-"))
                 except ValueError:
@@ -5140,6 +5155,12 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
     ) -> MessageRecord | None:
         matter = self._matter_by_id(job.matter_id)
         with self.source_store(matter).mutation_guard():
+            if (result.payload.get("case_assistant") or {}).get("proof_bundle"):
+                from .workbench_proof import replay_saved_proof
+                try:
+                    replay_saved_proof(self, matter, job.actor_id, result.payload)
+                except (ValueError, KeyError, TypeError, OSError, IndexError) as exc:
+                    raise AnswerJobFailure("Evidence changed before the answer was saved.") from exc
             if result.payload.get('recorded_context_job'):
                 from .answer_context import AnswerContextRepository
                 with self.workspace._lock:
@@ -5984,184 +6005,53 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         decision: ReviewDecisionRecord,
         cancelled: Callable[[], bool],
     ) -> ReviewDecisionResult:
-        try:
-            self.workspace.membership(run.matter_id, run.actor_id)
-        except KeyError as exc:
-            raise WorkflowFailure("Access to this matter was removed during the every-source check.") from exc
+        def authorize():
+            try:
+                self.workspace.membership(run.matter_id, run.actor_id)
+            except KeyError as exc:
+                raise WorkflowFailure("Access to this matter was removed during the every-source check.") from exc
+
+        authorize()
         if cancelled():
             raise WorkflowFailure("Review cancelled.")
-        from .full_text_review import FullTextReviewLedger, process_text_source
+        from .full_text_review import process_text_source
         if FullTextReviewLedger(self.workspace).enabled(run.run_id):
             return process_text_source(self, run, decision, cancelled)
+
         matter = self._matter_by_id(run.matter_id)
-        try:
-            frozen_document = self.source_store(matter).get(decision.document_id)
-        except KeyError:
-            frozen_document = None
-        if (
-            frozen_document is None
-            or frozen_document.state != "ready"
-            or frozen_document.version_id != decision.source_version_id
-            or not decision.source_basis_digest
-            or self._document_content_basis(frozen_document)
-            != decision.source_basis_digest
-        ):
-            return ReviewDecisionResult(
-                "needs_attention",
-                "This source changed after the source list was frozen, so its replacement was not reviewed.",
-                (),
-                "Run a new source check to evaluate the current source version.",
-            )
         criterion = self.workspace.review_criterion(matter.matter_id, run.criterion_id)
-        version = self.workspace.review_criterion_version(
-            matter.matter_id, run.criterion_version_id
-        )
-        retrieval_query = " ".join(
-            value for value in (
-                criterion.title,
-                version.instructions,
-                version.include_guidance,
-            ) if value
-        )[:MAX_SEARCH_CHARS]
-        citations = self.search(
-            matter,
-            retrieval_query,
-            limit=12,
-            document_ids=frozenset({decision.document_id}),
-        )
-        try:
-            citations = tuple(
-                self._current_workflow_citation(matter, citation)
-                for citation in citations
+        version = self.workspace.review_criterion_version(matter.matter_id, run.criterion_version_id)
+        query = " ".join(filter(None, (
+            criterion.title, version.instructions, version.include_guidance,
+        )))[:MAX_SEARCH_CHARS]
+
+        def classify(passages):
+            packet = tuple(
+                EvidenceItem(
+                    identifier, citation.source_name, citation.location, citation.excerpt[:6_000],
+                    citation.evidence_kind, document_id=citation.document_id,
+                )
+                for identifier, citation in passages.items()
             )
-        except KeyError:
-            citations = ()
-        if (
-            any(citation is None for citation in citations)
-            or any(
-                citation.document_id != decision.document_id
-                or citation.source_version_id != decision.source_version_id
-                for citation in citations
-                if citation is not None
-            )
-        ):
-            return ReviewDecisionResult(
-                "needs_attention",
-                "This source changed while it was being checked, so no decision was saved from the replacement.",
-                (),
-                "Run a new source check to evaluate the current source version.",
-            )
-        citations = tuple(citation for citation in citations if citation is not None)
-        try:
-            current_document = self.source_store(matter).get(decision.document_id)
-        except KeyError:
-            current_document = None
-        if (
-            current_document is None
-            or current_document.state != "ready"
-            or current_document.version_id != decision.source_version_id
-            or not decision.source_basis_digest
-            or self._document_content_basis(current_document)
-            != decision.source_basis_digest
-        ):
-            return ReviewDecisionResult(
-                "needs_attention",
-                "This source changed while it was being checked, so no decision was saved from the replacement.",
-                (),
-                "Run a new source check to evaluate the current source version.",
-            )
-        if not citations:
-            return ReviewDecisionResult(
-                "needs_attention",
-                "No matching passage was found by this search, so the source was not "
-                "classified as included or excluded.",
-                (),
-                "Review this source directly or refine the saved criterion, then run a "
-                "new source check.",
-            )
-        evidence = {
-            f"S{ordinal}": citation for ordinal, citation in enumerate(citations[:12], 1)
-        }
-        packet = tuple(
-            EvidenceItem(
-                identifier,
-                citation.source_name,
-                citation.location,
-                citation.excerpt[:6_000],
-                citation.evidence_kind,
-                document_id=citation.document_id,
-            )
-            for identifier, citation in evidence.items()
-        )
-        try:
             with generation_matter_scope(self.workspace, run.matter_id):
-                classification = self.generator.classify_source(
+                return self.generator.classify_source(
                     criterion=version.instructions,
                     include_guidance=version.include_guidance,
                     exclude_guidance=version.exclude_guidance,
                     evidence=packet,
                 )
-        except (GenerationGroundingRejected, GenerationRejected):
-            validated = tuple(
-                self._current_workflow_citation(matter, citation)
-                for citation in citations
-            )
-            if any(citation is None for citation in validated):
-                return ReviewDecisionResult(
-                    "needs_attention",
-                    "This source changed while it was being checked, so no decision was saved from the replacement.",
-                    (),
-                    "Run a new source check to evaluate the current source version.",
-                )
-            return ReviewDecisionResult(
-                "needs_attention",
-                "Potentially relevant passages were found, but no inclusion decision was retained after automated checks.",
-                [
-                    self._workflow_citation_payload(item)
-                    for item in validated[:12]
-                    if item is not None
-                ],
-                "Automated checks did not retain an inclusion decision. Review the source directly.",
-            )
-        if cancelled():
-            raise WorkflowFailure("Review cancelled.")
-        validated = tuple(
-            self._current_workflow_citation(matter, citation)
-            for citation in citations
-        )
-        if any(citation is None for citation in validated):
-            return ReviewDecisionResult(
-                "needs_attention",
-                "This source changed while it was being checked, so no decision was saved from the replacement.",
-                (),
-                "Run a new source check to evaluate the current source version.",
-            )
-        citations = tuple(citation for citation in validated if citation is not None)
-        evidence = {
-            f"S{ordinal}": citation
-            for ordinal, citation in enumerate(citations, 1)
-        }
-        try:
-            self.workspace.membership(run.matter_id, run.actor_id)
-        except KeyError as exc:
-            raise WorkflowFailure(
-                "Access to this matter was removed during the every-source check."
-            ) from exc
-        used = [
-            evidence[identifier]
-            for identifier in classification.used_evidence_ids
-            if identifier in evidence
-        ]
-        if classification.decision == "include":
-            return ReviewDecisionResult(
-                "included",
-                classification.rationale[:4_000],
-                [self._workflow_citation_payload(item) for item in used],
-            )
-        return ReviewDecisionResult(
-            "excluded",
-            classification.rationale,
-            [self._workflow_citation_payload(item) for item in citations[:4]],
+
+        return review_passages(
+            decision, authorize=authorize, cancelled=cancelled,
+            current=lambda: source_is_current(
+                decision, read_document=self.source_store(matter).get,
+                content_basis=self._document_content_basis,
+            ),
+            retrieve=lambda: self.search(
+                matter, query, limit=12, document_ids=frozenset({decision.document_id}),
+            ),
+            resolve=lambda item: self._current_workflow_citation(matter, item),
+            classify=classify, serialize=self._workflow_citation_payload,
         )
 
     def _record_review_decision(
@@ -6197,12 +6087,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                         message="The frozen source changed before its decision could be saved.",
                     )
             except (WorkflowFailure, WorkspaceProblem, KeyError, TypeError, ValueError):
-                result = ReviewDecisionResult(
-                    "needs_attention",
-                    "This source changed while it was being checked, so no decision was saved from the replacement.",
-                    (),
-                    "Run a new source check to evaluate the current source version.",
-                )
+                result = changed_source()
             return self.workspace.record_review_decision(
                 run.run_id,
                 decision.document_id,
@@ -6229,19 +6114,10 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                 if not decisions:
                     break
                 for decision in decisions:
-                    source_current = False
-                    try:
-                        document = self.source_store(matter).get(decision.document_id)
-                        source_current = bool(
-                            document.state == "ready"
-                            and document.version_id == decision.source_version_id
-                            and bool(decision.source_basis_digest)
-                            and (text_mode or self._document_content_basis(document)
-                            == decision.source_basis_digest)
-                        )
-                    except KeyError:
-                        pass
-                    citations_current = source_current
+                    citations_current = source_is_current(
+                        decision, read_document=self.source_store(matter).get,
+                        content_basis=None if text_mode else self._document_content_basis,
+                    )
                     if citations_current:
                         try:
                             if text_mode:
@@ -6264,7 +6140,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                         if text_ledger.enabled(run.run_id):
                             text_ledger.invalidate(run, decision.document_id)
                         self.workspace.mark_review_decision_source_changed(
-                            run.run_id, decision.document_id
+                            run.run_id, decision.document_id, expected_attempt=run.attempts
                         )
                 after_ordinal = decisions[-1].ordinal
             return self.workspace.finish_review_run(run.run_id, expected_attempt=run.attempts)
@@ -7389,7 +7265,9 @@ def create_workbench_app(
         else:
             page = request.url.path + ("?" + request.url.query if request.url.query else "")
         page = matter_return_path(matter.slug, page)
-        recent_messages = bench.workspace.messages(matter.matter_id, conversation.conversation_id)[-8:]
+        from .workbench_proof import project_proof_messages
+        recent_messages = project_proof_messages(bench, matter, context.principal_id,
+            bench.workspace.messages(matter.matter_id, conversation.conversation_id)[-8:])
         from .workbench_assistant import saved_proposal_states
         return {
             "saved_context": saved_context,
@@ -11446,6 +11324,7 @@ def create_workbench_app(
             page_size=50,
         )
         from .workbench_assistant import saved_proposal_states
+        from .workbench_proof import project_proof_messages
         return templates.TemplateResponse(
             request=request,
             name="workbench_workspace.html",
@@ -11477,9 +11356,8 @@ def create_workbench_app(
                 ),
                 "conversation": active_conversation,
                 "conversation_summary": active_conversation_summary,
-                "messages": (workspace_messages := bench.workspace.messages(
-                    matter.matter_id, active_conversation.conversation_id
-                )),
+                "messages": (workspace_messages := project_proof_messages(bench, matter, context.principal_id,
+                    bench.workspace.messages(matter.matter_id, active_conversation.conversation_id))),
                 "proposal_states": saved_proposal_states(
                     bench, matter.matter_id, context.principal_id, workspace_messages
                 ),
@@ -16877,6 +16755,10 @@ def create_workbench_app(
     install_deeper_investigation(templates, bench=bench, auth_context=auth_context)
     from .briefing_home import install_briefing_home
     install_briefing_home(templates, bench=bench, auth_context=auth_context, readiness_for=matter_readiness_projection)
+    from .workbench_proof import install_proof_route
+    install_proof_route(app, bench=bench, response_lease_matter=response_lease_matter,
+                        require_lease=require_matter_response_lease, auth_context=auth_context,
+                        download=download_response, audit=audit)
     from .workbench_assistant import install_assistant_proposal_routes
     install_assistant_proposal_routes(app, bench=bench, authorized_matter=authorized_matter, require_csrf=require_csrf, auth_context=auth_context)
     from .evidence_studio_routes import install_evidence_studio_routes

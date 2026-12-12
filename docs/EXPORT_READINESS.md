@@ -80,3 +80,55 @@ health check. Repair remains the user's decision; it never removes work or sourc
 references automatically. `make check` passes **1059 application tests** with nine optional skips and all
 **194 transcription tests**, compilation, both Compose graphs and publication
 inspection. Follow the [review policy](QUALITY_GATES.md#review-policy) before merge.
+
+## Offline Courtroom Binder 3.0
+
+Choose **Export Offline Courtroom Binder** to take a copy of the matter into
+a disconnected room. The binder contains original evidence and work product.
+Protect the entire ZIP and extracted folder. Later membership changes cannot
+recall copies already downloaded. The standard work-product export still
+excludes originals.
+
+1. Save the comparisons, dated notes and clips you intend to present. Check
+   both original passages and the exact playback boundaries. The deck includes
+   undismissed dual-cited notes, cited events and dated entries, and rendered
+   clips. Review status stays visible. Review the deck privately before
+   projecting it, especially when it includes unconfirmed material.
+2. Download and extract the complete ZIP into a clean folder. Keep the SHA-256
+   of `manifest.json` separately from the folder on a trusted device. The
+   download also reports this value in `X-Courtroom-Manifest-SHA256`.
+3. Open `index.html` in a browser that permits local files, WebCrypto and
+   folder selection. The initial badge checks the embedded evidence list,
+   proof chains, citation digests, coverage and receipt math. Click **Verify
+   folder** and select the extracted folder. This authorizes local reads of
+   sibling files. Nothing is uploaded. Check that all files pass and that
+   the displayed manifest hash matches the separately retained value.
+4. Click **Present deck** after verification. Use the arrow keys to step,
+   **Show page** to widen a crop and **Exit** to return. A missing or
+   altered file disables the deck. Re-extract a trusted archive or regenerate
+   it from the authorized workspace. Never repair a mismatch by replacing
+   the recorded digest with the digest of the suspect copy.
+
+The canonical manifest lists every member except itself, including the
+viewer. The viewer commits to the evidence subset excluding its own bytes.
+An attacker able to replace both can recompute both digests. A trusted
+external hash is essential for authenticating a copy. For independent
+verification with the matching Exculpata Python package installed, use
+`verify_courtroom_binder(folder, expected_sha256=trusted_hash)` from
+`case_intelligence.courtroom_integrity`. It returns a boolean and needs
+neither a running server nor a model. It also replays the underlying
+production and reference audits. The browser checks their commitments and
+counts without re-parsing native load files. Verification cannot establish
+recognition accuracy, completeness of production, credibility or legal meaning.
+
+The uncompressed binder budget is 250 MiB. The optional `?scope=cited`
+selection narrows originals only. It still includes work product and omits
+proofs whose recorded inventory extends beyond those originals. The viewer
+reports the omitted count. Only answers saved with a proof can supply one.
+Page previews depend on local rendering support. Unresolved coordinates leave
+the full page visible. Trimming requires FFmpeg and a supported recording
+interval from one second to ten minutes. Check the actual rendered clip list
+before travel. Where trimming is unavailable, a comparison can mark the
+source interval on the original. Browser codec support and fullscreen
+permissions vary. A raw recording position is relative to that recording,
+and only explicitly dated, comparable clocks produce a signed difference.

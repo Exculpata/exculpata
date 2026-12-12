@@ -109,7 +109,7 @@
   ["latest_analysis_run", "(self, matter_id: 'str') -> 'AnalysisRunRecord | None'"],
   ["latest_answer_job", "(self, matter_id: 'str', conversation_id: 'str', actor_id: 'str') -> 'AnswerJobRecord | None'"],
   ["list_matters", "(self, principal_id: 'str') -> 'tuple[MatterRecord, ...]'"],
-  ["mark_review_decision_source_changed", "(self, run_id: 'str', document_id: 'str') -> 'ReviewRunRecord'"],
+  ["mark_review_decision_source_changed", "(self, run_id: 'str', document_id: 'str', *, expected_attempt: 'int' = 1) -> 'ReviewRunRecord'"],
   ["matter_activity_at", "(self, matter_id: 'str') -> 'str'"],
   ["matter_content_counts", "(self, matter_id: 'str') -> 'dict[str, int]'"],
   ["matter_for_closure", "(self, slug: 'str', actor_id: 'str', *, administrator_override: 'bool' = False) -> 'tuple[MatterRecord, MatterLifecycleRecord]'"],

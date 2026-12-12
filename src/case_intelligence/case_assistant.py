@@ -1,7 +1,7 @@
 """Multi-turn, tool-using Case Assistant loop and premise/derivation verifier."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation, localcontext
 import json
 import os
@@ -15,7 +15,7 @@ from .case_assistant_tools import (
     MatterToolRuntime, SourceRef, ToolCallRecord, ollama_tool_schemas, openai_tool_schemas,
 )
 from .case_assistant_verification import (
-    RECEIPT_DROP_REASONS,
+    RECEIPT_DROP_REASONS, evidence_text, is_directive,
     VERIFIER_OMISSION_REASONS,
     extract_nums as _extract_nums,
     freeze_reason_counts,
@@ -108,7 +108,9 @@ _SYSTEM_PROMPT = (
     "'inspect_production', 'get_case_knowledge'), search across discovery, and read originals directly ('read_source' "
     "by document_id or produced Bates label/range, 'read_email_thread', 'read_transcript_window') rather than stopping "
     "at snippets. Use 'query_table' and 'calculate' for all arithmetic, totals, ownership percentages, running balances, "
-    "and date/time intervals, copying exact source_ref objects ({document_id, source_name, location, source_version_id}) "
+    "and date/time intervals. Use reconcile_ledger for dated ownership, splits, balances, or transfers across sources. "
+    "Use receipt_id for a prior calculation input. For a direct input, copy "
+    "exact source_ref objects ({document_id, source_name, location, source_version_id}) "
     "returned by tools for every input; never perform mental math. "
     "Distinguish direct observation from secondhand reports, estimates, or plans. Cross-check witness statements, "
     "emails, timestamps, and ledgers to surface prior inconsistent statements and contradictions in 'competing_accounts'. "
@@ -148,6 +150,7 @@ class AssistantInvestigationResult:
     inspected_texts: Mapping[tuple[str, ...], str] = MappingProxyType({})
     omitted_by_reason: Mapping[str, int] = MappingProxyType({})
     receipts_dropped_by_reason: Mapping[str, int] = MappingProxyType({})
+    proof_bundle: dict | None = None
 
 class AssistantModelClient(Protocol):
     def complete_turn(self, messages: Sequence[Mapping[str, object]], *, tools: Sequence[Mapping[str, object]]) -> AssistantTurn: ...
@@ -750,14 +753,22 @@ def _grounded_receipts(
 ) -> dict[str, CalculationReceipt]:
     """Accept only CalculationReceipts whose premises are grounded in inspected evidence or prior grounded receipts."""
     grounded: dict[str, CalculationReceipt] = {}
-    derived_values: set[str] = set()
+    derived_values: dict[str, list[str]] = {}
     for receipt_id, receipt in receipts.items():
         if not receipt.inputs:
             if dropped_by_reason is not None:
                 dropped_by_reason["empty_inputs"] += 1
             continue
         drop_reason = ""
+        inputs = []
         for inp in receipt.inputs:
+            inputs.append(inp)
+            if inp.receipt_id:
+                prior = grounded.get(inp.receipt_id)
+                if inp.source_refs or prior is None or prior.result != inp.value:
+                    drop_reason = "ungrounded_input_value"
+                    break
+                continue
             if receipt.operation in {"count", "production_summary", "reference_audit"}:
                 if not inp.source_refs:
                     drop_reason = "unresolved_source_ref"
@@ -770,16 +781,17 @@ def _grounded_receipts(
                     break
                 continue
             norm_val = _norm_num(inp.value)
-            from_prior = norm_val in derived_values
+            prior_ids = derived_values.get(norm_val, [])
+            from_prior = len(prior_ids) == 1
+            ref_nums: set[str] = set()
             if inp.source_refs:
-                ref_nums: set[str] = set()
                 ref_texts: list[str] = []
                 for ref in inp.source_refs:
                     resolved = _resolve_inspected_ref(by_vkey, by_doc_loc, ref.document_id, ref.location, ref.source_version_id)
                     if resolved is None:
                         drop_reason = "unresolved_source_ref"
                         break
-                    text_val = _inspected_text_for(inspected_texts, resolved)
+                    text_val = evidence_text(_inspected_text_for(inspected_texts, resolved))
                     ref_texts.append(text_val)
                     ref_nums.update(_extract_nums(text_val))
                 if drop_reason:
@@ -796,9 +808,14 @@ def _grounded_receipts(
             elif receipt.operation in {"days_between", "minutes_between", "seconds_between"} or not from_prior:
                 drop_reason = "ungrounded_input_value"
                 break
+            if from_prior and norm_val not in ref_nums and receipt.operation not in {
+                "days_between", "minutes_between", "seconds_between"
+            }:
+                prior = grounded[prior_ids[0]]
+                inputs[-1] = replace(inp, source_refs=(), receipt_id=prior.receipt_id, value=prior.result)
         if not drop_reason:
-            grounded[receipt_id] = receipt
-            derived_values.add(_norm_num(receipt.result))
+            grounded[receipt_id] = replace(receipt, inputs=tuple(inputs))
+            derived_values.setdefault(_norm_num(receipt.result), []).append(receipt_id)
         elif dropped_by_reason is not None:
             dropped_by_reason[drop_reason] += 1
     return grounded
@@ -848,7 +865,7 @@ def verify_assistant_answer(
         text: str, raw_cites: object, raw_calcs: object, *, max_citations: int | None = None,
         allow_visual_numbers: bool = False,
     ) -> tuple[tuple[tuple[SourceRef, ...], tuple[str, ...], tuple[str, ...]] | None, str]:
-        if not isinstance(raw_cites, list) or not raw_cites:
+        if is_directive(text) or not isinstance(raw_cites, list) or not raw_cites:
             return None, "invalid_finding_shape"
         if raw_calcs is not None and not isinstance(raw_calcs, list):
             return None, "invalid_finding_shape"
@@ -858,7 +875,7 @@ def verify_assistant_answer(
         cite_texts: list[str] = []
         extra_date_texts: list[str] = []
         for c in raw_cites:
-            if not isinstance(c, Mapping):
+            if not isinstance(c, Mapping) or set(c).difference(SourceRef.__annotations__):
                 return None, "invalid_finding_shape"
             ref = _resolve_inspected_ref(
                 by_vkey, by_doc_loc,
@@ -866,14 +883,18 @@ def verify_assistant_answer(
                 str(c.get("location", "")).strip(),
                 str(c.get("source_version_id", "")).strip(),
             )
-            if ref is None:
+            if ref is None or any(c.get(key) and c[key] != getattr(ref, key)
+                                  for key in ("source_name", "excerpt_digest")):
                 return None, "unresolved_source_ref"
             if ref not in cites:
                 cites.append(ref)
         if max_citations is not None:
             cites = cites[:max_citations]
         for ref in cites:
-            ref_text = _inspected_text_for(inspected_texts, ref)
+            raw_text = _inspected_text_for(inspected_texts, ref)
+            ref_text = evidence_text(raw_text)
+            if raw_text and not ref_text:
+                return None, "unresolved_source_ref"
             cite_texts.append(ref_text)
             allowed_nums.update(_extract_nums(ref_text))
         for cid in (raw_calcs or ()):
@@ -945,7 +966,7 @@ def verify_assistant_answer(
     elif not isinstance(raw_gaps, list):
         gaps.append("Model returned invalid gaps structure.")
         raw_gaps = ()
-    gaps.extend(str(g).strip() for g in raw_gaps if isinstance(g, str) and g.strip())
+    gaps.extend(str(g).strip() for g in raw_gaps if isinstance(g, str) and g.strip() and not is_directive(g))
     total_unavail = max(len(unavailable_sources), int(unavailable_count or 0))
     if total_unavail > 0:
         names = ", ".join(str(s.get("source_name") or s.get("document_id")) for s in unavailable_sources[:5])
@@ -960,24 +981,21 @@ def verify_assistant_answer(
     elif not isinstance(raw_competing, list):
         gaps.append("Model returned invalid competing_accounts structure.")
         raw_competing = ()
-    competing = tuple(str(c).strip() for c in raw_competing if isinstance(c, str) and c.strip())
+    competing = tuple(str(c).strip() for c in raw_competing if isinstance(c, str) and c.strip() and not is_directive(c))
 
-    raw_answerable = bool(raw.get("answerable"))
+    raw_answerable = raw.get("answerable") is True
     answerable = raw_answerable and bool(verified)
     if raw_answerable and not verified and omitted == 0:
         omitted = 1
         omitted_by_reason["unbacked_answerable_claim"] += 1
     if answerable:
-        summary = " ".join(f.text for f in verified[:2])
+        summary = " ".join(f.text for f in verified)
     else:
         raw_summary = str(raw.get("summary") or "").strip() if isinstance(raw.get("summary"), str) else ""
-        if omitted > 0 or raw_answerable or not raw_summary or _extract_nums(raw_summary):
-            if not raw_answerable and raw_summary and _extract_nums(raw_summary):
-                omitted += 1
-                omitted_by_reason["unverified_abstention_summary"] += 1
-            summary = _ABSTENTION_SUMMARY
-        else:
-            summary = raw_summary
+        if not raw_answerable and raw_summary and (_extract_nums(raw_summary) or is_directive(raw_summary)):
+            omitted += 1
+            omitted_by_reason["unverified_abstention_summary"] += 1
+        summary = _ABSTENTION_SUMMARY
     raw_props_in = raw.get("proposals")
     verified_proposals: list[Mapping[str, object]] = []
     if isinstance(raw_props_in, list):
@@ -1031,6 +1049,7 @@ def verify_assistant_answer(
 
 
 _TOOL_STAGE_LABELS: Mapping[str, str] = {
+    "reconcile_ledger": "Reconciling dated accounts and checking record gaps...",
     "list_sources": "Reviewing discovery inventory and checking for unreadable files...",
     "search_discovery": "Searching discovery records...",
     "read_source": "Reading full source pages...",
@@ -1198,6 +1217,10 @@ class CaseAssistant:
                     if result.get("unavailable_sources"):
                         unavailable = list(result.get("unavailable_sources") or ())
                     unavailable_count = max(unavailable_count, int(result.get("unavailable_count") or len(unavailable)))
+                elif call.name == "reconcile_ledger":
+                    for span in result.get("spans", ()):
+                        key = (span["document_id"], span["location"], span["source_version_id"])
+                        inspected_texts[key] = span["text"]
                 elif call.name == "search_discovery":
                     unavailable_count = max(unavailable_count, int(result.get("excluded_unavailable_count") or 0))
                     for h in result.get("hits") or ():
@@ -1424,9 +1447,13 @@ class CaseAssistant:
             ).content
         parsed = _parse_final_json(final_content)
         if stage_callback: stage_callback("verifying", "Verifying citations and calculation receipts...")
-        return verify_assistant_answer(
+        result = verify_assistant_answer(
             parsed, runtime, inspected_texts, unavailable,
             turns_used=turns_used, budget_exhausted=budget_exhausted, elapsed_ms=round((time.monotonic() - started) * 1_000),
             unavailable_count=unavailable_count,
             visual_inspected_refs=visual_inspected_refs,
         )
+        bind = getattr(runtime.backend, "bind_proof", None)
+        if callable(bind):
+            return bind(runtime, result)
+        return result

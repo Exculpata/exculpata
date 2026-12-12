@@ -195,6 +195,28 @@
     <button class="evidence-studio-scrim" type="button" aria-label="Close evidence panel" tabindex="-1" aria-hidden="true" data-evidence-studio-scrim></button>
     <aside class="evidence-studio-drawer" id="evidence-studio-drawer" data-evidence-studio-drawer role="complementary" aria-label="Cited evidence viewer" aria-hidden="true" tabindex="-1" inert></aside>
   </div>
+  {% if active_matter and not administrator_view %}
+  <button class="button button-primary card-progress" type="button" data-card-progress hidden>Review impeachment card</button>
+  <dialog class="studio-card" aria-labelledby="studio-card-title" data-impeachment-card>
+    <form action="/matters/{{ active_matter.slug }}/compare/card" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <header>
+        <p class="eyebrow">Pinned evidence</p>
+        <h2 id="studio-card-title">Impeachment card</h2>
+      </header>
+      <ol data-card-list></ol>
+      <p data-card-status role="status"></p>
+      <fieldset data-card-fields hidden disabled>
+        <label>Card title<input type="text" name="title" maxlength="160" required></label>
+        <label>Review notes<textarea data-card-notes rows="3" maxlength="20000"></textarea></label>
+        <button class="button button-primary" type="submit">Save card to case notes</button>
+      </fieldset>
+      <div class="card-actions">
+        <button type="button" class="button button-secondary" data-card-close>Continue reviewing</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
   <dialog class="studio-command-palette" id="evidence-command-palette" data-command-palette aria-label="Command palette">
     <div class="studio-palette-head">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>

@@ -47,7 +47,7 @@ Implementation modules:
 
 ## Matter-scoped read-only tools
 
-The assistant selects from nine fixed, read-only, allowlisted tools (unknown
+The assistant selects from fixed, read-only, allowlisted tools (unknown
 tools, cross-matter reads, unauthorized actors, and dynamic code execution fail closed):
 
 | Tool | Purpose |
@@ -57,10 +57,50 @@ tools, cross-matter reads, unauthorized actors, and dynamic code execution fail 
 | `read_source` | Read exact original source spans by `document_id` or directly by produced Bates label/range or Team ID (`bates`), mapping exact page offsets when a produced Bates span matches the document's page count and disclosing document-level fallback otherwise. |
 | `get_case_knowledge` | Read saved reviewer-confirmed case memory (case theory, entities, assertions, timelines) for the matter. |
 | `calculate` | Execute exact `Decimal` and calendar-date operations (`sum`, `subtract`, `multiply`, `divide`, `percent`, `days_between`, `running_balance`) with zero `eval`/`exec`, returning a source-cited `CalculationReceipt`. Division by zero and `NaN` fail closed. |
+| `reconcile_ledger` | Join dated ledger entries from selected sources by account, asset and date. Inspect each balance, percentage, receipt and missing period together. |
 | `query_table` | Filter, sort (`sort_by`/`sort_order`), group (`group_by`), and compute exact `Decimal` column aggregates (`count`, `sum`, `min`, `max`, `avg`) with per-group `CalculationReceipt`s over structured CSV/TSV/spreadsheet tables. |
 | `read_email_thread` | Read chronologically ordered messages across a matter email thread with attachment-coverage notices preserved. |
 | `read_transcript_window` | Read timestamped windows around media transcript segments with speaker labels and provenance preserved. |
 | `inspect_production` | Inspect production counts by media type, failed/unreadable sources, DAT/OPT/LFP/DII load-file coverage, and lossless Bates-gap findings within authorized scope. |
+
+## Checking a financial answer
+
+Ask in plain language whether a holding crossed a threshold or which recorded
+transfers changed a balance. The assistant can pass the selected document IDs
+and an optional exact account label to `reconcile_ledger`. It reads the sources
+under current matter access and checks the original bytes before returning any
+calculation. The tool accepts no caller-supplied amounts, formulas or citations.
+
+- Dated rows may come from CSV, TSV, a single-sheet workbook, a PDF table,
+  extracted email text or a recognized scan. For spreadsheets the extracted
+  columns must match independently parsed native cells. A dated adjustment can
+  read `2025-04-03 Amber shares (12)`. Parentheses denote a negative quantity.
+  Only observations backed by extracted text can enter arithmetic. Compare
+  recognized figures against the inspected original, especially minus signs.
+- Dates must be calendar-valid `YYYY-MM-DD`. Account labels match exactly.
+  `position` and `balance` are snapshots. `shares` and `amount` are signed
+  changes. Transfers debit `from_account` and credit `to_account`. Cash flows
+  without an opening statement measure net movement. A positive `split` factor
+  scales both previous balances and outstanding shares before the day's
+  entries. An explicit `outstanding` count on that date replaces the estimate.
+  A snapshot and a movement on the same day have ambiguous ordering.
+  That ambiguity or a redacted movement withholds subsequent balances until
+  another usable snapshot.
+- A matching transaction identifier can connect duplicate confirmations.
+  Conflicting numbers, unrecognized rows, missing intervening months and
+  assumptions about unlabeled units require review. An unresolved share count
+  withholds a percentage. No movement is inferred for absent periods. A peak
+  in the selected records cannot establish a peak across missing periods.
+- Each derived operand cites a prior receipt ID and its exact result. Receipts
+  use decimal strings. Precision `-1` preserves exact intermediate balances.
+  Ownership ratios display up to twelve decimal places. The proof verifier
+  reruns the join and checks the input chain and its gaps.
+- For a single table, `query_table` records the worksheet, filters, sort
+  order, aggregation and group for each receipt in the proof. Replay reads
+  the original CSV, TSV or workbook cells and checks every group and operand.
+  Even a zero count requires the complete table. A display limit shortens
+  the row preview only. Text filters match substrings, so check for similar
+  account labels or use `reconcile_ledger` for exact account matching.
 
 ## Work trace and live stages
 
@@ -69,6 +109,49 @@ While the assistant works, the UI renders plain-language live stage labels
 and stores an expandable **work trace** beside the answer so reviewers can inspect
 every tool call, source read, `CalculationReceipt`, and record gap that informed
 the response.
+
+## Replaying a saved answer
+
+Expand **Work trace** and use **Download proof with cited passages**. Save
+the displayed SHA-256 digest in an independent, protected record when
+accepting the answer. The proof contains sensitive text and the inventory
+visible to that investigation. Handle it like the underlying discovery.
+
+The workbench binds original file hashes, version IDs and exact excerpts to
+each retained finding and receipt. It rechecks the sources before saving,
+showing or exporting that proof. If checks fail, the historical message
+remains available to the record system and the live answer is withheld.
+The proof records the selected inventory at answer time. It cannot describe
+later productions. Unsearched means no passage for that source was retained
+in the proof. A search hit alone gives no assurance of coverage. Unavailable
+records, partial coverage and gaps detected by reconciliation stay visible
+even if the assistant omits them. Review suggestions and competing accounts
+require separate assessment.
+
+For an independent local check, supply an original file path or original
+bytes for every cited document ID. A reference audit also requires every
+ready source in the selected inventory. Pass the previously retained digest
+as `saved_root`. Supply a separately captured inventory as `inventory` to
+compare scope as well.
+
+```python
+import json
+from case_intelligence.proof_bundle import verify_proof_bundle
+
+proof = json.loads(proof_path.read_bytes())
+if not verify_proof_bundle(proof, originals_by_document_id, expected_root=saved_root):
+    raise ValueError("Withhold this answer and check the originals.")
+```
+
+Without an independent root the verifier can reconstruct supported native
+text and PDF locations from the originals. It rejects recognition-derived
+material that requires a trusted record. A retained root authenticates the
+prior extraction, including OCR and transcript text, visual observations
+and assigned Bates ranges. The verifier does not rerun recognition. Check
+these observations against the page or recording. Cryptographic consistency
+cannot establish that a source is accurate, the evidence is complete or
+a statement follows logically from the cited passage. A reviewer still
+decides whether a finding is supported.
 
 ## Reviewer-gated case-memory proposals
 

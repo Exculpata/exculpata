@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+import hashlib
 import json
 import math
+import re
 import time
 from urllib.parse import urlencode
 
@@ -12,14 +14,19 @@ from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 
 from .answer_presentation import answer_failure_notice
+from .case_assistant_tools import SourceRef
+from .evidence_clocks import compare_clocks
 from .discovery_triage import build_discovery_triage_briefing
 from .media_evidence import format_timestamp
 from .media_segments import transcript_speaker_labels
 from .pilot_uploads import UploadProblem, is_media_type
 from .review_navigation import matter_return_path
-from .source_find import MAX_FIND_CHARS, highlight_find
-from .visual_evidence import VisualEvidenceUnavailable, render_document_page, supports_visual_render
-from .workbench_assistant import WorkbenchToolBackend
+from .source_find import MAX_FIND_CHARS, find_pattern, highlight_find
+from .visual_evidence import (
+    VisualEvidenceUnavailable, highlighted_png, render_document_page, supports_visual_render,
+)
+from .workbench_assistant import WorkbenchToolBackend, _verify_original_integrity
+from .workbench_assistant_search import _build_attachment_citation, secondary_note_candidate
 from .workspace_store import WorkspaceProblem
 
 _ANSWER_STAGE_LABELS = {
@@ -95,46 +102,60 @@ def _reference_for_citation(bench, matter, store, document, citation: Mapping[st
     expected_digest = str(citation.get("excerpt_digest") or "").strip()
     support_token = str(citation.get("support_token") or "").strip()
 
-    def _format_ref(doc, unit, ordinal: int) -> dict[str, object]:
-        cand = bench._candidate(matter, doc, unit, ordinal)
-        wc = bench._citation(matter, cand, store=store)
-        return {
-            "document_id": wc.document_id,
-            "source_version_id": wc.source_version_id,
-            "source_name": wc.source_name,
-            "location": wc.location,
-            "unit_number": int(getattr(unit, "number", ordinal)),
-            "chunk_id": wc.chunk_id,
-            "excerpt_digest": wc.excerpt_digest,
-            "excerpt": str(wc.excerpt or unit.text)[:5900],
-            "support_token": wc.support_token,
-        }
-
-    if support_token:
-        try:
-            found_doc, found_units, found_idx = bench._find_support(matter, support_token, store=store)
-        except KeyError:
-            found_doc = None
-        if found_doc is not None and found_doc.document_id == document.document_id and getattr(found_doc, "state", "") == "ready":
-            if not expected_version or str(getattr(found_doc, "version_id", "") or "").strip() == expected_version:
-                unit = found_units[found_idx]
-                if str(getattr(unit, "text", "") or "").strip():
-                    ref = _format_ref(found_doc, unit, found_idx + 1)
-                    if (not target_location or ref["location"] == target_location) and (
-                        not expected_digest or ref["excerpt_digest"] == expected_digest
-                    ):
-                        return ref
-
-    if not target_location:
+    if not support_token or not target_location or not expected_digest:
         return None
+    try:
+        ref = bench.notebook_reference_from_support(matter, support_token, store=store)
+    except KeyError:
+        return None
+    if (ref["document_id"] != document.document_id or ref["source_version_id"] != doc_version
+            or ref["location"] != target_location or ref["excerpt_digest"] != expected_digest):
+        return None
+    return ref
 
-    for ordinal, unit in enumerate(document.parsed_units(), 1):
-        if not str(getattr(unit, "text", "") or "").strip():
-            continue
-        ref = _format_ref(document, unit, ordinal)
-        if ref["location"] == target_location and (not expected_digest or ref["excerpt_digest"] == expected_digest):
-            return ref
-    return None
+
+def _focus_excerpt(text: str, focus: str) -> str:
+    """Return only an unambiguous literal span of the canonical unit."""
+    pattern = find_pattern(focus)
+    if not pattern:
+        return text
+    # Keep signed quantities and larger words intact when saving a selected span.
+    matches = re.finditer(r"(?<!\S)" + pattern.pattern + r"(?!\S)", text, pattern.flags)
+    first = next(matches, None)
+    return first.group() if first and next(matches, None) is None else ""
+
+
+def _current_unit(unit) -> bool:
+    return hashlib.sha256(unit.text.encode("utf-8")).hexdigest() == unit.excerpt_digest
+
+
+def _current_support(bench, matter, store, doc, unit, token: str) -> bool:
+    if _current_unit(unit):
+        return True
+    if not supports_visual_render(doc.media_type) or unit.excerpt_digest != doc.digest:
+        return False
+    # A visual inspection cites the original pixels, never a derived unit with a substituted digest.
+    image = secondary_note_candidate(bench, matter, store, doc, token, unit.number)
+    return bool(image and image.text == unit.text)
+
+
+def _checked_card_reference(bench, matter, store, token: str, digest: str, focus: str):
+    doc, units, index = bench._find_support(matter, token, store=store)
+    unit = units[index]
+    if not _current_support(bench, matter, store, doc, unit, token) or digest != unit.excerpt_digest:
+        raise WorkspaceProblem("The displayed passage changed. Reopen both citations.")
+    excerpt = _focus_excerpt(unit.text, focus)
+    if not excerpt or len(excerpt) > 6_000:
+        raise WorkspaceProblem("Choose one distinct, shorter passage in the comparison.")
+    _verify_original_integrity(bench, store, doc.document_id)
+    ref = bench.notebook_reference_from_support(matter, token, store=store)
+    return {**ref, "excerpt": excerpt}
+
+
+def _segment_view(segment):
+    start = int(segment.start_ms if segment.start_ms is not None else segment.line_start or 0)
+    end = int(segment.end_ms if segment.end_ms is not None else segment.line_end or 0)
+    return {"start": start, "end": end, "label": format_timestamp(start, include_millis=True), "text": segment.text}
 
 
 def _build_compare_pane(bench, matter, store, token: str, unit_number: int, query_text: str) -> dict[str, object]:
@@ -144,7 +165,12 @@ def _build_compare_pane(bench, matter, store, token: str, unit_number: int, quer
         doc = store.get_by_action_token(token)
     except KeyError:
         return {"selected": False, "missing": True}
-    units = doc.parsed_units() if doc.state == "ready" else ()
+    try:
+        if doc.state == "ready":
+            _verify_original_integrity(bench, store, doc.document_id)
+        units = doc.parsed_units() if doc.state == "ready" else ()
+    except (KeyError, OSError, RuntimeError, ValueError):
+        return {"selected": False, "missing": True}
     media_type = str(doc.media_type or "").strip().casefold()
     is_paged = media_type in {"application/pdf", "image/tiff"}
     total_units = max(int(getattr(doc, "page_count", 0) or 0), len(units), 1) if is_paged else max(len(units), 1)
@@ -159,12 +185,28 @@ def _build_compare_pane(bench, matter, store, token: str, unit_number: int, quer
         matched = units[clamped - 1]
     clean_q = " ".join(str(query_text or "").split())[:MAX_FIND_CHARS]
     text = str(getattr(matched, "text", "") or "")
-    visual_url = (
-        f"/matters/{matter.slug}/sources/{token}/page-image?page={clamped}&max_edge=1600"
-        if supports_visual_render(media_type)
-        else ""
-    )
+    visual = supports_visual_render(media_type)
     is_media = is_media_type(media_type)
+    citation = None
+    reference = None
+    if matched and text.strip():
+        if not _current_unit(matched):
+            return {"selected": False, "missing": True}
+        citation = bench._citation(matter, bench._candidate(matter, doc, matched, idx), store=store)
+        reference = SourceRef(
+            citation.document_id, citation.source_name, citation.location,
+            citation.source_version_id, citation.excerpt_digest,
+        )
+    focus = clean_q if visual and clean_q and _focus_excerpt(text, clean_q) else ""
+    visual_url = _query_href(
+        f"/matters/{matter.slug}/sources/{token}/page-image",
+        page=clamped, max_edge=1600, support=citation.support_token if citation else "",
+        focus=clean_q if citation else "",
+    ) if visual else ""
+    segments = []
+    if is_media and matched:
+        segments = [_segment_view(unit) for unit in units[max(0, clamped - 3):clamped + 2]
+                    if _current_unit(unit)]
     playback_url = f"/matters/{matter.slug}/sources/{token}/content" if is_media else ""
     playback_type = (
         doc.playback_media_type
@@ -184,6 +226,11 @@ def _build_compare_pane(bench, matter, store, token: str, unit_number: int, quer
         "total_units": total_units,
         "unit_label": f"Page {clamped} of {total_units}" if is_paged else f"Section {clamped} of {total_units}",
         "visual_url": visual_url,
+        "citation": citation,
+        "reference": reference,
+        "focus": focus,
+        "segments": segments,
+        "start_ms": _segment_view(matched)["start"] if is_media and matched else 0,
         "is_media": is_media,
         "player_kind": "video" if getattr(doc, "has_video", False) else "audio",
         "playback_url": playback_url,
@@ -236,10 +283,10 @@ def install_evidence_studio_routes(
     audit,
 ) -> None:
     """Register Evidence Studio partials, visual page rendering, compare, triage, re-OCR, and SSE."""
-    app_ctx = getattr(app.state, "app_context", None)
-    require_csrf = getattr(app_ctx, "require_csrf", None)
-    base_context = getattr(app_ctx, "base_context", None)
-    csrf_deps = [Depends(require_csrf)] if require_csrf is not None else []
+    app_ctx = app.state.app_context
+    base_context = app_ctx.base_context
+    csrf_deps = [Depends(app_ctx.require_csrf)]
+    lease_deps = [Depends(app_ctx.require_matter_response_lease)]
 
     def _base(request: Request, matter) -> dict[str, object]:
         if callable(base_context):
@@ -247,7 +294,7 @@ def install_evidence_studio_routes(
         ctx = auth_context(request)
         return {"csrf_token": _csrf_value(ctx)}
 
-    @app.get("/matters/{slug}/support/{support_token}", response_class=HTMLResponse)
+    @app.get("/matters/{slug}/support/{support_token}", response_class=HTMLResponse, dependencies=lease_deps)
     def evidence_studio_support_partial(
         request: Request,
         slug: str,
@@ -255,6 +302,7 @@ def install_evidence_studio_routes(
         conversation: str = "",
         play: bool = False,
         entity_return_to: str = "",
+        focus: str = Query("", max_length=MAX_FIND_CHARS),
     ):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
@@ -271,24 +319,34 @@ def install_evidence_studio_routes(
         compare_href = ""
         source_token = ""
         unit_number = 1
-        if hasattr(bench, "_find_support") and hasattr(bench, "source_store"):
-            try:
-                store = bench.source_store(matter)
-                document, units, index = bench._find_support(matter, support_token, store=store)
-                source_token = store.action_token(document)
-                unit_number = max(1, int(getattr(units[index], "number", index + 1) or 1))
-                compare_href = _query_href(
-                    f"/matters/{matter.slug}/compare",
-                    left=source_token,
-                    left_unit=unit_number,
-                )
-                if supports_visual_render(getattr(document, "media_type", "")):
-                    visual_page_href = (
-                        f"/matters/{matter.slug}/sources/{source_token}/page-image"
-                        f"?page={unit_number}&max_edge=1400"
-                    )
-            except KeyError:
-                pass
+        store = bench.source_store(matter)
+        try:
+            document, units, index = bench._find_support(matter, support_token, store=store)
+            _verify_original_integrity(bench, store, document.document_id)
+        except (KeyError, OSError, RuntimeError, ValueError) as exc:
+            raise HTTPException(409, "The cited original changed or is unavailable.") from exc
+        unit = units[index]
+        if (not _current_support(bench, matter, store, document, unit, support_token)
+                or tuple(unit.text.splitlines() or [unit.text]) != support_view.lines):
+            raise HTTPException(409, "The cited text changed. Reopen the source.")
+        source_token = store.action_token(document)
+        unit_number = unit.number if document.media_type in {"application/pdf", "image/tiff"} else index + 1
+        compare_href = _query_href(
+            f"/matters/{matter.slug}/compare", left=source_token, left_unit=unit_number, left_q=focus,
+        )
+        if supports_visual_render(document.media_type):
+            visual_page_href = _query_href(
+                f"/matters/{matter.slug}/sources/{source_token}/page-image",
+                page=unit_number, max_edge=1600, support=support_token, focus=focus,
+            )
+        candidate = bench._candidate(matter, document, unit, index + 1)
+        can_pin = support_token in bench._support_tokens(candidate)
+        if not can_pin:
+            secondary = secondary_note_candidate(bench, matter, store, document, support_token, unit.number)
+            can_pin = bool(secondary and secondary.text == unit.text)
+            if secondary and secondary.evidence_kind == "attachment":
+                compare_href = _query_href(f"/matters/{matter.slug}/compare", left=source_token, left_support=support_token)
+        authorized_matter(request, slug)
         audit(
             request,
             "evidence_studio_support_open",
@@ -314,102 +372,91 @@ def install_evidence_studio_routes(
                 "compare_href": compare_href,
                 "source_token": source_token,
                 "unit_number": unit_number,
+                "pin_digest": unit.excerpt_digest if can_pin else "",
+                "focus": focus if _focus_excerpt(unit.text, focus) else "",
             },
         )
         response.headers["Cache-Control"] = "no-store"
-        return response
+        return app_ctx.transfer_matter_response_lease(request, response)
 
-    @app.get("/matters/{slug}/sources/{token}/page-image")
-    def source_page_image(
-        request: Request,
-        slug: str,
-        token: str,
-        page: int = Query(1, ge=1, le=5000),
-        max_edge: int = Query(1800, ge=400, le=2400),
-    ):
+    def _page_response(request, slug, token, page, max_edge, support, focus, highlight):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
         store = bench.source_store(matter)
+        excerpt, digest = "", ""
         try:
-            document = store.get_by_action_token(token)
-        except KeyError as exc:
-            raise HTTPException(404, "Source not found") from exc
-        try:
+            if support:
+                document, units, index = bench._find_support(matter, support, store=store)
+                unit = units[index]
+                if token and (token != store.action_token(document) or page != unit.number):
+                    raise KeyError(token)
+                if not _current_support(bench, matter, store, document, unit, support):
+                    raise HTTPException(409, "The cited text changed.")
+                page, digest = unit.number, unit.excerpt_digest
+                if digest != document.digest:
+                    excerpt = _focus_excerpt(unit.text, focus)
+            else:
+                document = store.get_by_action_token(token)
+            version = document.version_id
             rendered = render_document_page(
-                bench, matter, store, document, page=page, max_edge=max_edge
+                bench, matter, store, document, page=page, max_edge=max_edge, excerpt=excerpt,
             )
-        except VisualEvidenceUnavailable as exc:
-            raise HTTPException(exc.status_code, exc.detail) from exc
-        audit(
-            request,
-            "evidence_studio_page_render",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source",
-            object_id=document.document_id,
-            details={"unit_count": rendered.page_number},
-        )
-        return Response(
-            content=rendered.content,
-            media_type=rendered.media_type,
-            headers={
-                "Cache-Control": "no-store",
-                "X-Content-Type-Options": "nosniff",
-                "Content-Disposition": "inline",
-                "X-Page-Number": str(rendered.page_number),
-                "X-Page-Count": str(rendered.page_count),
-            },
-        )
-
-    @app.get("/matters/{slug}/support/{support_token}/page-image")
-    def support_page_image(
-        request: Request,
-        slug: str,
-        support_token: str,
-        max_edge: int = Query(1600, ge=400, le=2400),
-    ):
-        context = auth_context(request)
-        matter = authorized_matter(request, slug)
-        store = bench.source_store(matter)
-        try:
-            document, units, index = bench._find_support(matter, support_token, store=store)
+            marked = highlighted_png(rendered) if highlight else None
+            current = store.get(document.document_id)
+            _verify_original_integrity(bench, store, current.document_id)
+            if current.version_id != version or current.digest != rendered.source_digest:
+                raise HTTPException(409, "The original changed during rendering.")
+            if support:
+                latest, current_units, ordinal = bench._find_support(matter, support, store=store)
+                if latest.document_id != document.document_id or current_units[ordinal] != unit:
+                    raise HTTPException(409, "The cited passage changed during rendering.")
         except KeyError as exc:
             raise HTTPException(404, "Supporting source is unavailable") from exc
-        unit_number = max(1, int(getattr(units[index], "number", index + 1) or 1))
-        try:
-            rendered = render_document_page(
-                bench, matter, store, document, page=unit_number, max_edge=max_edge
-            )
         except VisualEvidenceUnavailable as exc:
             raise HTTPException(exc.status_code, exc.detail) from exc
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise HTTPException(409, "The original changed or is unavailable.") from exc
+        authorized_matter(request, slug)
         audit(
-            request,
-            "evidence_studio_page_render",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source",
-            object_id=document.document_id,
-            details={"unit_count": rendered.page_number},
+            request, "evidence_studio_page_render", "success", context=context, matter=matter,
+            object_type="source", object_id=document.document_id, details={"unit_count": rendered.page_number},
         )
-        return Response(
-            content=rendered.content,
-            media_type=rendered.media_type,
-            headers={
-                "Cache-Control": "no-store",
-                "X-Content-Type-Options": "nosniff",
-                "Content-Disposition": "inline",
-                "X-Page-Number": str(rendered.page_number),
-                "X-Page-Count": str(rendered.page_count),
-            },
-        )
+        headers = {
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline", "X-Page-Number": str(rendered.page_number),
+            "X-Page-Count": str(rendered.page_count), "X-Original-SHA256": rendered.source_digest,
+            "X-Citation-Basis": rendered.bbox_basis, "X-Highlight-Applied": "1" if marked else "0",
+        }
+        if digest:
+            headers["X-Excerpt-Digest"] = digest
+        if rendered.bbox:
+            headers["X-Citation-Bbox"] = ",".join(str(v) for v in rendered.bbox)
+        response = Response(content=marked or rendered.content, media_type=rendered.media_type, headers=headers)
+        return app_ctx.transfer_matter_response_lease(request, response)
 
-    @app.get("/matters/{slug}/compare", response_class=HTMLResponse)
+    @app.get("/matters/{slug}/sources/{token}/page-image", dependencies=lease_deps)
+    def source_page_image(
+        request: Request, slug: str, token: str,
+        page: int = Query(1, ge=1, le=5000), max_edge: int = Query(1800, ge=400, le=2400),
+        support: str = Query("", max_length=64), focus: str = Query("", max_length=MAX_FIND_CHARS),
+        highlight: bool = False,
+    ):
+        return _page_response(request, slug, token, page, max_edge, support, focus, highlight)
+
+    @app.get("/matters/{slug}/support/{support_token}/page-image", dependencies=lease_deps)
+    def support_page_image(
+        request: Request, slug: str, support_token: str, max_edge: int = Query(1600, ge=400, le=2400),
+        focus: str = Query("", max_length=MAX_FIND_CHARS), highlight: bool = False,
+    ):
+        return _page_response(request, slug, "", None, max_edge, support_token, focus, highlight)
+
+    @app.get("/matters/{slug}/compare", response_class=HTMLResponse, dependencies=lease_deps)
     def compare_sources_page(
         request: Request,
         slug: str,
         left: str = "",
+        left_support: str = Query("", max_length=40),
+        right_support: str = Query("", max_length=40),
         left_unit: int = Query(1, ge=1, le=5000),
         right: str = "",
         right_unit: int = Query(1, ge=1, le=5000),
@@ -438,8 +485,50 @@ def install_evidence_studio_routes(
         elif not right and source_options:
             right = str(source_options[0]["token"])
 
-        left_pane = _build_compare_pane(bench, matter, store, left, left_unit, left_q)
-        right_pane = _build_compare_pane(bench, matter, store, right, right_unit, right_q)
+        def selected_pane(source, support, unit, query):
+            # A selected attachment must survive navigation in the opposite pane.
+            attached = source.startswith("att-")
+            if attached:
+                support = source.removeprefix("att-")
+            if support:
+                try:
+                    doc, units, idx = bench._find_support(matter, support, store=store)
+                    if not attached and store.action_token(doc) != source:
+                        raise KeyError(support)
+                    candidate = bench._candidate(matter, doc, units[idx], idx + 1)
+                    if attached or support not in bench._support_tokens(candidate):
+                        part = secondary_note_candidate(bench, matter, store, doc, support, units[idx].number)
+                        if part is None or part.evidence_kind != "attachment" or part.text != units[idx].text:
+                            raise KeyError(support)
+                        cite = _build_attachment_citation(bench, matter, store, part)
+                        option = f"att-{support}"
+                        if not any(o["token"] == option for o in source_options):
+                            source_options.append({"token": option, "display_name": cite.location})
+                        return option, {
+                            "selected": True, "attachment": True, "display_name": doc.display_name,
+                            "citation": cite, "unit": 1, "total_units": 1, "unit_label": "Cited attachment",
+                            "text": part.text, "highlighted_text": highlight_find(part.text, query) if query else None,
+                            "reference": SourceRef(cite.document_id, cite.source_name, cite.location,
+                                                   cite.source_version_id, cite.excerpt_digest),
+                        }
+                    unit = units[idx].number if supports_visual_render(doc.media_type) else idx + 1
+                except KeyError as exc:
+                    raise HTTPException(404, "The cited passage is no longer available.") from exc
+            pane = _build_compare_pane(bench, matter, store, source, unit, query)
+            if support:
+                current = pane.get("citation")
+                if (not current or current.chunk_id != candidate.chunk_id
+                        or current.source_version_id != candidate.source_version_id
+                        or current.excerpt_digest != candidate.excerpt_digest):
+                    raise HTTPException(409, "The cited passage changed during comparison.")
+            return source, pane
+
+        left, left_pane = selected_pane(left, left_support, left_unit, left_q)
+        right, right_pane = selected_pane(right, right_support, right_unit, right_q)
+        clock = None
+        if left_pane.get("reference") and right_pane.get("reference"):
+            clock = compare_clocks(left_pane["text"], right_pane["text"], left_pane["reference"], right_pane["reference"])
+        authorized_matter(request, slug)
         audit(request, "evidence_studio_compare_open", "success", context=context, matter=matter)
         response = templates.TemplateResponse(
             request,
@@ -451,6 +540,7 @@ def install_evidence_studio_routes(
                 "source_options": source_options,
                 "left_pane": left_pane,
                 "right_pane": right_pane,
+                "clock": clock,
                 "left_token": left,
                 "right_token": right,
                 "left_q": left_q,
@@ -460,7 +550,46 @@ def install_evidence_studio_routes(
             },
         )
         response.headers["Cache-Control"] = "no-store"
-        return response
+        return app_ctx.transfer_matter_response_lease(request, response)
+
+    @app.post("/matters/{slug}/compare/card", dependencies=csrf_deps, status_code=201)
+    def save_impeachment_card(
+        request: Request, slug: str,
+        left_support: str = Form(..., max_length=40), left_digest: str = Form(..., max_length=64),
+        right_support: str = Form(..., max_length=40), right_digest: str = Form(..., max_length=64),
+        left_focus: str = Form("", max_length=MAX_FIND_CHARS),
+        right_focus: str = Form("", max_length=MAX_FIND_CHARS),
+        title: str = Form(..., max_length=160), body: str = Form("", max_length=20_000),
+    ):
+        context = auth_context(request)
+        matter = authorized_matter(request, slug)
+        store = bench.source_store(matter)
+        if left_support == right_support:
+            raise HTTPException(409, "Pin two different citations.")
+        try:
+            with store.mutation_guard():
+                refs = [
+                    _checked_card_reference(bench, matter, store, token, digest, focus)
+                    for token, digest, focus in (
+                        (left_support, left_digest, left_focus), (right_support, right_digest, right_focus),
+                    )
+                ]
+                if refs[0]["document_id"] == refs[1]["document_id"] and refs[0]["chunk_id"] == refs[1]["chunk_id"]:
+                    raise WorkspaceProblem("Pin two different passages.")
+                with bench.workspace._lock:
+                    item, _ = bench.workspace.create_notebook_item(
+                        matter.matter_id, context.principal_id, item_type="note", status="needs_review",
+                        title=title, body=body, pinned=True, origin="manual", references=refs,
+                    )
+        except KeyError as exc:
+            raise HTTPException(404, "The cited source or matter is unavailable.") from exc
+        except WorkspaceProblem as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise HTTPException(409, "One original changed or is unavailable. Reopen the citations.") from exc
+        audit(request, "compare.card_create", "success", context=context, matter=matter,
+              object_type="notebook_item", object_id=item.item_id, details={"source_count": len(refs)})
+        return {"item_id": item.item_id}
 
     @app.post("/matters/{slug}/compare/note", dependencies=csrf_deps)
     def save_compare_note(
@@ -511,6 +640,10 @@ def install_evidence_studio_routes(
                         raise WorkspaceProblem(
                             "A compared source text changed while you were writing. Reload and check both sources before saving your note."
                         )
+                    try:
+                        _verify_original_integrity(bench, store, doc.document_id)
+                    except (ValueError, OSError, KeyError, RuntimeError) as exc:
+                        raise WorkspaceProblem("One original changed or is unavailable.") from exc
                     ref = _reference_for_unit(bench, matter, store, doc, u_num)
                     if ref is not None and str(ref["support_token"]) not in seen_tokens:
                         seen_tokens.add(str(ref["support_token"]))
@@ -673,16 +806,21 @@ def install_evidence_studio_routes(
         slug: str,
         notice: str = "",
         error: str = "",
+        offset: int = Query(0, ge=0),
+        ocr_offset: int = Query(0, ge=0),
     ):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
         store = bench.source_store(matter)
         backend = WorkbenchToolBackend(bench, actor_id=context.principal_id)
-        briefing = build_discovery_triage_briefing(backend, matter.matter_id, limit=50)
-        tokens_by_doc = {doc.document_id: store.action_token(doc) for doc in store.documents.values()}
-
+        briefing = build_discovery_triage_briefing(backend, matter.matter_id, limit=50, offset=offset)
+        tokens_by_doc = {}
         ocr_candidates: list[dict[str, object]] = []
-        for doc in sorted(store.documents.values(), key=lambda d: (d.display_name.casefold(), d.document_id)):
+        ocr_count = 0
+        cited = {cite.get("document_id") for prop in briefing.proposals for cite in prop.citations}
+        for doc in store.documents.values():
+            if doc.document_id in cited:
+                tokens_by_doc[doc.document_id] = store.action_token(doc)
             if str(doc.media_type or "").casefold() != "application/pdf":
                 continue
             text_chars = 0
@@ -692,7 +830,10 @@ def install_evidence_studio_routes(
                 except (OSError, RuntimeError, TypeError, ValueError):
                     text_chars = 0
             if doc.state != "ready" or text_chars < 40:
-                tok = tokens_by_doc[doc.document_id]
+                ocr_count += 1
+                if not ocr_offset < ocr_count <= ocr_offset + 50:
+                    continue
+                tok = store.action_token(doc)
                 ocr_candidates.append({
                     "action_token": tok,
                     "document_id": doc.document_id,
@@ -704,37 +845,35 @@ def install_evidence_studio_routes(
                     "source_href": f"/matters/{matter.slug}/sources/{tok}",
                 })
 
-        saved_keys = {
-            str(getattr(item, "title", "")).casefold()
-            for item in bench.workspace.all_notebook_items(matter.matter_id, context.principal_id)
-            if getattr(item, "status", "") != "dismissed"
-        }
+        saved_keys = bench.workspace.notebook_revisions_by_dedupe_keys(
+            matter.matter_id, context.principal_id,
+            [f"triage:{prop.proposal_id}" for prop in briefing.proposals],
+        )
         enriched_proposals: list[dict[str, object]] = []
         for prop in briefing.proposals:
             cite_views = []
-            distinct_tokens: list[str] = []
+            comparison = {}
             for cite in prop.citations:
                 doc_id = str(cite.get("document_id") or "")
                 tok = tokens_by_doc.get(doc_id, "")
-                if tok and tok not in distinct_tokens:
-                    distinct_tokens.append(tok)
+                support = str(cite.get("support_token") or "")
+                href = f"/matters/{matter.slug}/sources/{tok}" if tok else ""
+                if tok and re.fullmatch(r"[0-9a-f]{40}", support):
+                    href = _query_href(f"/matters/{matter.slug}", support=support) + "#support-pane"
+                if tok and "right" not in comparison:
+                    side = "right" if "left" in comparison else "left"
+                    comparison[side] = tok
+                    page = re.fullmatch(r"Page (\d+)", str(cite.get("location") or ""))
+                    if page:
+                        comparison[f"{side}_unit"] = int(page[1])
+                    if support:
+                        comparison[f"{side}_support"] = support
                 cite_views.append({
                     "source_name": str(cite.get("source_name") or doc_id),
                     "location": str(cite.get("location") or ""),
-                    "href": f"/matters/{matter.slug}/sources/{tok}" if tok else "",
+                    "href": href,
                 })
-            compare_href = ""
-            if len(distinct_tokens) >= 2:
-                compare_href = _query_href(
-                    f"/matters/{matter.slug}/compare",
-                    left=distinct_tokens[0],
-                    right=distinct_tokens[1],
-                )
-            elif len(distinct_tokens) == 1:
-                compare_href = _query_href(
-                    f"/matters/{matter.slug}/compare",
-                    left=distinct_tokens[0],
-                )
+            compare_href = _query_href(f"/matters/{matter.slug}/compare", **comparison) if comparison else ""
             enriched_proposals.append({
                 "proposal_id": prop.proposal_id,
                 "category": prop.category,
@@ -744,7 +883,10 @@ def install_evidence_studio_routes(
                 "disclosure_note": prop.disclosure_note,
                 "citations": cite_views,
                 "compare_href": compare_href,
-                "already_saved": prop.title.casefold() in saved_keys,
+                "already_saved": f"triage:{prop.proposal_id}" in saved_keys,
+                "receipt": prop.receipt,
+                "search_href": _query_href(f"/matters/{matter.slug}/exact-search", search=1, advanced=1,
+                                           q=prop.search_query) if prop.search_query else "",
             })
 
         audit(request, "evidence_studio_triage_open", "success", context=context, matter=matter)
@@ -757,7 +899,7 @@ def install_evidence_studio_routes(
                 "matter": matter,
                 "briefing": briefing,
                 "proposals": enriched_proposals,
-                "ocr_candidates": ocr_candidates,
+                "ocr_candidates": ocr_candidates, "ocr_count": ocr_count, "ocr_offset": ocr_offset,
                 "notice": notice,
                 "error": error,
             },
@@ -770,42 +912,47 @@ def install_evidence_studio_routes(
         request: Request,
         slug: str,
         proposal_id: str = Form(..., max_length=64),
+        offset: int = Form(0, ge=0),
     ):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
         backend = WorkbenchToolBackend(bench, actor_id=context.principal_id)
-        briefing = build_discovery_triage_briefing(backend, matter.matter_id, limit=50)
-        matched = next((p for p in briefing.proposals if p.proposal_id == proposal_id), None)
-        if matched is None:
-            raise HTTPException(404, "Triage item was not found in this matter's current scan.")
         store = bench.source_store(matter)
-        refs: list[dict[str, object]] = []
-        seen_tokens: set[str] = set()
-        for cite in matched.citations:
-            doc_id = str(cite.get("document_id") or "")
-            if not doc_id:
-                continue
-            try:
-                doc = store.get(doc_id)
-            except KeyError:
-                continue
-            ref = _reference_for_citation(bench, matter, store, doc, cite)
-            if ref is not None and str(ref["support_token"]) not in seen_tokens:
-                seen_tokens.add(str(ref["support_token"]))
-                refs.append(ref)
-        item_type = "issue" if matched.category in {"discovery_demand", "disclosure_review"} else "note"
         try:
-            item, created = bench.workspace.create_notebook_item(
-                matter.matter_id,
-                context.principal_id,
-                item_type=item_type,
-                status="needs_review",
-                title=matched.title[:160],
-                body=matched.detail,
-                origin="manual",
-                dedupe_key=f"triage:{matched.proposal_id}",
-                references=refs,
-            )
+            with store.mutation_guard():
+                briefing = build_discovery_triage_briefing(backend, matter.matter_id, limit=50, offset=offset)
+                matched = next((p for p in briefing.proposals if p.proposal_id == proposal_id), None)
+                if matched is None:
+                    raise HTTPException(404, "Triage item was not found in this matter's current scan.")
+                refs: list[dict[str, object]] = []
+                seen_tokens: set[str] = set()
+                for cite in matched.citations:
+                    doc_id = str(cite.get("document_id") or "")
+                    try:
+                        doc = store.get(doc_id)
+                        if not cite.get("support_token") and not cite.get("excerpt_digest"):
+                            continue
+                        backend.verify_original(matter.matter_id, doc_id)
+                        ref = _reference_for_citation(bench, matter, store, doc, cite)
+                    except (KeyError, ValueError, OSError) as exc:
+                        raise HTTPException(409, "The source changed. Refresh triage before saving.") from exc
+                    if ref is None or ref["support_token"] != cite.get("support_token"):
+                        raise HTTPException(409, "The passage changed. Refresh triage before saving.")
+                    if str(ref["support_token"]) not in seen_tokens:
+                        seen_tokens.add(str(ref["support_token"]))
+                        refs.append(ref)
+                item_type = "issue" if matched.category in {"discovery_demand", "disclosure_review"} else "note"
+                item, created = bench.workspace.create_notebook_item(
+                    matter.matter_id,
+                    context.principal_id,
+                    item_type=item_type,
+                    status="needs_review",
+                    title=matched.title[:160],
+                    body=matched.detail,
+                    origin="manual",
+                    dedupe_key=f"triage:{matched.proposal_id}",
+                    references=refs,
+                )
         except WorkspaceProblem as exc:
             return RedirectResponse(
                 _query_href(f"/matters/{matter.slug}/triage", error=str(exc)),
@@ -823,7 +970,7 @@ def install_evidence_studio_routes(
         )
         return RedirectResponse(
             _query_href(
-                f"/matters/{matter.slug}/triage",
+                f"/matters/{matter.slug}/triage", offset=offset,
                 notice="Saved triage item to case notes." if created else "Triage item is already saved in case notes.",
             ),
             status_code=303,

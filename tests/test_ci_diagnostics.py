@@ -137,10 +137,10 @@ def test_abrupt_exit():
     assert int(suite.attrib['failures']) + int(suite.attrib['errors']) == 2
     assert suite.attrib['skipped'] == '0'
     cases = suite.findall('testcase')
-    assert any(case.attrib['name'].startswith('test_failure') and
+    assert any(case.attrib.get('name', '').startswith('test_failure') and
                (case.find('failure') is not None or case.find('error') is not None)
                for case in cases)
-    assert any('test_abrupt_exit' in case.attrib['name'] and
+    assert any('test_abrupt_exit' in case.attrib.get('name', '') and
                case.find('error') is not None for case in cases)
     exits = [json.loads(path.read_text()) for path in
              (tmp_path / 'application-workers').glob('*-exit.json')]

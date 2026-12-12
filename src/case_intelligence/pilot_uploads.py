@@ -2342,7 +2342,19 @@ class PilotStore:
             if progress is not None:
                 progress("Extracting sections", len(units), len(units))
             return
-        raw = self._read_regular_file(source, MAX_TEXT_UTF8_BYTES)
+        units, document.page_count = self.text_units(source)
+        document.units = [asdict(unit) for unit in units]
+        document.state = "ready"
+        document.message = f"{document.page_count} lines ready and searchable"
+        # TXT progress uses chunks. Physical line counts include blank blocks.
+        document.completed_units = document.total_units = len(units)
+        if progress is not None:
+            progress("Extracting text", len(units), len(units))
+
+    @classmethod
+    def text_units(cls, source: Path) -> tuple[list[PilotUnit], int]:
+        """Read bounded TXT units and the original physical line count without opening a registry."""
+        raw = cls._read_regular_file(source, MAX_TEXT_UTF8_BYTES)
         if raw.startswith((b"\xff\xfe", b"\xfe\xff", b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
             raise UploadProblem("TXT files must be valid UTF-8, not UTF-16 or UTF-32.")
         if b"\x00" in raw:
@@ -2363,21 +2375,12 @@ class PilotStore:
             block = lines[start:start + TEXT_LINES_PER_CHUNK]
             if any(line.strip() for line in block):
                 excerpt = "\n".join(block)
-                units.append(PilotUnit(len(units) + 1, excerpt, start + 1, start + len(block), self._digest_text(excerpt)))
+                units.append(PilotUnit(len(units) + 1, excerpt, start + 1, start + len(block), cls._digest_text(excerpt)))
                 if len(units) > MAX_TEXT_CHUNKS:
                     raise UploadProblem("That text file contains too many searchable sections.")
         if not units:
             raise UploadProblem("The text file contains no searchable text.")
-        document.units = [asdict(unit) for unit in units]
-        document.page_count = len(lines)
-        document.state = "ready"
-        document.message = f"{len(lines)} lines ready and searchable"
-        # Ready TXT progress counts extracted chunks, while page_count retains
-        # original line count. This persists tail completeness without changing
-        # the registry format or inventing searchable whitespace-only units.
-        document.completed_units = document.total_units = len(units)
-        if progress is not None:
-            progress("Extracting text", len(units), len(units))
+        return units, len(lines)
 
     def register_linked_source(
         self,

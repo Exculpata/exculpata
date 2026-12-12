@@ -1,11 +1,11 @@
-"""Air-gapped offline Courtroom Binder 2.0 export built on the shared export-readiness helper."""
+"""Air-gapped offline Courtroom Binder 3.0 export built on the shared export-readiness helper."""
 from __future__ import annotations
 
+import base64
 from datetime import datetime, timezone
 import hashlib
 import html
 import io
-import json
 from pathlib import Path, PurePosixPath
 import re
 import tempfile
@@ -14,14 +14,29 @@ import zipfile
 from fastapi import Depends, Request
 from fastapi.responses import PlainTextResponse
 
+from .courtroom_deck import collect_slides, render_slides
+from .courtroom_integrity import (
+    COURTROOM_BINDER_SCHEMA, INDEX_MEMBER, MANIFEST_MEMBER, MAX_COURTROOM_BINDER_BYTES,
+    canonical, safe_member, verify_bound_proof,
+)
 from .work_product_exports import ExportArtifact, ExportProblem
 from .workspace_store import WorkspaceProblem
 
-COURTROOM_BINDER_SCHEMA = "exculpata-courtroom-binder-v1"
-MAX_COURTROOM_BINDER_BYTES = 250 * 1024 * 1024
 _SPOOL_THRESHOLD_BYTES = 32 * 1024 * 1024
-INDEX_MEMBER = PurePosixPath("index").with_suffix(".html").as_posix()
-MANIFEST_MEMBER = PurePosixPath("manifest").with_suffix(".json").as_posix()
+_STATIC = Path(__file__).with_name("static")
+
+
+def _asset(stem: str, extension: str) -> str:
+    if not re.fullmatch(r"[a-z-]+", stem) or extension not in (".css", ".js"):
+        raise ValueError("Invalid binder asset")
+    return (_STATIC / stem).with_suffix(extension).read_text(encoding="utf-8")
+
+
+def _offline_styles():
+    tokens = _asset("theme-tokens", ".css")
+    # Reuse the approved palettes, dropping every font URL for disconnected viewing.
+    tokens = tokens[tokens.index(":root"):]
+    return tokens + _asset("courtroom-binder", ".css")
 
 
 def _safe_exhibit_filename(document_id: str, display_name: str) -> str:
@@ -36,10 +51,11 @@ def _safe_exhibit_filename(document_id: str, display_name: str) -> str:
 
 
 def _format_ms_label(ms: int) -> str:
-    total_sec = max(int(ms), 0) // 1000
+    total_sec, fraction = divmod(max(int(ms), 0), 1000)
     hours, rem = divmod(total_sec, 3600)
     minutes, seconds = divmod(rem, 60)
-    return f"{hours:02d}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes:02d}:{seconds:02d}"
+    hours_part = f"{hours:02d}:" if hours else ""
+    return f"{hours_part}{minutes:02d}:{seconds:02d}.{fraction:03d}"
 
 
 def _stage_kind_and_src(item: dict[str, object]) -> tuple[str, str]:
@@ -91,6 +107,8 @@ def _render_offline_index(
     exhibits: list[dict[str, object]],
     work_product_members: list[str],
     checksums: list[dict[str, object]],
+    evidence: dict,
+    proofs: list[dict],
     trial_prep_dossiers: list[dict[str, object]] | None = None,
     rendered_clips: list[dict[str, object]] | None = None,
     triage_proposals: list[dict[str, object]] | None = None,
@@ -113,15 +131,15 @@ def _render_offline_index(
         media_html = ""
         if media_type.startswith("audio/"):
             media_html = (
-                f'<audio controls preload="metadata" src="{html.escape(path, quote=True)}">'
+                f'<audio controls preload="metadata" data-media-src="{html.escape(path, quote=True)}">'
                 "Offline audio playback unavailable in this browser.</audio>"
             )
         elif media_type.startswith("video/"):
             media_html = (
-                f'<video controls preload="metadata" src="{html.escape(path, quote=True)}">'
+                f'<video controls preload="metadata" data-media-src="{html.escape(path, quote=True)}">'
                 "Offline video playback unavailable in this browser.</video>"
             )
-        preview_badge = ' · TIFF preview ready' if item.get("preview_path") else ""
+        preview_badge = ' · Preview ready' if item.get("preview_path") else ""
         exhibit_rows.append(
             f'<article class="card" data-filter-item data-exhibit-card data-exhibit-idx="{idx}">'
             f'<div class="card-head"><a href="{html.escape(path, quote=True)}" '
@@ -147,10 +165,10 @@ def _render_offline_index(
         src_name = str(clip.get("source_name") or "")
         span_lbl = f"{_format_ms_label(int(clip.get('start_ms') or 0))}–{_format_ms_label(int(clip.get('end_ms') or 0))}"
         tag_html = (
-            f'<video controls preload="metadata" src="{html.escape(cpath, quote=True)}">'
+            f'<video controls preload="metadata" data-media-src="{html.escape(cpath, quote=True)}">'
             "Offline clip video unavailable.</video>"
             if ctype.startswith("video/")
-            else f'<audio controls preload="metadata" src="{html.escape(cpath, quote=True)}">'
+            else f'<audio controls preload="metadata" data-media-src="{html.escape(cpath, quote=True)}">'
             "Offline clip audio unavailable.</audio>"
         )
         clip_rows.append(
@@ -169,7 +187,7 @@ def _render_offline_index(
     if clip_rows:
         clips_section = (
             '<section class="section" id="binder-clips">'
-            f'<h2>Verified Media Clips ({len(clip_rows)})</h2>'
+            f'<h2>Rendered Media Clips ({len(clip_rows)})</h2>'
             f'<div class="grid">{"".join(clip_rows)}</div>'
             "</section>"
         )
@@ -214,7 +232,7 @@ def _render_offline_index(
         cite_doc_ids = [str(c.get("document_id") or "") for c in p_cites if c.get("document_id")]
         cite_summary = ", ".join(
             f"{c.get('source_name') or c.get('document_id')} ({c.get('location') or ''})"
-            for c in p_cites[:4]
+            for c in p_cites
         )
         triage_rows.append(
             '<article class="card">'
@@ -246,7 +264,8 @@ def _render_offline_index(
     )
     hash_rows = "".join(
         "<tr>"
-        f"<td><code>{html.escape(str(row['path']))}</code></td>"
+        f"<td><code>{html.escape(str(row['path']))}</code>"
+        f'<br><output data-member="{html.escape(str(row["path"]), quote=True)}">Unchecked</output></td>'
         f"<td>{int(row['bytes']):,}</td>"
         f"<td><code>{html.escape(str(row['sha256']))}</code></td>"
         "</tr>"
@@ -254,83 +273,49 @@ def _render_offline_index(
     )
     scope_badge = "Cited Exhibits Only" if scope == "cited" else "All Retained Exhibits"
 
+    evidence_digest = hashlib.sha256(canonical(evidence)).hexdigest()
+    payload = base64.b64encode(canonical({"evidence": evidence, "proofs": proofs})).decode("ascii")
+    script = "\n".join(_asset(asset, ".js") for asset in (
+        "courtroom-integrity", "courtroom-binder",
+    ))
+    script_digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode("ascii")
     document = f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="evidence-sha256" content="{evidence_digest}">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; img-src file: blob:; media-src file: blob:; frame-src file: blob:; style-src 'unsafe-inline'; script-src 'sha256-{script_digest}'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(matter_name)} — Offline Courtroom Binder 2.0</title>
-<style>
-:root {{ --bg:#0d1014; --panel:#161b22; --panel2:#0f141b; --border:#2b323c; --text:#eef1f4; --muted:#9aa4b2; --accent:#22d3ee; }}
-@media (prefers-color-scheme: light) {{
-  :root {{ --bg:#f7f8fa; --panel:#ffffff; --panel2:#f1f5f9; --border:#d8dee6; --text:#161b22; --muted:#57606a; --accent:#0b7285; }}
-}}
-* {{ box-sizing:border-box; }}
-body {{ margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--text); }}
-.topbar {{ position:sticky; top:0; z-index:20; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--border); }}
-.brand {{ display:flex; flex-direction:column; gap:2px; }}
-.badge {{ display:inline-block; padding:2px 8px; border-radius:999px; border:1px solid var(--accent); color:var(--accent); font:600 11px/1.3 ui-monospace,monospace; width:fit-content; }}
-h1 {{ margin:2px 0 0; font-size:20px; }}
-h2 {{ margin:0 0 10px; font-size:16px; }}
-.sub {{ color:var(--muted); margin:0; font-size:12px; }}
-.actions {{ display:flex; gap:8px; flex-wrap:wrap; }}
-.btn, .tab-btn, .mini-btn, .mini-link {{ padding:6px 11px; border-radius:7px; border:1px solid var(--border); background:var(--panel2); color:var(--text); cursor:pointer; font:600 12px/1.2 inherit; text-decoration:none; display:inline-flex; align-items:center; gap:4px; }}
-.btn:hover, .tab-btn:hover, .mini-btn:hover, .mini-link:hover, .tab-btn.active {{ border-color:var(--accent); color:var(--accent); }}
-.layout {{ display:grid; grid-template-columns:minmax(340px,450px) 1fr; gap:16px; max-width:1680px; margin:0 auto; padding:16px 20px 48px; align-items:start; }}
-.sidebar {{ display:flex; flex-direction:column; gap:20px; min-width:0; }}
-.section {{ background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px; }}
-.search {{ width:100%; padding:9px 11px; margin-bottom:10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font:inherit; }}
-.tabs {{ display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 10px; }}
-.grid {{ display:grid; gap:10px; }}
-.card {{ padding:11px 12px; border:1px solid var(--border); border-radius:8px; background:var(--panel2); }}
-.card.is-active {{ border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }}
-.card-head {{ display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:baseline; }}
-.card a {{ color:var(--accent); text-decoration:none; }}
-.card a:hover {{ text-decoration:underline; }}
-.pill {{ font:11px/1.2 ui-monospace,monospace; color:var(--muted); }}
-.meta {{ margin-top:5px; font-size:12px; color:var(--muted); }}
-.pre {{ white-space:pre-wrap; }}
-.link-row {{ display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }}
-audio, video {{ width:100%; margin-top:8px; border-radius:8px; }}
-.stage-panel {{ position:sticky; top:78px; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; min-height:76vh; }}
-.stage-bar {{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 14px; border-bottom:1px solid var(--border); background:var(--panel2); }}
-.stage-title {{ font:600 13px/1.3 inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:48ch; }}
-.stage-body {{ flex:1; display:flex; align-items:center; justify-content:center; padding:12px; background:var(--bg); overflow:auto; min-height:66vh; }}
-.stage-body iframe {{ width:100%; height:70vh; border:0; background:#ffffff; border-radius:6px; }}
-.stage-body img {{ max-width:100%; max-height:70vh; transform-origin:top center; border-radius:6px; transition:transform 120ms ease; }}
-.stage-empty {{ color:var(--muted); text-align:center; max-width:42ch; }}
-.wp-list {{ margin:0; padding-left:18px; display:grid; gap:6px; }}
-table {{ width:100%; border-collapse:collapse; font-size:11px; background:var(--panel2); border:1px solid var(--border); }}
-th, td {{ text-align:left; padding:7px 9px; border-bottom:1px solid var(--border); word-break:break-all; }}
-code {{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; }}
-body.is-presenting .layout {{ grid-template-columns:1fr; max-width:none; padding:8px; }}
-body.is-presenting .sidebar {{ display:none; }}
-body.is-presenting .stage-panel {{ position:static; min-height:88vh; }}
-body.is-presenting .stage-body iframe, body.is-presenting .stage-body img {{ height:82vh; max-height:82vh; }}
-@media (max-width: 960px) {{
-  .layout {{ grid-template-columns:1fr; }}
-  .stage-panel {{ position:static; min-height:55vh; }}
-}}
-@media print {{
-  .topbar .actions, .stage-panel, .search, .link-row, .tabs {{ display:none !important; }}
-  .layout {{ display:block; }}
-}}
-</style>
+<title>{html.escape(matter_name)} — Offline Courtroom Binder 3.0</title>
+<style>{_offline_styles()}</style>
 </head>
 <body>
 <header class="topbar">
   <div class="brand">
-    <span class="badge">AIR-GAPPED COURTROOM BINDER 2.0 · {html.escape(COURTROOM_BINDER_SCHEMA)} · {html.escape(scope_badge)}</span>
+    <span class="badge">AIR-GAPPED COURTROOM BINDER 3.0 · {html.escape(COURTROOM_BINDER_SCHEMA)} · {html.escape(scope_badge)}</span>
     <h1>{html.escape(matter_name)}</h1>
-    <p class="sub">Matter: <code>{html.escape(matter_slug)}</code> · Exported: {html.escape(generated_at)} · {len(exhibits)} exhibit(s) · {len(clip_items)} clip(s) · {len(checksums)} verified file(s)</p>
+    <p class="sub">Matter: <code>{html.escape(matter_slug)}</code> · Exported: {html.escape(generated_at)} · {len(exhibits)} exhibit(s) · {len(clip_items)} clip(s) · {len(proofs)} proof(s) · {evidence["omitted_proof_count"]} out of scope</p>
   </div>
   <div class="actions">
-    <button type="button" class="btn" id="present-btn">Present View</button>
+    <button type="button" class="btn" id="verify-btn">Verify folder</button>
+    <input id="folder" type="file" webkitdirectory multiple hidden>
+    <button type="button" class="btn" id="present-btn" disabled>Present deck · {len(evidence["deck"])}</button>
     <button type="button" class="btn" id="print-btn">Print Index</button>
   </div>
 </header>
 <main class="layout">
   <div class="sidebar">
+    <section class="section integrity">
+      <h2>Chain of custody</h2>
+      <output id="proof-state" aria-live="polite">Checking embedded proof chains…</output>
+      <output id="folder-state" aria-live="polite">Files unchecked</output>
+      <p class="sub">Choose the extracted folder to check every file locally. Browser verification checks file hashes,
+      manifest binding, support tokens, coverage, and calculation receipts; full native re-extraction and claim-text
+      grounding require the standalone Python verifier (<code>verify_proof_bundle</code> / <code>verify_courtroom_binder</code>).
+      Compare the manifest hash with a separately retained copy before presenting. Integrity checks cannot establish the truth of an account.</p>
+      <code id="root-hash"></code>
+      <details id="proof-list"><summary>Review calculations and gaps</summary></details>
+    </section>
     <section class="section">
       <h2>Original Exhibits &amp; Media</h2>
       <input class="search" type="search" id="exhibit-filter" placeholder="Filter exhibits &amp; clips (j/k to step)…" aria-label="Filter exhibits">
@@ -347,7 +332,7 @@ body.is-presenting .stage-body iframe, body.is-presenting .stage-body img {{ hei
     </section>
     <section class="section">
       <h2>Cryptographic Integrity Manifest (SHA-256)</h2>
-      <p class="sub">Verify any file offline against <code>{html.escape(MANIFEST_MEMBER)}</code> using <code>sha256sum</code>.</p>
+      <p class="sub">Hashes are listed in <code>{html.escape(MANIFEST_MEMBER)}</code>.</p>
       <table>
         <thead><tr><th>Archive Path</th><th>Bytes</th><th>SHA-256</th></tr></thead>
         <tbody>{hash_rows}</tbody>
@@ -371,128 +356,21 @@ body.is-presenting .stage-body iframe, body.is-presenting .stage-body img {{ hei
     </div>
   </aside>
 </main>
-<script>
-(() => {{
-  const input = document.getElementById("exhibit-filter");
-  if (input) {{
-    input.addEventListener("input", () => {{
-      const q = input.value.trim().toLowerCase();
-      document.querySelectorAll("[data-filter-item]").forEach((el) => {{
-        el.hidden = Boolean(q && !el.textContent.toLowerCase().includes(q));
-      }});
-    }});
-  }}
-  document.querySelectorAll("[data-tab]").forEach((btn) => {{
-    btn.addEventListener("click", () => {{
-      const tab = btn.getAttribute("data-tab");
-      document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b === btn));
-      document.querySelectorAll("[data-dossier-cat]").forEach((card) => {{
-        card.hidden = Boolean(tab !== "all" && card.getAttribute("data-dossier-cat") !== tab);
-      }});
-    }});
-  }});
-  const stageBody = document.getElementById("stage-body");
-  const stageTitle = document.getElementById("stage-title");
-  const rawLink = document.getElementById("stage-raw-link");
-  const zOut = document.getElementById("zoom-out-btn");
-  const zReset = document.getElementById("zoom-reset-btn");
-  const zIn = document.getElementById("zoom-in-btn");
-  let zoom = 1;
-  let activeImg = null;
-  function setZoom(next) {{
-    zoom = Math.max(0.5, Math.min(3, next));
-    if (activeImg) activeImg.style.transform = "scale(" + zoom + ")";
-    if (zReset) zReset.textContent = Math.round(zoom * 100) + "%";
-  }}
-  if (zOut) zOut.addEventListener("click", () => setZoom(zoom - 0.25));
-  if (zReset) zReset.addEventListener("click", () => setZoom(1));
-  if (zIn) zIn.addEventListener("click", () => setZoom(zoom + 0.25));
-  function openOnStage(src, type, title) {{
-    if (!stageBody || !src) return;
-    stageBody.innerHTML = "";
-    activeImg = null;
-    if (stageTitle) stageTitle.textContent = title || src;
-    if (rawLink) {{ rawLink.href = src; rawLink.hidden = false; }}
-    const isImg = type.startsWith("image/");
-    if (zOut) zOut.hidden = !isImg;
-    if (zReset) zReset.hidden = !isImg;
-    if (zIn) zIn.hidden = !isImg;
-    if (isImg) {{
-      const img = document.createElement("img");
-      img.src = src;
-      img.alt = title || "Exhibit image";
-      activeImg = img;
-      setZoom(1);
-      stageBody.appendChild(img);
-    }} else if (type.startsWith("audio/")) {{
-      const audio = document.createElement("audio");
-      audio.controls = true;
-      audio.preload = "metadata";
-      audio.src = src;
-      stageBody.appendChild(audio);
-    }} else if (type.startsWith("video/")) {{
-      const video = document.createElement("video");
-      video.controls = true;
-      video.preload = "metadata";
-      video.src = src;
-      stageBody.appendChild(video);
-    }} else if (type.includes("pdf") || type.startsWith("text/") || type.includes("json")) {{
-      const frame = document.createElement("iframe");
-      frame.src = src;
-      frame.title = title || "Exhibit preview";
-      stageBody.appendChild(frame);
-    }} else {{
-      const msg = document.createElement("p");
-      msg.className = "stage-empty";
-      msg.textContent = "Binary file (" + type + "). Use Open Raw above to launch locally.";
-      stageBody.appendChild(msg);
-    }}
-  }}
-  document.addEventListener("click", (ev) => {{
-    const trigger = ev.target && ev.target.closest ? ev.target.closest("[data-stage-src]") : null;
-    if (!trigger) return;
-    if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
-    ev.preventDefault();
-    const card = trigger.closest("[data-exhibit-card]");
-    document.querySelectorAll("[data-exhibit-card]").forEach((c) => c.classList.remove("is-active"));
-    if (card) card.classList.add("is-active");
-    openOnStage(
-      trigger.getAttribute("data-stage-src"),
-      trigger.getAttribute("data-stage-type") || "",
-      trigger.getAttribute("data-stage-title") || "",
-    );
-  }});
-  const cards = Array.from(document.querySelectorAll("[data-exhibit-card]"));
-  let currentIdx = -1;
-  function selectExhibit(idx) {{
-    if (!cards.length) return;
-    currentIdx = (idx + cards.length) % cards.length;
-    const card = cards[currentIdx];
-    const btn = card.querySelector("[data-stage-src]");
-    if (btn) btn.click();
-  }}
-  const prevBtn = document.getElementById("prev-exhibit-btn");
-  const nextBtn = document.getElementById("next-exhibit-btn");
-  if (prevBtn) prevBtn.addEventListener("click", () => selectExhibit(currentIdx <= 0 ? cards.length - 1 : currentIdx - 1));
-  if (nextBtn) nextBtn.addEventListener("click", () => selectExhibit(currentIdx + 1));
-  document.addEventListener("keydown", (ev) => {{
-    const tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : "";
-    if (tag === "input" || tag === "textarea") return;
-    if (ev.key === "j") selectExhibit(currentIdx + 1);
-    else if (ev.key === "k") selectExhibit(currentIdx <= 0 ? cards.length - 1 : currentIdx - 1);
-  }});
-  const presentBtn = document.getElementById("present-btn");
-  if (presentBtn) {{
-    presentBtn.addEventListener("click", () => {{
-      const active = document.body.classList.toggle("is-presenting");
-      presentBtn.textContent = active ? "Exit Present" : "Present View";
-    }});
-  }}
-  const printBtn = document.getElementById("print-btn");
-  if (printBtn) printBtn.addEventListener("click", () => window.print());
-  if (cards.length) selectExhibit(0);
-}})();
-</script>
+<dialog id="deck" aria-labelledby="deck-title">
+  <header class="stage-bar">
+    <h2 id="deck-title"></h2>
+    <div class="actions">
+      <button class="btn" id="deck-back">Previous</button>
+      <span id="deck-position" aria-live="polite"></span>
+      <button class="btn" id="deck-forward">Next</button>
+      <button class="btn" id="deck-close">Exit</button>
+    </div>
+  </header>
+  <div id="deck-panels"></div>
+  <footer id="deck-clock"></footer>
+</dialog>
+<script type="application/octet-stream" id="binder-data">{payload}</script>
+<script>{script}</script>
 </body>
 </html>
 """
@@ -506,6 +384,7 @@ def build_courtroom_binder_artifact(
     source_store,
     documents: list,
     bench=None,
+    actor_id: str | None = None,
     max_bytes: int = MAX_COURTROOM_BINDER_BYTES,
     trial_prep_dossiers: list[dict[str, object]] | None = None,
     clips: list[dict[str, object]] | None = None,
@@ -522,9 +401,19 @@ def build_courtroom_binder_artifact(
     exhibits: list[dict[str, object]] = []
     rendered_clips: list[dict[str, object]] = []
     triage_items = list(triage_proposals or ())
+    deck, clip_requests = (collect_slides(bench, matter, source_store, actor_id, documents)
+                           if actor_id else ([], {}))
+    paths = set()
+
+    def _admit(member):
+        key = member.casefold()
+        if not safe_member(member) or key in paths:
+            raise ExportProblem("The export contains an unsafe or duplicate archive path.")
+        paths.add(key)
 
     def _write_member(zf: zipfile.ZipFile, member_path: str, payload: bytes) -> dict[str, object]:
         nonlocal total_bytes
+        _admit(member_path)
         total_bytes += len(payload)
         if total_bytes > max_bytes:
             raise ExportProblem(
@@ -538,6 +427,7 @@ def build_courtroom_binder_artifact(
 
     def _write_file_member(zf: zipfile.ZipFile, member_path: str, file_path: Path) -> dict[str, object]:
         nonlocal total_bytes
+        _admit(member_path)
         remaining = max_bytes - total_bytes
         file_size = file_path.stat().st_size
         if file_size > remaining:
@@ -560,7 +450,8 @@ def build_courtroom_binder_artifact(
         checksums.append(entry)
         return entry
 
-    store_root = Path(source_store.root).resolve()
+    from .workbench_assistant_vision import _load_verified_original_bytes
+    from .modules.discovery_review.production.repository import document_bates_label
 
     with tempfile.SpooledTemporaryFile(max_size=_SPOOL_THRESHOLD_BYTES) as spool:
         with zipfile.ZipFile(spool, mode="w", compression=zipfile.ZIP_DEFLATED) as out_zip:
@@ -574,51 +465,36 @@ def build_courtroom_binder_artifact(
 
             seen_paths: set[str] = set()
             for document in documents:
-                try:
-                    source_path = Path(
-                        source_store.source_path(document.document_id, verify_digest=True)
-                    ).resolve()
-                except (KeyError, OSError, ValueError) as exc:
-                    raise ExportProblem(
-                        f"Original source verification failed for exhibit '{document.display_name}'; "
-                        "cannot produce a complete courtroom binder."
-                    ) from exc
-                if not source_path.is_file() or not source_path.is_relative_to(store_root):
-                    raise ExportProblem(
-                        f"Original source file is missing or outside managed storage for exhibit '{document.display_name}'."
-                    )
                 remaining = max_bytes - total_bytes
-                file_size = source_path.stat().st_size
-                if file_size > remaining:
+                if document.size > remaining:
                     raise ExportProblem(
                         f"Courtroom binder exceeds the {max_bytes // (1024 * 1024)} MiB offline export limit."
                     )
-                with source_path.open("rb") as handle:
-                    payload = handle.read(remaining + 1)
-                if len(payload) > remaining:
-                    raise ExportProblem(
-                        f"Courtroom binder exceeds the {max_bytes // (1024 * 1024)} MiB offline export limit."
-                    )
-                expected_digest = getattr(document, "digest", "") or getattr(document, "sha256", "") or ""
-                if expected_digest and hashlib.sha256(payload).hexdigest() != expected_digest:
-                    raise ExportProblem(
-                        f"Original source bytes changed during export for exhibit '{document.display_name}'; "
-                        "cannot produce a verified courtroom binder."
-                    )
+                payload, _ = _load_verified_original_bytes(bench, source_store, document, max_bytes=remaining)
+                if (not document.version_id or not document.digest or payload is None
+                        or len(payload) != document.size or hashlib.sha256(payload).hexdigest() != document.digest):
+                    raise ExportProblem("Original source verification failed. Check each exhibit before exporting.")
                 member_name = _safe_exhibit_filename(document.document_id, document.display_name)
                 member = f"originals/{member_name}"
-                if member in seen_paths:
-                    continue
                 seen_paths.add(member)
                 entry = _write_member(out_zip, member, payload)
                 media_type = str(getattr(document, "media_type", "") or "")
+                label = document_bates_label(
+                    bench.workspace.connection, bench.workspace._lock, matter.matter_id, document.document_id,
+                    store=source_store,
+                ) if bench else ""
+                entry.update(document_id=document.document_id, source_version_id=document.version_id,
+                             display_name=document.display_name, bates=label, media_type=media_type)
                 preview_path = ""
                 if media_type.casefold() in {"image/tiff", "image/tif"} or member_name.casefold().endswith((".tif", ".tiff")):
                     try:
                         preview_png, _frames = render_tiff_frame_bytes(payload, frame=1)
                         preview_member = f"previews/{PurePosixPath(member_name).stem}_p1.png"
                         if preview_member not in seen_paths and (total_bytes + len(preview_png) <= max_bytes):
-                            _write_member(out_zip, preview_member, preview_png)
+                            _write_member(out_zip, preview_member, preview_png).update(
+                                document_id=document.document_id, source_version_id=document.version_id,
+                                source_sha256=entry["sha256"], page_number=1,
+                            )
                             seen_paths.add(preview_member)
                             preview_path = preview_member
                     except (TiffPreviewError, ValueError):
@@ -633,6 +509,7 @@ def build_courtroom_binder_artifact(
                     }
                 )
 
+            catalog = {entry["document_id"]: entry for entry in exhibits}
             if clips is not None:
                 for idx, clip in enumerate(clips, 1):
                     clip_bytes = clip.get("bytes")
@@ -668,18 +545,17 @@ def build_courtroom_binder_artifact(
                             media_type = str(getattr(doc, "media_type", "") or "").casefold()
                             if not (media_type.startswith("audio/") or media_type.startswith("video/")):
                                 continue
-                            try:
-                                doc_clips = bench.workspace.media_clips(matter.matter_id, doc.document_id, doc.version_id)
-                            except (KeyError, AttributeError, WorkspaceProblem):
-                                continue
+                            doc_clips = list(bench.workspace.media_clips(
+                                matter.matter_id, doc.document_id, doc.version_id,
+                            ))
+                            saved = {(c.start_ms, c.end_ms) for c in doc_clips}
+                            doc_clips.extend(clip for key, clip in clip_requests.get(doc.document_id, {}).items()
+                                             if key not in saved)
                             if not doc_clips:
                                 continue
-                            try:
-                                src_path = Path(source_store.source_path(doc.document_id, verify_digest=True)).resolve()
-                            except (KeyError, OSError, ValueError):
-                                continue
-                            if not src_path.is_file() or not src_path.is_relative_to(store_root):
-                                continue
+                            # Decode the exact exported snapshot, never reopen a mutable input for FFmpeg.
+                            src_path = tmp_root / "recording"
+                            src_path.write_bytes(out_zip.read(catalog[doc.document_id]["path"]))
                             has_video = media_type.startswith("video/")
                             suffix = ".mp4" if has_video else ".wav"
                             for clip in doc_clips:
@@ -701,6 +577,8 @@ def build_courtroom_binder_artifact(
                                         continue
                                     seen_paths.add(clip_member)
                                     clip_entry = _write_file_member(out_zip, clip_member, out_path)
+                                    clip_entry.update(document_id=doc.document_id, source_version_id=doc.version_id,
+                                                      source_sha256=doc.digest, start_ms=clip.start_ms, end_ms=clip.end_ms)
                                     rendered_clips.append({
                                         **clip_entry,
                                         "clip_id": clip.clip_id,
@@ -714,7 +592,45 @@ def build_courtroom_binder_artifact(
                                 finally:
                                     out_path.unlink(missing_ok=True)
 
+            def write(name, data):
+                return _write_member(out_zip, name, data)
+
+            if bench:
+                render_slides(bench, matter, source_store, documents, exhibits, deck, rendered_clips, write)
+            proofs, omitted = [], 0
+            if actor_id:
+                for proof in _saved_proofs(bench, matter, actor_id):
+                    if scope == "cited" and any(source["document_id"] not in catalog for source in proof["inventory"]):
+                        omitted += 1
+                        continue
+                    population = (proof["inventory"] if any(
+                        r["operation"] in {"reference_audit", "production_summary"} for r in proof["receipts"]
+                    ) else proof["spans"])
+                    with tempfile.TemporaryDirectory(prefix="exculpata-proof-") as staging:
+                        originals = {}
+                        for source in population:
+                            key = source["document_id"]
+                            if key in catalog and key not in originals:
+                                member = catalog[key]["path"]
+                                path = Path(staging) / PurePosixPath(member).name
+                                path.write_bytes(out_zip.read(member))
+                                originals[key] = path
+                        if not verify_bound_proof(proof, matter.matter_id, catalog, originals,
+                                                  expected_root=proof["root_sha256"]):
+                            raise ExportProblem("Assistant proof verification failed. Review the cited versions.")
+                    proofs.append(proof)
+                    write(f"proofs/{len(proofs):04d}.json", canonical(proof)).update(root_sha256=proof["root_sha256"])
+
+            evidence = {
+                "schema": COURTROOM_BINDER_SCHEMA, "matter_id": getattr(matter, "matter_id", None),
+                "matter_slug": matter.slug, "matter_name": matter.display_name,
+                "generated_at": generated_at, "scope": scope, "original_source_files_included": True,
+                "clip_count": len(rendered_clips), "triage_proposal_count": len(triage_items),
+                "proof_count": len(proofs), "omitted_proof_count": omitted,
+                "deck": deck, "files": list(checksums),
+            }
             index_bytes = _render_offline_index(
+                evidence=evidence, proofs=proofs,
                 matter_name=matter.display_name,
                 matter_slug=matter.slug,
                 generated_at=generated_at,
@@ -728,20 +644,12 @@ def build_courtroom_binder_artifact(
             )
             _write_member(out_zip, INDEX_MEMBER, index_bytes)
 
-            manifest = {
-                "schema": COURTROOM_BINDER_SCHEMA,
-                "matter_slug": matter.slug,
-                "matter_name": matter.display_name,
-                "generated_at": generated_at,
-                "scope": scope,
-                "original_source_files_included": True,
-                "clip_count": len(rendered_clips),
-                "triage_proposal_count": len(triage_items),
-                "total_files": len(checksums),
-                "total_bytes": total_bytes,
-                "files": checksums,
-            }
-            out_zip.writestr(MANIFEST_MEMBER, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+            manifest = {**evidence, "evidence_sha256": hashlib.sha256(canonical(evidence)).hexdigest(),
+                        "total_files": len(checksums), "total_bytes": total_bytes, "files": checksums}
+            encoded = canonical(manifest)
+            if total_bytes + len(encoded) > max_bytes:
+                raise ExportProblem("Courtroom binder exceeds the offline export limit.")
+            out_zip.writestr(MANIFEST_MEMBER, encoded)
 
         spool.seek(0)
         zip_body = spool.read()
@@ -799,19 +707,41 @@ def _collect_triage_proposals(bench, matter_id: str, actor_id: str) -> list[dict
     from .discovery_triage import build_discovery_triage_briefing
     from .workbench_assistant import WorkbenchToolBackend
 
-    backend = WorkbenchToolBackend(bench, actor_id)
-    briefing = build_discovery_triage_briefing(backend, matter_id, limit=25)
-    return [
-        {
-            "proposal_id": p.proposal_id,
-            "category": p.category,
-            "label": p.label,
-            "title": p.title,
-            "detail": p.detail,
-            "citations": [dict(c) for c in p.citations],
-        }
-        for p in briefing.proposals
-    ]
+    proposals = []
+    while True:
+        backend = WorkbenchToolBackend(bench, actor_id)
+        briefing = build_discovery_triage_briefing(backend, matter_id, limit=100, offset=len(proposals))
+        proposals.extend({
+            "proposal_id": p.proposal_id, "category": p.category, "label": p.label,
+            "title": p.title, "detail": p.detail, "citations": [dict(c) for c in p.citations],
+        } for p in briefing.proposals)
+        if not briefing.has_more:
+            return proposals
+        if not briefing.proposals:
+            raise ExportProblem("The triage export could not advance. Review the source inventory.")
+
+
+def _unpack_proof(raw: dict):
+    from .proof_bundle import unpack_proof
+
+    try:
+        return unpack_proof(raw)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ExportProblem("Saved proof data is invalid.") from exc
+
+
+def _saved_proofs(bench, matter, actor_id):
+    from .workbench_proof import replay_saved_proof
+
+    workspace, matter_id = bench.workspace, matter.matter_id
+    for conversation in workspace.conversations(matter_id):
+        for message in workspace.messages(matter_id, conversation.conversation_id):
+            assistant = message.payload.get("case_assistant")
+            if message.role == "assistant" and isinstance(assistant, dict) and assistant.get("proof_bundle"):
+                try:
+                    yield replay_saved_proof(bench, matter, actor_id, message.payload)
+                except (TypeError, IndexError, KeyError, ValueError, OSError) as exc:
+                    raise ExportProblem("Saved proof no longer matches the evidence or answer.") from exc
 
 
 def _extract_payload_doc_ids(value: object, out: set[str], *, depth: int = 0) -> None:
@@ -821,8 +751,12 @@ def _extract_payload_doc_ids(value: object, out: set[str], *, depth: int = 0) ->
         doc_id = value.get("document_id")
         if isinstance(doc_id, str) and doc_id:
             out.add(doc_id)
-        for child in value.values():
-            _extract_payload_doc_ids(child, out, depth=depth + 1)
+        for name, child in value.items():
+            # Coverage may list the entire population. Only actual citations widen cited-only scope.
+            if name == "proof_bundle" and isinstance(child, dict):
+                out.update(s["document_id"] for s in _unpack_proof(child)["spans"])
+            else:
+                _extract_payload_doc_ids(child, out, depth=depth + 1)
     elif isinstance(value, (list, tuple)):
         for child in value:
             _extract_payload_doc_ids(child, out, depth=depth + 1)
@@ -878,7 +812,9 @@ def install_courtroom_binder_routes(
         try:
             base_artifact = prepare_matter_work_product(request, slug)
             source_store = bench.source_store(matter)
-            all_documents = list(source_store.documents.values())
+            with source_store.mutation_guard():
+                all_documents = list(source_store.documents.values())
+                snapshot = {d.document_id: (d.version_id, d.digest) for d in all_documents}
             if scope_mode == "cited":
                 cited_ids = _collect_cited_document_ids(bench, matter.matter_id, context.principal_id, all_documents)
                 documents = [doc for doc in all_documents if doc.document_id in cited_ids]
@@ -892,10 +828,27 @@ def install_courtroom_binder_routes(
                 source_store=source_store,
                 documents=documents,
                 bench=bench,
+                actor_id=context.principal_id,
                 trial_prep_dossiers=dossiers,
                 triage_proposals=triage,
                 scope=scope_mode,
             )
+            with zipfile.ZipFile(io.BytesIO(binder_artifact.body)) as exported:
+                digest = hashlib.sha256(exported.read(MANIFEST_MEMBER)).hexdigest()
+            from .workbench_assistant import _verify_original_integrity
+
+            with source_store.mutation_guard():
+                current = {d.document_id: (d.version_id, d.digest) for d in source_store.documents.values()}
+                if current != snapshot:
+                    raise ExportProblem("Sources changed during export. Prepare the binder again.")
+                try:
+                    for doc in documents:
+                        _verify_original_integrity(bench, source_store, doc.document_id)
+                except (OSError, ValueError, KeyError) as exc:
+                    raise ExportProblem("Original source verification failed during export.") from exc
+                bench.workspace.membership(matter.matter_id, context.principal_id)
+        except KeyError:
+            return PlainTextResponse("Matter not found", status_code=404)
         except (ExportProblem, WorkspaceProblem) as exc:
             return PlainTextResponse(str(exc), status_code=409)
         audit(
@@ -908,4 +861,6 @@ def install_courtroom_binder_routes(
             object_id=matter.matter_id,
             details={"kind": "matter", "format": "zip", "source_count": len(documents)},
         )
-        return download_response(request, binder_artifact)
+        response = download_response(request, binder_artifact)
+        response.headers["X-Courtroom-Manifest-SHA256"] = digest
+        return response
