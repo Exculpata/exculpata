@@ -25,7 +25,7 @@ def nearest_xterm(hex_color: str) -> int:
     levels = (0, 95, 135, 175, 215, 255)
     palette = [(r, g, b) for r in levels for g in levels for b in levels]
     palette += [(value,) * 3 for value in range(8, 239, 10)]
-    return 16 + min(range(240), key=lambda index: sum((a - b) ** 2 for a, b in zip(rgb, palette[index])))
+    return 16 + min(range(240), key=lambda index: sum((a - b) ** 2 for a, b in zip(rgb, palette[index], strict=True)))
 
 
 class C:

@@ -2,6 +2,7 @@
 """Small synthetic discovery acceptance; expected results are never inputs to inference."""
 from __future__ import annotations
 
+from itertools import pairwise
 import argparse
 import difflib
 import hashlib
@@ -109,7 +110,7 @@ def matches_audio_layout(observation, expected):
             and type(unit.get('start_ms')) is int and type(unit.get('end_ms')) is int
             and isinstance(unit.get('text'), str) for unit in units)
             or [unit['unit'] for unit in units] != list(range(1, len(units) + 1))
-            or any(right['start_ms'] < left['end_ms'] for left, right in zip(units, units[1:]))
+            or any(right['start_ms'] < left['end_ms'] for left, right in pairwise(units))
             or '\n'.join(unit['text'] for unit in units) != observation.get('text')):
         return False
     for layout in expected['layouts']:
@@ -118,7 +119,7 @@ def matches_audio_layout(observation, expected):
         if all(matches_locator(unit, wanted, expected['locator']['tolerance_ms'])
                and error_rate(normalize(wanted['text']).split(),
                               normalize(re.sub(r'^Speaker [0-9]+:\s*', '', unit['text'])).split()) <= expected['wer']
-               for unit, wanted in zip(units, layout)):
+               for unit, wanted in zip(units, layout, strict=True)):
             return True
     return False
 

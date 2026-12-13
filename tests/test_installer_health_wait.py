@@ -1,4 +1,5 @@
 """Synthetic clock and health responses; no host services or real waits."""
+from itertools import pairwise
 import io
 import json
 import re
@@ -63,7 +64,7 @@ def test_health_wait_is_calm_bounded_and_retains_final_reason(tmp_path, monkeypa
     elapsed = [int(value) for value in re.findall(
         r"Waiting for application health and sign-in readiness; elapsed (\d+)s", output)]
     assert len(elapsed) >= 3 and elapsed[0] == 0
-    assert all(later - earlier >= 30 for earlier, later in zip(elapsed, elapsed[1:]))
+    assert all(later - earlier >= 30 for earlier, later in pairwise(elapsed))
     assert all(value <= clock[0] for value in elapsed)
     assert "\r" not in output and "\x1b" not in output
 

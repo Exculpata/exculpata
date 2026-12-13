@@ -1,5 +1,6 @@
 """Cited questions from differences in reviewer-attributed accounts of one event."""
 
+from itertools import pairwise
 from collections import defaultdict
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -132,7 +133,7 @@ def witness_drift(records, *, witness=""):
             gaps.append(f"Recording order unresolved for {rows[0]['witness']} · {rows[0]['source_name']}.")
         accounts.extend(rows)
         seen = set()
-        for first, second in zip(rows, rows[1:]):
+        for first, second in pairwise(rows):
             change = _compare(first, second, seen, ordered)
             if change:
                 changes.append(change)
@@ -172,7 +173,7 @@ def draft_chapter(change):
     )
     questions = [dict(step=step, question=text, anchor=anchor, if_admits=next_step,
                       if_denies_or_forgets=anchor)
-                 for step, next_step, (anchor, text) in zip(_STEPS, (*_STEPS[1:], "end"), prompts)]
+                 for step, next_step, (anchor, text) in zip(_STEPS, (*_STEPS[1:], "end"), prompts, strict=True)]
     credit = [dict(kind="other account", anchor=first)]
     for source in (first, second):
         for kind, pattern in _CREDIT.items():

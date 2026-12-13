@@ -580,7 +580,7 @@ def test_actionable_list_filters_successes_before_limit_and_retains_deleted_resu
         queue(jobs, matter, str(index))
         claimed = jobs.claim("synthetic-worker")
         jobs.record_input_fingerprint(claimed, FINGERPRINT)
-        jobs.complete(claimed, lambda: build_report(store, matter, f"report-synthetic-{index}"), fingerprint=FINGERPRINT)
+        jobs.complete(claimed, lambda index=index: build_report(store, matter, f"report-synthetic-{index}"), fingerprint=FINGERPRINT)
     assert jobs.list(matter.matter_id, ACTOR, limit=1)[0].report_id
     actionable = jobs.list(matter.matter_id, ACTOR, limit=1, actionable_only=True)
     assert len(actionable) == 1 and actionable[0].job_id == deleted.job_id and not actionable[0].report_id

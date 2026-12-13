@@ -134,7 +134,7 @@ class IntakeReceipts:
                 'SELECT count(*),COALESCE(sum(selected_count),0),COALESCE(sum(metadata_bytes),0) '
                 'FROM workbench_intake_receipt' + predicate, parameters).fetchone()
             extra = (receipts, selected_rows, metadata_bytes)
-            if any(current + added > maximum for current, added, maximum in zip(used, extra, RECEIPT_LIMITS[scope])):
+            if any(current + added > maximum for current, added, maximum in zip(used, extra, RECEIPT_LIMITS[scope], strict=True)):
                 if scope == 'matter':
                     raise WorkspaceProblem('Selected-file receipt capacity is full for this matter. '
                         'Ask the matter owner to discard receipts without received data, or export your work and use another matter.')
@@ -227,7 +227,7 @@ class IntakeReceipts:
             raise WorkspaceProblem('The selected-file receipt batch is too large.')
         evaluated = evaluate_loose_file_preflight(files, document_limit=document_limit,
             media_limit=media_limit, malware_scan_mode=malware_scan_mode, scanner_ready=scanner_ready)
-        digests = [hashlib.sha256(_json([f, s]).encode()).hexdigest() for f, s in zip(files, reviewed_states)]
+        digests = [hashlib.sha256(_json([f, s]).encode()).hexdigest() for f, s in zip(files, reviewed_states, strict=True)]
         with self.workspace._lock, self.connection:
             self.connection.execute('BEGIN IMMEDIATE')
             receipt = self._receipt_locked(matter_id, actor_id, receipt_id, write=True)
@@ -235,7 +235,7 @@ class IntakeReceipts:
                 raise WorkspaceProblem('This receipt batch exceeds the confirmed selection.')
             eligible = set(json.loads(receipt['eligible_indexes_json']))
             pending, profiles = [], []
-            for offset, (raw, result, digest) in enumerate(zip(files, evaluated['items'], digests)):
+            for offset, (raw, result, digest) in enumerate(zip(files, evaluated['items'], digests, strict=True)):
                 ordinal = start + offset
                 existing = self.connection.execute(
                     'SELECT descriptor_digest FROM workbench_intake_item WHERE receipt_id=? AND matter_id=? AND ordinal=?',
@@ -480,7 +480,7 @@ class IntakeReceipts:
             or len(set(ordinals)) != len(ordinals)):
             raise WorkspaceProblem('The upload does not match a complete selected-file receipt.')
         sessions = []
-        for ordinal, file in zip(ordinals, files):
+        for ordinal, file in zip(ordinals, files, strict=True):
             row = self.connection.execute('SELECT i.*,u.upload_session_id FROM workbench_intake_item i '
                 'LEFT JOIN workbench_intake_transfer t ON t.receipt_id=i.receipt_id AND t.ordinal=i.ordinal AND t.matter_id=i.matter_id '
                 'LEFT JOIN workbench_upload_item u ON u.upload_item_id=t.upload_item_id AND u.matter_id=i.matter_id '
@@ -567,7 +567,7 @@ class IntakeReceipts:
             return session_id
 
     def bind_upload_locked(self, matter_id: str, receipt_id: str, ordinals: Sequence[int], item_ids: Sequence[str]) -> None:
-        for ordinal, item_id in zip(ordinals, item_ids):
+        for ordinal, item_id in zip(ordinals, item_ids, strict=True):
             self.connection.execute('INSERT INTO workbench_intake_transfer(receipt_id,matter_id,ordinal,upload_item_id) VALUES (?,?,?,?)',
                 (receipt_id, matter_id, ordinal, item_id))
         self.connection.execute('UPDATE workbench_intake_receipt SET updated_at=? WHERE receipt_id=? AND matter_id=?',

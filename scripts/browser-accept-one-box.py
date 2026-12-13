@@ -171,7 +171,7 @@ def main(argv=None):
                     report["last_focus_geometry"] = measurement
                     geometry = (measurement["top"], measurement["bottom"], measurement["scroll_y"])
                     settled = previous is not None and all(abs(now - before) <= .5
-                        for now, before in zip(geometry, previous))
+                        for now, before in zip(geometry, previous, strict=True))
                     previous = geometry
                     return (settled and measurement["focused"] and measurement["focus_visible"]
                         and measurement["center_unobscured"]

@@ -980,7 +980,8 @@ class ProductionService:
                             revision = binding["store"].revision
                             with self.repository.step(matter_id, selected["attempt_id"], target=selected["target"],
                                     expected_cursor=selected["cursor"],
-                                    validate=lambda: self.valid(matter_id, source, selected["target"], revision)):
+                                    validate=lambda revision=revision, target=selected["target"], source=source:
+                                        self.valid(matter_id, source, target, revision)):
                                 phase = selected["phase"]
                                 if phase == "match":
                                     self.match_step(matter_id, selected, binding["definition"])

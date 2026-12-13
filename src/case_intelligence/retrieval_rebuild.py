@@ -133,7 +133,7 @@ def rebuild(connection, *, approved_plan=None):
                         raise RuntimeError("The index requires a 768-dimensional embedding for every chunk.")
                     writer.executemany(
                         "UPDATE review_chunk SET embedding=%s::vector WHERE matter_id=%s AND document_id=%s AND chunk_id=%s",
-                        [(json.dumps(vector), *row[:3]) for row, vector in zip(batch, vectors)],
+                        [(json.dumps(vector), *row[:3]) for row, vector in zip(batch, vectors, strict=True)],
                     )
                     count += len(batch)
         path.unlink(missing_ok=True)

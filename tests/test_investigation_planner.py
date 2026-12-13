@@ -485,7 +485,7 @@ def test_repeated_stale_recovery_retains_lifetime_resource_counts(chain, monkeyp
     prior_truncated = 0
     for boundary in (2, 4):
         with pytest.raises(WorkflowFailure, match='cancelled'):
-            bench._process_research_job(claimed, lambda: len(calls) == boundary)
+            bench._process_research_job(claimed, lambda boundary=boundary: len(calls) == boundary)
         saved = bench.workspace.research_job(matter.matter_id, matter.owner_id, job.job_id)
         assert saved.result['budget']['counts']['candidate_occurrences'] == boundary
         assert saved.result['budget']['counts']['analyzed_unit_occurrences'] == boundary

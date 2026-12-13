@@ -96,7 +96,7 @@ def test_versioning_isolation_export_and_restrictions(db):
             operation()
     db.execute("DELETE FROM review_chunk WHERE matter_id=%s AND chunk_id='chunk-1'", (MATTER_A,))  # fixture-write: lose one of two citations while preserving every synthetic human status.
     changed = api.version(MATTER_A, 1)
-    for saved, current in zip(first["claims"], changed["claims"]):
+    for saved, current in zip(first["claims"], changed["claims"], strict=True):
         assert current["status"] == saved["status"] and current["needs_review"] is True
         assert current["links"] == [source_link(2) | {"protective_order": "restricted"}]
         audit, = current["removed_citations"]

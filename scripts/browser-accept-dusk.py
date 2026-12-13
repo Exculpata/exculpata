@@ -107,7 +107,7 @@ def verify_contrast_compositing(driver):
         try:
             measured = driver.execute_script(CONTRAST, probe, pseudo, 'color', False)
             for key, expected in (('fg', foreground), ('bg', background)):
-                assert all(abs(a - b) < .01 for a, b in zip(measured[key], expected)), (label, measured)
+                assert all(abs(a - b) < .01 for a, b in zip(measured[key], expected, strict=True)), (label, measured)
         finally:
             driver.execute_script('arguments[0].parentElement.parentElement.remove()', probe)
     for style in ('color:color(srgb .5 .5 .5)', 'background-image:linear-gradient(white,black)',
@@ -144,8 +144,8 @@ def wait_for_light_snapshot(wait, snapshot, light):
             properties = ('color', 'backgroundColor', 'opacity', 'borderColor')
             difference = next(
                 f'element {index} {property}: expected {expected!r}, got {observed!r}'
-                for index, (expected_row, actual_row) in enumerate(zip(light, actual))
-                for property, expected, observed in zip(properties, expected_row, actual_row)
+                for index, (expected_row, actual_row) in enumerate(zip(light, actual, strict=True))
+                for property, expected, observed in zip(properties, expected_row, actual_row, strict=True)
                 if expected != observed
             )
         raise AssertionError(f'Light computed styles did not settle: {difference}') from exc

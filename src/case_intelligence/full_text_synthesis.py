@@ -104,7 +104,7 @@ def validate_prepared(prepared):
                 raise ValueError("Invalid full-text original evidence.")
             ledger[source["support_token"]] = source
         admitted = [cursor for cursor, reason in outcomes if reason == "admitted"]
-        for step, cursor in zip(passes, admitted):
+        for step, cursor in zip(passes, admitted, strict=True):
             claim = step["answer"]["claims"][0]
             tokens = [item["support_token"] for item in claim["citations"]]
             if (step["full_text_cursor"] != cursor or len(step["answer"]["claims"]) != 1
@@ -164,7 +164,7 @@ class FullTextSynthesisService:
         originals = self.resolve_originals(list(unique.values()), source_basis_digests=source_basis, source_versions=source_versions) if unique else []
         if len(originals) != len(unique):
             raise WorkspaceProblem("One or more saved findings have no original source.")
-        original_by_unit = dict(zip(unique, originals))
+        original_by_unit = dict(zip(unique, originals, strict=True))
         prepared = {"full_text_synthesis_input": receipt, "passes": [], "evidence": []}
         outcomes = {cursor: [cursor, reason] for cursor, reason in receipt["outcomes"]}
         receipt["outcomes"] = list(outcomes.values())

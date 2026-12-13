@@ -255,7 +255,7 @@ def matching_spans(tokens: tuple[str, ...], node: Positional, *, budget_check=No
         if budget_check is not None and (end - 1) % 4096 == 0:
             budget_check()
         found = tuple(end >= width and tokens[end - width:end] == literal.words
-                      for width, literal in zip(widths, (node.left, node.right)))
+                      for width, literal in zip(widths, (node.left, node.right), strict=True))
         for spans in recent:
             while spans and spans[0][1] < end - max(widths) - node.gap:
                 spans.popleft()

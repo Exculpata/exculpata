@@ -380,7 +380,7 @@ class _Check(ast.NodeVisitor):
             mapping = {}
             inputs = []
             opaque = False
-            for key, item in zip(node.keys, node.values):
+            for key, item in zip(node.keys, node.values, strict=True):
                 value = self.value(item)
                 inputs.append(value)
                 if key is None:
@@ -600,16 +600,16 @@ class _Check(ast.NodeVisitor):
             elif stars:
                 index = stars[0]
                 end = len(values) - (len(target.elts) - index - 1)
-                for item, element in zip(target.elts[:index], values[:index]):
+                for item, element in zip(target.elts[:index], values[:index], strict=True):
                     self.bind(item, element)
                 rest = _Value(elements=values[index:end])
                 if self.known_ownership(rest, shared_only=True) or self.has_active_path(rest):
                     self.flag(target.elts[index], "starred assignment creates an unsupported fixture list; use fixed unpacking and fixture_write()", structural=True)
                 self.bind(target.elts[index], rest)
-                for item, element in zip(target.elts[index + 1:], values[end:]):
+                for item, element in zip(target.elts[index + 1:], values[end:], strict=True):
                     self.bind(item, element)
             else:
-                for item, element in zip(target.elts, values):
+                for item, element in zip(target.elts, values, strict=True):
                     self.bind(item, element)
         elif isinstance(target, ast.Starred):
             self.bind(target.value, value)
@@ -746,7 +746,7 @@ class _Check(ast.NodeVisitor):
         inputs = []
         mapping = {}
         opaque = False
-        for key, item in zip(node.keys, node.values):
+        for key, item in zip(node.keys, node.values, strict=True):
             if key is not None:
                 self.visit(key)
                 name = self.value(key)
@@ -1747,7 +1747,7 @@ class _Check(ast.NodeVisitor):
                 actual.extend(elements)
             else:
                 actual.append(self.value(argument))
-        supplied = {argument.arg: value for argument, value in zip(positional, actual)}
+        supplied = {argument.arg: value for argument, value in zip(positional, actual, strict=False)}
         positional_only = {argument.arg for argument in node.args.posonlyargs}
         fixed_names = {argument.arg for argument in [*node.args.args, *node.args.kwonlyargs]}
         variadic_values = [*actual[len(positional):], *unresolved_actual] if node.args.vararg is not None else []
@@ -1977,8 +1977,8 @@ class _Check(ast.NodeVisitor):
         for decorator in node.decorator_list:
             self.visit(decorator)
         positional = [*node.args.posonlyargs, *node.args.args]
-        defaults = dict(zip((argument.arg for argument in positional[-len(node.args.defaults):]), node.args.defaults))
-        defaults.update((argument.arg, default) for argument, default in zip(node.args.kwonlyargs, node.args.kw_defaults) if default is not None)
+        defaults = dict(zip((argument.arg for argument in positional[len(positional) - len(node.args.defaults):]), node.args.defaults, strict=True))
+        defaults.update((argument.arg, default) for argument, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True) if default is not None)
         for default in defaults.values():
             # Defaults execute now, outside the deferred function's scope.
             self.visit(default)
@@ -2067,8 +2067,8 @@ class _Check(ast.NodeVisitor):
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
         positional = [*node.args.posonlyargs, *node.args.args]
-        defaults = dict(zip((argument.arg for argument in positional[-len(node.args.defaults):]), node.args.defaults))
-        defaults.update((argument.arg, default) for argument, default in zip(node.args.kwonlyargs, node.args.kw_defaults) if default is not None)
+        defaults = dict(zip((argument.arg for argument in positional[len(positional) - len(node.args.defaults):]), node.args.defaults, strict=True))
+        defaults.update((argument.arg, default) for argument, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True) if default is not None)
         for default in defaults.values():
             self.visit(default)
         default_values = {name: self.value(default) for name, default in defaults.items()}

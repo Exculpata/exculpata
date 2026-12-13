@@ -27,7 +27,7 @@ def test_capture_records_effective_thinking(capture, disable_thinking):
     assert receipt["configuration"]["thinking"] is thinking
     assert {key: receipt["configuration"][key] for key in settings} == settings
     assert len(requests) == len(receipt["results"]) == 11
-    for request, row in zip(requests, receipt["results"]):
+    for request, row in zip(requests, receipt["results"], strict=True):
         assert row["request_settings"] == settings
         assert request["chat_template_kwargs"] == {"enable_thinking": thinking}
         assert request["max_tokens"] == 1200 + settings["reasoning_tokens"]
@@ -38,7 +38,7 @@ def test_ollama_capture_keeps_thinking_on(capture):
     evaluation.validate_receipt(receipt)
     assert receipt["configuration"]["thinking"] is True
     assert receipt["configuration"]["disable_thinking"] is None
-    for request, row in zip(requests, receipt["results"]):
+    for request, row in zip(requests, receipt["results"], strict=True):
         assert request["think"] is True
         assert row["request_settings"] == {
             "thinking": True, "output_tokens": 1200, "reasoning_tokens": 4096,

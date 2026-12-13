@@ -59,7 +59,7 @@ def documentation_diff(base: str, head: str) -> bool:
     fields = raw.split(b"\0")
     if fields[-1] != b"" or len(fields) % 2 != 1:
         return False
-    for header, name in zip(fields[0:-1:2], fields[1:-1:2]):
+    for header, name in zip(fields[0:-1:2], fields[1:-1:2], strict=True):
         old_mode, new_mode, _old_blob, _new_blob, status = header.split()
         if old_mode not in {b":100644", b":000000"} or new_mode not in {b"100644", b"000000"}:
             return False

@@ -600,7 +600,7 @@ def main(argv=None):
                 driver.execute_script("arguments[0].scrollIntoView({block: 'center'})", witness)
                 witness.click()
                 card = find("[data-question-draft-card]")
-                wait.until(lambda _: card.is_displayed() and card.find_elements(By.CSS_SELECTOR, ".question-draft-list li"))
+                wait.until(lambda _, card=card: card.is_displayed() and card.find_elements(By.CSS_SELECTOR, ".question-draft-list li"))
                 box = rect(card)
                 assert box["left"] >= -1 and box["right"] <= width + 1, (width, box)
                 no_page_overflow()

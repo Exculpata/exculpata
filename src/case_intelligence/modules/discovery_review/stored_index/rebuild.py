@@ -574,7 +574,12 @@ class Service:
         prepared['window_minimum'] = len(ids)
         yield
         publications = []
-        for (source, prior), production in zip(selected, prepared['window_production']):
+        # The coding page or remaining transaction budget can shorten the
+        # release set. Bind the complete preparation by identity before use.
+        by_document = {source.document_id: projection for (source, _), projection in
+                       zip(prepared['window_sources'], prepared['window_production'], strict=True)}
+        for source, prior in selected:
+            production = by_document[source.document_id]
             row = rows[source.document_id]
             cache = json.loads(row[2])
             codes = [{'value': label if enabled else f'{label} (retired)', 'active': bool(enabled),

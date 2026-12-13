@@ -452,7 +452,7 @@ def test_spinner_frames_fit_cells_and_clear_without_blank_line(monkeypatch, tty,
         pass
     frames = tty.getvalue().split("\r")[1:]
     assert len(frames) == 4
-    for frame, width in zip(frames[:-1], widths):
+    for frame, width in zip(frames[:-1], widths, strict=True):
         assert "\n" not in frame
         visible = terminal.terminal_text(frame)
         cells = sum(0 if terminal.unicodedata.combining(c) else 2 if terminal.unicodedata.east_asian_width(c) in {"W", "F"} else 1 for c in visible)

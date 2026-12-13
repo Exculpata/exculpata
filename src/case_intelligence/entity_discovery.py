@@ -199,7 +199,7 @@ class EntityDiscovery:
                 wanted = {row['unit_ordinal']: row for row in pending}
                 admitted_before, waits_before = handled, waits
 
-                def process(ordinal, loaded):
+                def process(ordinal, loaded, document_id=document_id, wanted=wanted):
                     """Commit one unit; False when the byte budget stops the step."""
                     unit = wanted.pop(ordinal)
                     with service.repository.transaction(matter_id, actor_id) as repo:

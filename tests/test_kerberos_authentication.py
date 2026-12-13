@@ -41,7 +41,7 @@ def test_kerberos_entrypoint_env_selection_preserves_empty_fallback(suffix, curr
     if suffix == 'KERBEROS_PRINCIPAL':
         values = [f'HTTP/{value}@EXAMPLE.TEST' for value in values]
     environment = {}
-    for prefix, state, value in zip([CURRENT_ENV_PREFIX, LEGACY_ENV_PREFIX], [current_state, legacy_state], values):
+    for prefix, state, value in zip([CURRENT_ENV_PREFIX, LEGACY_ENV_PREFIX], [current_state, legacy_state], values, strict=True):
         if state != 'unset':
             environment[prefix + suffix] = value if state == 'set' else ''
     result = subprocess.check_output(['/bin/bash', '--noprofile', '--norc', '-c', preamble + '\nprintf "%s\\0%s\\0" "$server_name" "$expected_principal"'], env=environment, timeout=5)

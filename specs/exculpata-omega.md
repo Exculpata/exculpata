@@ -208,3 +208,32 @@ skips. `make test-transcription` exited successfully. On a private Unix socket
 with PostgreSQL 17, vector and pg_trgm, `make test-postgres` passed all 79
 required cases in 112.84 s. Its existing target deselects the live learned
 model case. That result cannot be used to infer learned retrieval quality.
+
+### Loop binding and dependency hygiene
+
+The source at 0aa1ec4 produced 89 B023 and 205 B905 diagnostics with
+`ruff check --select B023,B905 src services scripts tests`. The pinned
+hygiene environment produced 588 DEP001 and 11 DEP002 findings. Three
+synthetic controls in `tests/test_omega_hygiene.py` failed on that revision.
+Direct imports now map to their package distributions or inspected source
+roots. No deptry rule or test directory is suppressed. The application test
+lock includes the audit tool, its parser and Hypothesis. A hash-checked
+`pip install --dry-run --require-hashes -r requirements/application-test.lock`
+resolved. Both the contributor environment and an independent environment
+installed from `requirements/hygiene.lock` returned [] for
+`deptry . --json-output results.json`.
+
+The focused non-PostgreSQL run over the 66 changed test files had 9,421
+passes, 8 skips and 14 failures. Explicitly pair the expected window at a
+given rank limit, keep the additional report coverage section, and preserve
+the unmapped custodian column. In production, bind the entire discovery
+window to document IDs before applying the coding-page and work limits.
+All 14 failures passed on a focused two-worker rerun in 42.59 s. The
+independent Bates reference in `tests/bates_gaps_378a.py` binds its original
+prefix on each iteration. Its expected answers and algorithm are unchanged.
+
+**Open constraint.** `ruff check src services scripts tests` now enables both
+rules. One B905 remains at `tests/test_trial_gauntlet_ledger.py:50`.
+That file is byte-pinned by the proof-carrying baseline. Fixing the call would
+violate the freeze. Adding a lint exception would weaken the gate. Neither
+change is made. The lint gate therefore exits nonzero.

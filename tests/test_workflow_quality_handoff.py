@@ -259,7 +259,7 @@ def cedar_discovery(tmp_path):
         run_kind="full", review_mode="full_text")
     run = store.claim_review_run("synthetic-cedar-discovery")
     decisions = store.review_decisions_for_export(matter.matter_id, ACTOR, run.run_id)
-    originals = {decision.document_id: (decision, text) for decision, text in zip(decisions, texts)}
+    originals = {decision.document_id: (decision, text) for decision, text in zip(decisions, texts, strict=True)}
     for decision, text in originals.values():
         FullTextReviewLedger(store).inventory(run, decision, [PilotUnit(1, text)], current_source=lambda: True)
     def load(unit):

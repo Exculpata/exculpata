@@ -42,7 +42,7 @@ def test_separate_confirmations_preserve_same_path_occurrences(workspace, second
     store = bench.source_store(matter)
     assert len(store.documents) == 2
     assert len({d.version_id for d in store.documents.values()}) == 2
-    for session, body, receipt in zip(sessions, bodies, receipts):
+    for session, body, receipt in zip(sessions, bodies, receipts, strict=True):
         library = bench.source_library(matter, collection_id=session['collection_id'])
         assert library.total == 1
         document = store.get(library.items[0].document_id)
@@ -122,10 +122,10 @@ def test_store_restart_preserves_item_identity_and_distinct_imports(tmp_path, mo
 def test_removed_upload_stays_unavailable_without_blocking_remaining_search(workspace):
     client, bench, matter = workspace
     bodies = [b'Synthetic copper retained passage.\n', b'Synthetic amber removable passage.\n']
-    files = [descriptor(f'Records/{name}.txt', len(body)) for name, body in zip(('keep', 'remove'), bodies)]
+    files = [descriptor(f'Records/{name}.txt', len(body)) for name, body in zip(('keep', 'remove'), bodies, strict=True)]
     receipt = selection(client, matter.slug, files, [0, 1])
     session = upload(client, matter.slug, receipt, files, [0, 1])
-    for item, body in zip(session['items'], bodies):
+    for item, body in zip(session['items'], bodies, strict=True):
         put(client, item, body)
         assert client.post(item['finalize_url']).status_code == 200
     _settled(bench, matter)

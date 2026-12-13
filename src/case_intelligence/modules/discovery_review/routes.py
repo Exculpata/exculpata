@@ -342,7 +342,7 @@ def route_hook(app, *, context: ModuleContext, authorized_matter, auth_context,
                                 outcome = "retry"
                             else:
                                 count = identifiers.assign(matter.matter_id, actor, zip(
-                                    (item.document_id for item in targets), labels))
+                                    (item.document_id for item in targets), labels, strict=True))
                                 outcome = "assigned"
         except KeyError as exc:
             raise HTTPException(404, "Matter is no longer available") from exc

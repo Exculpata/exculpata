@@ -316,7 +316,7 @@ def test_finalization_revalidates_decisions_beyond_one_export_page(
                 rationale="Generated supported inclusion.",
             )
         with fixture_write(bench.workspace):
-            for decision, ordinal in zip(decisions, (99_999, 100_000, 100_001)):
+            for decision, ordinal in zip(decisions, (99_999, 100_000, 100_001), strict=True):
                 bench.workspace.connection.execute(
                     "UPDATE workbench_review_decision SET ordinal=? "
                     "WHERE run_id=? AND document_id=?",

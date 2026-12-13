@@ -16,7 +16,7 @@ from tests.test_case_theory_schema import rows
 def index(connection, texts=("S1: Yes.", "S2: Yes."), *, numbers=None,
           matter="m-a", document="doc-1", version="synthetic-v1"):
     units = [SimpleNamespace(number=number, text=text) for number, text in
-             zip(numbers or range(1, len(texts) + 1), texts)]
+             zip(numbers or range(1, len(texts) + 1), texts, strict=True)]
     upsert_postgres_document(connection, matter_id=matter, matter_name="Synthetic",
         document_id=document, display_name="Synthetic.txt", media_type="text/plain",
         units=units, source_version_id=version, content_digest=f"synthetic-{version}", ensure_schema=False)

@@ -432,12 +432,12 @@ def main():
                 confirm()
                 if index == 0:
                     wait.until(lambda x: x.execute_script('return typeof window.releaseUploadCompletion === "function"'))
-                    until(lambda: completed_on_server(correction_matter), 'Held upload did not finish on the server')
+                    until(lambda correction_matter=correction_matter: completed_on_server(correction_matter), 'Held upload did not finish on the server')
                     for selector in ('[data-file-input]', '[data-folder-input]', '[data-file-chooser]', '[data-folder-chooser]', '[data-upload-collection-name]', '[data-upload-preflight-cancel]'):
                         require(not driver.find_element(By.CSS_SELECTOR, selector).is_enabled(), 'Upload control still enabled before browser confirmation finished: ' + selector)
                     driver.execute_script('window.fetch = window.completionFetch; window.releaseUploadCompletion();')
 
-                until(lambda: completed(correction_matter), 'Corrected collection name could not confirm the same selected files')
+                until(lambda correction_matter=correction_matter: completed(correction_matter), 'Corrected collection name could not confirm the same selected files')
                 corrected = receipts.recent(correction_matter.matter_id, ACTOR)
                 require(len(corrected) == 1 and corrected[0]['collection_name'] == 'Corrected generated collection',
                     'Retry restored a rejected name or created extra receipts')

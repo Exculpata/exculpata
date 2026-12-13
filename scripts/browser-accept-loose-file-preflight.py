@@ -444,7 +444,7 @@ def _image_index_intake_regression(driver, wait, bench, base_url, output):
         navigate_to(driver, f"{base_url}/matters/{matter.slug}/setup", diagnostics=output,
                     page_load_timeout=20, readiness_timeout=20)
         for input_id in ("source-files", "source-folder"):
-            element = wait.until(lambda current: current.find_element(By.ID, input_id))
+            element = wait.until(lambda current, input_id=input_id: current.find_element(By.ID, input_id))
             accepted = set(element.get_attribute("accept").split(","))
             _require({".dat", ".opt", ".lfp", ".dii"} <= accepted,
                      f"{input_id} does not offer all supported load-file types")
@@ -507,7 +507,7 @@ def _image_index_intake_regression(driver, wait, bench, base_url, output):
                 for option, (name, _) in zip(options, fixtures, strict=True):
                     option.click()
                     driver.find_element(By.CSS_SELECTOR, "[data-inspect-production]").send_keys(Keys.ENTER)
-                    result = wait.until(lambda current: (
+                    result = wait.until(lambda current, name=name: (
                         summary if name in (summary := current.find_element(
                             By.CSS_SELECTOR, "[data-production-inspection-status]").text)
                         and "Showing" in summary else False))
@@ -526,7 +526,7 @@ def _image_index_intake_regression(driver, wait, bench, base_url, output):
             items = confirmed(matter, len(fixtures))
             _require(all(item.state != "failed" for item in items), "supported image-index admission failed")
             store = bench.source_store(matter)
-            _wait_until(lambda: len(store.documents) == len(fixtures)
+            _wait_until(lambda store=store: len(store.documents) == len(fixtures)
                         and all(document.state == "ready" for document in store.documents.values()),
                         "stored-only image indexes did not become ready", seconds=30)
             expected = {f"Generated/{name}" if folder else name: body for name, body in fixtures}
@@ -549,13 +549,13 @@ def _image_index_intake_regression(driver, wait, bench, base_url, output):
                 _require(saved and saved["fields"] == {"A": "begin_bates", "B": "text_path"}, "producer mapping did not reach receipt")
                 navigate_to(driver, f"{base_url}/matters/{matter.slug}/setup", diagnostics=output,
                             page_load_timeout=20, readiness_timeout=20)
-                element = wait.until(lambda current: current.find_element(By.ID, selector))
+                element = wait.until(lambda current, selector=selector: current.find_element(By.ID, selector))
                 _image_index_selection(driver, element, [("Second production.DAT", fixtures[2][1])], folder=True)
                 reviewed(1)
                 mapping = mapping_form()
                 mapping.find_element(By.CSS_SELECTOR, "[data-profile-producer]").send_keys("Generated producer")
                 mapping.find_element(By.CSS_SELECTOR, "[data-load-profile]").click()
-                wait.until(lambda _: mapping.find_element(By.CSS_SELECTOR, '[data-role="begin_bates"]').get_property("value") == "A")
+                wait.until(lambda _, mapping=mapping: mapping.find_element(By.CSS_SELECTOR, '[data-role="begin_bates"]').get_property("value") == "A")
                 _require(mapping.find_element(By.CSS_SELECTOR, '[data-role="text_path"]').get_property("value") == "B",
                          "produced text path was lost when reusing a mapping")
                 _require(len(receipts.recent(matter.matter_id, ACTOR)) == 1, "looking up a mapping created a receipt")
@@ -566,10 +566,10 @@ def _image_index_intake_regression(driver, wait, bench, base_url, output):
                 mapping = mapping_form()
                 mapping.find_element(By.CSS_SELECTOR, "[data-profile-producer]").send_keys("Generated producer")
                 mapping.find_element(By.CSS_SELECTOR, "[data-load-profile]").click()
-                wait.until(lambda _: "Unavailable headings: A" in mapping.text)
+                wait.until(lambda _, mapping=mapping: "Unavailable headings: A" in mapping.text)
                 confirm = driver.find_element(By.CSS_SELECTOR, "[data-upload-preflight-confirm]")
                 confirm.send_keys(Keys.SPACE)
-                wait.until(lambda _: "Choose exact headings" in mapping.text)
+                wait.until(lambda _, mapping=mapping: "Choose exact headings" in mapping.text)
                 _require(len(receipts.recent(matter.matter_id, ACTOR)) == 1, "a missing mapped heading reached a receipt")
                 completed.append("producer DAT mapping reaches the receipt, can be reused and detects missing headings")
 

@@ -55,7 +55,7 @@ def production(client, files, rows):
     docs = list(store.documents.values())
     load = next(d for d in docs if d.relative_path == 'load.csv')
     return SimpleNamespace(client=client, slug=slug, store=store, docs=docs, load=load, raw=raw,
-                           rows=[dict(zip(('path', 'begin_bates', 'end_bates'), r)) for r in rows],
+                           rows=[dict(zip(('path', 'begin_bates', 'end_bates'), r, strict=True)) for r in rows],
                            matter=matter)
 
 

@@ -1888,7 +1888,7 @@ class SQLiteJobStore:
                             now,
                             now,
                         )
-                        for segment_id, segment in zip(identifiers, validated)
+                        for segment_id, segment in zip(identifiers, validated, strict=True)
                     ],
                 )
             except sqlite3.IntegrityError as exc:
@@ -1992,7 +1992,7 @@ class SQLiteJobStore:
                                 now,
                                 now,
                             )
-                            for segment_id, segment in zip(identifiers, validated)
+                            for segment_id, segment in zip(identifiers, validated, strict=True)
                         ],
                     )
                 except sqlite3.IntegrityError as exc:

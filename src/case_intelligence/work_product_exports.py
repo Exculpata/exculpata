@@ -533,7 +533,7 @@ def _validate_research_export_scope(
             actual_claims = result["answer"]["claims"]
             if len(actual_claims) != len(expected.claims):
                 raise ValueError("Final claims differ from the synthesis checkpoint.")
-            for actual, claim in zip(actual_claims, expected.claims):
+            for actual, claim in zip(actual_claims, expected.claims, strict=True):
                 tokens = [evidence[int(identifier[1:]) - 1]["support_token"] for identifier in claim.evidence_ids]
                 if actual["text"] != claim.text or [item["support_token"] for item in actual["citations"]] != tokens:
                     raise ValueError("Final claim lost its intermediate-to-original support.")

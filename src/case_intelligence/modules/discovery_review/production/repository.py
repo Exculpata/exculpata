@@ -114,7 +114,7 @@ def now() -> str:
 
 def result_rows(cursor) -> tuple[dict, ...]:
     names = tuple(entry[0] for entry in cursor.description)
-    return tuple(dict(zip(names, row)) for row in cursor)
+    return tuple(dict(zip(names, row, strict=True)) for row in cursor)
 
 
 def pack_cursor_value(value, depth=0):
@@ -1034,7 +1034,7 @@ class ProductionRepository:
                     "JOIN workbench_discovery_production p ON p.matter_id=r.matter_id AND p.attempt_id=r.attempt_id "
                     "WHERE r.matter_id=? AND r.document_id=? AND p.status='complete' "
                     "AND r.association_status='matched' AND r.generation=p.generation LIMIT 2", (matter_id, row["document_id"])))
-                row["produced_values"] = (dict(zip(("begin_bates", "end_bates", "control_number"), produced_rows[0]))
+                row["produced_values"] = (dict(zip(("begin_bates", "end_bates", "control_number"), produced_rows[0], strict=True))
                     if len(produced_rows) == 1 else {})
         return tuple(selected[key] for key in sorted(selected))
 

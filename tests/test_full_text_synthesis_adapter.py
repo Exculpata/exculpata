@@ -420,7 +420,7 @@ def test_maximum_criterion_reaches_both_generation_requests_once_with_exclusion_
     state = ledger.service.run(expected, prepared, lambda state: None, lambda: ledger.check(receipt), now=lambda: 1000)
     assert state["stop_reason"] == "completed" and state["requests_spent"] == len(requests) == 2
     normalized = " ".join(expected.split())
-    for level, payload in zip(("issue", "matter"), requests):
+    for level, payload in zip(("issue", "matter"), requests, strict=True):
         user = payload["messages"][1]["content"]
         context_text, rest = user.split("\n\nQuestion:\n", 1)
         question, _ = rest.split("\n\nMatter evidence:\n", 1)

@@ -70,7 +70,7 @@ def test_determinism_manifest_and_cli(tmp_path):
     assert a == b == cli
     assert a != c
     manifests = []
-    for name, actual in zip(("a", "b", "c", "cli"), (a, b, c, cli)):
+    for name, actual in zip(("a", "b", "c", "cli"), (a, b, c, cli), strict=True):
         manifest = json.loads((tmp_path / name / "manifest.json").read_text())
         assert manifest["sha256"] == {p: h for p, h in actual.items() if p != "manifest.json"}
         payload = "".join(f"{p}\0{h}\n" for p, h in sorted(manifest["sha256"].items()))

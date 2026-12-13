@@ -228,7 +228,7 @@ def upgrade_checkpoint(state, findings, ledger):
     state.update(version=VERSION, policy=dict(POLICY))
     for level in ("issue", "matter"):
         inputs = findings if level == "issue" else matter_inputs(state["issue"])
-        for ordinal, (node, group) in enumerate(zip(state[level], groups_for(inputs))):
+        for ordinal, (node, group) in enumerate(zip(state[level], groups_for(inputs), strict=False)):
             node.update(node_spec(level, ordinal, group))
             for claim in node["claims"]:
                 claim["parents"] = retained_parents(claim, group)

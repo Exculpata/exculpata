@@ -97,7 +97,7 @@ def seed(runtime):
         matter = bench.create_matter('Generated cited context comparison', 'Synthetic browser fixture', ACTOR)
         store = bench.source_store(matter)
         documents = tuple(store.store_stream(name, 'text/plain', io.BytesIO(text.encode()))[0]
-                          for name, text in zip(NAMES, SOURCES))
+                          for name, text in zip(NAMES, SOURCES, strict=True))
         bench._sync_source_catalog(matter, documents)
         citations = tuple(bench._citation(matter, bench._candidate(matter, document,
             document.parsed_units()[0], 1)) for document in documents)
@@ -323,7 +323,7 @@ def main():
             assert CONTROL_TEXT in raw_context['excerpt'] and CONTROL_TEXT not in displayed
             assert raw_context['excerpt_digest'] == seeded['exact_digest']
             assert raw_context['excerpt_digest'] == seeded['payload']['claims'][0]['citations'][0]['excerpt_digest']
-            for card, statement in zip(cards()[1:], STATEMENTS[1:]):
+            for card, statement in zip(cards()[1:], STATEMENTS[1:], strict=True):
                 open_card(card, Keys.SPACE)
                 assert statement in excerpt(card).text
             assert len({card.find_element(By.CSS_SELECTOR, '[data-context-source]').text for card in cards()}) == 4

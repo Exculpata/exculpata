@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from .pdf_extract_helper import HELPER_STARTUP_ERROR
 from .review_budget import validate_primary_limit
 
@@ -226,7 +227,7 @@ class DeterministicReranker:
     def rerank(self, query: str, candidates: Sequence[Candidate]) -> tuple[Candidate, ...]:
         query_tokens = tuple(token for token in _tokens(query) if token not in self._STOP_WORDS)
         query_terms = tuple(dict.fromkeys(query_tokens))
-        query_pairs = set(zip(query_tokens, query_tokens[1:]))
+        query_pairs = set(pairwise(query_tokens))
         clauses = [set(_tokens(part)) - self._STOP_WORDS
                    for part in re.split(r"[?;]|\b(?:and|or)\b", query.casefold())]
         clauses = [terms for terms in clauses if terms]
@@ -237,7 +238,7 @@ class DeterministicReranker:
             tokens = tuple(token for token in _tokens(candidate.text) if token not in self._STOP_WORDS)
             terms = set(tokens)
             overlap = sum(weights[term] for term in query_terms if term in terms)
-            pairs = set(zip(tokens, tokens[1:]))
+            pairs = set(pairwise(tokens))
             bonus = 0.35 * len(query_pairs.intersection(pairs))
             heading_bonus = 0.0
             if "\n" in candidate.text and query_tokens:
@@ -352,7 +353,7 @@ class LazySentenceTransformerReranker:
             except Exception as exc:
                 raise RuntimeError("model-backed ranking is unavailable") from exc
         scores = self._model.predict([(query, item.text) for item in candidates])
-        ranked = [replace(item, score=float(score)) for item, score in zip(candidates, scores)]
+        ranked = [replace(item, score=float(score)) for item, score in zip(candidates, scores, strict=True)]
         return tuple(sorted(ranked, key=lambda item: (-item.score, item.page_number, item.chunk_id)))
 
 
@@ -389,7 +390,7 @@ class RemoteEmbeddingAdapter(_RemoteRetrievalAdapter):
         for batch, body in request_batches(text_fragments(texts), maximum=min(self.batch_limit, MAX_EMBEDDING_TEXTS)):
             payload = self._request(self.base_url, "embed", body, self.timeout)
             rows = _model_numbers(payload, "vectors", len(batch), vectors=True)
-            for (ordinal, fragment), vector in zip(batch, rows):
+            for (ordinal, fragment), vector in zip(batch, rows, strict=True):
                 if dimensions is None:
                     dimensions = len(vector)
                 if len(vector) != dimensions:
@@ -402,7 +403,7 @@ class RemoteEmbeddingAdapter(_RemoteRetrievalAdapter):
                 for index, value in enumerate(vector):
                     totals[ordinal][index] += value * weight
         vectors = []
-        for total, original, count in zip(totals, originals, counts):
+        for total, original, count in zip(totals, originals, counts, strict=True):
             if original is None or total is None:
                 raise RuntimeError("model worker returned an invalid embedding batch")
             # Keep existing single-fragment behavior exactly. Multi-fragment
@@ -486,11 +487,11 @@ class RemoteRerankerAdapter(_RemoteRetrievalAdapter):
                                            maximum=MAX_RERANK_TEXTS, query=query):
             payload = self._request(self.base_url, "rerank", body, self.timeout)
             values = _model_numbers(payload, "scores", len(batch))
-            for (ordinal, _fragment), score in zip(batch, values):
+            for (ordinal, _fragment), score in zip(batch, values, strict=True):
                 scores[ordinal] = max(scores[ordinal], score)
         ranked = [
             replace(candidate, score=float(score))
-            for candidate, score in zip(candidates, scores)
+            for candidate, score in zip(candidates, scores, strict=True)
         ]
         return tuple(
             sorted(ranked, key=lambda item: (-item.score, item.page_number, item.chunk_id))
@@ -543,7 +544,7 @@ class InMemoryHybridBackend:
             if not terms.intersection(_tokens(item.text)):
                 continue
             vector = embedder.embed([item.text])[0]
-            similarity = sum(left * right for left, right in zip(query_vector, vector))
+            similarity = sum(left * right for left, right in zip(query_vector, vector, strict=True))
             rows.append(replace(item, score=similarity))
         return tuple(sorted(rows, key=lambda item: (-item.score, item.page_number)))[:limit]
 
@@ -890,7 +891,7 @@ def initialize_postgres_demo(
                 "ON CONFLICT (matter_id,document_id,source_version_id) DO UPDATE SET status='ready'",
                 (matter_id, hashlib.sha256(b''.join(page.text.encode('utf-8') for page in pages)).hexdigest()),
             )
-            for page, page_vector in zip(pages, vectors):
+            for page, page_vector in zip(pages, vectors, strict=True):
                 page_id = f"page-{page.page_number}"
                 chunk_id = f"page-{page.page_number}-chunk-1"
                 cursor.execute(

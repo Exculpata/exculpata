@@ -151,7 +151,10 @@ def test_live_cutoff_counts_all_ready_passages_and_exports(timeline_client, monk
     # Split across documents: the population count must continue after the
     # collection ceiling, without constructing more than 2,501 candidates.
     documents = []
-    for original, count in zip(originals, (2501 if total > 2500 else 2500, max(0, total-2501))):
+    assert len(originals) == 3
+    counts = (min(2501, total), max(0, total-2501), 0)
+    assert sum(counts) == total
+    for original, count in zip(originals, counts, strict=True):
         document = replace(original, units=[{'number': i+1, 'text': 'No dated event here.'} for i in range(count)], units_file='')
         documents.append(document)
     monkeypatch.setattr(store, 'ready_documents', lambda: tuple(documents))

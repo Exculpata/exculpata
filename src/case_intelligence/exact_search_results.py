@@ -433,7 +433,7 @@ def search_documents(
     start = (selected_page - 1) * page_size
     selected = tuple(replace(item, previews=tuple({
         **passage_preview(unit, item.explanation, media_type=item.media_type, budget_check=check_budget), "position": position,
-    } for position, unit in zip(item.passage_positions, item.passages))) for item in matches[start:start + page_size])
+    } for position, unit in zip(item.passage_positions, item.passages, strict=True))) for item in matches[start:start + page_size])
     check_budget()
     return ExactSearchPage(parsed, selected, len(matches),
                            eligible, population, dict(exclusions), selected_page, pages,

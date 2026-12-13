@@ -35,7 +35,7 @@ def build_case(seed: int) -> dict:
              ((6, 8), (8, 0)), ((0, 40),), ((9, 1),))
     key = dict(entities=entities, accounts=accounts, transactions=[], money_paths=[],
                timeline_links=[], anomalies=[], facts=[], questions=[], dashboard_panels=[])
-    for pattern, pairs in zip(PATTERNS, edges):
+    for pattern, pairs in zip(PATTERNS, edges, strict=True):
         ids = []
         for a, b in pairs:
             n = len(key['transactions'])

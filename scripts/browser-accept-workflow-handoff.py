@@ -169,7 +169,7 @@ def main():
                 value = super().transcript(owner, external_job_id)
                 value["segments"] = [{**old, **new, "speaker": {"cluster_id": "SPEAKER_00",
                     "display_name": "SPEAKER_00", "identity_state": "cluster"}}
-                                     for old, new in zip(value["segments"], segments)]
+                                     for old, new in zip(value["segments"], segments, strict=True)]
                 return value
         app = create_workbench_app(root / "runtime", generator=SourceEcho(), auth_mode="test",
                                    media_processor=Processor(), media_poll_seconds=.01)
@@ -268,16 +268,16 @@ def main():
             for kind in ("document", "transcript"):
                 ref = next(ref for claim in saved.payload["claims"] for ref in claim["citations"] if ref["evidence_kind"] == kind)
                 go(ref["href"])
-                wait.until(lambda d: ref["source_name"] in d.find_element(By.TAG_NAME, "body").text)
+                wait.until(lambda d, ref=ref: ref["source_name"] in d.find_element(By.TAG_NAME, "body").text)
                 source = client.get(ref["href"])
                 assert source.status_code == 200
                 if kind == "transcript":
                     player = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "audio,video")))
-                    wait.until(lambda d: d.execute_script("return arguments[0].readyState >= 1", player))
+                    wait.until(lambda d, player=player: d.execute_script("return arguments[0].readyState >= 1", player))
                     # The source route supplies the requested moment; check the player metadata and support resolver.
                     support = bench.support(matter, ref["support_token"])
                     assert support.location == ref["location"]
-                    wait.until(lambda d: abs(d.execute_script("return arguments[0].currentTime", player)
+                    wait.until(lambda d, player=player, support=support: abs(d.execute_script("return arguments[0].currentTime", player)
                                              - support.start_ms / 1000) < .25)
                 driver.save_screenshot(str(output / (kind + "-source.png")))
             checked("Original PDF and recording readers opened from saved citations; transcript moment resolved.")

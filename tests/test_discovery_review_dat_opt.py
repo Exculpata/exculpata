@@ -142,7 +142,7 @@ def upload_production(review, files, *, eligible=None, receipt=None):
         "intake_ordinals": indexes})
     assert response.status_code in {200, 201}, response.text
     session = response.json()
-    for item, ordinal in zip(session["items"], indexes):
+    for item, ordinal in zip(session["items"], indexes, strict=True):
         body = files[names[ordinal]]
         for offset in range(0, len(body), 1024 * 1024):
             response = review.client.put(item["chunk_url"], content=body[offset:offset + 1024 * 1024],
@@ -245,7 +245,7 @@ def test_dat_loadfile_shape_preserves_cells_and_lines(tmp_path):
     assert table is not None and not isinstance(table.rows, (list, tuple))
     rows = list(table.rows)
     assert rows[0].raw_headers == headers and rows[0].raw_cells == values
-    assert rows[0].values == dict(zip(headers, values))
+    assert rows[0].values == dict(zip(headers, values, strict=True))
     assert [row.line for row in rows] == [2, 4]
     assert [row.ordinal for row in rows] == [1, 2]
     assert table.complete and not table.problem
@@ -389,7 +389,7 @@ def test_scoped_matching_by_path_bates_and_control(review, case, expected):
         "team-id": ("TEAM0001", "", ""), "foreign-root": ("SYN0088", "", "Other/native.txt"),
     }
     supplied = tuple((header, value) for header, value in zip(
-        ("BEGBATES", "CONTROLNUMBER", "NATIVEPATH"), keys[case]) if value)
+        ("BEGBATES", "CONTROLNUMBER", "NATIVEPATH"), keys[case], strict=True) if value)
     first_legacy_path = "a.txt" if case == "filename" else "Generated/a.txt"
     legacy = ("BEGBATES,CONTROLNUMBER,NATIVEPATH\nSYN0001,CTRL0001," + first_legacy_path
               + "\nSYN0002,CTRL0002,Generated/b.txt\n").encode()

@@ -103,7 +103,7 @@ def main():
                 wait.until(lambda _: server.started)
                 navigate_to(driver, base + prefix + '/notebook', diagnostics=args.output)
                 js = driver.execute_script
-                find = lambda selector: driver.find_element(By.CSS_SELECTOR, selector)
+                find = lambda selector, driver=driver: driver.find_element(By.CSS_SELECTOR, selector)
                 metrics = js('''return {inner_width:innerWidth,inner_height:innerHeight,
                     outer_width:outerWidth,outer_height:outerHeight,dpr:devicePixelRatio,
                     visual_scale:visualViewport.scale,root_css_zoom:getComputedStyle(document.documentElement).zoom,
@@ -124,12 +124,12 @@ def main():
                     continue
                 report['checks'].append(f'{percent}% native zoom verified by unchanged outer window, inverse layout viewport, DPR and unscaled visual viewport')
 
-                def no_overflow():
+                def no_overflow(js=js, percent=percent):
                     assert js('return document.documentElement.scrollWidth <= innerWidth + 1'), (percent, 'Page scrolls sideways')
 
-                def reachable(element):
+                def reachable(element, js=js, wait=wait):
                     js('arguments[0].scrollIntoView({block:"center",inline:"nearest",behavior:"instant"})', element)
-                    wait.until(lambda _: js('''const e=arguments[0],r=e.getBoundingClientRect();
+                    wait.until(lambda _, js=js: js('''const e=arguments[0],r=e.getBoundingClientRect();
                         return r.width>0 && r.left>=-1 && r.right<=innerWidth+1 && r.top>=0 && r.bottom<=innerHeight+1
                         && e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));''', element))
 
@@ -140,9 +140,9 @@ def main():
                 driver.save_screenshot(str(args.output / f'zoom-{percent}-notes.png'))
                 suggestion.click()
                 wait_for_replacement(driver, wait, suggestion)
-                wait.until(lambda _: driver.find_elements(By.CSS_SELECTOR, '.notebook-item.status-suggested .notebook-provenance a'))
+                wait.until(lambda _, driver=driver: driver.find_elements(By.CSS_SELECTOR, '.notebook-item.status-suggested .notebook-provenance a'))
 
-                def open_support():
+                def open_support(driver=driver):
                     # Locate, reveal and click with fresh handles; if the page is
                     # replaced meanwhile, the wait simply tries again.
                     try:
@@ -160,7 +160,7 @@ def main():
                 wait.until(lambda _: open_support())
                 # The link may load a new page: read the pane in one script call so
                 # no element handle from the previous document is ever reused.
-                def support_shown():
+                def support_shown(js=js):
                     try:
                         return js("""const pane = document.querySelector('.support-pane');
                             return !!pane && pane.getClientRects().length > 0 && pane.textContent.includes('North Annex');""")
@@ -210,7 +210,7 @@ def main():
                 no_overflow()
                 driver.save_screenshot(str(args.output / f'zoom-{percent}-sources.png'))
                 read.click()
-                wait.until(lambda _: SOURCE_TEXT in find('main').text)
+                wait.until(lambda _, find=find: SOURCE_TEXT in find('main').text)
                 report['checks'].append(f'{percent}% zoom: matter navigation exposes all six keyboard destinations; full source identity and Read document remain usable')
                 driver.quit()
                 driver = None

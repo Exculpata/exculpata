@@ -67,7 +67,7 @@ def _assert_precise_search_record(record, other):
     for limit in (1, 2):
         ranked = retriever.search("matter-quality", query, limit=limit)
         assert len(ranked) == limit
-        for actual, expected in zip(ranked, (record, other)):
+        for actual, expected in zip(ranked, (record, other)[:limit], strict=True):
             assert replace(actual, score=expected.score) == expected
     assert rank_exact_record_candidates(query, pool, matter_id="matter-quality") == (record, other)
 

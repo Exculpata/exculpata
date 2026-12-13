@@ -90,7 +90,7 @@ def _proxy_destinations(oidc=("", ""), generator=("", "")):
     }
     pairs.update({(role + "_EGRESS_URL", role + "_EGRESS_PINS"): ("", "")
                   for role in ("EMBEDDING", "RERANK", "ASR", "ALIGNMENT", "TRANSLATION", "DIARIZATION")})
-    return {setting: value for settings, values in pairs.items() for setting, value in zip(settings, values)}
+    return {setting: value for settings, values in pairs.items() for setting, value in zip(settings, values, strict=True)}
 
 
 @pytest.mark.parametrize(("role", "capability"), [

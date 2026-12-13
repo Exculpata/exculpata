@@ -226,133 +226,139 @@ def source_inventory(root):
                    set(root.glob("deploy/**/*.py")) |
                    set(root.glob("scripts/**/*.py")))
     for path in paths:
-        relative = path.relative_to(root).as_posix()
-        if path.is_symlink():
-            raise ValueError(f"{relative}:1: symlinked source")
-        tree = ast.parse(path.read_text(), filename=relative)
-        aliases = {}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for item in node.names:
-                    aliases[item.asname or item.name.split('.')[0]] = item.name if item.asname else item.name.split('.')[0]
-            elif isinstance(node, ast.ImportFrom):
-                for item in node.names:
-                    aliases[item.asname or item.name] = f"{node.module}.{item.name}"
+        found.extend(_source_entries(root, path))
+    return found
 
-        parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-        resolve_file_call = file_call_resolver(tree, parents)
-        def scope_for(node):
-            while node in parents:
-                node = parents[node]
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    return node
-            return tree
 
-        local_aliases = {}
-        instance_aliases = {}
+def _source_entries(root, path):
+    found = []
+    relative = path.relative_to(root).as_posix()
+    if path.is_symlink():
+        raise ValueError(f"{relative}:1: symlinked source")
+    tree = ast.parse(path.read_text(), filename=relative)
+    aliases = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                aliases[item.asname or item.name.split('.')[0]] = item.name if item.asname else item.name.split('.')[0]
+        elif isinstance(node, ast.ImportFrom):
+            for item in node.names:
+                aliases[item.asname or item.name] = f"{node.module}.{item.name}"
 
-        def class_for(node):
-            while node in parents:
-                node = parents[node]
-                if isinstance(node, ast.ClassDef):
-                    return node
-            return None
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    resolve_file_call = file_call_resolver(tree, parents)
+    def scope_for(node):
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                return node
+        return tree
 
-        def resolve(node, scope=None):
-            scope = scope or scope_for(node)
-            if isinstance(node, ast.Name):
-                search = scope
-                while True:
-                    if (search, node.id) in local_aliases:
-                        return local_aliases[search, node.id]
-                    if search is tree:
-                        break
-                    search = scope_for(search)
-                return aliases.get(node.id, node.id)
-            if isinstance(node, ast.Attribute):
-                instance = instance_aliases.get((class_for(scope), ast.unparse(node)))
-                if instance:
-                    return instance
-                return resolve(node.value, scope) + "." + node.attr
-            if isinstance(node, ast.Call):
-                name = resolve(node.func, scope)
-                if name.rsplit('.', 1)[-1] in {"Client", "AsyncClient", "Session", "ClientSession", "OAuth", "build_opener", "OpenerDirector", "create_connection"}:
-                    return name
-                return ""
-            if isinstance(node, ast.Await):
-                return resolve(node.value, scope)
-            if isinstance(node, ast.IfExp):
-                for option in (node.body, node.orelse):
-                    name = resolve(option, scope)
-                    if networking(name):
-                        return name
+    local_aliases = {}
+    instance_aliases = {}
+
+    def class_for(node):
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, ast.ClassDef):
+                return node
+        return None
+
+    def resolve(node, scope=None):
+        scope = scope or scope_for(node)
+        if isinstance(node, ast.Name):
+            search = scope
+            while True:
+                if (search, node.id) in local_aliases:
+                    return local_aliases[search, node.id]
+                if search is tree:
+                    break
+                search = scope_for(search)
+            return aliases.get(node.id, node.id)
+        if isinstance(node, ast.Attribute):
+            instance = instance_aliases.get((class_for(scope), ast.unparse(node)))
+            if instance:
+                return instance
+            return resolve(node.value, scope) + "." + node.attr
+        if isinstance(node, ast.Call):
+            name = resolve(node.func, scope)
+            if name.rsplit('.', 1)[-1] in {"Client", "AsyncClient", "Session", "ClientSession", "OAuth", "build_opener", "OpenerDirector", "create_connection"}:
+                return name
             return ""
+        if isinstance(node, ast.Await):
+            return resolve(node.value, scope)
+        if isinstance(node, ast.IfExp):
+            for option in (node.body, node.orelse):
+                name = resolve(option, scope)
+                if networking(name):
+                    return name
+        return ""
 
-        def networking(name):
-            return any(name == module or name.startswith(module + ".") for module in NETWORK_MODULES)
+    def networking(name):
+        return any(name == module or name.startswith(module + ".") for module in NETWORK_MODULES)
 
-        # A bounded fixed point also follows aliases assigned after their use.
-        for _ in range(12):
-            before = dict(local_aliases), dict(instance_aliases)
-            for node in ast.walk(tree):
-                pairs = []
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
-                        if arg.annotation is not None:
-                            name = resolve(arg.annotation, node)
-                            if networking(name):
-                                local_aliases[node, arg.arg] = name
-                if isinstance(node, (ast.Assign, ast.AnnAssign)):
-                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                    pairs = [(target, node.value) for target in targets]
-                elif isinstance(node, (ast.With, ast.AsyncWith)):
-                    pairs = [(item.optional_vars, item.context_expr) for item in node.items]
-                for target, value in pairs:
-                    name = resolve(value, scope_for(node)) if value is not None else ""
-                    if isinstance(target, ast.Name) and networking(name):
-                        local_aliases[scope_for(node), target.id] = name
-                    elif isinstance(target, ast.Attribute) and networking(name):
-                        instance_aliases[class_for(node), ast.unparse(target)] = name
-            if (local_aliases, instance_aliases) == before:
-                break
+    # A bounded fixed point also follows aliases assigned after their use.
+    for _ in range(12):
+        before = dict(local_aliases), dict(instance_aliases)
         for node in ast.walk(tree):
-            kind = None
-            detail = ""
-            if isinstance(node, (ast.Import, ast.ImportFrom)):
-                names = ([item.name for item in node.names] if isinstance(node, ast.Import)
-                         else [str(node.module)])
-                if any(networking(name) for name in names):
-                    kind, detail = "client", "network import"
-            elif isinstance(node, ast.Call) and networking(resolve(node.func)):
-                kind, detail = "client", resolve(node.func)
-            elif isinstance(node, (ast.Attribute, ast.Name)) and isinstance(node.ctx, ast.Load) and networking(resolve(node)):
-                # Outermost reference only; calls have their own full argument fingerprint.
-                parent = parents.get(node)
-                if not isinstance(parent, (ast.Attribute, ast.Call)):
-                    kind, detail = "client", resolve(node)
-            if kind:
-                scope = []
-                parent = node
-                while parent in parents:
-                    parent = parents[parent]
-                    if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                        scope.append(parent.name)
-                # Python 3.13 changed dump's default to omit empty lists. Keep
-                # the reviewed 3.12 representation, including argument lists.
-                dump_options = {"show_empty": True} if sys.version_info >= (3, 13) else {}
-                signature = ".".join(reversed(scope)) + ":" + ast.dump(node, include_attributes=False, **dump_options)
-                found.append((relative, node.lineno, kind, fingerprint(signature), detail))
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                hosts = set(URL.findall(node.value))
-                if HOSTNAME.fullmatch(node.value) and not file_literal_context(node, parents, resolve_file_call):
-                    hosts.add(node.value)
-                if len(node.value) <= 45:
-                    try:
-                        hosts.add(str(ipaddress.ip_address(node.value)))
-                    except ValueError:
-                        pass
-                for host in sorted(hosts):
-                    found.append((relative, node.lineno, "host", fingerprint(node.value), host.lower()))
+            pairs = []
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+                    if arg.annotation is not None:
+                        name = resolve(arg.annotation, node)
+                        if networking(name):
+                            local_aliases[node, arg.arg] = name
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                pairs = [(target, node.value) for target in targets]
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                pairs = [(item.optional_vars, item.context_expr) for item in node.items]
+            for target, value in pairs:
+                name = resolve(value, scope_for(node)) if value is not None else ""
+                if isinstance(target, ast.Name) and networking(name):
+                    local_aliases[scope_for(node), target.id] = name
+                elif isinstance(target, ast.Attribute) and networking(name):
+                    instance_aliases[class_for(node), ast.unparse(target)] = name
+        if (local_aliases, instance_aliases) == before:
+            break
+    for node in ast.walk(tree):
+        kind = None
+        detail = ""
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = ([item.name for item in node.names] if isinstance(node, ast.Import)
+                     else [str(node.module)])
+            if any(networking(name) for name in names):
+                kind, detail = "client", "network import"
+        elif isinstance(node, ast.Call) and networking(resolve(node.func)):
+            kind, detail = "client", resolve(node.func)
+        elif isinstance(node, (ast.Attribute, ast.Name)) and isinstance(node.ctx, ast.Load) and networking(resolve(node)):
+            # Outermost reference only; calls have their own full argument fingerprint.
+            parent = parents.get(node)
+            if not isinstance(parent, (ast.Attribute, ast.Call)):
+                kind, detail = "client", resolve(node)
+        if kind:
+            scope = []
+            parent = node
+            while parent in parents:
+                parent = parents[parent]
+                if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    scope.append(parent.name)
+            # Python 3.13 changed dump's default to omit empty lists. Keep
+            # the reviewed 3.12 representation, including argument lists.
+            dump_options = {"show_empty": True} if sys.version_info >= (3, 13) else {}
+            signature = ".".join(reversed(scope)) + ":" + ast.dump(node, include_attributes=False, **dump_options)
+            found.append((relative, node.lineno, kind, fingerprint(signature), detail))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            hosts = set(URL.findall(node.value))
+            if HOSTNAME.fullmatch(node.value) and not file_literal_context(node, parents, resolve_file_call):
+                hosts.add(node.value)
+            if len(node.value) <= 45:
+                try:
+                    hosts.add(str(ipaddress.ip_address(node.value)))
+                except ValueError:
+                    pass
+            for host in sorted(hosts):
+                found.append((relative, node.lineno, "host", fingerprint(node.value), host.lower()))
     return found
 
 

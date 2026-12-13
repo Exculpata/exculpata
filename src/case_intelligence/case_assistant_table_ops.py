@@ -449,6 +449,6 @@ def ledger_rows(pages: Sequence[str]) -> Iterator[tuple[dict[str, str], int]]:
             if header:
                 cells = next(csv.reader([line], delimiter=delimiter, strict=True)) if delimiter else line.split()
                 if len(cells) == len(header):
-                    yield dict(zip(header, (cell.strip() for cell in cells))), index
+                    yield dict(zip(header, (cell.strip() for cell in cells), strict=True)), index
                 elif re.match(r"\d{4}-", line):
                     raise ValueError("Malformed ledger row. Verify column boundaries.")

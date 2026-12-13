@@ -942,7 +942,7 @@ def install_matter_management_routes(
             )
             created.extend(document.document_id for document in documents)
             mapping.update(
-                {item.ordinal: document.document_id for item, document in zip(items, documents)}
+                {item.ordinal: document.document_id for item, document in zip(items, documents, strict=True)}
             )
             bench.workspace.confirm_ingest_plan(
                 matter.matter_id,

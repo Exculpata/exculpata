@@ -107,4 +107,4 @@ def table_rows(pages, columns: set[str], gaps: list[str], *, alternative: set[st
                     f"{key}: instruction-like row omitted. Review the original."
                 )
                 continue
-            yield {k: row[col] for k, col in zip(normalized, names)}, group[int(loc)][0]
+            yield {k: row[col] for k, col in zip(normalized, names, strict=True)}, group[int(loc)][0]

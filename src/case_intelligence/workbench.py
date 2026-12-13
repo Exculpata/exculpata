@@ -4974,7 +4974,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                 recorded_dispatch = RecordedDispatch(context_repository, job,
                     lambda: self._validate_answer_context(matter, job, selected_snapshot, citations),
                     dict(evidence=[dict(self._workflow_citation_payload(c), **route)
-                                   for c, route in zip(citations, routes)], omissions=omissions,
+                                   for c, route in zip(citations, routes, strict=True)], omissions=omissions,
                          selected_records='all; whole required support groups',
                          retrieval='existing bounded focused retrieval; not exhaustive',
                          history='existing last-six-message bounded history; independent of saved selection'))
@@ -5603,7 +5603,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
             return tuple(
                 EvidenceItem(identifier, citation.source_name, citation.location,
                              excerpt, citation.evidence_kind, document_id=citation.document_id)
-                for (identifier, citation), excerpt in zip(evidence.items(), excerpts)
+                for (identifier, citation), excerpt in zip(evidence.items(), excerpts, strict=True)
                 if excerpt
             )
 
@@ -5689,7 +5689,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
             # account for those exact candidates before admission or truncation.
             candidates = list(found)
 
-            def record_candidate(candidate: WorkbenchCitation) -> None:
+            def record_candidate(candidate: WorkbenchCitation, candidates=candidates) -> None:
                 if all(item.support_token != candidate.support_token for item in candidates):
                     candidates.append(candidate)
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import pairwise
 from tests.fixture_write import fixture_write
 from dataclasses import asdict, replace
 import hashlib
@@ -22,7 +23,7 @@ def test_every_character_has_one_canonical_range_and_context_overlap():
     text = 'x' * 25_000
     ranges = list(text_ranges(text))
     assert ranges[0][0] == 0 and ranges[-1][1] == len(text)
-    assert all(left[1] == right[0] for left, right in zip(ranges, ranges[1:]))
+    assert all(left[1] == right[0] for left, right in pairwise(ranges))
     assert all(end - start <= 6_000 for _, _, start, end in ranges)
     boundary = ranges[0][1]
     phrase = 'The amber bicycle arrived at noon.'

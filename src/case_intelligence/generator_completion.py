@@ -236,7 +236,7 @@ def complete_structured(
     attempts = 1 if _SINGLE_SCHEMA_ATTEMPT.get() else PROBE_ATTEMPTS
     for attempt in range(attempts):
         boundary = getattr(client, "structured_request_boundary", None)
-        response = boundary(lambda: send(attempt)) if callable(boundary) else send(attempt)
+        response = boundary(lambda attempt=attempt: send(attempt)) if callable(boundary) else send(attempt)
         try:
             payload = parse(response)
         except GenerationUnavailable:

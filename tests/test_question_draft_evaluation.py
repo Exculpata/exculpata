@@ -69,7 +69,7 @@ class Echo(Scripted):
     def draft_questions(self, *, purpose, topic, evidence):
         reply = super().draft_questions(purpose=purpose, topic=topic, evidence=evidence)
         stem = reply["questions"][0]["text"].rstrip("?")
-        for question, ending in zip(reply["questions"], ("?", "??", "?!")):
+        for question, ending in zip(reply["questions"], ("?", "??", "?!"), strict=True):
             question["text"] = stem + ending
         return reply
 
@@ -82,7 +82,7 @@ class Underscored(Scripted):
     def draft_questions(self, *, purpose, topic, evidence):
         reply = super().draft_questions(purpose=purpose, topic=topic, evidence=evidence)
         text = reply["questions"][0]["text"]
-        for question, joiner in zip(reply["questions"], (" ", "_", "__")):
+        for question, joiner in zip(reply["questions"], (" ", "_", "__"), strict=True):
             question["text"] = text.replace(" can ", joiner + "can ", 1)
         return reply
 

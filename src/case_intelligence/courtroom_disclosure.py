@@ -20,7 +20,7 @@ def gap_records(delta):
     labels = {row["label"]: row for row in delta["occurrences"]}
     for first, last in delta["remaining"]:
         prefix = first.rstrip("0123456789")
-        def edge(value, step):
+        def edge(value, step, prefix=prefix):
             digits = value[len(prefix):]
             item = labels[prefix + str(int(digits) + step).zfill(len(digits))]
             return dict(source=item["document_id"], label=item["label"],

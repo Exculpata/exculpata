@@ -41,14 +41,14 @@ def test_other_nine_cases_preserve_recorded_questions_and_actual_judge_verdicts(
     historical = HISTORICAL[case_id]
     assert list(result.candidate_ids) == historical['retained_candidate_ids']
     assert [q.text for q in result.questions] == [q['text'] for q in historical['questions']]
-    candidates = dict(zip(result.candidate_ids, result.questions))
+    candidates = dict(zip(result.candidate_ids, result.questions, strict=True))
     judged = set()
     for call in historical['calls']:
         decisions = json.loads(call['response']['content'])['decisions']
         ids = [decision['candidate_id'] for decision in decisions]
         assert all(decision['reason'] == 'grounded' for decision in decisions)
         assert not judge_candidates([(key, candidates[key]) for key in ids], evidence(case_id),
-                                    request=lambda *a, **kw: call['response'], tokens=1200,
+                                    request=lambda *a, call=call, **kw: call['response'], tokens=1200,
                                     stage=call['stage'])
         judged.update(ids)
     assert judged == set(result.candidate_ids)
@@ -71,7 +71,7 @@ def test_fake_judge_veto_is_separate_from_recorded_evidence():
     def fake_request(*args, **kwargs):
         return {'content': json.dumps({'decisions': [
             {'candidate_id': 'a1q3', 'reason': 'unsupported_other'}]})}
-    drops = judge_candidates(list(zip(result.candidate_ids, result.questions)), evidence(),
+    drops = judge_candidates(list(zip(result.candidate_ids, result.questions, strict=True)), evidence(),
                              request=fake_request, tokens=1200, stage='unit-fake-judge')
     assert drops == {'a1q3': 'model_judge:unsupported_other'}
     assert not audit_attempts(REPLIES['transcript-meeting'][:1], evidence(), drops).questions

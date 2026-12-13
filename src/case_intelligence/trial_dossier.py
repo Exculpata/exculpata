@@ -214,7 +214,7 @@ def _appendix(items, docs):
         if not sources or any(doc is None for doc in sources):
             return
         locators = [f"{doc.display_name} · {ref.get('location') or ref.get('label') or 'original'} · "
-                    f"version {doc.version_id} · SHA-256 {doc.digest}" for doc, ref in zip(sources, refs)]
+                    f"version {doc.version_id} · SHA-256 {doc.digest}" for doc, ref in zip(sources, refs, strict=True)]
         row = dict(section=section, fact=fact, locator=" / ".join(dict.fromkeys(locators)), sha256=sources[0].digest)
         token = commitment([items["basis"], row])
         rows[token] = dict(row, id=token)
@@ -227,7 +227,7 @@ def _appendix(items, docs):
     labels = {row["label"]: row for row in delta["occurrences"]}
     for first, last in delta["remaining"]:
         prefix = first.rstrip("0123456789")
-        def offset(label, step):
+        def offset(label, step, first=first, prefix=prefix):
             return prefix + str(int(label[len(prefix):]) + step).zfill(len(first) - len(prefix))
         offer("Demand schedule", f"Check production of {first} through {last}. The supplied single labels leave a gap.",
               [labels[offset(first, -1)], labels[offset(last, 1)]])

@@ -64,7 +64,7 @@ def dat_text_paths(headers, cells, mapped_positions=()):
     for position, role in assigned.items():
         if role == "text_path":
             return (cells[position],)
-    return tuple(value for position, (header, value) in enumerate(zip(headers, cells))
+    return tuple(value for position, (header, value) in enumerate(zip(headers, cells, strict=True))
                  if position not in assigned and len(header) <= MAX_HEADER_CHARS
                  and normalize_header(header) in DAT_TEXT_HEADER_KEYS)
 
@@ -73,7 +73,7 @@ def project_record(headers, cells, definition, mapped_positions=()) -> Projectio
     """Preserve every field; an ambiguous alias never establishes a value."""
     if headers is None or cells is None or len(headers) != len(cells):
         return Projection({}, (), (), {}, "", ("unrecoverable_record",))
-    raw = tuple(zip(headers, cells))
+    raw = tuple(zip(headers, cells, strict=True))
     assigned = dict(mapped_positions)
     overrides = {"document_date" if role == "date" else role: cells[index]
                  for index, role in mapped_positions}

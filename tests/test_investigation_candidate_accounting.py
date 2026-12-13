@@ -72,7 +72,7 @@ class CedarMediaProcessor(ImmediateMediaProcessor):
 
     def transcript(self, owner, external_job_id):
         value = super().transcript(owner, external_job_id)
-        for index, (segment, text) in enumerate(zip(value["segments"], TRANSCRIPT)):
+        for index, (segment, text) in enumerate(zip(value["segments"], TRANSCRIPT, strict=True)):
             segment.update(text=text, model_text=text, start=index * 4.0,
                            end=(index + 1) * 4.0, overlap=False,
                            speaker={"cluster_id": "SPEAKER_00", "display_name": "SPEAKER_00",

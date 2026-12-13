@@ -137,7 +137,7 @@ def main():
                 title = f'Generated production {index + 1}'
                 field.send_keys(title)
                 click('[data-upload-preflight-confirm]', False)
-                wait.until(lambda _: len(bench.source_store(matter).documents) == index + 1
+                wait.until(lambda _, index=index: len(bench.source_store(matter).documents) == index + 1
                     and not any(bench.workspace.active_matter_work_counts(matter.matter_id).values()))
                 receipt = receipts.recent(matter.matter_id, ACTOR)[0]
                 assert receipt['collection_name'] == title and receipt['counts']['searchable'] == 1
@@ -157,7 +157,7 @@ def main():
             assert len(rows()) == 3
             assert all(c.name in driver.find_element(By.CSS_SELECTOR, '.source-library-table').text for c in collections)
             driver.save_screenshot(str(output / 'synthetic-separate-productions.png'))
-            for collection, body in zip(collections, bodies):
+            for collection, body in zip(collections, bodies, strict=True):
                 go(prefix + '/setup?' + urlencode({'view': 'list', 'collection': collection.collection_id}))
                 assert len(rows()) == 1
                 click('.source-open-action')
@@ -273,7 +273,7 @@ def main():
             exit_flow.prepare()
             exit_flow.confirm_name(matter.display_name)
             wait.until(lambda _: bench.workspace.matter_lifecycle(matter.matter_id).state == 'deleted')
-            assert all(path.read_bytes() == body for path, body in zip(originals, bodies))
+            assert all(path.read_bytes() == body for path, body in zip(originals, bodies, strict=True))
             checked('Final bundle retains all three production receipts and exact notes; owner closure preserves every external original')
             report['passed'] = True
         except Exception:

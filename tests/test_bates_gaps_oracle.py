@@ -174,12 +174,12 @@ def namer_reach_in_gap(docs, gap):
             digits = ["".join(c for c in label if "0" <= c <= "9") for label in folded]
             if not any(not (p and p[1] == gap.series) and
                        (gap.series.casefold() in text or (not text and number))
-                       for p, text, number in zip(plain, letters, digits)):
+                       for p, text, number in zip(plain, letters, digits, strict=True)):
                 continue
             if any(not number or len(number) > 24 for number in digits):
                 return pages, True
             values = []
-            for number, p in zip(digits, plain):
+            for number, p in zip(digits, plain, strict=True):
                 values.append({int(p[2])} if end is not None and p else
                               {int(number[offset:offset + length])
                                for length in range(1, min(18, len(number)) + 1)

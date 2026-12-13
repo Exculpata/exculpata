@@ -519,7 +519,7 @@ def test_selftest_setup_timeouts_fail(monkeypatch, capsys):
     for command in ("init", "add"):
         calls = []
 
-        def timed_out(args, **kwargs):
+        def timed_out(args, calls=calls, command=command, **kwargs):
             calls.append(args[3])
             assert kwargs.get("timeout") == 60
             if args[3] == command:

@@ -220,7 +220,7 @@ def main(argv=None):
                 switcher = find('.matter-switcher[popovertarget="matter-rail"]')
                 switcher.send_keys(Keys.ENTER)
                 rail = find("#matter-rail")
-                wait.until(lambda _: rail.is_displayed())
+                wait.until(lambda _, rail=rail: rail.is_displayed())
                 matters = elements("[data-matter-item]")
                 assert len(matters) == 37
                 measurements[f"matters_{width}x{height}"] = scroll_panel(rail, matters[-1])
@@ -230,7 +230,7 @@ def main(argv=None):
                 screenshot(f"matter-filter-{width}x{height}")
                 find("#matter-filter").send_keys(Keys.TAB)
                 driver.switch_to.active_element.send_keys(Keys.ESCAPE)
-                wait.until(lambda _: not rail.is_displayed())
+                wait.until(lambda _, rail=rail: not rail.is_displayed())
                 switcher.send_keys(Keys.TAB)
                 assert driver.switch_to.active_element == find(".matter-section-tabs a")
 
@@ -309,7 +309,7 @@ def main(argv=None):
                     destination = urlsplit(link.get_attribute("href"))
                     reachable(link)
                     link.send_keys(Keys.ENTER)
-                    wait.until(lambda _: urlsplit(driver.current_url).path == destination.path)
+                    wait.until(lambda _, destination=destination: urlsplit(driver.current_url).path == destination.path)
                     assert find(".matter-section-tabs [aria-current]").get_attribute("title") == label
                     if label == "Case File":
                         sections = elements(".work-product-tabs a")
@@ -351,7 +351,7 @@ def main(argv=None):
                 screenshot(f"sources-mobile-actions-{width}")
                 destination = action.get_attribute("href")
                 action.click()
-                wait.until(lambda _: urlsplit(driver.current_url).path == urlsplit(destination).path)
+                wait.until(lambda _, destination=destination: urlsplit(driver.current_url).path == urlsplit(destination).path)
                 wait.until(lambda _: SOURCE_TEXT in find("main").text)
 
             checks.append("Mobile keyboard navigation reaches all four destinations and eight Case File sections")
@@ -382,7 +382,7 @@ def main(argv=None):
                 geometry = (result["top"], result["bottom"], result["scroll_y"])
                 settled = (previous_suggestion_geometry is not None
                     and all(abs(current - previous) <= .5
-                        for current, previous in zip(geometry, previous_suggestion_geometry)))
+                        for current, previous in zip(geometry, previous_suggestion_geometry, strict=True)))
                 previous_suggestion_geometry = geometry
                 return (settled and result["focused"] and result["unobscured"]
                     and result["top"] >= result["topbar_bottom"] - 1

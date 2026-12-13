@@ -15,7 +15,7 @@ def test_config_checks_all_ruled_properties():
     config = (MODEL / 'CaseExitPurge.cfg').read_text()
     sections = re.split(r'\b(SPECIFICATION|CONSTANTS|INVARIANTS?|PROPERT(?:Y|IES))\b', config)
     invariants, properties = set(), set()
-    for key, value in zip(sections[1::2], sections[2::2]):
+    for key, value in zip(sections[1::2], sections[2::2], strict=True):
         if key in {'INVARIANT', 'INVARIANTS'}:
             invariants.update(value.split())
         elif key in {'PROPERTY', 'PROPERTIES'}:

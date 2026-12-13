@@ -29,7 +29,7 @@ def _upload_volume(review, files):
     ordinals = list(range(len(names)))
     receipt = selection(review.client, review.matter.slug, descriptors, ordinals, key=uuid.uuid4().hex)
     session = upload(review.client, review.matter.slug, receipt, descriptors, ordinals)
-    for name, item in zip(names, session["items"]):
+    for name, item in zip(names, session["items"], strict=True):
         put(review.client, item, files[name], offset=0)
         assert review.client.post(item["finalize_url"]).status_code == 200
     deadline = time.monotonic() + 20

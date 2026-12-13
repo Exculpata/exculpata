@@ -528,7 +528,7 @@ def test_upload_occurrences_and_pending_identity_survive_normal_backup_restore(n
     reopened = WorkspaceStore(restored / 'payload/runtime/workbench.sqlite')
     try:
         assert len(current.documents) == 2
-        for item, expected in zip(items, saved):
+        for item, expected in zip(items, saved, strict=True):
             document = current.finalize_resumable_upload(item.upload_item_id, display_name='report.txt',
                 relative_path='Records/report.txt', content_type='text/plain', expected_size=len(body))
             assert (document.document_id, document.version_id, document.name_key) == expected

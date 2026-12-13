@@ -624,7 +624,7 @@ def test_proxy_configuration_and_internal_clients(monkeypatch):
     expected = {
         setting: "${" + source + ":-}"
         for settings, sources in destination_pairs.items()
-        for setting, source in zip(settings, sources)
+        for setting, source in zip(settings, sources, strict=True)
     }
     assert proxy["environment"] == expected
     assert not any(key in proxy for key in ("volumes", "secrets", "env_file", "ports"))

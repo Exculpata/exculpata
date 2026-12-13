@@ -205,9 +205,9 @@ def generate_question_draft(client, backend: str, *, purpose: str, topic: str, e
             judge_drops.update({drop["candidate_id"]: drop["reason"] for drop in audited.drops
                                 if isinstance(drop["candidate_id"], str)
                                 and drop["candidate_id"].startswith(batch_prefix)})
-            candidates = [(identifier, question) for identifier, question in zip(audited.candidate_ids, audited.questions)
+            candidates = [(identifier, question) for identifier, question in zip(audited.candidate_ids, audited.questions, strict=True)
                           if identifier.startswith(batch_prefix)]
-            retained = [question for identifier, question in zip(audited.candidate_ids, audited.questions)
+            retained = [question for identifier, question in zip(audited.candidate_ids, audited.questions, strict=True)
                         if not identifier.startswith(batch_prefix)]
             judge_drops.update(judge_candidates(candidates, evidence, request=request,
                                                tokens=profile.judge_tokens, stage=f"judge-{len(attempts)}",

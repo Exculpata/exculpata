@@ -110,7 +110,7 @@ def compute_bates_gaps(docs: Iterable[BatesDocument]) -> tuple[GapFact, ...]:
         first, last = spans[0][0], max(s[1] for s in spans)
         width = max(max(s[2:4]) for s in spans)
 
-        def label(n, padding=width):
+        def label(n, padding=width, prefix=prefix):
             return prefix + str(n).zfill(padding)
 
         outside = namers[prefix] | {c for _, hi, c in touches[prefix] if hi is not None and hi > last}

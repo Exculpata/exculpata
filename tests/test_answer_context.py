@@ -110,7 +110,7 @@ def test_new_conversation_complete_context_citations_receipts_and_exports(case):
     supplied_accounts = json.loads(supplied_orientation)['records'][2]['accounts']
     assert {account['stance'] for account in supplied_accounts} == {'supporting', 'competing'}
     assert len({account['evidence_id'] for account in supplied_accounts}) == 2
-    for account, original in zip(supplied_accounts, event['references']):
+    for account, original in zip(supplied_accounts, event['references'], strict=True):
         citation = result.citations[int(account['evidence_id'][1:]) - 1]
         assert citation.document_id == original['document_id']
         assert citation.support_token == original['support_token']
@@ -648,7 +648,7 @@ def test_recorded_wire_matches_actual_local_http_transport(case, monkeypatch):
         for key, expected in (('add_generation_prompt', True), ('add_special_tokens', False)):
             assert tokenizer_request[key] is generation_request[key] is expected
         assert tokenizer_request['chat_template_kwargs'] == generation_request['chat_template_kwargs']
-        for wire, attempt in zip(wires,receipt['attempts']):
+        for wire, attempt in zip(wires,receipt['attempts'], strict=True):
             assert wire == attempt['manifest']['serialized_request_utf8'].encode('utf-8')
             assert hashlib.sha256(wire).hexdigest() == attempt['manifest']['serialized_utf8_sha256']
             assert attempt['state'] == 'completed'

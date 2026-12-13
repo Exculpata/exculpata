@@ -15,7 +15,7 @@ def test_completed_profiled_dat_preserves_receipt_binding_applied_roles_and_orig
     headers = ("Native link", " Série ", "Text copy")
     cells = ("Native/RX001.txt", "RX001", "Text/RX001.txt")
     roles = ("native_path", "begin_bates", "text_path")
-    mapping = dict(zip(headers, roles))
+    mapping = dict(zip(headers, roles, strict=True))
     index = "Volume/Data/index.dat"
     native = "Volume/Native/RX001.txt"
     files = {native: source_text(1), index: dat_bytes(headers, [cells]), "Volume/Text/RX001.txt": source_text(2)}

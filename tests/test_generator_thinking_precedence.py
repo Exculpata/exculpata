@@ -37,7 +37,7 @@ def _requests(client, **kwargs):
 
 def _assert_requests(bodies, states):
     assert len(bodies) == len(states)
-    for body, thinking, visible in zip(bodies, states, (1_200, 400)):
+    for body, thinking, visible in zip(bodies, states, (1_200, 400), strict=True):
         generator_schema.refuse_tool_request(body)
         if "think" in body:
             assert body["think"] is thinking

@@ -137,7 +137,7 @@ def inspect_load_file(path, suffix, *, inventory=None, verified_sha256=None):
         if len(rows) >= SAMPLE_LIMIT:
             return
         labels = opt_labels if source_format == "opt" else event.headers or ()
-        pairs = list(islice(zip(labels, cells), DISPLAY_WIDTH))
+        pairs = list(islice(zip(labels, cells, strict=False), DISPLAY_WIDTH))
         fields_truncated = len(cells) > len(pairs) or any(
             len(label) > DISPLAY_LENGTH or len(value) > DISPLAY_LENGTH for label, value in pairs)
         rows.append({"ordinal": event.ordinal, "line": event.line,

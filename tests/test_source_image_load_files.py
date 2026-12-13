@@ -81,9 +81,9 @@ def test_dii_document_metadata_only(tmp_path):
     assert findings == []
     assert [(event.kind, event.category, event.source_format, event.ordinal, event.line) for event in events] == [
         ("accepted", "document", "dii", 1, 2), ("accepted", "document", "dii", 2, 9)]
-    assert dict(zip(documents[0].headers, documents[0].cells))["@DOCID"] == "separate-alpha"
-    assert dict(zip(documents[0].headers, documents[0].cells))["@T"] == "synthetic-alpha"
-    assert dict(zip(documents[0].headers, documents[0].cells))["@C PGCOUNT"] == "0002"
+    assert dict(zip(documents[0].headers, documents[0].cells, strict=True))["@DOCID"] == "separate-alpha"
+    assert dict(zip(documents[0].headers, documents[0].cells, strict=True))["@T"] == "synthetic-alpha"
+    assert dict(zip(documents[0].headers, documents[0].cells, strict=True))["@C PGCOUNT"] == "0002"
     assert not any("page_label" in dict(event.optional_values) for event in events)
     assert not any("begin_attachment" in dict(event.optional_values) for event in events)
     assert path.read_bytes() == original
@@ -147,7 +147,7 @@ def test_provenance_is_format_specific(tmp_path):
         ("own.lfp", minimal_image_index("lfp")), ("own.dii", minimal_image_index("dii")))]
     originals = [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths]
     for source_format, parser, path, line in zip(("opt", "lfp", "dii"),
-            (parse_opt, api.parse_lfp, api.parse_dii), paths, (1, 1, 2)):
+            (parse_opt, api.parse_lfp, api.parse_dii), paths, (1, 1, 2), strict=True):
         rows, findings, events = observed(parser, path)
         assert len(rows) == len(events) == 1 and findings == []
         assert (rows[0].file, rows[0].line) == (str(path), line)
@@ -267,7 +267,7 @@ def test_malformed_record_recovery(tmp_path, source_format):
         assert "dii_duplicate" in events[0].diagnostics and events[0].cells is not None
         assert events[1].diagnostics == () and "OLD" not in events[1].cells
         assert "@PARENTID" not in events[1].headers and "@PGCOUNT" not in events[1].headers
-        assert dict(zip(events[1].headers, events[1].cells))["@D"] == "@I\\"
+        assert dict(zip(events[1].headers, events[1].cells, strict=True))["@D"] == "@I\\"
         for tail in (b"@UNKNOWN opaque\n", b"<<DOC>>\n", b"@EMAIL-BODY\n@T false-boundary\n"):
             opaque = generated(tmp_path, minimal_image_index("dii") + tail + bad[bad.index(b"@T survivor"):], "opaque")
             rows, findings, events = observed(parser, opaque)
@@ -633,7 +633,7 @@ def test_dii_large_document_memory_is_flat(tmp_path, record_property):
     assert sum(1 for row in api.parse_dii(warm)) == 1
     peaks = []
     for count, path in paths:
-        def check(document, number):
+        def check(document, number, count=count):
             assert number == 0 and type(document) is api.DiiDocument and not isinstance(document, OptPage)
             assert (document.begin_bates, document.page_count, document.observed_image_entries) == ("ONLY0007", f"{count:06}", count)
             assert (document.ordinal, document.line) == (1, 2)

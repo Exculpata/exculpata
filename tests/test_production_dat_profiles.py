@@ -39,7 +39,9 @@ def test_two_producers_reuse_bates_and_keep_exact_profile_bindings(tmp_path):
         volumes = []
         for root, headers in (("First", ("FROM", "Through", "Link A", "BEGBATES", "CUSTODIAN")),
                               ("Second", ("Start B", "Finish B", "Link B", "Date B", "CUSTODIAN"))):
-            mapping = dict(zip(headers, ("begin_bates", "end_bates", "native_path", "date")))
+            # The fifth header stays unmapped to exercise custodian inference.
+            assert headers[-1] == "CUSTODIAN"
+            mapping = dict(zip(headers[:-1], ("begin_bates", "end_bates", "native_path", "date"), strict=True))
             volumes.append(profiled_volume(review, root, headers, mapping))
         attempts = import_paths(review, [index for index, native, data in volumes])
         for index, native, data in volumes:
@@ -53,7 +55,7 @@ def test_two_producers_reuse_bates_and_keep_exact_profile_bindings(tmp_path):
             assert projection["values"]["document_date"] == "2025-02-04"
             assert projection["values"]["custodian"] == native.split("/")[0]
             assert "email_from" not in projection["values"]
-            assert tuple(projection["raw_fields"]) == tuple(zip(row["headers"], row["cells"]))
+            assert tuple(projection["raw_fields"]) == tuple(zip(row["headers"], row["cells"], strict=True))
             assert review.store.source_path(review.document(index).document_id).read_bytes() == data
             listed = complete_listing(review, doc=review.token(native), view="fields")
             assert review.token(native) in listed.text and "RX001" in listed.text
@@ -98,7 +100,7 @@ def test_explicit_family_and_native_roles_supersede_default_aliases():
     projected = project_record(headers, values, fields.load_definition(), profile_positions(headers, mapping))
     assert projected.values == {"begin_attachment": "SYN0001", "end_attachment": "SYN0003"}
     assert projected.paths == ("confirmed/file.txt",)
-    assert projected.raw_fields == tuple(zip(headers, values))
+    assert projected.raw_fields == tuple(zip(headers, values, strict=True))
     with pytest.raises(DatProfileError, match="header"):
         profile_positions((*headers, "Household"), mapping)
 
@@ -111,7 +113,7 @@ def test_projection_distinguishes_conflicting_interpretations_of_identical_text_
     confirmed = project_record(headers, cells, definition, [[2, "text_path"]])
     other = project_record(headers, cells, definition, [[3, "text_path"]])
     assert automatic.fingerprint == confirmed.fingerprint != other.fingerprint
-    assert automatic.raw_fields == other.raw_fields == tuple(zip(headers, cells))
+    assert automatic.raw_fields == other.raw_fields == tuple(zip(headers, cells, strict=True))
     assert automatic.paths == other.paths == ("NATIVES/R001.pdf",)
     assert automatic.values == other.values == {"begin_bates": "R001"}
 

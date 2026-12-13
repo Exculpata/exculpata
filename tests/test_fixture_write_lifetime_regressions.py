@@ -231,7 +231,7 @@ def test_active_handle_is_not_transferable_to_another_thread(tmp_path):
         store.close()
 
 
-@pytest.mark.parametrize('factory', [lambda cursor, row: dict(zip([c[0] for c in cursor.description], row)), None])
+@pytest.mark.parametrize('factory', [lambda cursor, row: dict(zip([c[0] for c in cursor.description], row, strict=True)), None])
 def test_nested_schema_checks_ignore_custom_row_and_text_factories(tmp_path, factory):
     store = WorkspaceStore(tmp_path / 'synthetic.sqlite')
     try:

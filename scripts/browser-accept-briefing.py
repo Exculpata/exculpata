@@ -165,7 +165,7 @@ def main(argv=None):
                         unobscured:e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};""", element)
                 report["last_focus_geometry"] = measurement
                 geometry = (measurement["top"], measurement["bottom"], measurement["scroll_y"])
-                stable = previous is not None and all(abs(now - old) <= .5 for now, old in zip(geometry, previous))
+                stable = previous is not None and all(abs(now - old) <= .5 for now, old in zip(geometry, previous, strict=True))
                 previous = geometry
                 return (stable and measurement["focused"] and measurement["unobscured"]
                     and measurement["top"] >= measurement["available_top"] - 1

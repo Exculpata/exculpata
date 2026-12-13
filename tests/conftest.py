@@ -495,7 +495,7 @@ def _parameter_expression(node, params):
         if isinstance(current, ast.Compare):
             values = [resolve(current.left), *(resolve(value) for value in current.comparators)]
             return all(_comparisons[type(op)](left, right)
-                       for op, left, right in zip(current.ops, values, values[1:]))
+                       for op, left, right in zip(current.ops, values[:-1], values[1:], strict=True))
         if isinstance(current, ast.BoolOp):
             values = [resolve(value) for value in current.values]
             result = values[0]
@@ -712,7 +712,7 @@ def _loader_info(function, rootdir, binding=None, parameters=(), attribute=None)
                         and _local_callable(helper, rootdir)):
                     combinations = [dict(params)]
                     names = list(inspect.signature(helper).parameters)
-                    inputs = list(zip(names, node.args)) + [
+                    inputs = list(zip(names, node.args, strict=False)) + [
                         (kw.arg, kw.value) for kw in node.keywords if kw.arg is not None]
                     for name, expression in inputs:
                         combinations = [dict(args, **{name: value}) for args in combinations

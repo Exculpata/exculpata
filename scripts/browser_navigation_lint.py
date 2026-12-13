@@ -127,7 +127,7 @@ def navigation_violations(source: str) -> list[tuple[int, str]]:
     def assign(target, value):
         changed = False
         if isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)):
-            for left, right in zip(target.elts, value.elts):
+            for left, right in zip(target.elts, value.elts, strict=True):
                 changed |= assign(left, right)
         elif key(target) is not None:
             changed |= bind(*key(target), tags(value))
@@ -136,7 +136,7 @@ def navigation_violations(source: str) -> list[tuple[int, str]]:
                 for position, item in enumerate(value.elts):
                     changed |= bind(scope, f'{name}[{position}]', tags(item))
             elif isinstance(value, ast.Dict):
-                for position, item in zip(value.keys, value.values):
+                for position, item in zip(value.keys, value.values, strict=True):
                     if isinstance(position, ast.Constant):
                         changed |= bind(scope, f'{name}[{ast.unparse(position)}]', tags(item))
         return changed
@@ -148,9 +148,9 @@ def navigation_violations(source: str) -> list[tuple[int, str]]:
         for node in nodes:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
                 parameters = [*node.args.posonlyargs, *node.args.args]
-                for parameter, default in zip(reversed(parameters), reversed(node.args.defaults)):
+                for parameter, default in zip(reversed(parameters), reversed(node.args.defaults), strict=False):
                     changed |= bind(id(node), parameter.arg, tags(default))
-                for parameter, default in zip(node.args.kwonlyargs, node.args.kw_defaults):
+                for parameter, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True):
                     changed |= bind(id(node), parameter.arg, tags(default))
                 if isinstance(node, ast.Lambda):
                     changed |= bind(id(node), '<return>', tags(node.body))
@@ -171,7 +171,7 @@ def navigation_violations(source: str) -> list[tuple[int, str]]:
                         continue
                     scope = int(name.split(':')[1])
                     args = functions[scope].args
-                    for parameter, argument in zip((*args.posonlyargs, *args.args), node.args):
+                    for parameter, argument in zip((*args.posonlyargs, *args.args), node.args, strict=False):
                         changed |= bind(scope, parameter.arg, tags(argument))
                     for argument in node.keywords:
                         if argument.arg in scopes[scope]['locals']:

@@ -433,7 +433,7 @@ def test_cli_capture_uses_production_adapter_and_bound_grading(monkeypatch, tmp_
     assert receipt["configuration"]["thinking"] is (backend == "ollama")
     assert receipt["configuration"]["output_tokens"] == 1200
     assert receipt["configuration"]["reasoning_tokens"] == (4096 if backend == "ollama" else 0)
-    for payload, row in zip(calls, receipt["results"]):
+    for payload, row in zip(calls, receipt["results"], strict=True):
         assert row["request_settings"] == {"thinking": backend == "ollama", "output_tokens": 1200, "reasoning_tokens": 4096 if backend == "ollama" else 0}
         assert payload["messages"] == [{"role": role, "content": row["prompt"][role]}
                                        for role in ("system", "user")]

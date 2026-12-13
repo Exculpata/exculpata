@@ -105,7 +105,7 @@ def test_store_default_error_contract_and_budget_callback_identity(tmp_path, mon
     store = PilotStore(tmp_path / 'synthetic-error-contract')
     source, _ = store.store_stream('Synthetic.txt', 'text/plain', io.BytesIO(b'Synthetic'))
     for failure in (ValueError('synthetic callback'), SyntheticBudgetExpired('synthetic budget')):
-        def stop():
+        def stop(failure=failure):
             raise failure
         with pytest.raises(type(failure)) as caught:
             list(source.iter_parsed_units(budget_check=stop))

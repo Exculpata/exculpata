@@ -146,7 +146,7 @@ class BrowserPlaybackCoordinator:
                     task.document_id,
                     task.source_version_id,
                     maximum_output_bytes=requested,
-                    cancelled=lambda: self._cancelled(
+                    cancelled=lambda task=task: self._cancelled(
                         task.matter_id, task.document_id
                     ),
                     force_full=task.force_full,

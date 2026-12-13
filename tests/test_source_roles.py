@@ -148,7 +148,7 @@ def test_sqlite_backup_restore_export_remove_and_purge(case, tmp_path):
         restored = WorkspaceStore(path)
         assert snapshot(restored, matter.matter_id) == expected
         artifacts = []
-        add_source_role_export(restored, matter.matter_id, ACTOR, False, lambda **a: artifacts.append(a))
+        add_source_role_export(restored, matter.matter_id, ACTOR, False, lambda artifacts=artifacts, **a: artifacts.append(a))
         data = json.loads(artifacts[0]['artifact'].body)
         assert data['sources'] == [SourceRoleService(restored).read(matter.matter_id, ACTOR, TOKEN)]
         assert len(data['audit_events']) == 1 and data['audit_events'][0]['details_json'] == '{}'

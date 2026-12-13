@@ -145,7 +145,7 @@ def test_routing_failure_markers_are_bound_to_their_population(tmp_path, wrong_p
     case = history.CASES[2]
     path = report(tmp_path, case)
     tree = ET.parse(path)
-    for test, parameter in zip(tree.getroot().iter("testcase"), ("exact", "question", "every_source", "overall")):
+    for test, parameter in zip(tree.getroot().iter("testcase"), ("exact", "question", "every_source", "overall"), strict=True):
         name = f'{case["test"]}[{parameter}]'
         test.set("name", name)
         if parameter == "exact":
