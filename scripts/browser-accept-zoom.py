@@ -185,11 +185,11 @@ def main():
                     summary.send_keys(Keys.ENTER)
                     links = disclosure.find_elements(By.CSS_SELECTOR, 'a')
                 else:
-                    links = find('main .matter-section-tabs').find_elements(By.CSS_SELECTOR, ':scope > a')
+                    links = find('.matter-section-tabs').find_elements(By.CSS_SELECTOR, ':scope > a')
                     js('arguments[0].focus()', links[0])
                     links = links[1:]
-                    assert driver.switch_to.active_element.text.strip() == 'Home'
-                assert len(links) == (6 if compact else 5)
+                    assert driver.switch_to.active_element.text.strip() == 'Workspace'
+                assert len(links) == (6 if compact else 3)
                 for link in links:
                     driver.switch_to.active_element.send_keys(Keys.TAB)
                     assert driver.switch_to.active_element == link

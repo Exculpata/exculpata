@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to
+from browser_navigation import allow_downloads_to, navigate_to
 import argparse
 import json
 from pathlib import Path
@@ -48,12 +48,15 @@ def main():
         server = uvicorn.Server(uvicorn.Config(app, log_level='warning', access_log=False))
         thread = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True); thread.start()
         options = Options(); options.binary_location = str(args.chrome_binary)
+        if sys.platform == "linux":
+            options.add_argument("--no-sandbox")
         for flag in ('--headless=new', '--disable-dev-shm-usage', '--window-size=1440,1000'):
             options.add_argument(flag)
         options.add_experimental_option('prefs', {'download.default_directory': str(downloads), 'download.prompt_for_download': False})
         driver = None
         try:
             driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
+            allow_downloads_to(driver, downloads)
             wait = WebDriverWait(driver, 25); wait.until(lambda _: server.started)
             navigate_to(driver, base + '/', diagnostics=args.output)
             bench = app.state.workbench; bench.research.close()
@@ -121,7 +124,7 @@ def main():
             navigate_to(driver, base + f'/matters/{matter.slug}/reports/new', diagnostics=args.output)
             click(wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, '.report-compose-submit button'))))
             click(wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, 'form[action$="/cancel"] button'))))
-            wait.until(lambda d: 'Compilation cancelled.' in d.find_element(By.TAG_NAME, 'body').text)
+            wait.until(EC.text_to_be_present_in_element((By.TAG_NAME, 'body'), 'Compilation cancelled.'))
             assert 'Cancelling compilation.' not in driver.find_element(By.TAG_NAME, 'body').text
             screenshot('report-cancelled-mobile', 390)
             receipt = {'provenance': 'synthetic source-echo model; workflow validation, not model quality evaluation', 'checks': [

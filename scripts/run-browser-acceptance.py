@@ -90,7 +90,7 @@ ARTIFACT_NAMES = ('navigation-timeouts.json',) + tuple(
     'notes-constrained-with-assistant.png', 'sources-mobile-actions-390.png',
     'one-box-home-430.png', 'one-box-answer-430.png',
     'deeper-investigation-offer-430.png',
-    'briefing-sections-430.png', 'briefing-question-430.png', 'briefing-ask-fallback-430.png',
+    'briefing-sections-430.png', 'briefing-question-430.png',
     'sources-mobile-actions-320.png',
     'notes-suggestion-original-support.png', 'root-font-200-percent.png',
     'text-spacing.png', 'notes-balanced-4k.png',

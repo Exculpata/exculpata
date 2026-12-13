@@ -2718,12 +2718,6 @@ detail = "briefing-sections-430.png"
 [[source]]
 path = "scripts/browser-accept-briefing.py"
 kind = "host"
-digest = "4f54dcbf64932b15e57332ad73faaf169f1b90163a3733c9b6be3b72d9d2949e"
-detail = "briefing-ask-fallback-430.png"
-
-[[source]]
-path = "scripts/browser-accept-briefing.py"
-kind = "host"
 digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
 detail = "failure.png"
 
@@ -3536,12 +3530,6 @@ path = "scripts/browser-accept-intake-receipts.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-intake-receipts.py"
-kind = "host"
-digest = "7952a481cb3a1d47b550ef6af346afac15123b317996837f88063474a35792c2"
-detail = "synthetic-refresh.html"
 
 [[source]]
 path = "scripts/browser-accept-intake-receipts.py"
@@ -6672,12 +6660,6 @@ detail = "briefing-question-430.png"
 [[source]]
 path = "scripts/run-browser-acceptance.py"
 kind = "host"
-digest = "4f54dcbf64932b15e57332ad73faaf169f1b90163a3733c9b6be3b72d9d2949e"
-detail = "briefing-ask-fallback-430.png"
-
-[[source]]
-path = "scripts/run-browser-acceptance.py"
-kind = "host"
 digest = "ca6aeb02285cb80f3eac03d8e352f296ad24538dc1fa417fca7b9afa6c269544"
 detail = "sources-mobile-actions-320.png"
 
@@ -7343,6 +7325,12 @@ path = "scripts/browser_navigation.py"
 kind = "host"
 digest = "482b31b2820c4cac4c563e4d13f4d3a4431b5e70623f07c28c4856a3dce3b908"
 detail = "navigation-timeouts.json"
+
+[[source]]
+path = "scripts/browser_navigation.py"
+kind = "host"
+digest = "12ce49bf3911273212f88f61067a300204db80281732c6b4c53058c4bb621e69"
+detail = "browser.setdownloadbehavior"
 
 [[source]]
 path = "scripts/browser_navigation_lint.py"

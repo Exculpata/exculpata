@@ -23,9 +23,6 @@
     <strong data-readiness-headline>{{ status.headline }}</strong>
     <p data-readiness-summary>{{ status.summary }}</p>
     <p id="matter-readiness-guidance" data-readiness-guidance>{{ status.guidance }}</p>
-    {% if active == 'home' %}
-    <p id="one-box-readiness-hint" data-one-box-readiness-hint{% if status.can_query and not status.partial_query and not administrator_view %} hidden{% endif %}>{% if administrator_view %}Join this matter’s team to submit a request.{% elif status.partial_query %}{{ status.coverage_notice }}{% else %}{{ status.guidance }}{% endif %}</p>
-    {% endif %}
     <div class="matter-readiness-track" aria-hidden="true"><span data-readiness-progress style="width: {{ status.progress_percent }}%"></span></div>
     <div data-readiness-activity>{% for item in status.active_work %}<span>{{ item.count }} {{ item.label }}</span>{% endfor %}</div>
     <div class="processing-stage-list">

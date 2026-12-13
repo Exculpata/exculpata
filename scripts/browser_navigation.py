@@ -29,6 +29,30 @@ def wait_for_replacement(driver, wait, element):
     wait.until(lambda _: driver.execute_script('return document.readyState') == 'complete')
 
 
+def allow_downloads_to(driver, directory):
+    """Confine headless Chrome downloads to this synthetic run's temporary directory."""
+    driver.execute_cdp_cmd("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": str(directory)})
+
+
+def evidence_passage(driver, excerpt):
+    """Wait for the supporting source pane (inline or Evidence Studio drawer) to show the excerpt."""
+    def ready(current):
+        for pane in current.find_elements(By.CSS_SELECTOR, '[data-support-pane], #support-pane'):
+            if pane.is_displayed() and excerpt in pane.text:
+                return pane
+        return False
+    return WebDriverWait(driver, 20).until(ready)
+
+
+def pin_evidence(driver, wait, excerpt):
+    """Save the current supporting passage to Case Notes."""
+    pane = evidence_passage(driver, excerpt)
+    button = pane.find_element(By.CSS_SELECTOR, '.support-save-button')
+    button.click()
+    wait_for_replacement(driver, wait, button)
+    wait.until(lambda d: '/notebook' in d.current_url)
+
+
 def refresh_page(driver, wait):
     """Reload once and wait for replacement before observing readiness."""
     previous_document = driver.find_element(By.TAG_NAME, 'html')

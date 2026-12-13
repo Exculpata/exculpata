@@ -243,7 +243,7 @@
         <input type="hidden" name="conversation" value="{{ conversation.conversation_id }}">
         <input type="hidden" name="request_key" value="{{ answer_request_key }}" data-answer-request-key>
         <textarea id="matter-question" name="question" maxlength="2000" rows="1" required placeholder="Ask or search…" aria-label="Ask about this matter" aria-describedby="answer-wait-status composer-readiness-hint" {% if not readiness.can_query %}disabled{% elif busy %}readonly{% endif %}></textarea>
-        <button class="ask-button" type="submit" name="review_task" value="auto" aria-label="Send" {% if disabled %}disabled{% endif %}>
+        <button class="ask-button" type="submit" name="review_task" value="answer" aria-label="Send" {% if disabled %}disabled{% endif %}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
         </button>
         <details class="composer-notebook-context">

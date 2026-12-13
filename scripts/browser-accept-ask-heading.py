@@ -73,8 +73,6 @@ def main():
 
                 def navigate(element):
                     old = one('html')
-                    if not element.is_displayed():
-                        one('.matter-section-disclosure > summary').click()
                     driver.execute_script('arguments[0].scrollIntoView({block:"center",behavior:"instant"})', element)
                     element.send_keys(Keys.ENTER)
                     wait_for_replacement(driver, wait, old)
@@ -92,9 +90,9 @@ def main():
                     driver.execute_cdp_cmd('Emulation.setDeviceMetricsOverride', {
                         'width': width, 'height': height, 'deviceScaleFactor': 1, 'mobile': False})
                     navigate_to(driver, base + demo.home_path, diagnostics=args.output)
-                    navigate(one(f'.matter-section-tabs a[href="{prefix}"]'))
-                    current_section('Ask')
-                    assert one('.matter-heading h1').text == 'Harbor Street'
+                    navigate(one(f'.recent-work a[href="{prefix}#evidence-conversation"]'))
+                    current_section('Workspace')
+                    assert one('.matter-switcher span').get_attribute('textContent') == 'Harbor Street'
                     report['checks'].append(f'{width}px: Home → Ask navigation')
                     from browser_appearance import APPEARANCES, select_appearance
                     for mode, accent in (*APPEARANCES, ('light', 'cyan')):
@@ -102,7 +100,7 @@ def main():
                         print(f'Measuring {width}px {appearance} heading', flush=True)
                         select_appearance(driver, wait, mode, accent)
                         driver.execute_script('window.scrollTo(0, 0)')
-                        heading = one('.matter-heading h1')
+                        heading = one('#conversation-heading')
                         assert heading.is_displayed()
                         assert driver.execute_script('''const r=arguments[0].getBoundingClientRect();
                             return innerWidth === arguments[1] && r.left >= 0 && r.right <= innerWidth
@@ -115,11 +113,15 @@ def main():
                             assert measured['fg'] == [11, 13, 16, 1], measured
                         driver.save_screenshot(str(output / f'ask-heading-{appearance}-{width}.png'))
                         report['checks'].append(f'{width}px {appearance}: heading visible without overflow')
-                    navigate(one(f'.matter-section-tabs a[href="{prefix}/exact-search"]'))
+                    navigate(one(f'.matter-section-tabs a[href="{prefix}/home"]'))
+                    one('.tool-menu > summary').click()
+                    navigate(one(f'.tool-menu a[href="{prefix}/exact-search"]'))
                     assert urlsplit(driver.current_url).path == prefix + '/exact-search'
-                    current_section('Search')
-                    navigate(one(f'.matter-section-tabs a[href="{prefix}"]'))
-                    current_section('Ask')
+                    current_section('Workspace')
+                    assert one('.find-sources-heading h1').text == "Search"
+                    navigate(one(f'.matter-section-tabs a[href="{prefix}/home"]'))
+                    navigate(one(f'.recent-work a[href="{prefix}#evidence-conversation"]'))
+                    current_section('Workspace')
                     report['checks'].append(f'{width}px: Ask → Search → Ask navigation')
                 # Reproduce the remaining Review/selected-conversation contrast gaps
                 # at the reported viewport, using saved empty conversations (no inference).
@@ -138,9 +140,10 @@ def main():
                     appearance = f'{mode}-{accent}'
                     select_appearance(driver, wait, mode, accent)
                     navigate_to(driver, base + prefix + '/setup', diagnostics=args.output)
-                    assert one('.setup-heading h1').text == 'Review'
-                    assert one('.source-intake-heading h2').text == 'Add sources'
-                    review = one('.setup-heading h1')
+                    assert one('.source-library-title-row h1').text == 'Sources'
+                    assert one('#source-intake').get_attribute('aria-label') == 'Add sources'
+                    assert one('[data-file-chooser]').is_displayed()
+                    review = one('.source-library-title-row h1')
                     assert review.is_displayed()
                     measured = driver.execute_script(CONTRAST, review, None, 'color', False)
                     report['measurements'].append({
@@ -149,20 +152,21 @@ def main():
                     report['checks'].append(f'1920px {appearance}: Review / Add sources heading visible')
 
                     navigate_to(driver, base + prefix + '?conversation=' + conversations[0], diagnostics=args.output)
-                    selected = one('.conversation-history-item.selected')
+                    one('.conversation-history > summary').click()
+                    selected = one('.conversation-history-item[aria-current]')
                     assert selected.get_attribute('aria-current') == 'true'
                     assert selected.find_element(By.CSS_SELECTOR, 'span').text == 'Harbor Street timeline'
                     colors = {'ask-heading': driver.execute_script(
-                        CONTRAST, one('.matter-heading h1'), None, 'color', False)}
+                        CONTRAST, one('#conversation-heading'), None, 'color', False)}
                     report['measurements'].append({'width': 1920, 'theme': appearance,
                         'target': 'ask-heading', **colors['ask-heading']})
                     driver.execute_script(
                         'arguments[0].scrollIntoView({block:"center",behavior:"instant"})', selected)
                     for target, selector in (
-                        ('selected-title', '.conversation-history-item.selected > span'),
-                        ('selected-metadata', '.conversation-history-item.selected small'),
-                        ('unselected-title', '.conversation-history-item:not(.selected) > span'),
-                        ('unselected-metadata', '.conversation-history-item:not(.selected) small'),
+                        ('selected-title', '.conversation-history-item[aria-current] > span'),
+                        ('selected-metadata', '.conversation-history-item[aria-current] small'),
+                        ('unselected-title', '.conversation-history-item:not([aria-current]) > span'),
+                        ('unselected-metadata', '.conversation-history-item:not([aria-current]) small'),
                     ):
                         element = one(selector)
                         assert element.is_displayed()
@@ -180,9 +184,10 @@ def main():
                         assert colors['selected-metadata']['fg'] == [90, 96, 105, 1]
                         assert colors['selected-title']['bg'] == [255, 255, 255, 1]
                         assert colors['selected-metadata']['bg'] == [255, 255, 255, 1]
-                        if light_before is not None:
-                            assert colors == light_before
-                        light_before = colors
+                        if accent == 'cyan':
+                            if light_before is not None:
+                                assert colors == light_before
+                            light_before = colors
                     driver.save_screenshot(str(output / f'ask-heading-conversation-{appearance}-1920.png'))
                     report['checks'].append(f'1920px {appearance}: selected and unselected conversation labels visible')
                 report['checks'].append('1920px: Light selected-card token colors preserved through six-palette round trip')

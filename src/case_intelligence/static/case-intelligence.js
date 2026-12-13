@@ -1201,36 +1201,95 @@ const refreshRequestKey = (field) => {
     const total = Number(session.item_count || 0);
     const received = Number(session.received_bytes || 0);
     const totalBytes = Number(session.total_bytes || 0);
+    const batchCount = Math.max(uploadBatches.length, 1);
+    const batchNumber = Math.min(activeUploadBatchIndex + 1, batchCount);
+    const batchPrefix = batchCount > 1 ? `Batch ${batchNumber} of ${batchCount} · ` : "";
+    const completedBeforeItems = uploadBatches
+      .slice(0, activeUploadBatchIndex)
+      .reduce((sum, batch) => sum + batch.length, 0);
+    const completedBeforeBytes = uploadBatches
+      .slice(0, activeUploadBatchIndex)
+      .reduce((sum, batch) => sum + batch.reduce((batchSum, file) => batchSum + file.size, 0), 0);
+    const intakeItems = uploadBatches.reduce((sum, batch) => sum + batch.length, 0) || total;
+    const intakeReceived = completedBeforeBytes + received;
     const terminal = ["complete", "partial", "cancelled"].includes(session.state);
-    const multiple = uploadBatches.length > 1;
-    const batchNumber = Math.min(activeUploadBatchIndex + 1, uploadBatches.length);
-    const partial = session.state === "partial" || failed || attention;
-    const percent = totalBytes ? Math.min(100, (received / totalBytes) * 100) : 0;
+    const finalBatch = activeUploadBatchIndex >= batchCount - 1;
+    const finalizing = (session.items || []).some((item) => item.state === "uploaded");
+    const securityChecking = (session.items || []).filter((item) => item.state === "uploaded" && requiresSecurityCheck(item.relative_path, uploadForm?.dataset.malwareScanMode));
+    const activeWork = (session.items || []).find((item) => ["queued", "processing"].includes(item.work_state));
+    const workProgress = total
+      ? (session.items || []).reduce((sum, item) => sum + Math.max(0, Math.min(1, Number(item.work_progress || 0))), 0) / total
+      : 0;
+    const percent = batchCount > 1
+      ? selectedUploadTotalBytes
+        ? Math.min(100, (intakeReceived / selectedUploadTotalBytes) * 100)
+        : 0
+      : terminal
+        ? Math.min(100, workProgress * 100)
+        : totalBytes
+          ? Math.min(100, (received / totalBytes) * 100)
+          : 0;
     if (uploadProgressBar) uploadProgressBar.style.width = `${percent}%`;
-    uploadBytes.replaceChildren(formatBytes(received), " of ", formatBytes(totalBytes), " received");
-    uploadCount.replaceChildren();
-    if (multiple) uploadCount.append("Batch ", batchNumber, " of ", uploadBatches.length, " · ");
-    if (terminal) {
-      uploadCount.append(ready, " ready");
-      if (processing) uploadCount.append(" · ", processing, " processing");
-      if (playbackOnly) uploadCount.append(" · ", playbackOnly, " playback only");
-      if (attention) uploadCount.append(" · ", attention, " need attention");
-    } else {
-      uploadCount.append(queued, " of ", total, " queued");
+    if (uploadCount) {
+      uploadCount.textContent = batchCount > 1
+        ? `${batchPrefix}${Math.min(completedBeforeItems + queued + failed, intakeItems).toLocaleString()} of ${intakeItems.toLocaleString()} saved${failed ? ` · ${failed} need attention in this batch` : ""}`
+        : finalizing
+          ? `${total} uploaded · finalizing`
+          : terminal
+            ? `${ready} ready · ${processing} processing${playbackOnly ? ` · ${playbackOnly} playback only` : ""}${attention ? ` · ${attention} need attention` : ""}`
+            : `${queued} of ${total} queued${failed ? ` · ${failed} need attention` : ""}`;
     }
-    if (failed) uploadCount.append(" · ", failed, " failed");
-    uploadTitle.textContent = session.state === "cancelled" ? "Upload cancelled"
-      : partial ? "Upload needs attention"
-      : !terminal ? "Uploading selected records"
-      : processing ? "Preparing sources"
-      : ready === total && total ? "Sources ready"
-      : "Uploads received";
-    uploadStatus.textContent = errorMessage || (multiple
-      ? "These counts cover this batch. Check the receipt for all selected files."
-      : partial ? "Open the receipt to check which records need review."
-      : !terminal ? "Keep this page open during transfer. Interrupted uploads can resume."
-      : processing ? "Processing continues if you leave this page."
-      : "");
+    if (uploadBytes) {
+      uploadBytes.textContent = batchCount > 1
+        ? `${formatBytes(intakeReceived)} of ${formatBytes(selectedUploadTotalBytes)}`
+        : terminal
+          ? `Upload complete · ${formatBytes(totalBytes)} saved`
+          : `${formatBytes(received)} of ${formatBytes(totalBytes)}`;
+    }
+    if (uploadTitle) {
+      uploadTitle.textContent = batchCount > 1 && terminal && finalBatch
+        ? `${intakeItems.toLocaleString()} sources saved`
+        : securityChecking.length
+        ? "Security checking uploads"
+        : finalizing
+        ? "Finalizing upload collection"
+        : processing
+        ? session.contains_media ? "Transcription in progress" : "Source processing in progress"
+        : ready === total && total
+          ? session.contains_media ? "Transcript ready" : "Sources ready"
+          : attention
+            ? "Upload collection needs attention"
+            : playbackOnly && ready + playbackOnly === total
+              ? "Sources available for review"
+            : session.state === "complete"
+              ? "Upload collection queued"
+        : session.state === "partial"
+          ? "Upload collection needs attention"
+          : "Uploading selected records";
+    }
+    if (uploadStatus) {
+      uploadStatus.textContent = errorMessage || (
+        batchCount > 1 && terminal && finalBatch
+          ? "The full collection is durable. Source processing continues in the background while you review the matter."
+          : securityChecking.length
+          ? `${securityChecking.length.toLocaleString()} ${securityChecking.length === 1 ? "record is" : "records are"} being scanned before entering the matter. Large files may take a moment.`
+          : finalizing
+          ? "The selected records are saved. Checking them and preparing their processing tasks."
+          : session.work_complete && (playbackOnly || attention)
+            ? "Processing finished. Open sources to review available items and choose any needed next steps."
+          : activeWork
+          ? `${activeWork.work_stage || "Processing"}${activeWork.work_progress ? ` · ${Math.round(Number(activeWork.work_progress) * 100)}%` : ""}. You may leave this page; the saved work will continue.`
+          : ready === total && total
+            ? session.contains_media
+              ? "The transcript is searchable and ready to review with the recording."
+              : "Every source is searchable and ready to review."
+            : session.state === "complete"
+          ? "Every source is saved in the durable processing queue."
+          : session.state === "partial"
+            ? "Usable sources were retained. Review the items that could not be added."
+            : "You may keep working in another matter; this saved collection can resume after a connection interruption."
+      );
+    }
     const failures = (session.items || []).filter((item) => item.work_state === "attention" || ["failed", "cancelled"].includes(item.state));
     if (uploadErrors) {
       uploadErrors.replaceChildren();
@@ -2071,6 +2130,8 @@ const refreshRequestKey = (field) => {
         if (!job.status_url || job.conversation_id !== thread.dataset.thread) throw new Error("Conversation changed.");
         if (submission?.has("question")) {
           textarea.value = "";
+          const savedContext = questionForm.querySelector('[name="use_saved_context"]');
+          if (savedContext) savedContext.checked = false;
           resize();
           document.querySelector(".one-box-route")?.remove();
         }
@@ -2110,7 +2171,7 @@ const refreshRequestKey = (field) => {
       event.preventDefault();
       if (pending || !textarea.value.trim()) return;
       const submission = new FormData(questionForm);
-      submission.set("review_task", "auto");
+      submission.set("review_task", "answer");
       notebookContext.open = false;
       update(questionForm.action, submission);
     });

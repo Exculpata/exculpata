@@ -50,7 +50,7 @@ def test_mount_count_and_navigation(review, monkeypatch):
     assert "1 document" in client.get(f"/matters/{other_slug}/production").text
     links = navigation(page.text, "Matter workspace sections")
     assert [link["text"] for link in links] == DESTINATIONS
-    assert [link["text"] for link in links if link["current"] == "page"] == ["Review"]
+    assert [link["text"] for link in links if link["current"] == "page"] == ["Case File"]
     setup = client.get(f"/matters/{matter.slug}/setup?view=list&page_size=100")
     assert any(link["text"] == "Production documents" and link["href"] == url
                for link in navigation(setup.text, "Search and screening"))

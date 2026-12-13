@@ -158,9 +158,9 @@ def test_full_matter_upload_search_generated_answer_support_and_restart(tmp_path
         slug = _create_matter(client)
         setup = client.get(f"/matters/{slug}/setup")
         assert "Drop files here" in setup.text
-        assert "1–10 files" in setup.text
-        assert "Upload selected files" in setup.text
-        assert 'data-session-url' not in setup.text
+        assert 'data-max-upload-items="10000"' in setup.text
+        assert "up to 10,000 selected records" in setup.text
+        assert "resumable 2,000-item batches" in setup.text
         uploaded = _upload_pack(client, slug)
         assert uploaded.status_code == 200
         assert "Incident reports.pdf" in uploaded.text

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import Depends, Form, Request
 from fastapi.responses import RedirectResponse
@@ -24,6 +24,20 @@ def _destination(slug, path, text, kind, **query):
     return f"/matters/{slug}{path}?" + urlencode({
         **query, "one_box_text": text, "one_box_kind": kind,
     })
+
+
+def _answer_redirect(response, slug, kind):
+    """Preserve the canonical answer response and record route kind without putting question text in URLs."""
+    if response.status_code != 303:
+        return response
+    location = urlsplit(response.headers.get("location", ""))
+    if location.scheme or location.netloc or location.path != f"/matters/{slug}":
+        return response
+    query = [(key, value) for key, value in parse_qsl(location.query, keep_blank_values=True)
+             if key not in {"one_box_text", "one_box_kind"}]
+    query.append(("one_box_kind", kind))
+    response.headers["location"] = urlunsplit(("", "", location.path, urlencode(query), location.fragment))
+    return response
 
 
 def install_one_box_routes(app, *, authorized_matter, require_csrf, templates, ask, readiness_for, home):
@@ -103,8 +117,9 @@ def install_one_box_routes(app, *, authorized_matter, require_csrf, templates, a
         # FastAPI Form defaults are descriptor objects when called directly.
         # Pass every argument explicitly so this is exactly the ordinary fresh
         # focused-answer path, with no implicit notebook, source or research mode.
-        return ask(request=request, slug=slug, question=question, conversation="",
+        response = ask(request=request, slug=slug, question=question, conversation="",
             request_key=request_key, source_set="", notebook_mode="", notebook_item=[],
             use_saved_context=False, expected_selection_revision=None, review_task="answer")
+        return _answer_redirect(response, slug, kind)
 
     return one_box

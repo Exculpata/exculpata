@@ -76,7 +76,8 @@ data-excerpt-digest="{{ ref.citation.excerpt_digest }}"{% if ref.window %} data-
     <div data-excerpt-digest="{{ lead.excerpt_digest }}"><a class="citation" href="{{ lead.open_href or lead.href or citation_href(lead, matter.slug, conversation.conversation_id, entity_return_to=review_return) }}">{{ lead.source_name }} · {{ lead.location }}{% if lead.bates_label %} · <span class="bates-chip">{{ lead.bates_label }}</span>{% endif %}</a></div>
     {% endfor %}
   </div>
-  {% elif payload.source_matches %}
+  {% endif %}
+  {% if payload.source_matches %}
   <div class="answer-source-matches">
     <strong>Related source passages</strong>
     <p>These retrieved passages need direct review; no generated answer is shown.</p>
@@ -90,6 +91,15 @@ data-excerpt-digest="{{ ref.citation.excerpt_digest }}"{% if ref.window %} data-
 {% endif %}
 
 {% include "workbench_assistant_trace.html" %}
+
+{% if payload and payload.context_supplied %}
+<details class="answer-notebook-context">
+  <summary>Context supplied for this answer</summary>
+  <p>As submitted: selection revision {{ payload.context_supplied.snapshot.selection_revision }} by {{ payload.context_supplied.snapshot.actor_id }}. {{ payload.context_supplied.notice }}</p>
+  <p><a href="/matters/{{ matter.slug }}/answer-jobs/{{ payload.recorded_context_job }}/context">Inspect as-submitted context, current changes and actual dispatch manifest</a></p>
+  <ul>{% for attempt in payload.context_supplied.attempts %}<li>Request {{ attempt.ordinal }} ({{ attempt.manifest.purpose }}): {{ attempt.state|replace('_', ' ') }}{% if attempt.manifest.repair %} (repair){% endif %}</li>{% else %}<li>No generation dispatch was recorded.</li>{% endfor %}</ul>
+</details>
+{% endif %}
 
 {% if payload %}
 <details class="answer-about" data-answer-about>
@@ -114,7 +124,7 @@ data-excerpt-digest="{{ ref.citation.excerpt_digest }}"{% if ref.window %} data-
   {% if truncated and (not scope or truncated not in scope.notice) %}<p>{{ truncated }}</p>{% endif %}
   {% if payload.modality_coverage %}<p>Requested source coverage · {{ payload.modality_coverage.mode|title }} · {{ modality_coverage_notice(payload.modality_coverage.notice) }}</p>{% endif %}
   {% if payload.schema_enforcement %}<p>Schema enforcement: {{ payload.schema_enforcement }}.</p>{% endif %}
-  {% if payload.recorded_context_job %}<p><a href="/matters/{{ matter.slug }}/answer-jobs/{{ payload.recorded_context_job }}/context">Context supplied for this answer</a> · Inspect submitted context and dispatch attempts.</p>{% endif %}
+  {% if payload.recorded_context_job and not payload.context_supplied %}<p><a href="/matters/{{ matter.slug }}/answer-jobs/{{ payload.recorded_context_job }}/context">Context supplied for this answer</a> · Inspect submitted context and dispatch attempts.</p>{% endif %}
   {% if payload.notebook_context %}
     <p>Used {{ payload.notebook_context.count }} user-selected notebook item{{ 's' if payload.notebook_context.count != 1 }} as orientation</p>
     <ul>{% for item in payload.notebook_context['items'] %}<li>{{ item.item_type|replace('_', ' ')|title }} · {{ item.title }}</li>{% endfor %}</ul>

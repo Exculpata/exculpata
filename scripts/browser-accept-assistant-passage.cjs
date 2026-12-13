@@ -19,10 +19,10 @@ isolate_environment()
 import uvicorn
 from fastapi.testclient import TestClient
 from case_intelligence.workbench import create_workbench_app
-from case_intelligence.generation import UnavailableGenerator
+from tests.test_milestone_a_workbench import EvidenceEchoGenerator
 from tests.test_assistant_passage_save import seed
 with tempfile.TemporaryDirectory() as temporary:
-    app = create_workbench_app(Path(temporary), generator=UnavailableGenerator(), auth_mode='test')
+    app = create_workbench_app(Path(temporary), generator=EvidenceEchoGenerator(), auth_mode='test')
     with TestClient(app) as client:
         client.get('/')
         matter, conversation, message, document, save_url = seed(app.state.workbench)
@@ -57,8 +57,8 @@ const dirty = Boolean(execFileSync('git', ['status', '--porcelain'], { cwd: root
   activePage = page;
   await page.goto(fixture.base + fixture.reader);
   const form = page.locator('[data-assistant-save-passage]').first();
-  if (!await form.isVisible()) await page.locator('[data-assistant-expand]').click();
-  const button = form.locator('button');
+  const button = await passageButton(page);
+  assert.ok(await button.isVisible());
   const feedback = form.locator('[role=status]');
   await page.locator('#assistant-question').fill('Keep this synthetic unsent draft.');
   await button.focus();
@@ -105,7 +105,7 @@ const dirty = Boolean(execFileSync('git', ['status', '--porcelain'], { cwd: root
     const response = await route.fetch(); navigationArrived(); await navigationHold;
     await route.fulfill({ response }).catch(() => {}); // old page may already be gone
   });
-  await page.locator('[data-assistant-save-passage]').first().locator('button').click();
+  await (await passageButton(page)).click();
   await navigationRequest;
   const nextReader = fixture.base + fixture.reader.replace('unit=1', 'unit=2');
   await page.goto(nextReader);
@@ -127,7 +127,7 @@ const dirty = Boolean(execFileSync('git', ['status', '--porcelain'], { cwd: root
   await page.locator(`[data-assistant-dock][data-conversation-id="${fixture.conversation}"][data-bound="true"]`).waitFor();
   await page.goBack(); await page.reload();
   await page.locator(`[data-assistant-dock][data-conversation-id="${fixture.conversation}"][data-bound="true"]`).waitFor();
-  await page.locator('[data-assistant-save-passage]').first().locator('button').click();
+  await (await passageButton(page)).click();
   await page.locator('[data-save-passage-status]').filter({ hasText: 'already saved' }).waitFor();
   checks.push('Back, Forward and reload retain source navigation and saved-note deduplication.');
   // Transport failures are shown in the originating claim, without navigation.
@@ -135,7 +135,7 @@ const dirty = Boolean(execFileSync('git', ['status', '--porcelain'], { cwd: root
     await page.route(`**${fixture.save_url}`, route => route.fulfill({ status,
       contentType: 'application/json', body: JSON.stringify({ detail: status === 403 ? 'Access unavailable' : 'Source support changed' }) }));
     const state = await snapshot();
-    await page.locator('[data-assistant-save-passage]').first().locator('button').click();
+    await (await passageButton(page)).click();
     await page.locator('[data-save-passage-status]').filter({ hasText: 'safely try saving again' }).waitFor();
     assert.deepEqual(await snapshot(), state);
     await page.unroute(`**${fixture.save_url}`);
@@ -143,14 +143,14 @@ const dirty = Boolean(execFileSync('git', ['status', '--porcelain'], { cwd: root
   checks.push('Lost-access and stale-support responses stay inline; route tests verify the real no-write boundaries.');
   await page.locator('[data-assistant-conversation-picker]').selectOption(fixture.alternate);
   await page.locator(`[data-assistant-dock][data-conversation-id="${fixture.alternate}"]`).waitFor();
-  await page.locator('[data-assistant-save-passage]').first().locator('button').click();
+  await (await passageButton(page)).click();
   await page.locator('[data-save-passage-status]').filter({ hasText: 'Passage saved' }).waitFor();
   assert.equal(page.url(), reader);
   checks.push('A replaced saved-chat fragment binds its own claim save without moving the reader.');
   await page.setViewportSize({ width: 390, height: 844 });
-  if (!await page.locator('[data-assistant-save-passage]').first().isVisible())
-    await page.locator('[data-assistant-expand]').click();
-  await page.locator('[data-assistant-save-passage]').first().locator('button').click();
+  const mobile = await passageButton(page);
+  assert.ok(await mobile.isVisible());
+  await mobile.click();
   await page.locator('[data-save-passage-status]').filter({ hasText: 'already saved' }).waitFor();
   assert.ok(await page.locator('[data-assistant-thread]').evaluate(e => e.scrollWidth <= e.clientWidth + 1));
   await page.screenshot({ path: path.join(output, 'synthetic-dock-save-mobile.png') });
@@ -158,12 +158,14 @@ const dirty = Boolean(execFileSync('git', ['status', '--porcelain'], { cwd: root
   const nojs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 1000 } });
   const fallback = await nojs.newPage();
   await fallback.goto(fixture.base + fixture.reader);
-  await fallback.locator('[data-assistant-save-passage]').first().locator('button').click();
+  await (await passageButton(fallback)).click();
   assert.equal(new URL(fallback.url()).pathname, new URL(fixture.base + fixture.reader).pathname);
   assert.equal(new URL(fallback.url()).searchParams.get('q'), 'gauge');
   assert.equal(new URL(fallback.url()).searchParams.get('unit'), '1');
   assert.match(new URL(fallback.url()).searchParams.get('notice'), /already saved/);
   checks.push('JavaScript-disabled submission returns to the same matter reader and filters.');
+  await repeatCompletedDraft(page);
+  checks.push('A dropped draft response retries with the original key, displays one completed answer and rotates the key.');
   fs.writeFileSync(path.join(output, 'receipt.json'), JSON.stringify({ synthetic_only: true,
     passed: true, revision, dirty, browser: await browser.version(), checks }, null, 2));
   console.log(JSON.stringify(checks, null, 2));
@@ -181,3 +183,48 @@ const dirty = Boolean(execFileSync('git', ['status', '--porcelain'], { cwd: root
   if (browser) await browser.close();
   server.kill('SIGTERM');
 });
+
+async function passageButton(page) {
+  const expand = page.locator('[data-assistant-expand]');
+  if (await expand.isVisible()) await expand.click();
+  const actions = page.locator('[data-assistant-thread] .claim-actions').first();
+  if (await actions.getAttribute('open') === null) await actions.locator('summary').click();
+  return actions.locator('[data-assistant-save-passage] button');
+}
+
+// Lose only the acknowledgement. Wait for the actual worker to finish so the
+// retry returns a terminal saved job without ever entering a polling cycle.
+async function repeatCompletedDraft(page) {
+  await page.locator('[data-assistant-new-chat]').click();
+  const form = page.locator('[data-assistant-question-form]');
+  const endpoint = await form.evaluate(element => element.action);
+  const key = form.locator('[data-assistant-request-key]');
+  const original = await key.inputValue();
+  assert.match(original, /^answer-request-[a-f0-9]{32}$/);
+  let job;
+  await page.route(endpoint, async route => {
+    const response = await route.fetch();
+    job = await response.json();
+    await route.abort();
+  }, { times: 1 });
+  await form.locator('textarea').fill('How many units did the synthetic blue gauge show?');
+  await form.locator('button[type="submit"]').click();
+  const retry = page.locator('[data-assistant-retry-submit]');
+  await retry.waitFor();
+  assert.equal(await key.inputValue(), original);
+  const status = new URL(job.status_url, endpoint);
+  assert.equal(status.origin, new URL(endpoint).origin);
+  for (let i = 0; i < 60 && ['queued', 'running'].includes(job.state); i++) {
+    await page.waitForTimeout(100);
+    job = await (await page.request.get(status.href)).json();
+  }
+  assert.equal(job.state, 'succeeded');
+  const repeated = page.waitForResponse(endpoint);
+  await retry.click();
+  assert.equal((await (await repeated).json()).job_id, job.job_id);
+  const answer = page.locator('.assistant-exculpata-message');
+  await answer.waitFor({timeout: 10000});
+  assert.equal(await answer.count(), 1);
+  assert.match(await answer.innerText(), /twelve units/);
+  assert.notEqual(await key.inputValue(), original);
+}

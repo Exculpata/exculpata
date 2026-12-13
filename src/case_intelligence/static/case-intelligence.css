@@ -6,7 +6,7 @@
   --surface-strong: var(--surface-lifted);
   --ink: var(--x-text);
   --ink-faint: var(--x-text-muted);
-  --ink-soft: color-mix(in srgb, var(--ink) 26%, var(--ink-faint));
+  --ink-soft: var(--x-text-muted);
   --line: var(--x-border);
   --line-strong: var(--x-border-strong);
   --line-soft: color-mix(in srgb, var(--line) 75%, transparent);
@@ -22,6 +22,7 @@
   --font-reading: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, "Liberation Serif", serif;
   --font-mono: var(--x-font-mono);
   --topbar-height: 68px;
+  --evaluation-banner-offset: 0px;
   --radius-sm: 7px;
   --radius-md: 12px;
   --scrollbar-thumb-hover: var(--x-text-muted);
@@ -31,7 +32,8 @@
 * { box-sizing: border-box; min-width: 0; scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
 *::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
 [hidden] { display: none !important; }
-html { background: var(--canvas); color: var(--ink); scroll-padding-top: calc(var(--topbar-height) + 14px); }
+html { background: var(--canvas); color: var(--ink); scroll-padding-top: calc(var(--topbar-height) + var(--evaluation-banner-offset) + 16px); }
+html:has(body.evaluation-storage) { --evaluation-banner-offset: 34px; }
 body { margin: 0; font: 15px/1.5 var(--font-ui); overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; }
 :where(main) { width: min(1230px, 100% - 2 * var(--gutter)); margin: 0 auto; padding: 42px 0 96px; }
 h1, h2, h3, h4, p, ul, ol, dl, figure, fieldset { margin: 0; }
@@ -61,9 +63,9 @@ button:hover, .button:hover { border-color: var(--line-strong); text-decoration:
 .button-primary, .button-ink { background: var(--accent); color: var(--x-accent-contrast); border-color: transparent; font-weight: 600; }
 :is(.button-primary, .button-ink):hover { background: var(--x-accent-hover); }
 .button-danger, .danger-link, [role="alert"], .tone-danger, .state-failed { color: var(--danger); }
+:disabled, .disabled { cursor: not-allowed; opacity: 1; background: var(--surface-lifted); color: var(--ink-soft); border-color: var(--line); }
 .button-danger:disabled, .button-danger.disabled { border-color: var(--x-error); }
 .button-secondary:disabled, .button-secondary.disabled { border-color: var(--x-border-strong); }
-:disabled, .disabled { cursor: not-allowed; opacity: .64; }
 label, legend { font-size: 13px; font-weight: 520; }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 16px; }
 :where(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) {
@@ -365,3 +367,9 @@ td, th { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); 
   .clip-builder-actions .button { width: 100%; margin-left: 0; }
   .clip-list article { align-items: flex-start; flex-direction: column; }
 }
+
+.assistant-work-trace { margin-top: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); padding: 10px 14px; }
+.assistant-work-trace > summary { cursor: pointer; font-size: 13px; color: var(--ink-faint); font-weight: 500; }
+.assistant-proposal-card { margin-top: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-lifted); padding: 14px 16px; display: grid; gap: 10px; }
+.assistant-proposal-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; font: 500 12px/1.4 var(--font-mono); background: var(--tint); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); }
+

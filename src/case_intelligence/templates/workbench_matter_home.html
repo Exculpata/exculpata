@@ -34,6 +34,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
     </div>
+    <p class="one-box-readiness-hint quiet" id="one-box-readiness-hint" data-one-box-readiness-hint{% if matter_readiness.can_query and not matter_readiness.partial_query and not administrator_view %} hidden{% endif %}>{% if administrator_view %}Join this matter’s team to submit a request.{% elif matter_readiness.partial_query %}{{ matter_readiness.coverage_notice }}{% else %}{{ matter_readiness.guidance }}{% endif %}</p>
   </form>
   <div class="matter-tools">
     {% with active='home' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
