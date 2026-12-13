@@ -4,6 +4,7 @@ import json
 import subprocess
 
 import pytest
+from tests.bridge_support import networks, inspect_bridge
 import yaml
 
 from case_intelligence.legacy_names import CURRENT_PRODUCT
@@ -15,7 +16,7 @@ ENGINE_CHECK = installer._docker_engine_meets_floor
 
 @pytest.mark.parametrize('version,allowed', [
     ('23.0.11', False), ('25.0.5', False), ('25.99.99', False),
-    ('26.0.0', True), ('28.0.4', True), ('29.9.1+package1', True),
+    ('26.0.0', False), ('27.9.9', False), ('28.0.0', True), ('28.0.4', True), ('29.9.1+package1', True),
     ('26.0.0-rc1', False), ('99.0.0-dev', False), ('unknown', False), ('26', False),
 ])
 def test_preflight_engine_floor_is_blocking_before_writes(tmp_path, ready_host, monkeypatch, version, allowed):
@@ -32,7 +33,7 @@ def test_preflight_engine_floor_is_blocking_before_writes(tmp_path, ready_host, 
     assert not args.root.exists()
 
 
-@pytest.mark.parametrize('version', ['23.0.11', '25.0.5', '26.0.0', '99.0.0', 'unknown'])
+@pytest.mark.parametrize('version', ['23.0.11', '25.0.5', '26.0.0', '28.0.0', '99.0.0', 'unknown'])
 @pytest.mark.parametrize('behavior', [False, True])
 def test_live_acceptance_requires_both_engine_and_observed_dns(tmp_path, monkeypatch, version, behavior):
     calls = []
@@ -42,8 +43,8 @@ def test_live_acceptance_requires_both_engine_and_observed_dns(tmp_path, monkeyp
     def inspect(command):
         if 'info' in command: value = version
         elif 'ps' in command: value = json.dumps([{'Service': n, 'ID': n} for n in ('app','postgres','clamav')])
-        elif 'network' in command: value = 'true'
-        else: value = json.dumps({'dns':['127.0.0.1'], 'search':['.'], 'networks':{'synthetic':{}}})
+        elif 'network' in command: value = inspect_bridge(command[-1])
+        else: value = json.dumps({'dns':['127.0.0.1'], 'search':['.'], 'networks':networks(command[-1])})
         return subprocess.CompletedProcess(command, 0, value, '')
     monkeypatch.setattr(installer, '_probe', inspect)
     def proof(*a, **kw):
@@ -51,7 +52,7 @@ def test_live_acceptance_requires_both_engine_and_observed_dns(tmp_path, monkeyp
         return subprocess.CompletedProcess([], 0, json.dumps({'internal_dns_udp_tcp':True,
             'container_loopback_challenges':6 if behavior else 0, 'dns_behavior_verified':behavior}), '')
     monkeypatch.setattr(installer.subprocess, 'run', proof)
-    supported = version in ('26.0.0', '99.0.0')
+    supported = version in ('28.0.0', '99.0.0')
     if supported and behavior:
         installer._verify_installed_dns(tmp_path)
     else:
@@ -82,7 +83,7 @@ def test_only_legacy_rollback_skips_live_proof_but_never_engine_floor(tmp_path, 
     if rollback and contract == 'legacy':
         installer._wait_health(installer.Console(color=False, quiet=True),root,rollback=rollback)
         monkeypatch.setattr(installer, '_docker_engine_meets_floor', lambda:False)
-        with pytest.raises(RuntimeError, match='Docker Engine 26'):
+        with pytest.raises(RuntimeError, match='Docker Engine 28'):
             installer._wait_health(installer.Console(color=False, quiet=True),root,rollback=rollback)
     else:
         with pytest.raises(RuntimeError, match='synthetic DNS proof rejected'):

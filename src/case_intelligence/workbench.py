@@ -204,7 +204,7 @@ from .work_product_exports import (
 )
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
-_AUDIT_DEVICE_REPLAY = ".".join(("auth", "device", "replay"))
+_AUDIT_DEVICE_REPLAY = "auth.device.replay"
 PROJECT_ROOT = PACKAGE_ROOT.parents[1]
 DEFAULT_RUNTIME = PROJECT_ROOT / ".tmp/milestone-a-workbench"
 MAX_QUESTION_CHARS = 2_000

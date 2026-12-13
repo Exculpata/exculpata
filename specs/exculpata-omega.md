@@ -269,3 +269,78 @@ with zero reruns, skips or failed cases.
 ```sh
 python -m pytest -q --tb=short --count=50 --repeat-scope=session -n 2 --dist=load --max-worker-restart=0 tests/test_fixture_operation_reviews.py tests/test_corpus_write_guard.py::test_corpus_guard_rejects_hidden_changes_and_replacement_head tests/test_corpus_write_guard.py::test_guard_rejects_an_unresolvable_ci_revision tests/test_omega_gauntlet_core.py::test_prose_is_not_transaction_authority tests/test_omega_gauntlet_core.py::test_hidden_corpus_edits_fail_the_real_guard tests/test_omega_gauntlet_core.py::test_corpus_application_bridge_is_checked --junitxml="/workspace/scratch/omega/harden50.xml"
 ```
+
+### Act 1 — Bridge and inventory controls
+
+The broader fixture, ownership and compatibility run after e0e010e passed
+4,205 tests with two skips in 558.12 s. Pytest also printed an unraisable
+KeyboardInterrupt from weak-reference cleanup in one interrupt exercise.
+
+An initial copy of `tests/test_omega_egress.py` beside the unchanged 0aa1ec4
+sources failed 19 tests and passed two in 12.08 s. Five failures concerned
+reconstructed literal hosts, two concerned the local key and replay action,
+and twelve covered three network definitions under four independent mutations.
+The opt-in DNS resolver and the refusal to evaluate source code already worked.
+The existing 1,528-test run had two strict expected failures. Both were promoted
+to required assertions after adding simple f-string and host-port recognition.
+The follow-up set passed 145 tests in 79.81 s. Each reviewed entry remains
+specific to a path, kind, digest, detail and count. The newly visible destinations
+are the synthetic CONNECT authority and the foreign-host and wrong-port controls.
+No general filename or DNS exception was introduced.
+
+The repeated run used staged tree `2029cf80780a51f035fcf6e77acdc479ba3add2d`
+under `PYTHONPATH="$PWD/src"`. It passed 2,800/2,800 in 301.90 s. These are
+50 repetitions of each of 56 controls including route, effective bridge,
+syntax, DNS trust and build CA checks. The Docker drills below are separate.
+
+```sh
+python -m pytest -q -n 2 --dist=load --max-worker-restart=0 --tb=short --count=50 --repeat-scope=session --junitxml="$O/egress50.xml" tests/test_omega_egress.py tests/test_omega_gauntlet_core.py::test_internal_bridges_have_no_host_gateway tests/test_omega_gauntlet_core.py::test_inventory_resolves_literal_host_joins tests/test_network_contract_filenames.py::test_direct_port_and_formatted_hosts_are_inventoried
+make network-contract
+```
+
+With a disposable, local, unprivileged Python 3 probe image and Engine 28.4.0,
+Compose 2.40.3, these commands compared the two sets of network definitions.
+The first returned exit 1 after the old app reached the ephemeral host listener.
+The second returned exit 0, with three addressless bridges, the nonce on the
+ordinary internal bridge, a working peer route and local network-unreachable
+errors from the app for the control gateway. The probe image used the installed
+Python 3.13 interpreter, standard library and linked system libraries. The
+network test generated no matter content, published ports or persistent service.
+
+```sh
+python -m tests.network_smoke.gateway_control --docker-context default --image "$PROBE_IMAGE" --compose "$BASE/compose.yaml"
+python -m tests.network_smoke.gateway_control --docker-context default --image "$PROBE_IMAGE"
+```
+
+The installer requires Engine 28.0.0 or newer and checks every running
+restricted endpoint. Unsupported engines, ordinary internal bridges, extra
+memberships, IPv6 and missing evidence fail closed. This requires recreating
+older networks. It does not constrain a privileged host administrator.
+
+The initial production smoke failed at builder certificate verification,
+including the retry. Supplying only the build-time CA bundle with TLS and
+hash checks enabled built both targets. The owner-only checkout then exposed
+a stand-in permission error. Only the public generator probe is copied
+readable by the other UID. The synthetic TLS private key stays owner-only.
+
+On the slow copy-based Docker storage driver, a concurrent run exceeded
+the app health deadline. The pytest wrapper then hit its separate 360 s cap
+during cleanup. I removed the remaining project-specific networks and images.
+The unchanged smoke script from the owner-only staged tree
+`b54d59e941892de56e18fd21b1e1faa40dbe6fac` then exited 0 directly, retaining
+the five-second health checks and 90-second readiness requirement.
+
+```sh
+python scripts/test-egress-smoke.py --docker-context default --build-ca "$SSL_CERT_FILE" --output "$O/egress-ca3"
+```
+
+Summary SHA-256 was
+`133b16fc334ca514b90bf54e370403ebb213e73899af5cb6b8816037ca12295d`.
+The actual app and relay targets built. The app was non-root on a read-only
+root with no build trust mount. All three addressless memberships, the positive
+peer route and unreachable host route passed. All five generator tunnel
+checks passed, as did signed OIDC, CA and redirect controls. Production DNS
+had six local challenges and zero outside-recorder queries. The forwarding
+control produced a query and was rejected. The empty-issuer graph denied all.
+Project cleanup succeeded. This does not exercise a live identity provider,
+GPU inference, or a complete installed node.

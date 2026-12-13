@@ -21,7 +21,7 @@ from .local_login_limiter import LoginThrottled, _Window
 
 DEVICE_COOKIE = "__Host-exculpata_device"
 DEVICE_MAX_AGE = 90 * 24 * 60 * 60
-_DEVICE_KEY_FILENAME = ".".join(("identity-device", "key"))
+_DEVICE_KEY_FILENAME = "identity-device.key"
 _TOKEN = re.compile(r"v1\.([0-9a-f]{32})\.([0-9a-f]{64})\Z")
 LOGGER = logging.getLogger(__name__)
 

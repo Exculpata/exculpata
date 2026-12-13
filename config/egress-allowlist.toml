@@ -219,13 +219,28 @@ detail = "httpx.Client"
 {
   "networks": {
     "app-egress": {
+      "driver": "bridge",
+      "driver_opts": {
+        "com.docker.network.bridge.gateway_mode_ipv4": "isolated"
+      },
+      "enable_ipv6": false,
       "internal": true
     },
     "front": null,
     "models": {
+      "driver": "bridge",
+      "driver_opts": {
+        "com.docker.network.bridge.gateway_mode_ipv4": "isolated"
+      },
+      "enable_ipv6": false,
       "internal": true
     },
     "services": {
+      "driver": "bridge",
+      "driver_opts": {
+        "com.docker.network.bridge.gateway_mode_ipv4": "isolated"
+      },
+      "enable_ipv6": false,
       "internal": true
     },
     "updates": null
@@ -2237,6 +2252,20 @@ path = "src/case_intelligence/workbench.py"
 kind = "host"
 digest = "260a43df6fb18a04734e9e0a9243f8ac97a5c1b58ed93719c7723b7fc5f15efc"
 detail = "full-text-ledger.json"
+
+# Inert local device registry key filename. Changes require review.
+[[source]]
+path = "src/case_intelligence/local_login_devices.py"
+kind = "host"
+digest = "3de854d3e2919d1acbd59f83cdf099987f048c95c4198d2e79c6c7b58b53baf8"
+detail = "identity-device.key"
+
+# Replay audit action, shared by the two sign-in audit paths.
+[[source]]
+path = "src/case_intelligence/workbench.py"
+kind = "host"
+digest = "7f8c330b40a086bfc59812381535f9c85dde834472f8a4d6fe98c53ceb48587c"
+detail = "auth.device.replay"
 
 # Local login gateway trust resolves the bare name "gateway" through the system
 # resolver, which may send DNS traffic. The app uses the returned addresses only
@@ -7046,6 +7075,25 @@ path = "scripts/test-egress-smoke.py"
 kind = "host"
 digest = "18aedd26acf92baed120db3fc1497bdbc1951ac87f9f387a6e42c4a2d6545016"
 detail = "issuer.example.test:8443"
+
+# CONNECT authority and wrong-host / wrong-port controls in the private smoke graph.
+[[source]]
+path = "scripts/test-egress-smoke.py"
+kind = "host"
+digest = "2750c266230d8082b3622206de16a79f4fd772c9889c3e38e5fbe8f0cac4edb3"
+detail = "generator.example.test"
+
+[[source]]
+path = "scripts/test-egress-smoke.py"
+kind = "host"
+digest = "2082d4c4b5e33c9b73eca6824e289aac4ac73026c274945215f5174fd788e754"
+detail = "foreign.example.test"
+
+[[source]]
+path = "scripts/test-egress-smoke.py"
+kind = "host"
+digest = "9d457a9c3095fb2bdd664b8aa317dee57b082597ccf793717bb91e490332be2c"
+detail = "generator.example.test"
 
 # Synthetic generator endpoint, TLS name and pin-mismatch diagnostic in the live smoke.
 [[source]]

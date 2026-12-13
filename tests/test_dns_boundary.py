@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 import pytest
+from tests.bridge_support import networks, inspect_bridge
 
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -15,7 +16,7 @@ sys.path.pop(0)
 
 @pytest.mark.parametrize("version,allowed", [
     ("25.0.5", False), ("23.0.11", False), ("24.0.9", False),
-    ("26.0.0", True), ("28.5.1", True), ("29.5.2", True),
+    ("26.0.0", False), ("27.5.1", False), ("28.0.0", True), ("28.5.1", True), ("29.5.2", True),
     ("29.5.2+package1", True), ("29.5.2-rc1", False), ("unknown", False),
     ("30.0.0-dev", False), ("29.5", False), ("29.5.2\nprivate-data", False),
     ("26.0.0~rc1", False), ("30.0.0~dev", False), ("29.5.2+vendor~rc1", False),
@@ -40,9 +41,9 @@ def test_doctor_accepts_only_verified_runtime_and_streams_public_probe(monkeypat
         if "ps" in command:
             value = "\n".join(json.dumps({"Service": name, "ID": name}) for name in ["app", "postgres", "clamav"])
         elif "network" in command:
-            value = "true"
+            value = inspect_bridge(command[-1])
         else:
-            value = json.dumps({"dns": ["127.0.0.1"], "search": ["."], "networks": {"synthetic-internal": {}}})
+            value = json.dumps({"dns": ["127.0.0.1"], "search": ["."], "networks": networks(command[-1])})
         return subprocess.CompletedProcess(command, 0, value, "")
     monkeypatch.setattr(installer, "_probe", run)
     monkeypatch.setattr(installer, "_compose_environment", lambda command: {})
@@ -66,10 +67,10 @@ def test_doctor_blocks_unknown_dns_runtime(monkeypatch, failure, tmp_path):
             value = json.dumps([{"Service": name, "ID": name} for name in (
                 ["app"] if failure == "services" else ["app", "postgres", "clamav"])])
         elif "network" in command:
-            value = "false" if failure == "network" else "true"
+            value = inspect_bridge(command[-1], internal=failure != "network")
         else:
             value = json.dumps({"dns": [] if failure == "dns" else ["127.0.0.1"],
-                "search": [] if failure == "search" else ["."], "networks": {"synthetic-internal": {}}})
+                "search": [] if failure == "search" else ["."], "networks": networks(command[-1])})
         return subprocess.CompletedProcess(command, 0, value, "")
     monkeypatch.setattr(installer, "_probe", run)
     monkeypatch.setattr(installer, "_compose_environment", lambda command: {})

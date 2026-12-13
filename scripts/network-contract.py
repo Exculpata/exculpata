@@ -213,6 +213,77 @@ def fingerprint(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def literal_text(node):
+    """Recognize fixed string joins. Never resolve a callable or run input."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "join" and isinstance(node.func.value, ast.Constant)
+            and isinstance(node.func.value.value, str) and not node.keywords
+            and len(node.args) == 1 and isinstance(node.args[0], (ast.Tuple, ast.List))):
+        return None
+    parts = node.args[0].elts
+    if not all(isinstance(part, ast.Constant) and isinstance(part.value, str) for part in parts):
+        return None
+    separator = node.func.value.value
+    size = len(separator) * max(0, len(parts) - 1) + sum(len(part.value) for part in parts)
+    if len(parts) > 256 or size > 16_384:
+        raise ValueError(f"literal join exceeds review budget at line {node.lineno}")
+    return separator.join(part.value for part in parts)
+
+
+def formatted_literal(node, parents):
+    """Resolve straight-line string interpolation only. Never call formatters."""
+    if not isinstance(node, ast.JoinedStr):
+        return None
+    statement = node
+    while statement in parents and not isinstance(statement, ast.stmt):
+        statement = parents[statement]
+    parent = parents.get(statement)
+    if parent is None:
+        return None
+    bindings = {}
+    for _, suite in ast.iter_fields(parent):
+        if not isinstance(suite, list) or statement not in suite:
+            continue
+        for previous in reversed(suite[max(0, suite.index(statement) - 32):suite.index(statement)]):
+            if not (isinstance(previous, ast.Assign) and len(previous.targets) == 1
+                    and isinstance(previous.targets[0], ast.Name)):
+                break
+            text = literal_text(previous.value)
+            if text is None:
+                break
+            bindings.setdefault(previous.targets[0].id, text)
+        break
+    pieces = []
+    for part in node.values:
+        if isinstance(part, ast.FormattedValue):
+            if part.format_spec is not None or part.conversion not in (-1, 115):
+                return None
+            part = part.value
+        text = bindings.get(part.id) if isinstance(part, ast.Name) else literal_text(part)
+        if text is None:
+            return None
+        pieces.append(text)
+    if len(pieces) > 256 or sum(map(len, pieces)) > 16384:
+        raise ValueError(f"formatted literal exceeds review budget at line {node.lineno}")
+    return "".join(pieces)
+
+
+def host_port(text):
+    host, separator, port = text.rpartition(":")
+    if not separator or not re.fullmatch("[0-9]{1,5}", port):
+        return None
+    if HOSTNAME.fullmatch(host):
+        return host
+    try:
+        if host.startswith("[") and host.endswith("]"):
+            return str(ipaddress.IPv6Address(host[1:-1]))
+        return str(ipaddress.IPv4Address(host))
+    except ValueError:
+        return None
+
+
 def source_inventory(root):
     """Resolve ordinary imports, aliases, assignments and sync/async clients.
 
@@ -348,17 +419,23 @@ def _source_entries(root, path):
             dump_options = {"show_empty": True} if sys.version_info >= (3, 13) else {}
             signature = ".".join(reversed(scope)) + ":" + ast.dump(node, include_attributes=False, **dump_options)
             found.append((relative, node.lineno, kind, fingerprint(signature), detail))
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            hosts = set(URL.findall(node.value))
-            if HOSTNAME.fullmatch(node.value) and not file_literal_context(node, parents, resolve_file_call):
-                hosts.add(node.value)
-            if len(node.value) <= 45:
+        text = literal_text(node)
+        if isinstance(node, ast.JoinedStr):
+            text = formatted_literal(node, parents)
+        if text is not None:
+            hosts = set(URL.findall(text))
+            if (host := host_port(text)) is not None:
+                hosts.add(host)
+            if HOSTNAME.fullmatch(text) and (not isinstance(node, ast.Constant)
+                    or not file_literal_context(node, parents, resolve_file_call)):
+                hosts.add(text)
+            if len(text) <= 45:
                 try:
-                    hosts.add(str(ipaddress.ip_address(node.value)))
+                    hosts.add(str(ipaddress.ip_address(text)))
                 except ValueError:
                     pass
             for host in sorted(hosts):
-                found.append((relative, node.lineno, "host", fingerprint(node.value), host.lower()))
+                found.append((relative, node.lineno, "host", fingerprint(text), host.lower()))
     return found
 
 
@@ -378,7 +455,17 @@ def check(root):
     expected_files = set(policy["compose"])
     if {p.relative_to(root).as_posix() for p in files} != expected_files:
         errors.append("config/egress-allowlist.toml:1: Compose file inventory changed; review every new/removed graph")
-    base = load_compose(root / "compose.yaml")
+    base = load_compose(base_path := root / "compose.yaml")
+    # An inventory edit alone cannot turn a host-facing bridge into a
+    # supported restricted network. Even an internal bridge normally has a
+    # host address. Require addressless bridges with IPv6 disabled.
+    for name in ("app-egress", "services", "models"):
+        network = base.get("networks", {}).get(name) or {}
+        if not (network.get("internal") is True and network.get("driver") == "bridge"
+                and network.get("enable_ipv6") is False and not network.get("external")
+                and not network.get("ipam")
+                and network.get("driver_opts") == {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"}):
+            reject(base_path, f"{name}: host gateway isolation is required", f"  {name}:")
     for path in files:
         relative = path.relative_to(root).as_posix()
         data = load_compose(path)
@@ -387,6 +474,8 @@ def check(root):
             continue
         approved = json.loads(policy["compose"][relative])
         networks = data.get("networks", {})
+        if path != base_path and {"app-egress", "models", "services"} & networks.keys():
+            reject(path, "restricted networks cannot be overridden by an overlay", "networks:")
         if networks != approved["networks"]:
             reject(path, "network definitions changed (internal, external, driver or options)", "networks:")
         # A named volume can conceal a host bind through driver_opts. Compare

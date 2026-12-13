@@ -91,7 +91,7 @@ case_intelligence = [
 # Preserve the default environment exclusions and include test imports.
 exclude = ["venv", "\\.venv", "\\.direnv", "\\.git"]
 known_first_party = [
-  "case_intelligence", "transcription_v2", "benchmarks", "tests", "formal",
+  "case_intelligence", "transcription_v2", "benchmarks", "tests", "formal", "installer",
   "dns_boundary_probe", "dns_trap", "installed_package_probe",
   "browser_appearance", "browser_case_exit", "browser_navigation", "synthetic_browser_environment",
   "corpus_product", "corpus_recognition", "demo", "exculpata_backup", "exculpata_install",

@@ -44,13 +44,15 @@ jobs:
                   or path in {
                       '.github/workflows/network-smoke.yml',
                       'scripts/test-egress-smoke.py',
+                      'scripts/network-contract.py',
+                      'config/egress-allowlist.toml',
                       'scripts/dns_boundary_probe.py',
                       'tests/test_egress_proxy_live.py',
                       'tests/test_relay_build_context_live.py',
                       'requirements/network-smoke.lock',
                       'src/case_intelligence/oidc_network_policy.py',
                   }
-                  or path.startswith(('tests/network_smoke/', 'src/case_intelligence/_idna/'))
+                  or path.startswith(('tests/network_smoke/', 'src/case_intelligence/_idna/', 'scripts/installer/'))
                   or re.search(r'(^|[/_.-])(generator|generation|egress|proxy)([/_.-]|$)', path) is not None
               )
 

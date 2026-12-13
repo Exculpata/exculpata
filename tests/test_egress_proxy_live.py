@@ -16,15 +16,24 @@ def network_smoke_summary(tmp_path_factory):
     context = os.environ.get("NETWORK_SMOKE_DOCKER_CONTEXT")
     assert context, "select the approved disposable Docker context explicitly"
     output = Path(os.environ.get("NETWORK_SMOKE_OUTPUT") or tmp_path_factory.mktemp("network-smoke"))
-    result = subprocess.run([sys.executable, str(Path(__file__).parents[1] / "scripts/test-egress-smoke.py"),
-                             "--docker-context", context, "--output", str(output)],
-                            capture_output=True, text=True, timeout=1100)
+    command = [sys.executable, str(Path(__file__).parents[1] / "scripts/test-egress-smoke.py"),
+               "--docker-context", context, "--output", str(output)]
+    if bundle := os.environ.get("NETWORK_SMOKE_BUILD_CA"):
+        command.extend(["--build-ca", bundle])
+    result = subprocess.run(command, capture_output=True, text=True, timeout=1100)
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads((output / "summary.json").read_text())
 
 
 def test_egress_proxy_denies_non_issuer(network_smoke_summary):
     assert network_smoke_summary['passed'] is True
+
+
+def test_app_has_no_host_gateway_network_route(network_smoke_summary):
+    assert network_smoke_summary["addressless_bridges"] == 3
+    assert network_smoke_summary["build_ca_absent_at_runtime"] is True
+    assert network_smoke_summary["peer_route_control"] is True
+    assert network_smoke_summary["host_gateway_unroutable"] is True
 
 
 def test_generator_lockdown_live(network_smoke_summary):

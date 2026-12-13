@@ -3808,7 +3808,7 @@ def test_preflight_enforces_compose_version_floor(tmp_path, ready_host, monkeypa
     monkeypatch.setattr(
         installer,
         "_probe",
-        lambda command: subprocess.CompletedProcess(command, 0, version if "compose" in command else "26.0.0", ""),
+        lambda command: subprocess.CompletedProcess(command, 0, version if "compose" in command else "28.0.0", ""),
     )
     result = installer._collect_preflight("none", preflight_args(tmp_path))
     assert checks_by_name(result)["compose-version"].state == expected

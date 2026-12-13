@@ -132,23 +132,15 @@ def test_network_target_still_reported(tmp_path, source, expected):
     [
         pytest.param(
             '"example.com:8443"', "example.com",
-            marks=pytest.mark.xfail(
-                strict=True, reason=("Known gap: bare host:port literals are not inventoried; "
-                                     "https://github.com/Exculpata/exculpata/issues/487; remove when host:port is inventoried")
-            ),
             id="host-port",
         ),
         pytest.param(
             'x = "api"\nf"{x}.example.com"', "api.example.com",
-            marks=pytest.mark.xfail(
-                strict=True, reason=("Known gap: f-string hosts are not reconstructed; "
-                                     "https://github.com/Exculpata/exculpata/issues/487; remove when f-string hosts are inventoried")
-            ),
             id="f-string",
         ),
     ],
 )
-def test_known_host_gap(tmp_path, source, expected):
+def test_direct_port_and_formatted_hosts_are_inventoried(tmp_path, source, expected):
     assert reported_hosts(tmp_path, source) == [expected]
 
 

@@ -4,7 +4,29 @@ The reference Compose app joins only internal networks (`services`, `models`
 and `app-egress`). It has no published ports. Ordinary direct outbound TCP is
 blocked by that topology, including clients that ignore proxy settings. The
 gateway continues reaching the app and optional Kerberos proxy through
-`services`; the proxy alone bridges `app-egress` to `front`.
+`services`. Only the relay bridges `app-egress` to `front`.
+
+## Host gateway isolation
+
+An ordinary Docker internal bridge has a host IP. A container can reach a
+listener bound to that address even without a default route. The reference
+graph uses `internal: true`, the Linux `bridge` driver, explicit
+`enable_ipv6: false` and `com.docker.network.bridge.gateway_mode_ipv4: isolated`
+on all three restricted networks. This leaves those bridges without host IPv4
+addresses. The relay keeps its default route on `front`. The app has no
+host alias, default route or bypass for a host model server. Keep host services
+off these networks. No host firewall or system DNS changes are installed.
+
+The source check rejects overrides of the protected networks, including
+edits accompanied by a changed inventory. During startup, update and live
+doctor, each restricted container must have exactly its expected memberships,
+empty endpoint gateways and no global IPv6 address. Each attached network
+must report its expected Compose network label, internal isolated driver,
+IPv6 disabled and an IPv4 pool without a gateway. Ordinary internal networks
+left over after upgrade fail this check. During planned downtime, use the
+installed project's Compose configuration to take the affected stack down
+without deleting volumes, then recreate it with the new release and run
+doctor. Do not attach a host proxy to restore older behavior.
 
 ## DNS boundary and supported runtime
 
@@ -27,7 +49,7 @@ setting prevents inherited host search suffixes. OIDC issuer resolution happens
 in the constrained relay; its DNS settings are unchanged. Existing gateway,
 model-stager, updater and Kerberos proxy DNS settings are unchanged.
 
-The installer requires **Docker Engine 26.0.0 or newer AND live DNS verification**.
+The installer requires **Docker Engine 28.0.0 or newer AND live DNS verification**.
 Preflight blocks older, prerelease, malformed, unknown or unavailable Engine versions
 before installation/update writes. Recognized versions have three numeric components
 and may include `+` build metadata. Older-engine backports are not a supported
@@ -49,7 +71,7 @@ returns. Doctor therefore performs transient container-local network probes; it
 does not change host DNS or daemon settings. Dry-run reports DNS unverified.
 
 Failed updates can roll back to a capsule that predates this network contract.
-The Docker 26.0.0 floor still applies. Only that rollback path may accept the prior
+The Docker 28.0.0 floor still applies. Only that rollback path may accept the prior
 release's application, storage, authentication and selected-capability health without the new DNS proof. It
 explicitly warns that DNS egress isolation is **not verified**; it does not print
 a DNS success. New capsules declare network contract version 1 in their manifest.
@@ -68,10 +90,8 @@ capture arbitrary daemon or Internet DNS. The causal local challenge provides th
 production proof. Neither temporary responder is a deployed resolver.
 Host-root/runtime compromise, additional network attachments, private overrides
 and deliberately running a resolver in a restricted container are outside this
-guarantee. Docker internal bridges can still reach appropriately bound services
-on their host gateway. An operator must not expose a DNS forwarder or general
-proxy there to these networks; this change is not a firewall for host services.
-No host firewall or system DNS configuration is installed by the product.
+guarantee. A host administrator can reconfigure the network after inspection.
+Restrict access to the Docker daemon and audit local firewall changes separately.
 
 ## OIDC and generator relay
 
@@ -442,7 +462,13 @@ internals remain dependency review material; the offline IDNA source archive has
 its own hash/license manifest and is inspected by the publication archive gate.
 
 The AST inventory follows ordinary imports, aliases, client construction and
-sync/async with-bindings. It includes inert XML/provenance URLs as reviewed
+sync/async with-bindings. A literal string separator joining a literal list or
+tuple of strings is also checked for a hostname, URL or IP. More than 256 parts
+or 16,384 resulting characters fails review. No application code runs during
+this check. The local `identity-device.key` filename and `auth.device.replay`
+audit action are each reviewed at one specific location with a value digest.
+Moving or copying them requires another review. The checker also tracks the
+separate, opt-in `gateway` resolver call. It includes inert XML/provenance URLs as reviewed
 occurrences; these are not permission to contact hosts. URL and IP detection
 does not depend on file context. A bare hostname-shaped literal is reported
 unless its last label is one of `json`, `jsonl`, `toml`, `yaml`, `yml`, `txt`,
@@ -476,23 +502,24 @@ Unknown wrappers such as `json.load(open("a.json"))`,
 `shutil.copy(Path("a.json"), dest)` deliberately retain findings and allowances.
 The safe-call set must not grow to accommodate these accepted over-reports.
 
-This is not call-reachability or taint analysis. Known gaps include bare
-`host:port`, `host/path`, `//host`, concatenation, f-strings, neutral-name variable
-indirection, browser instances obtained through `webbrowser.get()`, and
-subprocess curl arguments. Dotted literals inside unknown calls remain reported;
-these gaps concern forms the literal inventory cannot reconstruct or follow.
+The inventory recognizes dotted hosts and numeric IPs with decimal ports,
+including bracketed IPv6. It reconstructs simple f-strings made of strings or
+names from up to 32 immediately preceding literal assignments in the same
+suite. Other statements stop this lookup. Format specifications, conversions
+other than string, dynamic f-strings, `host/path`, `//host`, concatenation,
+general variable indirection, browser instances obtained through
+`webbrowser.get()` and subprocess curl arguments remain outside the check.
+Dotted literals inside unknown calls still require review.
 A host-shaped file literal assigned to a neutral name, such as
 `from pathlib import Path; x = Path("evil.md"); requests.get(x)`, is not tracked
 across statements. Imported `Path("evil.py")`, builtin `open("evil.md")` and
 division with a non-Path operand count as files by design. Bare `evil.py` and
 `evil.md` remain reported, as do file-context literals ending in `zip`, `mov`,
 `sh`, `pl` or `cc`, which are outside the closed extension list.
-This change concerns only the static AST inventory. Runtime proxy, smoke,
-canary and isolation controls are unchanged and remain separate requirements.
-It is not whole-program analysis: reflection, generated code,
-third-party networking, other languages and subprocess utilities still require
-review. Editing both an allowance and its code is a review event, not proof that
-the new destination is safe.
+Runtime proxy, smoke, canary and isolation controls are separate requirements.
+Reflection, generated code, third-party networking, other languages and
+subprocess utilities still require review. Editing an allowance together with
+its code cannot establish that a destination is safe.
 
 `tests/test_reference_network_boundary.py` extends the existing topology contract
 with synthetic mutations and HTTPX environment checks. `tests/test_egress_proxy.py`
@@ -504,19 +531,26 @@ remain acceptance requirements; unexecuted checks must be reported as such.
 The opt-in `scripts/test-egress-smoke.py --docker-context CONTEXT --output DIR`
 builds the actual production application and relay targets. It derives their
 network memberships, DNS, proxy environment, user and hardening from `compose.yaml`.
+On a managed build network, `--build-ca FILE` supplies public CA certificates
+to pip through an ephemeral BuildKit secret. TLS verification and the locks'
+hash requirements stay enabled. The script checks that the runtime app has
+neither the certificate mount nor the build-time pip setting.
 Fixture changes remove app data mounts, env files and dependencies, replace startup
-with a probe process, and add three bounded synthetic endpoints. Fixture health
+with a probe process, and add synthetic endpoints and a generator stand-in. Fixture health
 checks require the app identity module to load and each endpoint to answer its
 loopback HTTP probe before Compose startup succeeds; the relay retains its
-production health check. Five containers
-use the production app/relay networks; none publishes ports or mounts host data.
+production health check. The containers use the production app and relay
+networks without published ports or host data mounts.
 A directly reachable internal canary makes cleartext/suffix denial assertions
 independent of routing failure. The actual Authlib adapter performs signed-token
 success, missing-CA denial, same-authority discovery/token/JWKS redirect denial,
 and malicious-metadata transport checks. Each redirect stage must be observed,
 and the foreign TLS endpoint must answer from the relay network before its app
 denials count. The relay's observed IPv4 default route must select the existing
-`front` gateway. Numeric direct TCP/HTTPX denials, causal
+`front` gateway. The smoke checks all three app bridges, verifies positive
+route selection to an internal peer and requires the kernel to report network
+unreachable for the front gateway. This UDP route check sends no payload.
+Numeric direct TCP/HTTPX denials, causal
 DNS challenges and the known-forwarding negative control are independent checks.
 The harness cleans up only its unique project and images. The caller must supply
 an approved disposable runtime and remove it after retaining evidence.
@@ -526,6 +560,19 @@ external identity provider or browser sign-in. Fresh installation and doctor rem
 separate acceptance. Empty-issuer testing proves healthy relay denial, not complete
 local-account or Kerberos sign-in. External IdP, Kerberos and installed browser
 authentication checks must be reported separately when deferred.
+
+For a targeted Linux bridge check with a local disposable engine, run
+`python -m tests.network_smoke.gateway_control --docker-context CONTEXT --image IMAGE`
+from the checkout. Choose an existing trusted Python 3 image with no volumes
+or healthcheck. The check creates a unique project with the reference app
+networks and a separate ordinary internal bridge. It binds a single-use
+listener to that new control gateway and verifies a nonce from the control
+container. The restricted container must get a network-unreachable error.
+The test compares the Engine inventory to local Linux bridge addresses and
+removes its project on exit. Use `--compose PATH` to test the prior internal
+bridge configuration, where the app can reach its own synthetic host listener.
+The drill exercises topology only. The production images, proxy policy, DNS
+behavior and installed-node checks have separate tests.
 The separate `Network isolation smoke` workflow runs for PRs carrying the
 `network-smoke` label (including label events), merge groups, a weekly Monday
 06:43 UTC schedule, or explicit manual dispatch. Scheduled runs use the default

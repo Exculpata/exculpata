@@ -9,6 +9,7 @@ import sys
 import httpcore
 import httpx
 import pytest
+from tests.bridge_support import networks, inspect_bridge
 import yaml
 
 from case_intelligence.identity import AuthlibOidcClient, OidcAuthenticationError, OidcSettings
@@ -118,7 +119,7 @@ def test_live_smoke_uses_production_compose_and_keeps_routing_environment():
     assert '"NO_PROXY": ""' not in source  # harness must inherit the production policy
 
 
-@pytest.mark.parametrize('version,behavior', [('26.0.0', True), ('29.0.0', True), ('99.0.0', False)])
+@pytest.mark.parametrize('version,behavior', [('28.0.0', True), ('29.0.0', True), ('99.0.0', False)])
 def test_supported_engine_still_requires_observed_behavior(monkeypatch, tmp_path, version, behavior):
     sys.path.insert(0,str(ROOT/'scripts'))
     import exculpata_install as installer
@@ -130,8 +131,8 @@ def test_supported_engine_still_requires_observed_behavior(monkeypatch, tmp_path
     def inspect(command):
         if 'info' in command: value=version
         elif 'ps' in command: value=json.dumps([{'Service':n,'ID':n} for n in ('app','postgres','clamav')])
-        elif 'network' in command: value='true'
-        else: value=json.dumps({'dns':['127.0.0.1'],'search':['.'],'networks':{'synthetic':{}}})
+        elif 'network' in command: value=inspect_bridge(command[-1])
+        else: value=json.dumps({'dns':['127.0.0.1'],'search':['.'],'networks':networks(command[-1])})
         return subprocess.CompletedProcess(command,0,value,'')
     monkeypatch.setattr(installer,'_probe',inspect)
     monkeypatch.setattr(installer.subprocess,'run',lambda *a,**kw:subprocess.CompletedProcess([],0,

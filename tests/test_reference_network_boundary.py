@@ -52,7 +52,10 @@ def test_reference_compose_network_boundary_and_explicit_exceptions():
             assert not re.search(r"(?m)^    ports:", section), name
     assert ':-127.0.0.1}}' in services["gateway"]
     network_text = text.split("\nnetworks:\n", 1)[1].split("\nsecrets:\n", 1)[0]
-    assert network_text.strip() == "front:\n  updates:\n  services:\n    internal: true\n  models:\n    internal: true\n  app-egress:\n    internal: true"
+    bridge = ("\n    internal: true\n    driver: bridge\n    enable_ipv6: false"
+              "\n    driver_opts:\n      com.docker.network.bridge.gateway_mode_ipv4: isolated")
+    assert network_text.strip() == "front:\n  updates:" + "".join(
+        f"\n  {name}:{bridge}" for name in ("services", "models", "app-egress"))
     for name in ("retrieval", "generator", "transcription-worker"):
         for flag in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"):
             assert f'{flag}: "1"' in services[name], (name, flag)
@@ -178,6 +181,7 @@ def smoke_selection(tmp_path, monkeypatch):
     *[(path, False, None, True) for path in (
         "compose.yaml", "compose.synthetic.yaml", "compose.synthetic.extra.yaml",
         "scripts/test-egress-smoke.py", "tests/test_egress_proxy_live.py",
+        "scripts/network-contract.py", "scripts/installer/bridges.py", "config/egress-allowlist.toml",
         "tests/test_relay_build_context_live.py", ".github/workflows/network-smoke.yml",
         "deploy/generator/Dockerfile", "deploy/egress-proxy/proxy.py",
         "src/case_intelligence/external_generator.py", "src/case_intelligence/generation.py",
@@ -437,8 +441,9 @@ def test_contract_allowances_equal_findings(network_checker):
 
 def test_network_contract_rejects_loosening(contract_tree):
     path = contract_tree / "compose.yaml"
-    # fixture-write: Mutate the synthetic contract tree for boundary validation.
-    path.write_text(path.read_text().replace("  models:\n    internal: true", "  models: {}"))
+    config = yaml.safe_load(path.read_text())
+    config["networks"]["models"] = {}
+    path.write_text(yaml.safe_dump(config))
     result = run_contract(contract_tree)
     assert result.returncode == 1
     assert "compose.yaml:" in result.stderr and "network definitions changed" in result.stderr
