@@ -5,7 +5,7 @@ from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from .report_compilation import CompilationProblem
 from .evidence_contracts import format_timestamp
-from .pilot_uploads import is_media_type
+from .upload_contracts import is_media_type
 from .store_records import WorkspaceProblem, ReportEditConflict
 from .export_contracts import ExportProblem
 

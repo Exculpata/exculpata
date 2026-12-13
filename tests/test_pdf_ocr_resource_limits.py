@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 resource = pytest.importorskip("resource")
-from case_intelligence import ocr_process_helper, pilot_uploads
+from case_intelligence import ocr_process_helper, source_ocr
 
 HELPER = Path(ocr_process_helper.__file__)
 ENVIRONMENT = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "OMP_THREAD_LIMIT": "1"}
@@ -34,12 +34,12 @@ def test_real_ocr_child_cannot_write_past_file_cap(tmp_path):
     output = tmp_path / "synthetic.tsv"
     inherited = resource.getrlimit(resource.RLIMIT_FSIZE)
     result = subprocess.run(
-        [sys.executable, "-I", "-S", str(HELPER), str(pilot_uploads.MAX_OCR_TSV_BYTES),
+        [sys.executable, "-I", "-S", str(HELPER), str(source_ocr.MAX_OCR_TSV_BYTES),
          sys.executable, "-I", "-S", "-c", WRITER, str(output)],
         capture_output=True, timeout=10, env=ENVIRONMENT,
     )
     assert result.returncode > 0
-    assert 0 < output.stat().st_size <= pilot_uploads.MAX_OCR_TSV_BYTES
+    assert 0 < output.stat().st_size <= source_ocr.MAX_OCR_TSV_BYTES
     assert resource.getrlimit(resource.RLIMIT_FSIZE) == inherited
 
 
@@ -56,12 +56,12 @@ def test_ocr_limit_is_classified_and_temporary_outputs_removed(monkeypatch):
         observations.append((base.parent, base.with_suffix(".tsv").stat().st_size))
         return result
 
-    monkeypatch.setattr(pilot_uploads.subprocess, "run", synthetic_tesseract)
-    with pytest.raises(pilot_uploads._OcrStop) as raised:
-        pilot_uploads._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
+    monkeypatch.setattr(source_ocr.subprocess, "run", synthetic_tesseract)
+    with pytest.raises(source_ocr._OcrStop) as raised:
+        source_ocr._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
     assert raised.value.status == "output_limit"
     directory, actual_size = observations[0]
-    assert actual_size <= pilot_uploads.MAX_OCR_TSV_BYTES
+    assert actual_size <= source_ocr.MAX_OCR_TSV_BYTES
     assert not directory.exists()
 
 
@@ -89,11 +89,11 @@ pathlib.Path(sys.argv[1] + '.txt').write_text('synthetic body')
         observed_sizes.append(base.with_suffix(".tsv").stat().st_size)
         return result
 
-    monkeypatch.setattr(pilot_uploads.subprocess, "run", synthetic_tesseract)
-    with pytest.raises(pilot_uploads._OcrStop) as raised:
-        pilot_uploads._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
+    monkeypatch.setattr(source_ocr.subprocess, "run", synthetic_tesseract)
+    with pytest.raises(source_ocr._OcrStop) as raised:
+        source_ocr._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
     assert raised.value.status == "output_limit"
-    assert observed_sizes == [pilot_uploads.MAX_OCR_TSV_BYTES]
+    assert observed_sizes == [source_ocr.MAX_OCR_TSV_BYTES]
 
 
 @pytest.mark.parametrize("include_table", [False, True])
@@ -115,9 +115,9 @@ print('ignored synthetic OCR stdout')
         assert Path(kwargs["cwd"]) == base.parent
         return run(command[:index] + [sys.executable, "-I", "-S", "-c", script, str(base), str(include_table)], **kwargs)
 
-    monkeypatch.setattr(pilot_uploads.subprocess, "run", synthetic_tesseract)
-    reading = pilot_uploads._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
-    assert reading == pilot_uploads._OcrReading("synthetic body", (("body", 95.0),) if include_table else ())
+    monkeypatch.setattr(source_ocr.subprocess, "run", synthetic_tesseract)
+    reading = source_ocr._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
+    assert reading == source_ocr._OcrReading("synthetic body", (("body", 95.0),) if include_table else ())
     assert not directories[0].exists()
 
 
@@ -132,9 +132,9 @@ def test_exec_preserves_parent_timeout_and_cleanup(monkeypatch):
         directories.append(base.parent)
         return run(command[:index] + [sys.executable, "-I", "-S", "-c", script, str(base) + ".txt"], **kwargs)
 
-    monkeypatch.setattr(pilot_uploads.subprocess, "run", synthetic_tesseract)
+    monkeypatch.setattr(source_ocr.subprocess, "run", synthetic_tesseract)
     with pytest.raises(subprocess.TimeoutExpired):
-        pilot_uploads._tesseract_reading(RASTER, "eng", "1", 0.2, ENVIRONMENT)
+        source_ocr._tesseract_reading(RASTER, "eng", "1", 0.2, ENVIRONMENT)
     assert not directories[0].exists()
 
 
@@ -148,7 +148,7 @@ os.execv(sys.executable, [sys.executable, '-I', '-S', *sys.argv[1:]])
 """
     output = tmp_path / "synthetic.tsv"
     result = subprocess.run(
-        [sys.executable, "-I", "-S", "-c", launcher, str(HELPER), str(pilot_uploads.MAX_OCR_TSV_BYTES),
+        [sys.executable, "-I", "-S", "-c", launcher, str(HELPER), str(source_ocr.MAX_OCR_TSV_BYTES),
          sys.executable, "-I", "-S", "-c", WRITER, str(output)],
         capture_output=True, timeout=10, env=ENVIRONMENT,
     )
@@ -215,9 +215,9 @@ except OSError:
         observations.append((base.parent, base.with_suffix(suffix).stat().st_size))
         return result
 
-    monkeypatch.setattr(pilot_uploads.subprocess, "run", synthetic_tesseract)
-    with pytest.raises(pilot_uploads._OcrStop) as raised:
-        pilot_uploads._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
+    monkeypatch.setattr(source_ocr.subprocess, "run", synthetic_tesseract)
+    with pytest.raises(source_ocr._OcrStop) as raised:
+        source_ocr._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
     assert raised.value.status == "output_limit"
     directory, size = observations[0]
     assert size == 1024
@@ -240,9 +240,9 @@ os.execv(sys.argv[1], sys.argv[1:])
         assert result.stdout == (f"{LEGACY_STEM}-ocr-limit:0\n").encode()
         return result
 
-    monkeypatch.setattr(pilot_uploads.subprocess, "run", synthetic_tesseract)
-    with pytest.raises(pilot_uploads._OcrStop) as raised:
-        pilot_uploads._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
+    monkeypatch.setattr(source_ocr.subprocess, "run", synthetic_tesseract)
+    with pytest.raises(source_ocr._OcrStop) as raised:
+        source_ocr._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
     assert raised.value.status == "output_limit"
 
 
@@ -258,15 +258,15 @@ def test_success_without_valid_limit_receipt_fails_closed(monkeypatch, receipt):
         base.with_suffix(".txt").write_text("synthetic body")
         return SimpleNamespace(returncode=0, stdout=receipt)
 
-    monkeypatch.setattr(pilot_uploads.subprocess, "run", synthetic_tesseract)
-    with pytest.raises(pilot_uploads._OcrStop) as raised:
-        pilot_uploads._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
+    monkeypatch.setattr(source_ocr.subprocess, "run", synthetic_tesseract)
+    with pytest.raises(source_ocr._OcrStop) as raised:
+        source_ocr._tesseract_reading(RASTER, "eng", "1", 10, ENVIRONMENT)
     assert raised.value.status == "failed"
     assert not directories[0].exists()
 
 
 @pytest.mark.parametrize("arguments", [[], ["invalid"], ["0", "/bin/echo"], ["-1", "/bin/echo"],
-                                       [str(pilot_uploads.MAX_OCR_TSV_BYTES + 1), "/bin/echo"], ["1024", "relative"]])
+                                       [str(source_ocr.MAX_OCR_TSV_BYTES + 1), "/bin/echo"], ["1024", "relative"]])
 def test_helper_refuses_invalid_limits_or_commands(arguments):
     result = subprocess.run([sys.executable, "-I", "-S", str(HELPER), *arguments],
                             capture_output=True, timeout=10, env=ENVIRONMENT)

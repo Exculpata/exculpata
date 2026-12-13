@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from .answer_jobs import AnswerJobFailure, AnswerResult
 from .case_assistant import (
-    AnthropicAssistantClient, AssistantInvestigationResult, CaseAssistant,
+    AnthropicAssistantClient, AssistantInvestigationResult, AssistantModelClient, AssistantTurn, CaseAssistant,
     GeminiAssistantClient, OllamaAssistantClient, OpenAIAssistantClient,
 )
 from .case_assistant_calculations import collect_calc_premise_refs as _collect_calc_premise_refs
@@ -236,7 +236,7 @@ class WorkbenchToolBackend:
         from . import production_summary as summary
         from .modules import ModuleDatabase
         from .modules.discovery_review.production import ProductionRepository
-        from .pilot_uploads import UploadProblem
+        from .upload_contracts import UploadProblem
 
         matter = self.bench._matter_by_id(matter_id)
         store = self.bench.source_store(matter)

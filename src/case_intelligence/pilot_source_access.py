@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from .pilot_records import PilotDocument
+
 _SOURCE_REGISTRY_MARKER = {
     "version": 5,
     "storage": "source-registry.sqlite3",

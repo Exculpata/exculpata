@@ -401,3 +401,32 @@ constant. All five boundary cases passed in 7.37 seconds with the original
 limits and exact failure assertions. `python scripts/rename_contract_check.py`
 passed with 618 exact receipts. The authority of these receipts is bounded
 to the reviewed source spans. This is a local checkpoint, not a release.
+
+### One workspace transaction owner and one admission registry
+
+The workspace file fell from 3,697 to 424 lines and the upload file from
+3,039 to 764. The same connection, transaction object and lock own each
+operation. Admission, matter access, review, research and leased attempts
+are stateless method groups on that store. Registry reads, playback and
+upload admission similarly share the existing pilot source store. The split
+added no durable schema or data conversion. An AST comparison at extraction
+matched all 133 workspace and 71 pilot methods, before introducing the
+explicit playback command builder argument. The command is selected for
+each attempt. It holds no write capability.
+
+- The adversarial size tests failed all 22 examples at `0aa1ec4`. They
+  cover growth, missing entries, inflated baselines and oversize children.
+  The two applicable entries now track the actual smaller files.
+- `make fixture-check && make network-contract` passed (650 sources).
+  The only changed egress entry follows the same matter rename audit event
+  to the store. The literal and fingerprint are unchanged.
+- `python -m pytest -q tests/test_import_boundaries.py tests/test_omega_import_policy.py
+  tests/test_db_access_ratchet.py` passed 34 in 30.71 seconds. At this point
+  there are 375 modules and zero prohibited edges or cycles.
+- `python -m pytest -q -n 3 --dist loadfile --tb=short -rfsxX
+  tests/test_{*store*,migration_inv*,*transaction*,*authority*,*media_workflow*,*playback*,upload*,*pdf_ocr*,provenance_audit_contract,work_product_exports,export_text_controls,full_text_reports_integration,media_preflight,evidence_graph_media,hierarchical_synthesis,media_clip_download_boundary,scalable_ingestion,ocr_diagnostic}.py`
+  passed 665 of 666 in 703.47 seconds alongside the production summary
+  oracle and inventory workers. The independently spawned password writer
+  failed to complete before its 20-second join. It imported the web
+  application, test client and other web fixtures before invoking the account
+  repository. This run is a failure. See the separate process check below.

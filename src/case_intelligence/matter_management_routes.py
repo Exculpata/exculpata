@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from .identity import IdentityService
 from .managed_storage import format_bytes
 from .intake_receipts import IntakeReceipts
-from .pilot_uploads import MAX_UPLOAD_INTAKE_ITEMS, MAX_UPLOAD_SESSION_ITEMS, UploadProblem
+from .upload_contracts import MAX_UPLOAD_INTAKE_ITEMS, MAX_UPLOAD_SESSION_ITEMS, UploadProblem
 from .source_locations import SourceLocationProblem
 from .store_records import MatterRecord, MatterNameConflict, WorkspaceProblem
 

@@ -5,7 +5,7 @@ import hashlib
 from typing import Mapping, Sequence
 
 from .media_processor_errors import MediaProcessorError
-from .pilot_uploads import PilotUnit
+from .pilot_records import PilotUnit
 from .store_records import TranscriptSegmentRecord
 
 

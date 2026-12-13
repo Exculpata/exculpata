@@ -9,7 +9,7 @@ import re
 from typing import Mapping
 import unicodedata
 from .bates_gaps import BatesDocument, compute_bates_gaps
-from .pilot_uploads import UploadProblem
+from .upload_contracts import UploadProblem
 from .source_load_files import parse_dat
 from .export_rendering import md_inline
 from .store_records import WorkspaceProblem

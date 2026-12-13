@@ -29,7 +29,8 @@ from .jobs import JobService
 from .retrieval import RetrievalService, SearchRequest
 from .sqlite_store import SQLiteStore
 from .tickets import TicketStore
-from .pilot_uploads import MAX_FILES, PilotStore, RawUploadLimitMiddleware, UploadProblem
+from .upload_contracts import MAX_FILES, UploadProblem
+from .pilot_uploads import PilotStore, RawUploadLimitMiddleware
 from .retrieval_input import INPUT_BLOCKED_STAGE, RetrievalInputProblem, RetrievalUnavailable
 from .retrieval_candidates import Candidate
 from .hybrid_retrieval import (

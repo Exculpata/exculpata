@@ -10,7 +10,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from .pilot_uploads import UploadProblem, _probe_media
+from .upload_contracts import UploadProblem
+from .source_playback import _probe_media
 
 REVISION = "webrtcvad-2.0.14-mode3-30ms-v1"
 MAX_SECONDS = 600

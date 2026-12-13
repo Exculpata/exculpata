@@ -14,7 +14,7 @@ from .external_generator import DestinationRejected
 from .external_model_grants import model_destination
 from .generator_transport import open_generator_request
 from .media_processor_errors import MediaProcessorError, TranscriptionApprovalRequired
-from .pilot_uploads import MEDIA_TYPES
+from .upload_contracts import MEDIA_TYPES
 from .retrieval_endpoint_config import configured_endpoint
 
 

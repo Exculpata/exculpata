@@ -247,7 +247,7 @@ def _snapshot_controls(workspace, matter_id, root, budget, documents):
 
 
 def _check_source_boundary(store):
-    from .pilot_uploads import _PILOT_DOCUMENT_FIELDS
+    from .pilot_records import _PILOT_DOCUMENT_FIELDS
     if _PILOT_DOCUMENT_FIELDS != SOURCE_FIELDS:
         raise ArchiveProblem('Source payload coverage requires review.')
     # Unadmitted/quarantined bytes cannot be read through an export bypass.
@@ -324,7 +324,7 @@ def _source_record(document):
 
 
 def _units(store, document):
-    from .pilot_uploads import PilotUnit
+    from .pilot_records import PilotUnit
     from .unit_stream import iter_unit_records
     if document.units_file:
         if document.units or document.units_file != document.document_id + '.json':

@@ -13,7 +13,9 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Callable
 
-from .pilot_uploads import PilotDocument, PilotStore, UploadProblem, PlaybackChildStuck
+from .pilot_records import PilotDocument
+from .pilot_uploads import PilotStore
+from .upload_contracts import UploadProblem, PlaybackChildStuck
 from .playback_process_helper import STUCK_MESSAGE
 from .store_records import MatterRecord
 

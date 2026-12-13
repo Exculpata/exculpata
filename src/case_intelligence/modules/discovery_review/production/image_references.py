@@ -1,5 +1,5 @@
 """Original image references, separate from document or page associations."""
-from case_intelligence.pilot_uploads import IMAGE_MEDIA_TYPES, UploadProblem
+from case_intelligence.upload_contracts import IMAGE_MEDIA_TYPES, UploadProblem
 from case_intelligence.source_image_load_files import parse_dii
 
 from ..load_files import dii_review_event

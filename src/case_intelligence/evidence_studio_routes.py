@@ -19,7 +19,7 @@ from .evidence_clocks import compare_clocks
 from .discovery_triage import build_discovery_triage_briefing
 from .evidence_contracts import format_timestamp
 from .media_segments import transcript_speaker_labels
-from .pilot_uploads import UploadProblem, is_media_type
+from .upload_contracts import UploadProblem, is_media_type
 from .review_navigation import matter_return_path
 from .source_find import MAX_FIND_CHARS, find_pattern, highlight_find
 from .visual_evidence import (

@@ -25,7 +25,7 @@ from .media_evidence import (
 from .evidence_contracts import format_timestamp
 from .source_admission import is_stored_load_file
 from . import transcript_search
-from .pilot_uploads import EMAIL_MEDIA_TYPES, UploadProblem, is_media_type
+from .upload_contracts import EMAIL_MEDIA_TYPES, UploadProblem, is_media_type
 from .store_records import WorkspaceProblem
 from .export_rendering import safe_file_stem
 

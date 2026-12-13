@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 
 from .case_assistant_calculations import SourceRef
 from .evidence_clocks import compare_clocks
-from .pilot_uploads import PilotUnit
+from .pilot_records import PilotUnit
 from .store_records import MediaClipRecord
 from .visual_evidence import VisualEvidenceUnavailable, render_document_page, supports_visual_render
 from .export_contracts import ExportProblem

@@ -12,7 +12,7 @@ from .artifact_inspection import get_artifact_report
 from .case_assistant_calculations import AssistantAccessError
 from .discovery_forensics import inspect_document, materialize_child
 from .workbench_assistant import WorkbenchToolBackend
-from .pilot_uploads import UploadProblem, canonical_media_type
+from .upload_contracts import UploadProblem, canonical_media_type
 
 
 def _importable(row):

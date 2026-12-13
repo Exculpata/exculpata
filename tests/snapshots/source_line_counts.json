@@ -1,7 +1,7 @@
 {
   "src/case_intelligence/identity.py": 1551,
-  "src/case_intelligence/pilot_uploads.py": 3039,
+  "src/case_intelligence/pilot_uploads.py": 764,
   "src/case_intelligence/work_product_exports.py": 714,
   "src/case_intelligence/workbench.py": 7587,
-  "src/case_intelligence/workspace_store.py": 3697
+  "src/case_intelligence/workspace_store.py": 424
 }

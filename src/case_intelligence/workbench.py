@@ -107,21 +107,13 @@ from .matter_analysis import MAX_ANALYSIS_UNITS, analyze_candidates
 from .media_playback import BrowserPlaybackCoordinator
 from . import transcript_search
 from .container_evidence import ARCHIVE_MEDIA_TYPES, ARCHIVE_NOTICE
-from .pilot_uploads import (
-    DOCX_MEDIA_TYPE,
-    EMAIL_MEDIA_TYPES,
-    IMAGE_MEDIA_TYPES,
-    SPREADSHEET_MEDIA_TYPES,
-    PilotDocument,
-    PilotStore,
-    PilotStoreChange,
-    PilotUnit,
-    RawUploadLimitMiddleware,
-    UploadProblem,
+from .upload_contracts import (
+    DOCX_MEDIA_TYPE, EMAIL_MEDIA_TYPES, IMAGE_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, UploadProblem,
     is_media_type,
-    pdf_ocr_mode,
-    securely_delete_owned_tree,
 )
+from .pilot_records import PilotDocument, PilotStoreChange, PilotUnit
+from .pilot_uploads import PilotStore, RawUploadLimitMiddleware, securely_delete_owned_tree
+from .source_ocr import pdf_ocr_mode
 from .retrieval_input import RetrievalUnavailable
 from .postgres_settings import postgres_dsn_from_environment
 from .embedding_index import MISSING_EMBEDDINGS, note_populated_index

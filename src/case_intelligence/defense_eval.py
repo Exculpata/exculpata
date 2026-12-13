@@ -515,7 +515,7 @@ class PostgresHybridRetriever:
             import psycopg
         except ImportError as exc:
             raise DefenseEvalError("PostgreSQL retrieval needs the postgres extra") from exc
-        from .pilot_uploads import PilotUnit
+        from .pilot_records import PilotUnit
         from .review_bench_v2 import (
             HybridRetriever,
             PostgresHybridBackend,

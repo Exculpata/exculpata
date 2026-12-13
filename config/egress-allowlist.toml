@@ -2302,7 +2302,7 @@ digest = "f64c882d1255ea7e2d5ca407d7eec2a1403acce585ecc3654a0c468876db7ad4"
 detail = "socket.AF_INET6"
 
 [[source]]
-path = "src/case_intelligence/workspace_store.py"
+path = "src/case_intelligence/store/matters.py"
 kind = "host"
 digest = "ee1832c20f2f7bd859fa4796b65f2d3a0c4f48918b7b672244c3d1aad0100571"
 detail = "matter.rename"

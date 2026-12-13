@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from case_intelligence import pilot_uploads
+from case_intelligence import pilot_uploads, playback_jobs
 from case_intelligence.media_playback import BrowserPlaybackCoordinator
 from case_intelligence.pilot_uploads import PilotStore
 
@@ -256,7 +256,7 @@ def test_stuck_child_retains_reservation_and_blocks_queue(tmp_path, monkeypatch,
     proceed = threading.Event()
     launched, reservations, releases, raised, signals = [], [], [], [], []
     original_popen = subprocess.Popen
-    original_stuck = pilot_uploads.PlaybackChildStuck
+    original_stuck = playback_jobs.PlaybackChildStuck
 
     class CountedStuck(original_stuck):
         def __init__(self, message):
@@ -290,7 +290,7 @@ def test_stuck_child_retains_reservation_and_blocks_queue(tmp_path, monkeypatch,
 
     monkeypatch.setattr(helper.subprocess, "Popen", popen)
     monkeypatch.setattr(helper.os, "killpg", lambda pid, sig: signals.append((pid, sig)))
-    monkeypatch.setattr(pilot_uploads, "PlaybackChildStuck", CountedStuck)
+    monkeypatch.setattr(playback_jobs, "PlaybackChildStuck", CountedStuck)
     matter = SimpleNamespace(matter_id="synthetic")
     coordinator = BrowserPlaybackCoordinator(
         resolve_matter=lambda _: matter, resolve_store=lambda _: store,

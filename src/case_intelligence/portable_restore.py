@@ -26,11 +26,12 @@ from .matter_archive_projection import reference
 from .matter_archive_schema import ACTOR_COLUMNS, coverage_manifest, exported_columns
 from .matter_archive_verifier import _jsonl, _preflight_zip, verify_matter_archive
 from .matter_authority import authorize_matter, matter_unit_of_work
-from .pilot_uploads import CHUNK_BYTES, PilotStore, UploadProblem, is_media_type
+from .upload_contracts import CHUNK_BYTES, UploadProblem, is_media_type
+from .pilot_uploads import PilotStore
 from .portable_matter import MAX_PACKAGE_BYTES, open_matter_into, seal_matter, snapshot_size
 from .portable_proof import MANIFEST_MEMBER, merkle_evidence, verify_disclosure
 from .source_roles import SOURCE_ROLE_LABELS, SourceRoleService
-from .workspace_store import INCOMPLETE_PORTABLE_IMPORT
+from .store.matters import INCOMPLETE_PORTABLE_IMPORT
 from .store_records import WorkspaceProblem
 
 _SCHEMA = "exculpata-active-handoff-v1"

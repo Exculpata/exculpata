@@ -35,7 +35,9 @@ from .matter_search_query import (
     strip_canonical_dates,
     substantive_tokens,
 )
-from .pilot_uploads import EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, PilotDocument, PilotStore, is_media_type
+from .upload_contracts import EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, is_media_type
+from .pilot_records import PilotDocument
+from .pilot_uploads import PilotStore
 
 LOGGER = logging.getLogger(__name__)
 

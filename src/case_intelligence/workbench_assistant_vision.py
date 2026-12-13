@@ -18,7 +18,7 @@ from .modules.discovery_review.tiff_preview import (
     TiffPreviewError,
     render_tiff_frame_bytes,
 )
-from .pilot_uploads import PilotUnit
+from .pilot_records import PilotUnit
 from .retrieval_candidates import Candidate
 
 MAX_PAGE_IMAGE_BYTES = 2 * 1024 * 1024

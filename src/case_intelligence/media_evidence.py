@@ -30,7 +30,9 @@ from .external_model_grants import model_destination
 from .branding import PRODUCT_NAME
 from .derived_text import presentation_text
 from .generation_errors import GenerationRejected, GenerationUnavailable
-from .pilot_uploads import PilotDocument, PilotStore, UploadProblem
+from .pilot_records import PilotDocument
+from .pilot_uploads import PilotStore
+from .upload_contracts import UploadProblem
 from .private_media_jobs import matched_external_id as _matched_external_id, processor_owner
 from .evidence_contracts import format_timestamp
 from .service_endpoints import validate_service_endpoint

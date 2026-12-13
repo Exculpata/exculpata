@@ -16,7 +16,7 @@ from case_intelligence.modules.discovery_review.identifiers import (
 )
 from case_intelligence.modules.discovery_review.views import SCOPES, ViewRepository, ViewUnavailable
 from case_intelligence.modules.discovery_review.production import ProductionService, ProductionStale
-from case_intelligence.pilot_uploads import UploadProblem
+from case_intelligence.upload_contracts import UploadProblem
 
 TOKEN = "^[0-9a-f]{32}$"
 VIEW = "^(|document|text|fields)$"

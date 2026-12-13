@@ -12,7 +12,7 @@ from .source_admission import (
     display_load_file_reason,
     is_stored_load_file,
 )
-from .pilot_uploads import MAX_UPLOAD_CHUNK_BYTES, is_media_type
+from .upload_contracts import MAX_UPLOAD_CHUNK_BYTES, is_media_type
 from .store_records import AnswerJobRecord, MatterRecord, UploadItemRecord
 
 

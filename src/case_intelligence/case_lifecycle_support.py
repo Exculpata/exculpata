@@ -6,7 +6,8 @@ import re
 import threading
 from datetime import timedelta
 
-from .pilot_uploads import PilotStore, UploadProblem, securely_delete_owned_tree
+from .pilot_uploads import PilotStore, securely_delete_owned_tree
+from .upload_contracts import UploadProblem
 from .store_records import WorkspaceProblem
 from .source_cache import source_cache_guard
 
