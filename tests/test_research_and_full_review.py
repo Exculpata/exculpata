@@ -1155,7 +1155,7 @@ def test_review_workspace_runs_exports_and_final_bundle_include_new_work_product
         quick = client.get(f"/matters/{slug}")
         assert "Review" in quick.text
         assert "Investigate more deeply" in quick.text
-        assert "<span>Review</span>" in quick.text
+        assert "<span>Discovery</span>" in quick.text
         assert "Quick answer" not in quick.text
         assert "Deep research" not in quick.text
 

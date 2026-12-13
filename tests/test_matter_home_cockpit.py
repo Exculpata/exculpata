@@ -81,14 +81,14 @@ def test_home_work_product_and_review_continue_flow(tmp_path):
 
         home = client.get(f"/matters/{slug}/home")
         assert home.status_code == 200
-        for label in ("Home", "Review", "Ask", "Search", "Case file", "Settings"):
+        for label in ("Workspace", "Discovery", "Case File", "Settings"):
             assert f">{label}<" in home.text
         links = [(href, label.strip()) for href, label in _LinkParser(home.text).links]
-        assert (f"/matters/{slug}/setup?view=list&page_size=100#source-library", "Review") in links
+        assert (f"/matters/{slug}/setup?view=list&page_size=100#source-library", "Discovery") in links
         assert any(href.startswith(f"/matters/{slug}/full-review") for href, _ in links)
         assert "Find records matching a rule" in home.text
-        assert "Pick up where you left off" in home.text
-        assert "Review next" in home.text
+        assert "Recent work" in home.text
+        assert "Review queue" in home.text
         assert home.text.count('class="queue-row"') == 2
 
         first = rows[0]
@@ -121,7 +121,7 @@ def test_home_work_product_and_review_continue_flow(tmp_path):
 
         work_product = client.get(f"/matters/{slug}/work-product")
         assert work_product.status_code == 200
-        assert "Turn review into something useful" in work_product.text
+        assert "Courtroom Binder" in work_product.text
         assert "Case notes" in work_product.text
         assert "Review map" in work_product.text
         assert "Reports" in work_product.text

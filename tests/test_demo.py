@@ -140,7 +140,8 @@ def test_seed_demo_accounts_for_every_source_and_discovers_recurring_names_offli
         assert "Who and what appears most" in home.text
         assert "Busiest dates" in home.text
         assert "What could not be read and why" in home.text
-        assert "Enter a question, exact search, or request to find matching records." in home.text
+        assert home.text.count("data-one-box-form") == 1
+        assert "Ask a question or search discovery" in home.text
         built = build_briefing(
             matter, demo.actor_id, workspace=bench.workspace,
             entity_service=service, intake_receipts=IntakeReceipts(bench.workspace),

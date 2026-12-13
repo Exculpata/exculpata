@@ -367,7 +367,7 @@ def test_request_keys_use_crypto_bytes_and_fixed_request_namespace():
 const answerRequestKey={value:'unchanged'},field={value:'unchanged'};
 const assistantDock={querySelector:()=>field};
 const window={crypto:{randomUUID:()=> '00010203-0405-0607-0809-0a0b0c0d0e0f',getRandomValues:bytes=>bytes.forEach((_,index)=>bytes[index]=index)}};
-''' + declarations('newAnswerRequestKey','newAssistantRequestKey') + r'''
+''' + declarations('refreshRequestKey','newAnswerRequestKey','newAssistantRequestKey') + r'''
 newAnswerRequestKey();newAssistantRequestKey();
 assert.equal(answerRequestKey.value,'answer-request-000102030405060708090a0b0c0d0e0f');
 assert.equal(field.value,answerRequestKey.value);

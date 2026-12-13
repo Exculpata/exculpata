@@ -36,17 +36,12 @@ def test_matter_home_explains_review_and_specialized_source_tasks(tmp_path):
         slug, _, _ = _matter(client)
         page = client.get(f"/matters/{slug}/home")
         assert page.status_code == 200
-        assert 'data-task-launcher' in page.text
-        assert "What do you want to accomplish?" in page.text
-        for label in (
-            "Ask a focused question",
-            "Investigate a topic",
-            "<span>Review</span>",
-            "Review records manually",
-        ):
+        assert page.text.count('data-one-box-form') == 1
+        assert 'data-task-launcher' not in page.text
+        assert 'data-upload-form' in page.text or 'data-file-input' in page.text
+        for label in ("Search with filters", "Find records matching a rule", "Discovery", "Review queue"):
             assert label in page.text
-        assert "not a collection-wide screen" in page.text
-        assert "time scales with the collection" in page.text
+        assert 'Use quotation marks' in page.text
 
 
 def test_workflow_pages_default_to_quick_question_without_overriding_user_choice(
@@ -61,7 +56,7 @@ def test_workflow_pages_default_to_quick_question_without_overriding_user_choice
         research = client.get(f"/matters/{slug}/research")
         full_review = client.get(f"/matters/{slug}/full-review")
 
-        assert 'data-assistant-default="open"' in setup.text
+        assert 'data-assistant-default="collapsed"' in setup.text
         for page in (research, full_review):
             assert page.status_code == 200
             assert 'data-assistant-default="collapsed"' in page.text
