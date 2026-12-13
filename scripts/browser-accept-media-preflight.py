@@ -90,7 +90,7 @@ def main():
             go("/matters/new")
             driver.find_element(By.ID, "matter-name").send_keys("Synthetic recording checks")
             click(".matter-form button[type=submit]")
-            wait.until(lambda d: "/setup" in d.current_url)
+            wait.until(lambda d: urlparse(d.current_url).path.endswith("/home"))
             slug = urlparse(driver.current_url).path.split("/")[2]
             prefix = f"/matters/{slug}"
             bench = app.state.workbench
@@ -162,7 +162,7 @@ def main():
             go("/matters/new")
             driver.find_element(By.ID, "matter-name").send_keys("Synthetic second workspace")
             click(".matter-form button[type=submit]")
-            wait.until(lambda d: "/setup" in d.current_url)
+            wait.until(lambda d: urlparse(d.current_url).path.endswith("/home"))
             click("[data-activity-toggle]")
             wait.until(lambda d: "Synthetic recording checks" in d.find_element(By.CSS_SELECTOR, "[data-activity-content]").text)
             wait.until(lambda d: "needs review" in d.find_element(By.CSS_SELECTOR, "[data-activity-content]").text.lower())

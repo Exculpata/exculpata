@@ -120,7 +120,8 @@ def test_folder_views_preserve_collection_set_status_review_and_sort(tmp_path):
         query = parse_qs(urlsplit(child).query)
         assert all(query[key] == [value] for key, value in params.items() if key not in {'folder'})
         form = re.search(r'<form class="source-library-filters".*?</form>', page.text, re.S).group(0)
-        assert f'name="source_set" value="{group.source_set_id}"' in form
+        assert '<select name="source_set">' in form
+        assert f'<option value="{group.source_set_id}" selected>Generated review set' in form
         assert 'name="folder" value="Production"' in form and 'name="status" value="processing"' in form
         assert workspace.source_set(matter.matter_id, overlap.source_set_id).source_count == 1
         assert workspace.source_set(matter.matter_id, group.source_set_id).source_count == 2

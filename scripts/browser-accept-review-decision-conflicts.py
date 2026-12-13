@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, wait_for_replacement
+from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, pin_evidence, wait_for_replacement
 
 import argparse
 import json
@@ -90,9 +90,9 @@ def main():
                 options.binary_location = str(args.chrome_binary)
                 for flag in ('--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--window-size=1440,1000'):
                     options.add_argument(flag)
-                options.add_experimental_option('prefs', {'download.default_directory': str(downloads)})
                 driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
                 browsers.append(driver)
+                allow_downloads_to(driver, downloads)
                 driver.execute_cdp_cmd('Network.enable', {})
                 driver.execute_cdp_cmd('Network.setExtraHTTPHeaders', {'headers': {
                     KERBEROS_USER_HEADER: identity, KERBEROS_SECRET_HEADER: SECRET,
@@ -123,7 +123,7 @@ def main():
             submit(owner, '.matter-form button[type=submit]')
             slug = urlparse(owner.current_url).path.split('/')[2]
             prefix = f'/matters/{slug}'
-            owner.find_element(By.CSS_SELECTOR, '[data-assistant-collapse]').click()
+            go(owner, prefix + '/setup')
             collection_name = owner.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]")
             collection_name.clear()
             collection_name.send_keys("Synthetic review-decision-conflicts collection")
@@ -139,8 +139,7 @@ def main():
             token = bench._support_token(bench._candidate(matter, document, document.parsed_units()[0], 1))
             support = prefix + f'?support={token}#support-pane'
             go(owner, support)
-            assert 'the blue vehicle arrived at noon' in owner.find_element(By.ID, 'support-pane').text
-            submit(owner, '.support-save-button')
+            pin_evidence(owner, wait, 'the blue vehicle arrived at noon')
             checks.append('Browser upload, exact source passage, and saved case note')
 
             go(admin, '/matters/new')
@@ -182,7 +181,7 @@ def main():
             collapse = admin.find_element(By.CSS_SELECTOR, "[data-assistant-collapse]")
             if collapse.is_displayed():
                 click(admin, "[data-assistant-collapse]")
-            WebDriverWait(admin, 5).until(lambda d: d.execute_script("return document.getElementById('matter-rail').getBoundingClientRect().right <= 1"))
+            assert not admin.find_element(By.ID, 'matter-rail').is_displayed()
             assert admin.execute_script('return document.documentElement.scrollWidth <= innerWidth')
             admin.execute_script("arguments[0].scrollIntoView({block: 'start', behavior: 'instant'})", admin.find_element(By.ID, 'unsaved-review-heading'))
             admin.save_screenshot(str(args.output / 'decision-conflict-mobile.png'))
@@ -215,7 +214,7 @@ def main():
             assert 'Generated blue vehicle check' not in body(admin)
             checks.append('Revoked reviewer cannot save an already-open form or reopen shared run; saved machine and human records remain unchanged')
             go(owner, support)
-            assert 'the blue vehicle arrived at noon' in owner.find_element(By.ID, 'support-pane').text
+            evidence_passage(owner, 'the blue vehicle arrived at noon')
             go(owner, prefix + '/settings')
             before_bundle = set(downloads.iterdir())
             click(owner, f'a[href="{prefix}/export"]')

@@ -654,7 +654,7 @@ def test_every_source_check_never_reviews_a_replacement_as_the_frozen_source(
             follow_redirects=False,
         )
         slug = re.search(
-            r"/matters/(m-[0-9a-f]{12})/setup", created.headers["location"]
+            r"/matters/(m-[0-9a-f]{12})/home", created.headers["location"]
         ).group(1)
         uploaded = client.post(
             f"/matters/{slug}/uploads",
@@ -1136,7 +1136,7 @@ def test_review_workspace_runs_exports_and_final_bundle_include_new_work_product
             follow_redirects=False,
         )
         slug = re.search(
-            r"/matters/(m-[0-9a-f]{12})/setup", created.headers["location"]
+            r"/matters/(m-[0-9a-f]{12})/home", created.headers["location"]
         ).group(1)
         uploaded = client.post(
             f"/matters/{slug}/uploads",
@@ -1155,7 +1155,7 @@ def test_review_workspace_runs_exports_and_final_bundle_include_new_work_product
         quick = client.get(f"/matters/{slug}")
         assert "Review" in quick.text
         assert "Investigate more deeply" in quick.text
-        assert "<span>Review</span>" in quick.text
+        assert "<span>Discovery</span>" in quick.text
         assert "Quick answer" not in quick.text
         assert "Deep research" not in quick.text
 
@@ -1268,7 +1268,7 @@ def test_review_workspace_runs_exports_and_final_bundle_include_new_work_product
             follow_redirects=False,
         )
         second_slug = re.search(
-            r"/matters/(m-[0-9a-f]{12})/setup", second.headers["location"]
+            r"/matters/(m-[0-9a-f]{12})/home", second.headers["location"]
         ).group(1)
         assert client.get(
             f"/matters/{second_slug}/research/{research_id}/status"

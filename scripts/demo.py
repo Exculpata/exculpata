@@ -45,7 +45,6 @@ PREVIEW_NAME = "Taylor Morgan"
 ACTOR_ID = "development-taylor-morgan"
 FLAGS = (
     "CASE_INTELLIGENCE_AUTOMATIC_DISCOVERY",
-    "CASE_INTELLIGENCE_ONE_BOX",
     "CASE_INTELLIGENCE_BRIEFING",
     "CASE_INTELLIGENCE_DEEPER_INVESTIGATION",
 )
@@ -219,7 +218,7 @@ def _prepare_demo(data_dir: Path, timeout_seconds: float, stack: ExitStack) -> D
         "name": "Harbor Street", "descriptor": "Entirely invented records for an offline demonstration",
     }), 303)
     location = response.headers["location"]
-    if not re.fullmatch(r"/matters/m-[0-9a-f]{12}/setup", location):
+    if not re.fullmatch(r"/matters/m-[0-9a-f]{12}/home", location):
         raise RuntimeError("The Harbor Street demo matter could not be created.")
     matter = app.state.workbench.matter(location.split("/")[2], ACTOR_ID)
     receipt_url = intake_folder(client, matter.slug)

@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, wait_for_replacement
+from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, pin_evidence, wait_for_replacement
 
 import argparse
 import json
@@ -86,6 +86,7 @@ def main():
                 options.add_experimental_option('prefs', {'download.default_directory': str(downloads),
                     'download.prompt_for_download': False, 'download.directory_upgrade': True})
                 current = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
+                allow_downloads_to(current, downloads)
                 current.set_page_load_timeout(30)
                 current.set_script_timeout(30)
                 drivers.append(current)
@@ -104,12 +105,12 @@ def main():
             def go(path):
                 navigate_to(driver, base + path, diagnostics=args.output)
 
-            def click_element(element, *, current=None):
+            def click_element(element, *, current=None, navigation=True):
                 current = current or driver
                 current.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", element)
                 element.click()
-                wait_for_replacement(current, WebDriverWait(current, 20), element)
-                WebDriverWait(current, 20).until(lambda d: d.execute_script('return document.readyState') == 'complete')
+                if navigation:
+                    wait_for_replacement(current, WebDriverWait(current, 20), element)
 
             def click(selector):
                 click_element(driver.find_element(By.CSS_SELECTOR, selector))
@@ -131,13 +132,15 @@ def main():
                 click_element(form(action, current).find_element(By.CSS_SELECTOR, 'button[type="submit"], button:not([type])'), current=current)
 
             def source(term):
-                go(prefix + '?mode=search&q=' + term)
-                click('a.open-support-link')
-                wait.until(lambda d: d.find_element(By.ID, 'support-pane'))
-                assert term in driver.find_element(By.ID, 'support-pane').text
+                go(prefix + '/exact-search?q=' + term)
+                page = driver.find_element(By.TAG_NAME, 'html')
+                driver.find_element(By.CSS_SELECTOR, '.find-location').click()
+                pane = evidence_passage(driver, term)
+                assert page == driver.find_element(By.TAG_NAME, 'html')
+                return pane
 
             def create_identity(term, name, entity_type='person'):
-                source(term)
+                source(term).find_element(By.CSS_SELECTOR, '.evidence-receipt summary').click()
                 click('a[href*="/entities?support="]')
                 fill('display_name', name)
                 select('entity_type', entity_type, action='create')
@@ -160,7 +163,7 @@ def main():
                 if support_choices:
                     Select(support_choices[0]).select_by_index(1)
                 if keyboard:
-                    form('create').find_element(By.CSS_SELECTOR, '[name="title"]').click()
+                    click_element(form('create').find_element(By.NAME, 'title'), navigation=False)
                     for _ in range(30):
                         active = driver.switch_to.active_element
                         if active.tag_name == 'button' and active.get_attribute('type') == 'submit':
@@ -182,7 +185,7 @@ def main():
             click('.matter-form button[type="submit"]')
             slug = urlparse(driver.current_url).path.split('/')[2]
             prefix = f'/matters/{slug}'
-            driver.find_element(By.CSS_SELECTOR, '[data-assistant-collapse]').click()
+            go(prefix + '/setup')
             collection_name = driver.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]")
             collection_name.clear()
             collection_name.send_keys("Synthetic assertions collection")
@@ -197,8 +200,8 @@ def main():
             record('Four synthetic originals uploaded and searchable with generation unavailable')
             for width in (1440, 1200):
                 driver.set_window_size(width, 1000)
-                source('Morgan')
-                save = driver.find_element(By.CSS_SELECTOR, '.support-save-button')
+                pane = source('Morgan')
+                save = pane.find_element(By.CSS_SELECTOR, '[data-pin] button')
                 driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", save)
                 # The real pointer target must be the button, rather than an
                 # overlapping source-navigation arrow or another toolbar item.
@@ -206,22 +209,23 @@ def main():
                     const box = button.getBoundingClientRect();
                     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
                     return !!hit && button.contains(hit);''', save)
-                if width == 1200:
-                    assert driver.find_element(By.ID, 'support-pane').rect['width'] <= 400
+                assert pane.rect['width'] <= driver.execute_script('return innerWidth / 2')
                 driver.save_screenshot(str(args.output / f'assertion-source-toolbar-{width}.png'))
-                click_element(save)
-                assert urlparse(driver.current_url).path == prefix + '/notebook'
+                pin_evidence(driver, wait, ORIGINALS[0][1])
+                go(prefix + '/notebook')
                 assert ORIGINALS[0][1] in body()
             driver.set_window_size(1440, 1000)
             record('Source toolbar saves the original to case notes through real pointer clicks at desktop and narrow-pane widths without overlapping navigation controls')
             entity_path = create_identity('Morgan', 'Alex Example')
-            driver.find_element(By.LINK_TEXT, 'Return to source review').click()
-            assert 'mode=search' in driver.current_url and 'q=Morgan' in driver.current_url
-            record('Search original passage, attach to entity, and return to the same source-review query')
+            back = driver.find_element(By.LINK_TEXT, 'Return to source review')
+            assert 'Morgan' not in back.get_attribute('href')
+            back.click()
+            evidence_passage(driver, ORIGINALS[0][1])
+            record('Search original passage, attach to entity, and return to the passage without sharing the search query')
             event_path = create_record('Disputed parcel delivery', keyboard=True)
             event_id = event_path.split('/')[-1]
             record('Keyboard traversal creates an event with typed entity role, raw uncertain date, attribution, and supporting original')
-            source('Riley')
+            source('Riley').find_element(By.CSS_SELECTOR, '.evidence-receipt summary').click()
             click('a[href*="/chronology?support="]')
             click(f'a[href*="/assertions/{event_id}"]')
             select('stance', 'competing', action='attach')
@@ -236,51 +240,52 @@ def main():
             assert detail['record']['raw_date'] == '03/04/2026' and not detail['record']['sort_date']
             assert {account['stance'] for account in detail['accounts']} == {'supporting', 'competing'}
             assert {account['excerpt'] for account in detail['accounts']} == {ORIGINALS[0][1], ORIGINALS[1][1]}
-            review_return = prefix + '?mode=search&q=Riley#search-results'
-            for index in range(2):
+            review_return = prefix + '/exact-search?q=Riley'
+
+            def open_account(index):
                 go(event_path + '?' + urlencode(dict(return_to=review_return)))
                 links = driver.find_elements(By.LINK_TEXT, 'Open original passage')
                 assert len(links) >= 2
-                click_element(links[index])
-                wait.until(lambda d: d.find_element(By.ID, 'support-pane'))
-                assert any(content in driver.find_element(By.ID, 'support-pane').text for _, content in ORIGINALS[:2])
-                if index == 1:
-                    click('a.support-header-open')
-                click_element(driver.find_element(By.LINK_TEXT, 'Return to review context'))
-                wait.until(lambda _: 'Disputed parcel delivery' in body())
+                click_element(links[index], navigation=False)
+                pane = evidence_passage(driver, 'Alex Example')
+                assert any(content in pane.text for _, content in ORIGINALS[:2])
                 assert urlparse(driver.current_url).path == event_path
                 assert parse_qs(urlparse(driver.current_url).query)['return_to'] == [review_return]
-            record('Both attributed accounts open their original passages; support pane and full source return directly to the same assertion and review context')
+                return links[index]
+
+            opener = open_account(0)
+            driver.find_element(By.CSS_SELECTOR, '[data-close-evidence]').click()
+            assert driver.switch_to.active_element == opener
+            open_account(1)
+            click('a.support-header-open')
+            assert parse_qs(urlparse(driver.current_url).query)['entity_return_to'] == [event_path]
+            click_element(driver.find_element(By.LINK_TEXT, 'Return to review context'))
+            assert urlparse(driver.current_url).path == event_path
+            assert 'Riley' not in driver.current_url and 'Disputed parcel delivery' in body()
+            record('Both original passages open beside the assertion. The full reader links back without copying search terms')
+
             driver.execute_cdp_cmd('Emulation.setDeviceMetricsOverride', dict(width=390, height=844, deviceScaleFactor=1, mobile=False))
-            go(event_path + '?' + urlencode(dict(return_to=review_return)))
-            click_element(driver.find_elements(By.LINK_TEXT, 'Open original passage')[0])
-            wait.until(lambda d: d.find_element(By.ID, 'support-pane'))
-            # The page behind the drawer keeps its own return link, which may scroll under the
-            # sticky question box; the drawer's link is the one the reviewer must be able to reach.
-            return_link = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, '#support-pane a.support-return-context')))
-            # Judge the settled drawer, not a frame of its slide-in animation.
-            wait.until(lambda d: d.execute_script(
-                "return document.getElementById('support-pane').getAnimations().every(a => a.playState !== 'running')"))
-            assert return_link.text == 'Return to review context'
+            opener = open_account(0)
+            close = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, '[data-close-evidence]')))
             wait.until(lambda d: d.execute_script('''const link = arguments[0];
                 const box = link.getBoundingClientRect();
                 const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-                return box.top >= 0 && box.bottom <= innerHeight && !!hit && link.contains(hit);''', return_link))
+                return box.top >= 0 && box.bottom <= innerHeight && !!hit && link.contains(hit);''', close))
             assert driver.execute_script('return document.documentElement.scrollWidth <= innerWidth')
             driver.save_screenshot(str(args.output / 'assertion-source-return-mobile.png'))
-            click_element(return_link)
+            close.click()
+            assert driver.switch_to.active_element == opener
             assert urlparse(driver.current_url).path == event_path
             assert parse_qs(urlparse(driver.current_url).query)['return_to'] == [review_return]
             driver.execute_cdp_cmd('Emulation.clearDeviceMetricsOverride', {})
             driver.set_window_size(1440, 1000)
-            record('At 390 pixels the source drawer exposes a visible clickable return link to the same assertion and source-review query')
+            record('At 390 pixels closing the source drawer returns focus to the same assertion and retains its search context')
             depot_path = create_identity('Morgan', 'Cedar Depot', entity_type='place')
             go(event_path)
             role_form = form('add_role')
             role_details = role_form.find_element(By.XPATH, 'ancestor::details')
             summary = role_details.find_element(By.TAG_NAME, 'summary')
-            driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", summary)
-            summary.click()
+            click_element(summary, navigation=False)
             choices = Select(form('add_role').find_element(By.CSS_SELECTOR, 'select[name="entity_selection"]'))
             selected = next(option for option in choices.options if option.text.startswith('Cedar Depot'))
             choices.select_by_value(selected.get_attribute('value'))
@@ -314,8 +319,7 @@ def main():
             enclosing = delete_form.find_elements(By.XPATH, 'ancestor::details[not(@open)]')
             for details_element in enclosing:
                 summary = details_element.find_element(By.TAG_NAME, 'summary')
-                driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", summary)
-                summary.click()
+                click_element(summary, navigation=False)
             submit('delete')
             go(prefix + '/chronology')
             assert 'Corrected temporary assertion' not in body()
@@ -360,8 +364,7 @@ def main():
             record('Leaving and returning through chronology restores the reviewed disagreement and source support')
             before = set(downloads.iterdir())
             export_link = driver.find_element(By.CSS_SELECTOR, f'a[href="{event_path}/export"]')
-            driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", export_link)
-            export_link.click()
+            click_element(export_link, navigation=False)
             wait.until(lambda _: any(path not in before and path.suffix == '.json' for path in downloads.iterdir()))
             exported_path = next(path for path in downloads.iterdir() if path not in before and path.suffix == '.json')
             exported = json.loads(exported_path.read_text())

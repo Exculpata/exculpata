@@ -530,7 +530,7 @@ def test_routes_group_filter_archive_restore_and_restrict_permanent_delete(tmp_p
             follow_redirects=False,
         )
         slug = re.fullmatch(
-            r"/matters/(m-[0-9a-f]{12})/setup", created.headers["location"]
+            r"/matters/(m-[0-9a-f]{12})/home", created.headers["location"]
         ).group(1)
         bench = client.app.state.workbench
         matter = bench.matter(slug, "development-taylor-morgan")
@@ -632,7 +632,7 @@ def test_routes_group_filter_archive_restore_and_restrict_permanent_delete(tmp_p
             follow_redirects=False,
         )
         other_slug = re.fullmatch(
-            r"/matters/(m-[0-9a-f]{12})/setup", other_created.headers["location"]
+            r"/matters/(m-[0-9a-f]{12})/home", other_created.headers["location"]
         ).group(1)
         assert client.post(
             f"/matters/{other_slug}/conversations/{second.conversation_id}/archive",
@@ -667,7 +667,7 @@ def test_delete_page_discloses_investigations_and_offers_a_complete_export(tmp_p
             follow_redirects=False,
         )
         slug = re.fullmatch(
-            r"/matters/(m-[0-9a-f]{12})/setup", created.headers["location"]
+            r"/matters/(m-[0-9a-f]{12})/home", created.headers["location"]
         ).group(1)
         bench = client.app.state.workbench
         # This fixture sets durable job states itself; the live worker must not

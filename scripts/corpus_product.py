@@ -172,7 +172,7 @@ def dispatch_questions(root, manifest):
 
     result = {}
     with tempfile.TemporaryDirectory(prefix="synthetic-dispatch-") as directory, _environment(
-        CASE_INTELLIGENCE_ONE_BOX="1", CASE_INTELLIGENCE_TEST_MODE="1",
+        CASE_INTELLIGENCE_TEST_MODE="1",
         CASE_INTELLIGENCE_MAINTENANCE_ENABLED="0", CASE_INTELLIGENCE_AUTOMATIC_DISCOVERY="0",
     ):
         app = create_workbench_app(Path(directory).resolve(), auth_mode="test",
@@ -200,9 +200,13 @@ def dispatch_questions(root, manifest):
                 destination = urlsplit(response.headers.get('location', ''))
                 query = parse_qs(destination.query)
                 jobs = [job for job in bench.workspace.answer_jobs(matter.matter_id, actor, limit=100) if job.job_id not in before]
-                result[case['id']] = {'route':query.get('one_box_kind', [''])[0],
-                    'dispatched':response.status_code == 303 and destination.path == f'/matters/{slug}'
-                    and len(jobs) == 1 and jobs[0].question == case['question']}
+                dispatched = (response.status_code == 303 and destination.path == f'/matters/{slug}'
+                    and len(jobs) == 1 and jobs[0].question == case['question']
+                    and query == {'conversation': [jobs[0].conversation_id]})
+                result[case['id']] = {
+                    'route': 'question' if dispatched else query.get('one_box_kind', [''])[0],
+                    'dispatched': dispatched,
+                }
     return result
 
 

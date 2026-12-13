@@ -30,7 +30,7 @@ def test_reports_share_one_frozen_context_and_existing_dependencies(app):
         context.bench = None
 
     reports = [route for route in app.routes if route.path.startswith("/matters/{slug}/reports")]
-    assert len(reports) == 18
+    assert len(reports) == 15
     for route in reports:
         assert getclosurevars(route.endpoint).nonlocals == {"app_context": context}
         dependencies = [dependency.call for dependency in route.dependant.dependencies]
@@ -72,3 +72,21 @@ def test_recording_admission_keeps_original_shared_capacity_and_pending_set(app,
         assert other.state.app_context.recording_decisions_pending is not context.recording_decisions_pending
     finally:
         other.state.workbench.close()
+
+
+def test_matter_commands_are_closed_and_use_the_existing_csrf_boundary(app):
+    operations = {
+        "/conversations/{conversation_id}/{action}": {"pin", "unpin", "archive", "restore"},
+        "/reports/{report_id}/from-{origin}/{origin_id}": {"notebook", "finding", "clip"},
+        "/reports/compile/{job_id}/{action}": {"cancel", "retry"},
+        "/answer-jobs/{job_id}/{action}": {"cancel", "retry"},
+        "/full-review/{run_id}/{action}": {"cancel", "retry"},
+    }
+    for path, choices in operations.items():
+        route = next(route for route in app.routes if route.path == "/matters/{slug}" + path)
+        assert route.methods == {"POST"}
+        assert app.state.app_context.require_csrf in {
+            dependency.call for dependency in route.dependant.dependencies
+        }
+        option = next(param for param in route.dependant.path_params if param.name in {"action", "origin"})
+        assert set(option.field_info.annotation.__args__) == choices

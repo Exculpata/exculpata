@@ -29,6 +29,29 @@ def wait_for_replacement(driver, wait, element):
     wait.until(lambda _: driver.execute_script('return document.readyState') == 'complete')
 
 
+def allow_downloads_to(driver, directory):
+    """Confine headless Chrome downloads to this synthetic run's temporary directory."""
+    driver.execute_cdp_cmd("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": str(directory)})
+
+
+def evidence_passage(driver, excerpt):
+    """Wait through the replacement of a server-rendered citation by the live drawer."""
+    pane = WebDriverWait(driver, 20).until(
+        EC.visibility_of_element_located((By.CSS_SELECTOR, '.evidence-pane[data-path]'))
+    )
+    assert excerpt in pane.text
+    return pane
+
+
+def pin_evidence(driver, wait, excerpt):
+    """Save the current citation without replacing the working page."""
+    page = driver.find_element(By.TAG_NAME, 'html')
+    button = evidence_passage(driver, excerpt).find_element(By.CSS_SELECTOR, '[data-pin] button')
+    button.click()
+    wait.until(lambda _: 'Pinned to Case File' in button.text)
+    assert driver.find_element(By.TAG_NAME, 'html') == page
+
+
 def refresh_page(driver, wait):
     """Reload once and wait for replacement before observing readiness."""
     previous_document = driver.find_element(By.TAG_NAME, 'html')

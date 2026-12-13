@@ -41,7 +41,7 @@ def test_exculpata_identity_preserves_health_contract_and_brands_login_and_mark(
         assert login.status_code == 200
         assert f"Sign in · {PRODUCT_NAME}" in login.text
         assert PRODUCT_TAGLINE in login.text
-        assert 'class="login-brand-mark"' in login.text
+        assert 'class="exculpata-mark"' in login.text
         assert login.text.count(asset_url("favicon.svg")) == 2
         for name in ("favicon.ico", "favicon-16.png", "favicon-32.png", "apple-touch-icon.png"):
             assert asset_url(name) in login.text
@@ -77,7 +77,8 @@ def test_exculpata_identity_preserves_health_contract_and_brands_login_and_mark(
             assert "product_name" in title, path.name
 
     workbench_base = (TEMPLATES / "workbench_base.html").read_text(encoding="utf-8")
-    assert workbench_base.count("{{ asset_url('favicon.svg') }}") == 2
+    assert workbench_base.count("{{ asset_url('favicon.svg') }}") == 1
+    assert 'include "exculpata_mark.html"' in workbench_base
     for name in ("favicon.ico", "favicon-16.png", "favicon-32.png", "apple-touch-icon.png"):
         assert workbench_base.count(f"{{{{ asset_url('{name}') }}}}") == 1
 

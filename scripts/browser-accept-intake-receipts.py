@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, refresh_page
+from browser_navigation import allow_downloads_to, navigate_to, refresh_page
 
 import argparse
 import io
@@ -106,10 +106,10 @@ def main():
         options.page_load_strategy = 'none'
         for flag in ('--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-proxy-server', '--window-size=1440,1000'):
             options.add_argument(flag)
-        options.add_experimental_option('prefs', {'download.default_directory': str(downloads), 'download.prompt_for_download': False})
         options.set_capability('goog:loggingPrefs', {'browser': 'ALL'})
         try:
             driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
+            allow_downloads_to(driver, downloads)
             driver.set_page_load_timeout(30)
             wait = WebDriverWait(driver, 25, ignored_exceptions=(StaleElementReferenceException,))
             def page_has_text(text):
@@ -128,8 +128,9 @@ def main():
                 driver.find_element(By.ID, 'matter-name').send_keys(name)
                 driver.find_element(By.ID, 'matter-descriptor').send_keys('Generated receipt acceptance')
                 driver.find_element(By.CSS_SELECTOR, '.matter-form button[type=submit]').click()
-                wait.until(lambda x: '/setup' in x.current_url)
+                wait.until(lambda x: urlparse(x.current_url).path.endswith('/home'))
                 slug = urlparse(driver.current_url).path.split('/')[2]
+                navigate_to(driver, base + f'/matters/{slug}/setup', diagnostics=args.output, readiness_timeout=25)
                 wait.until(lambda x: x.find_element(By.CSS_SELECTOR, '[data-folder-input]').is_enabled())
                 return bench.matter(slug, ACTOR)
 
@@ -156,19 +157,23 @@ def main():
             def completed(matter):
                 return completed_on_server(matter) and driver.find_element(By.CSS_SELECTOR, '[data-file-chooser]').is_enabled()
 
-            refresh_page_fixture = root / 'synthetic-refresh.html'
-            refresh_page_fixture.write_text('<body data-ingestion-active><form data-upload-form><label>Collection name<input data-upload-collection-name></label></form><script>window.syntheticLoadToken=Math.random();</script><script>' + (ROOT / 'src/case_intelligence/static/case-intelligence.js').read_text() + '</script></body>')
-            navigate_to(driver, refresh_page_fixture.as_uri(), diagnostics=args.output, readiness_timeout=25)
-            original_load = driver.execute_script('return window.syntheticLoadToken')
+            create_matter('Synthetic intake refresh')
             name = driver.find_element(By.CSS_SELECTOR, '[data-upload-collection-name]')
             name.send_keys('Synthetic name before selection')
-            driver.execute_script('window.syntheticRefreshWaited=false; setTimeout(() => { window.syntheticRefreshWaited=true; }, 6500);')
-            wait.until(lambda x: x.execute_script('return window.syntheticRefreshWaited === true'))
-            require(driver.execute_script('return window.syntheticLoadToken') == original_load, 'Ingestion refresh discarded a name before selection')
+            original = driver.find_element(By.CSS_SELECTOR, '.source-table')
+            # A second intake changes the queue while the first draft is still open.
+            driver.execute_script("""
+                const form = document.querySelector("[data-upload-form]");
+                const body = new FormData();
+                body.set("csrf_token", form.elements.csrf_token.value);
+                body.set("collection_name", "Synthetic parallel upload");
+                body.set("files", new File(["Synthetic source"], "synthetic.txt", {type: "text/plain"}));
+                fetch(form.action, {method: "POST", body});
+            """)
+            wait.until(lambda x: x.find_elements(By.CSS_SELECTOR, '.source-table-row'))
+            require(driver.find_element(By.CSS_SELECTOR, '.source-table') != original, 'The source queue did not refresh')
             require(name.get_attribute('value') == 'Synthetic name before selection', 'Entered name was lost')
-            name.clear()
-            wait.until(lambda x: x.execute_script('return window.syntheticLoadToken') != original_load)
-            record_check('A name entered before file selection survives ingestion refresh; clearing the draft permits refresh')
+            record_check('An intake refresh replaces only the queue and keeps a draft collection name')
 
             matter = create_matter('Synthetic nested receipt')
             require(driver.find_element(By.CSS_SELECTOR, '[data-upload-collection-name]').get_attribute('value') == '',

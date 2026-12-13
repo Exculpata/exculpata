@@ -71,8 +71,11 @@ def test_each_classifier_kind_dispatches_without_duplicating_answer_logic(monkey
     assert classified == [TEXTS[kind]]
     destination = urlsplit(response.headers['location'])
     query = parse_qs(destination.query)
-    assert query['one_box_text'] == [TEXTS[kind]]
-    assert query['one_box_kind'] == [kind]
+    if kind == 'question':
+        assert 'one_box_text' not in query
+    else:
+        assert query['one_box_text'] == [TEXTS[kind]]
+        assert query['one_box_kind'] == [kind]
     if kind == 'exact':
         assert destination.path.endswith('/exact-search') and query['q'] == [TEXTS[kind]]
     elif kind == 'every_source':
@@ -89,21 +92,14 @@ def test_each_classifier_kind_dispatches_without_duplicating_answer_logic(monkey
             'use_saved_context': False, 'expected_selection_revision': None, 'review_task': 'answer'}
 
 
-@pytest.mark.parametrize('value', [None, '', 'false', '0', 'enabled'])
-def test_flag_off_is_404_before_csrf_and_has_no_template_feature(monkeypatch, value):
-    app, calls, templates = unit_app(monkeypatch, flag=value)
+@pytest.mark.parametrize('value', [None, '', 'false', '0', 'enabled', '1', 'true', ' yes ', 'ON', ' True '])
+def test_one_composer_is_always_available_and_protected(monkeypatch, value):
+    app, calls, _ = unit_app(monkeypatch, flag=value)
     with TestClient(app) as client:
-        assert submit(client, TEXTS['exact'], headers={}).status_code == 404
-        assert submit(client, TEXTS['exact'], headers={'x-csrf-token': 'wrong'}).status_code == 404
-    assert not calls and templates.env.globals['one_box_enabled'] is False
-
-
-@pytest.mark.parametrize('value', ['1', 'true', ' yes ', 'ON', ' True '])
-def test_flag_uses_existing_automatic_discovery_truthy_values(monkeypatch, value):
-    app, _, templates = unit_app(monkeypatch, flag=value)
-    with TestClient(app) as client:
+        assert submit(client, TEXTS['exact'], headers={}).status_code == 403
+        assert submit(client, TEXTS['exact'], headers={'x-csrf-token': 'wrong'}).status_code == 403
         assert submit(client, TEXTS['exact']).status_code == 303
-    assert templates.env.globals['one_box_enabled'] is True
+    assert not calls
 
 
 def test_csrf_matter_authority_and_server_readiness_precede_dispatch(monkeypatch):
@@ -112,9 +108,8 @@ def test_csrf_matter_authority_and_server_readiness_precede_dispatch(monkeypatch
         assert submit(client, TEXTS['question'], headers={}).status_code == 403
         assert submit(client, TEXTS['question'], slug='m-' + '2' * 12).status_code == 404
         response = submit(client, TEXTS['question'])
-    query = parse_qs(urlsplit(response.headers['location']).query)
-    assert response.status_code == 303 and 'not ready' in query['error'][0]
-    assert query['one_box_text'] == [TEXTS['question']] and not calls
+    assert response.status_code == 422 and 'not ready' in response.text
+    assert 'location' not in response.headers and not calls
 
 
 @pytest.mark.parametrize('forced', tuple(TEXTS))
@@ -124,7 +119,8 @@ def test_explicit_switch_preserves_identical_text(monkeypatch, forced):
     with TestClient(app) as client:
         response = submit(client, text, route=forced)
     query = parse_qs(urlsplit(response.headers['location']).query)
-    assert query['one_box_text'] == [text] and query['one_box_kind'] == [forced]
+    if forced != 'question':
+        assert query['one_box_text'] == [text] and query['one_box_kind'] == [forced]
     if forced == 'question':
         assert calls[0]['question'] == text
     if forced == 'exact':
@@ -136,10 +132,9 @@ def test_long_exact_switch_and_blank_input_recover_without_truncation(monkeypatc
     with TestClient(app) as client:
         text = 'Synthetic ' * 60
         response = submit(client, text, route='exact')
-        query = parse_qs(urlsplit(response.headers['location']).query)
-        assert response.status_code == 303 and urlsplit(response.headers['location']).path.endswith('/home')
-        assert query['one_box_text'] == [text] and '512' in query['error'][0]
-        assert 'Enter a question' in parse_qs(urlsplit(submit(client, '   ').headers['location']).query)['error'][0]
+        assert response.status_code == 422 and 'location' not in response.headers
+        assert '512' in response.text
+        assert 'Enter a question' in submit(client, '   ').text
         assert submit(client, 'x' * 2001).status_code == 422
         assert submit(client, 'Synthetic', route='invalid').status_code == 422
     assert not calls
@@ -192,9 +187,13 @@ def test_real_exact_answer_and_every_source_destinations_preserve_existing_flows
         assert response.status_code == 303
         destination = client.get(response.headers['location'])
         assert destination.status_code == 200
-        assert ask_router.classify(TEXTS[kind]).reason in destination.text
-        assert 'Not what you meant?' in destination.text
-        assert 'data-one-box-switch' in destination.text
+        if kind == 'question':
+            assert 'one_box_text' not in response.headers['location']
+            assert 'conversation=' in response.headers['location']
+        else:
+            assert ask_router.classify(TEXTS[kind]).reason in destination.text
+            assert 'Not what you meant?' in destination.text
+            assert 'data-one-box-switch' in destination.text
         if kind == 'exact':
             assert 'Generated bicycle.txt' in destination.text
         elif kind == 'every_source':
@@ -242,10 +241,10 @@ def test_real_csrf_membership_and_read_only_administrator_checks(tmp_path, monke
     monkeypatch.delenv('CASE_INTELLIGENCE_ONE_BOX')
     with TestClient(_app(tmp_path), base_url=f"https://{LEGACY_STEM}.example.test") as client:
         assert client.get('/matters/new', headers=_headers(OWNER)).status_code == 200
-        assert client.post(path, headers=_headers(OWNER), data={'question': TEXTS['exact']}, follow_redirects=False).status_code == 404
+        assert client.post(path, headers=_headers(OWNER), data={'question': TEXTS['exact']}, follow_redirects=False).status_code == 403
 
 
-def test_flag_off_real_pages_keep_four_tasks_and_ignore_crafted_prefill(tmp_path, monkeypatch):
+def test_default_composer_does_not_execute_untrusted_link_prefill(tmp_path, monkeypatch):
     monkeypatch.delenv('CASE_INTELLIGENCE_ONE_BOX', raising=False)
     app = create_workbench_app(tmp_path / 'runtime', generator=EchoGenerator(), auth_mode='test', background_ingestion=False)
     with TestClient(app) as client:
@@ -259,15 +258,13 @@ def test_flag_off_real_pages_keep_four_tasks_and_ignore_crafted_prefill(tmp_path
         home = client.get(f'/matters/{slug}/home?{crafted}')
         review = client.get(f'/matters/{slug}/full-review?{crafted}')
         assert home.status_code == review.status_code == 200
-        launcher = home.text.split('<nav aria-label="Choose a review task">', 1)[1].split('</nav>', 1)[0]
-        assert launcher.count('<a href=') == 4
-        for page in (home, review):
-            for marker in ('id="one-box-question"', 'data-one-box-form', 'one-box.css', 'one-box.js',
-                           'one-box-route-reason', 'data-one-box-switch', 'Generated disabled prefill must be ignored'):
-                assert marker not in page.text
-        assert 'class="review-launcher"' in review.text
-        assert 'review-snapshot-confirmation' in review.text
+        assert home.text.count('data-one-box-form') == 1
+        assert 'Generated disabled prefill must be ignored' not in home.text
+        assert 'review-snapshot-confirmation' not in review.text
+        assert 'class="review-launcher"' not in review.text
         assert criterion.title in review.text
+        assert not bench.workspace.review_runs(matter.matter_id, WEB_ACTOR)
+        assert len(bench.workspace.review_criteria(matter.matter_id, WEB_ACTOR)) == 1
 
 
 def test_question_retry_reuses_canonical_request_key_and_saved_answer(app_client):
@@ -288,6 +285,10 @@ def test_encoded_unicode_limit_retains_draft_without_redirect_or_work(app_client
     client, bench, matter = app_client
     text = character * (512 if kind == 'exact' else 2000)
     response = submit(client, text, slug=matter.slug, route=kind)
+    if kind == 'question':
+        assert response.status_code == 303 and 'one_box_text' not in response.headers['location']
+        assert len(response.headers['location']) < 512
+        return
     assert response.status_code == 422 and 'location' not in response.headers
     assert 'Shorten it' in response.text and text in unescape(response.text)
     with bench.workspace._lock:

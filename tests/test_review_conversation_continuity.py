@@ -413,7 +413,7 @@ def test_review_composer_starts_broader_work_in_the_same_conversation(tmp_path):
             follow_redirects=False,
         )
         slug = re.search(
-            r"/matters/(m-[0-9a-f]{12})/setup", created.headers["location"]
+            r"/matters/(m-[0-9a-f]{12})/home", created.headers["location"]
         ).group(1)
         uploaded = client.post(
             f"/matters/{slug}/uploads",
@@ -432,9 +432,9 @@ def test_review_composer_starts_broader_work_in_the_same_conversation(tmp_path):
 
         review = client.get(f"/matters/{slug}")
         assert review.status_code == 200
-        assert 'id="conversation-heading">Ask</h2>' in review.text
+        assert '<h1 id="conversation-heading">' in review.text
         assert "Investigate more deeply" in review.text
-        assert "<span>Review</span>" in review.text
+        assert "<span>Discovery</span>" in review.text
         assert "Quick answer" not in review.text
         assert "Deep research" not in review.text
         conversation_id = re.search(
@@ -523,7 +523,7 @@ def test_terminal_investigation_status_returns_failures_to_recovery_page(tmp_pat
             follow_redirects=False,
         )
         slug = re.search(
-            r"/matters/(m-[0-9a-f]{12})/setup", created.headers["location"]
+            r"/matters/(m-[0-9a-f]{12})/home", created.headers["location"]
         ).group(1)
         matter = bench.workspace.get_active_matter(slug)
         conversations = (

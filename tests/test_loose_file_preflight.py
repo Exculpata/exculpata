@@ -108,12 +108,12 @@ def _matter(client: TestClient, name: str = "Synthetic preflight matter") -> str
     return response.headers["location"].split("/")[2]
 
 
-def _app(tmp_path, scanner: UnavailableCountingScanner):
+def _app(tmp_path, scanner: UnavailableCountingScanner, *, background=False):
     return create_workbench_app(
         tmp_path / "runtime",
         generator=UnavailableGenerator(),
         auth_mode="test",
-        background_ingestion=False,
+        background_ingestion=background,
         storage_policy=StoragePolicy(
             matter_quota_bytes=1_024,
             upload_session_bytes=512,
@@ -916,14 +916,17 @@ def test_selection_preflight_fails_closed_for_empty_or_malformed_entries(tmp_pat
         assert scanner.scan_calls == 0
 
 
-def test_setup_exposes_review_before_upload_and_no_script_fallback(tmp_path):
+@pytest.mark.parametrize("page", ("setup", "home"))
+def test_shared_intake_exposes_review_before_upload_and_no_script_fallback(tmp_path, page):
     scanner = UnavailableCountingScanner()
-    app = _app(tmp_path, scanner)
+    app = _app(tmp_path, scanner, background=True)
     with TestClient(app) as client:
         slug = _matter(client)
-        response = client.get(f"/matters/{slug}/setup")
+        response = client.get(f"/matters/{slug}/{page}")
 
     assert response.status_code == 200
+    assert response.text.count("data-upload-form") == 1
+    assert f'data-intake-url="/matters/{slug}/intake-receipts"' in response.text
     assert f'data-preflight-url="/matters/{slug}/upload-preflight"' in response.text
     assert f'data-max-preflight-request-bytes="{PREFLIGHT_REQUEST_BYTES}"' in response.text
     assert 'data-upload-preflight' in response.text
@@ -944,6 +947,20 @@ def test_setup_exposes_review_before_upload_and_no_script_fallback(tmp_path):
     assert "Upload 0 ready files" in response.text
     assert "Without JavaScript, the retained direct upload is limited to 1–10 files per request." in response.text
     assert "Turn on JavaScript to review up to 10,000 selected records in resumable batches." in response.text
+
+
+@pytest.mark.parametrize("page", ("setup", "home"))
+def test_request_bound_intake_is_honest_about_transfer_limits(tmp_path, page):
+    with TestClient(_app(tmp_path, UnavailableCountingScanner())) as client:
+        slug = _matter(client)
+        body = client.get(f"/matters/{slug}/{page}").text
+        assert f'action="/matters/{slug}/uploads"' in body and "data-file-input" in body
+        assert "1–10 files" in body and "Upload selected files" in body
+        assert "data-session-url" not in body and "data-folder-chooser" not in body
+        assert "data-intake-url" not in body and "data-upload-preflight" not in body
+        uploaded = client.post(f"/matters/{slug}/uploads", data={"collection_name": "Direct test"},
+            files={"files": ("direct.txt", b"Red bicycle seen at noon.", "text/plain")})
+        assert uploaded.status_code == 200 and "direct.txt" in uploaded.text
 
 
 def test_no_script_direct_upload_rejects_eleven_files_without_durable_state(tmp_path):

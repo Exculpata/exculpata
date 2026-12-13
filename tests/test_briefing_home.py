@@ -208,7 +208,7 @@ def test_home_leads_with_linked_briefing_and_native_fill_buttons(tmp_path, monke
         bench.run_automatic_discovery_once()
         page = client.get(f'/matters/{slug}/home')
         assert page.status_code == 200
-        assert page.text.index('data-discovery-briefing') < page.text.index('class="cockpit-hero"') < page.text.index('data-task-launcher')
+        assert page.text.index('data-one-box-form') < page.text.index('data-discovery-briefing')
         parsed = BriefingMarkup(page.text)
         assert parsed.sections == ['arrived', 'people_places', 'dates', 'unread']
         assert len(parsed.coverage) == 1 and 'open' not in parsed.coverage[0]
@@ -222,9 +222,8 @@ def test_home_leads_with_linked_briefing_and_native_fill_buttons(tmp_path, monke
         for href in {href for line in parsed.lines for href in line}:
             assert urlsplit(href).path.startswith(f'/matters/{slug}')
             assert client.get(href).status_code == 200
-        assert ('id="one-box-question"' in page.text) is one_box
-        if not one_box:
-            assert 'id="assistant-question"' in page.text and 'data-assistant-expand' in page.text
+        assert page.text.count('id="one-box-question"') == 1
+        assert 'id="assistant-question"' not in page.text
         assert bench.workspace.connection.execute('SELECT count(*) FROM workbench_answer_job').fetchone()[0] == 0
 
 
@@ -241,8 +240,7 @@ def test_flag_off_preserves_home_and_adds_no_assets_markup_or_read(tmp_path, mon
             assert marker not in page.text
         assert 'Your objective can change the order of these existing suggestions' not in page.text
         assert "Background text here is separate from a source's Background document role." in page.text
-        tasks = page.text.split('<nav aria-label="Choose a review task">', 1)[1].split('</nav>', 1)[0]
-        assert tasks.count('<a href=') == 4
+        assert page.text.count('data-one-box-form') == 1 and 'data-task-launcher' not in page.text
 
 
 def test_real_home_assembler_refusal_keeps_existing_workflows_and_linked_fallback(tmp_path, monkeypatch):
@@ -256,7 +254,7 @@ def test_real_home_assembler_refusal_keeps_existing_workflows_and_linked_fallbac
         page = client.get(f'/matters/{slug}/home')
         assert page.status_code == 200 and 'data-briefing-unavailable' in page.text
         assert f'href="/matters/{slug}/setup?view=list"' in page.text
-        assert 'data-discovery-briefing' not in page.text and 'data-task-launcher' in page.text
+        assert 'data-discovery-briefing' not in page.text and 'data-one-box-form' in page.text
 
 
 def test_real_home_keeps_nonmember_admin_read_only_and_outsider_unauthorized(tmp_path, monkeypatch):

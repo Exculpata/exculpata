@@ -185,6 +185,11 @@ def test_uploaded_email_search_answer_export_and_matter_boundaries(tmp_path, ema
         assert answer.payload["source_coverage"]["notice"] == EMAIL_COVERAGE_NOTICE
         assert answer.payload["source_coverage"]["mode"] == "partial"
         assert answer.payload["source_coverage"]["excluded_count"] == 0
+        citation = answer.payload["claims"][0]["citations"][0]
+        support = bench.support(matter, citation["support_token"])
+        assert support.location == citation["location"]
+        assert support.position_label.startswith("Email body lines ")
+        assert support.excerpt_digest == citation["excerpt_digest"]
         root = f"/matters/{slug}/conversations/{conversation.conversation_id}"
         for route in [root + "/export", root + f"/messages/{answer.message_id}/export"]:
             exported = client.get(route, params={"format": "markdown"})

@@ -271,7 +271,17 @@ def test_transcript_edit_preserves_history_and_blocks_old_conversation_note_and_
     assert result["state"] == "succeeded", result
     report = bench.workspace.reports(matter.matter_id, ACTOR)[0]
     original = citations[1]
+    root = f"/matters/{matter.slug}"
+    link = f"{root}?support={original.support_token}&digest={original.excerpt_digest}#support-pane"
+    assert client.get(link).status_code == 200
     revised = edit_transcript(cedar)
+    for suffix in ("", "&edit=true"):
+        page = client.get(f"{root}/reports?report={report.report_id}{suffix}")
+        assert link.replace("&", "&amp;") in page.text
+        assert f'data-excerpt-digest="{original.excerpt_digest}"' in page.text
+    stale = client.get(link)
+    assert stale.status_code == 409 and "text has changed" in stale.text and revised not in stale.text
+    assert client.get(f"{root}/evidence/{original.support_token}", params={"digest": original.excerpt_digest}).status_code == 409
     assert bench.support(matter, original.support_token).location == original.location
     assert bench.workspace.messages(matter.matter_id, conversation.conversation_id)[-1] == message
     for selection in (f"conversation:{conversation.conversation_id}", f"note:{note.item_id}"):

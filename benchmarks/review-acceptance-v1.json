@@ -166,11 +166,11 @@
       "tests/test_research_and_full_review.py::test_full_review_freezes_every_source_versions_criteria_and_computes_validation": "473959c1656360c7e180520da382fef398ce26fad701c8df4901f07a9b097a50",
       "tests/test_review_acceptance_pack.py::test_withheld_source_scenario_excludes_prepared_synthesis": "1ddf71e3aab7c63d0942f52c2ebf50cccf66c62cdf7f9a438221db960e848e6e",
       "tests/test_review_conversation_continuity.py::test_research_result_is_appended_once_to_its_conversation_and_survives_restart": "378a0753115f5c890d02eb885af367dd981d6b49939f16777cbac01c9c43b5ee",
-      "tests/test_review_conversation_continuity.py::test_review_composer_starts_broader_work_in_the_same_conversation": "5464cf3d6b9662b345655208b7bfe92c455e159b95563d24ed598081172ddfc0",
-      "tests/test_review_conversation_continuity.py::test_terminal_investigation_status_returns_failures_to_recovery_page": "622299d228c4977b08078736b0a607652a45f761ecb7429d5cb9431db455c152",
+      "tests/test_review_conversation_continuity.py::test_review_composer_starts_broader_work_in_the_same_conversation": "572c7039a68fcd00fdf33b7747170993fd3301c8450f4854893d39b1811f9ed0",
+      "tests/test_review_conversation_continuity.py::test_terminal_investigation_status_returns_failures_to_recovery_page": "52f806c6ae22cad4a89ec90dd73ed1450ca4d638780a153bdbf686ed8d91560a",
       "tests/test_review_quality.py::test_broad_summary_scope_discloses_sampled_source_diversity": "bf0edb3bbdb1a66132bff68ffcec3c7786b8dad15b533066bf36fb08ab8a21d8",
-      "tests/test_review_quality.py::test_exact_time_objective_gets_one_repair_instead_of_an_adjacent_finding": "de5cbfcc5eba7c2997c7a7714c4fb377fea4ff1bc32123251f3a28e3f5bb662c",
       "tests/test_review_quality.py::test_exact_time_distinguishes_source_references_from_timed_subjects": "8a1aec505a9ba003cea5bec00a26c1811b413d3954815c0152ffa8a01f63e788",
+      "tests/test_review_quality.py::test_exact_time_objective_gets_one_repair_instead_of_an_adjacent_finding": "de5cbfcc5eba7c2997c7a7714c4fb377fea4ff1bc32123251f3a28e3f5bb662c",
       "tests/test_review_quality.py::test_explicit_modality_exclusion_is_directional_and_does_not_capture_factual_negation": "315fd468f3fba1befdd3a58da8e61cbf8a49a6ecc9cc976d5a3bb0d50c0e02fd",
       "tests/test_review_quality.py::test_explicit_written_and_spoken_request_prioritizes_both_without_changing_locators": "6bf3084526a70aa5845435ac62f73a0f6d7573955bacbe9300e1008df8048e46",
       "tests/test_review_quality.py::test_factual_modality_mentions_do_not_trigger_source_kind_backfill": "0e614724663a104bc2d591b39e4856ec75e09dbeb41c75364ae883ad4061016e",
@@ -189,9 +189,9 @@
       "tests/test_generation.py": "17d7434cd3e1c41b03792a82a146f0fee4fc0c25bad7158d21fe0d00bcbcd2f9",
       "tests/test_matter_management.py": "80cd3723b91a6aaa927f66d66130b2c7b1a8b941e456e1b4122080a6349631de",
       "tests/test_matter_media_workflow.py": "a8b6d1d84e1223c6142fe867ac507780f52e8d1974548a2e467d4504e4cda755",
-      "tests/test_research_and_full_review.py": "baec9fde78adf9b138111efecc837c7e5bafc5a821a68dcc803d7a1fd0093cd3",
+      "tests/test_research_and_full_review.py": "3aa72a8b5ad6af0e89c8a826165a0256eb93e197c6f9a4a562fe33849030bed1",
       "tests/test_review_acceptance_pack.py": "3ac55894eb7c3afcab8401d517092d0795e9750e60e8c2fa0d7156e32d2b311f",
-      "tests/test_review_conversation_continuity.py": "6e754678ecf6ef6c1683fa925ba316ac68d9a1b691a74f8c4bf5531b78be20fc",
+      "tests/test_review_conversation_continuity.py": "0c8e52c5dbaa527fd5dacf651ff91c330c48f830c08a760f8cc77ccbb53ddd26",
       "tests/test_review_quality.py": "2c37d4c9af59f79d00df3ed044499343496c7e9ac065b9293f195036a065e8da",
       "tests/test_upload_pilot.py": "7e35c0168841acdb1afaaf7dec06ea26bb255b3f650996ee74ec8a73371c4ac3",
       "tests/test_video_frame_ocr_contract.py": "e579b30ed86445a093ac6ddee03aade3f5ac2edefe4b1252836112efbe33dfc6",
@@ -202,6 +202,6 @@
       "src/case_intelligence/demo_data/synthetic_case_report.pdf": "1ff22292da788d1fe8512b897e7e9db98d642767ccd6f1ed30e271b041fc840a",
       "src/case_intelligence/static/demo-audio.wav": "4d24de1f7f3d8417b80dc7d92b9f0a919a0bc304719cfaa7a330588d2cb0f2fd"
     },
-    "content_fingerprint": "787fd906007e1415dc1f86ec3de0990ddd1532d4725df047c29c5965f3dc76ca"
+    "content_fingerprint": "658cbca8b9bb82a41e73878fdfaacc083717228e7d8b6dcffd04bb7e70b3b77d"
   }
 }

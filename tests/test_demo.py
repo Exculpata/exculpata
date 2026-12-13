@@ -139,7 +139,8 @@ def test_seed_demo_accounts_for_every_source_and_discovers_recurring_names_offli
         assert "Who and what appears most" in home.text
         assert "Busiest dates" in home.text
         assert "What could not be read and why" in home.text
-        assert "Enter a question, exact search, or request to find matching records." in home.text
+        assert home.text.count("data-one-box-form") == 1
+        assert "Ask a question or search discovery" in home.text
         built = build_briefing(
             matter, demo.actor_id, workspace=bench.workspace,
             entity_service=service, intake_receipts=IntakeReceipts(bench.workspace),
@@ -314,7 +315,7 @@ def test_demo_context_defers_setup_and_unwinds_resources(demo_script, tmp_path, 
             assert data['login_challenge'] == 'synthetic-challenge'
         else:
             assert path == '/matters' and client.headers['X-CSRF-Token'] == 'a'*64
-        return httpx.Response(303, headers={'location':'/matters/' + matter.slug + '/setup'},
+        return httpx.Response(303, headers={'location':'/matters/' + matter.slug + '/home'},
                               request=httpx.Request('POST', 'http://127.0.0.1' + path))
 
     def intake(actual_client, slug):

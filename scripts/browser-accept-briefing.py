@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from case_intelligence.legacy_names import (
+    CURRENT_STEM,
     LEGACY_STEM,
 )
 
@@ -64,10 +65,9 @@ def serve(app, release=None):
         listener.close()
 
 
-def configured_app(runtime, *, briefing=True, one_box=True):
+def configured_app(runtime, *, briefing=True):
     isolate_environment()
     os.environ["CASE_INTELLIGENCE_BRIEFING"] = "1" if briefing else "0"
-    os.environ["CASE_INTELLIGENCE_ONE_BOX"] = "1" if one_box else "0"
     os.environ["CASE_INTELLIGENCE_AUTOMATIC_DISCOVERY"] = "1"
     return create_workbench_app(runtime, generator=UnavailableGenerator(), auth_mode="test",
         learned_retrieval=False, background_ingestion=True, ingestion_workers=1)
@@ -186,15 +186,15 @@ def main(argv=None):
         def no_overflow():
             wait.until(lambda _: js("return document.documentElement.scrollWidth <= innerWidth"))
 
-        def choose_question(bench, matter, target_selector):
+        def choose_question(bench, matter):
             before = work_counts(bench, matter)
             choice = find("[data-briefing-question]")
             text = choice.get_attribute("value")
             assert text and "Suggested" in choice.text
             keyboard_to(choice)
             choice.send_keys(Keys.ENTER)
-            wait.until(lambda _: find(target_selector).get_attribute("value") == text)
-            target = find(target_selector)
+            wait.until(lambda _: find("#one-box-question").get_attribute("value") == text)
+            target = find("#one-box-question")
             assert target.is_displayed() and target.is_enabled()
             native_focus(target)
             assert work_counts(bench, matter) == before == (0, 0, 0)
@@ -212,12 +212,15 @@ def main(argv=None):
                 assert bench.workspace.matter_readiness(matter.matter_id).processing_count > 0
                 navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
                 assert not driver.find_elements(By.CSS_SELECTOR, "[data-discovery-briefing]")
-                assert "prepar" in find("main").text.casefold() or "processing" in find("main").text.casefold()
+                assert "processing" in find("[data-readiness-count]").text
+                assert not find("#one-box-question").is_enabled()
+                page = find("html")
                 checks.append("Active durable processing retains the existing readiness presentation and suppresses the briefing")
                 release.set()
                 wait.until(lambda _: bench.workspace.matter_readiness(matter.matter_id).processing_count == 0)
                 wait.until(lambda _: js("return !!document.querySelector('[data-discovery-briefing]')"))
-                checks.append("Finishing real text extraction, indexing and automatic discovery reveals the briefing without manual reload")
+                assert find("html") == page and find("#one-box-question").is_enabled()
+                checks.append("Finishing real text extraction, indexing and automatic discovery reveals the briefing and enables questions without replacing the page")
                 service = bench.entity_service(matter)
                 entities, _ = service.list(matter.matter_id, ACTOR)
                 place = next(item for item in entities if item["display_name"] == "Amber Cooperative")
@@ -227,13 +230,15 @@ def main(argv=None):
                 sections = driver.find_elements(By.CSS_SELECTOR, "[data-briefing-section]")
                 assert [section.get_attribute("data-briefing-section") for section in sections] == [
                     "arrived", "people_places", "dates", "unread"]
-                assert js("return document.querySelector('[data-discovery-briefing]').compareDocumentPosition(document.querySelector('[data-task-launcher]')) & Node.DOCUMENT_POSITION_FOLLOWING")
+                assert driver.find_elements(By.CSS_SELECTOR, '[name="question"]') == [find("#one-box-question")]
+                assert js("return document.querySelector('[data-one-box-form]').compareDocumentPosition(document.querySelector('[data-discovery-briefing]')) & Node.DOCUMENT_POSITION_FOLLOWING")
+                checks.append("The workspace has exactly one question field, ahead of the optional briefing")
                 arrived = sections[0].text
                 for expected in ("3 sources in the source inventory", "File type: TXT — 3 sources",
                                  "Top-level folder: North — 2 sources", "Root (no folder) — 1 sources",
                                  "Earliest and latest document dates are unavailable"):
                     assert expected in arrived, expected
-                checks.append("All four briefing sections precede the entry box; file, folder and source counts are exact and document dates remain explicitly unavailable")
+                checks.append("All four briefing sections are present, file, folder and source counts are exact and document dates remain explicitly unavailable")
                 people = sections[1].text
                 for expected in ("Suggested person: Alex Example — 3 recorded mentions", "Jordan Sample — 2 recorded mentions",
                                  "Suggested place: Amber Cooperative — 1 recorded mentions"):
@@ -281,7 +286,8 @@ def main(argv=None):
                     if "/sources/" in urlsplit(href).path:
                         assert label in find("main").text
                     if "support" in parse_qs(urlsplit(href).query):
-                        assert find(".support-pane").is_displayed()
+                        wait.until(lambda _: js("return !!document.querySelector('.evidence-drawer .support-excerpt')"))
+                        assert find(".evidence-drawer").is_displayed()
                 report["links_checked"] = len(links)
                 report["unique_destinations_opened"] = len(unique)
                 checks.append("Every rendered source and coverage link stays in this matter, returns HTML 200 and opens its existing browser destination")
@@ -328,7 +334,7 @@ def main(argv=None):
                 checks.append("Unmatched, whitespace-only and cleared objectives restore byte-identical unsteered briefing markup without creating work")
                 edit_objective("Jordan Sample")
                 assert question_snapshot() == [original_questions[i] for i in (3, 0, 1, 2, 4)]
-                checks.append("A second objective edit changes only question order before the existing narrow-viewport keyboard and Ask-fallback checks")
+                checks.append("A second objective edit promotes its matching question without adding suggestions")
 
                 # Deliver two real Home responses out of order relative to
                 # controlled readiness events; no application helper is mocked.
@@ -336,7 +342,7 @@ def main(argv=None):
                 draft = "Synthetic unsent briefing draft"
                 field = find("#one-box-question")
                 field.send_keys(draft)
-                kept_focus = find('[data-task-launcher] a[href*="/setup"]')
+                kept_focus = find(".tool-menu > summary")
                 keyboard_to(kept_focus)
                 readiness = driver.execute_async_script("""const done=arguments[arguments.length-1];
                     fetch(arguments[0]).then(r=>r.json()).then(done);""", prefix + "/processing-status")
@@ -367,11 +373,11 @@ def main(argv=None):
                 processing = {**readiness, "state": "preparing", "processing_count": 1,
                               "overview_processing_count": 1, "can_query": False}
                 for payload in (processing, readiness):
-                    js(f"window.dispatchEvent(new CustomEvent('{LEGACY_STEM}:readiness',{{detail:arguments[0]}}))", payload)
+                    js(f"window.dispatchEvent(new CustomEvent('{CURRENT_STEM}:readiness',{{detail:arguments[0]}}))", payload)
                 wait.until(lambda _: js("return !!window.syntheticBriefingRace.pending[1]"))
                 assert find("[data-briefing-region]").get_attribute("hidden")
                 for payload in (processing, readiness):
-                    js(f"window.dispatchEvent(new CustomEvent('{LEGACY_STEM}:readiness',{{detail:arguments[0]}}))", payload)
+                    js(f"window.dispatchEvent(new CustomEvent('{CURRENT_STEM}:readiness',{{detail:arguments[0]}}))", payload)
                 js("window.syntheticBriefingRace.pending[1]()")
                 wait.until(lambda _: js("return !!window.syntheticBriefingRace.pending[2]"))
                 assert js("return document.querySelector('[data-briefing-region]').dataset.syntheticBriefingFetch") == "original"
@@ -391,7 +397,7 @@ def main(argv=None):
                 navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
                 no_overflow()
                 assert js("return innerWidth") == 430
-                chosen = choose_question(bench, matter, "#one-box-question")
+                chosen = choose_question(bench, matter)
                 no_overflow()
                 driver.save_screenshot(str(args.output / "briefing-question-430.png"))
                 assert find("#one-box-question").get_attribute("value") == chosen
@@ -403,24 +409,13 @@ def main(argv=None):
                 driver.save_screenshot(str(args.output / "briefing-sections-430.png"))
                 checks.append("The briefing remains within the 430-pixel viewport without horizontal overflow")
 
-            app = configured_app(runtime, one_box=False)
-            bench = app.state.workbench
-            matter = bench.matter(matter.slug, ACTOR)
-            with serve(app) as base:
-                navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
-                assert not driver.find_elements(By.CSS_SELECTOR, "#one-box-question")
-                assert "Ask a focused question" in find("[data-task-launcher]").text
-                choose_question(bench, matter, "#assistant-question")
-                no_overflow()
-                driver.save_screenshot(str(args.output / "briefing-ask-fallback-430.png"))
-                checks.append("With one box disabled, a keyboard-selected suggestion opens and fills the existing Ask composer without sending it")
-
             app = configured_app(runtime, briefing=False)
             with serve(app) as base:
                 navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
                 assert not driver.find_elements(By.CSS_SELECTOR, "[data-discovery-briefing], [data-briefing-question]")
                 assert find("#one-box-question").is_displayed()
-                checks.append("Disabling the briefing flag preserves Home's existing optional one-box entry point")
+                assert not driver.find_elements(By.CSS_SELECTOR, 'script[src*="/briefing.js"], link[href*="/briefing.css"]')
+                checks.append("Disabling the briefing removes its controls and assets while keeping the workspace question field")
         report["passed"] = True
         (args.output / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report))

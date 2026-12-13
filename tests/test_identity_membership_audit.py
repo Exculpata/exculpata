@@ -64,7 +64,7 @@ def _create_matter(client: TestClient, csrf: str) -> str:
         follow_redirects=False,
     )
     assert response.status_code == 303
-    matched = re.fullmatch(r"/matters/(m-[0-9a-f]{12})/setup", response.headers["location"])
+    matched = re.fullmatch(r"/matters/(m-[0-9a-f]{12})/home", response.headers["location"])
     assert matched
     return matched.group(1)
 

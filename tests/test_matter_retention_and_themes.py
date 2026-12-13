@@ -303,7 +303,8 @@ def test_temporary_matter_theme_lifecycle_and_persistent_assistant_routes(tmp_pa
 
         full_review = client.get(f"/matters/{slug}")
         assert full_review.status_code == 200
-        assert 'id="conversation-heading">Ask</h2>' in full_review.text
+        assert '<h1 id="conversation-heading">' in full_review.text
+        assert full_review.text.count('data-question-form') == 1
         assert ">RB<" not in full_review.text
         assert "exculpata-mark" in full_review.text
         assert "data-assistant-dock" not in full_review.text

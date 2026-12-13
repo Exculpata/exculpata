@@ -11,7 +11,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, wait_for_replacement
+from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, wait_for_replacement
 
 import argparse
 from copy import deepcopy
@@ -99,6 +99,8 @@ def main():
         # Wait for document detachment ourselves: this avoids a pinned Chrome
         # navigation race while retaining genuine browser clicks and downloads.
         options.page_load_strategy = "none"
+        if sys.platform == "linux":
+            options.add_argument("--no-sandbox")
         for flag in ("--headless=new", "--disable-dev-shm-usage", "--disable-gpu",
                      "--no-proxy-server", "--window-size=1440,1000"):
             options.add_argument(flag)
@@ -107,6 +109,7 @@ def main():
         driver = None
         try:
             driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
+            allow_downloads_to(driver, downloads)
             wait = WebDriverWait(driver, 45)
             wait.until(lambda _: server.started)
 
@@ -289,10 +292,11 @@ def main():
                 matching = [link for link in driver.find_elements(By.CSS_SELECTOR, "#research-support a")
                     if f"page {unit_number}" in link.text.lower()]
                 assert matching, f"No original navigation for unit {unit_number}"
-                href = matching[0].get_attribute("href")
-                go(href.removeprefix(base))
-                wait.until(lambda d: text in d.find_element(By.TAG_NAME, "body").text)
-                assert text in driver.find_element(By.ID, "support-pane").text
+                page = driver.find_element(By.TAG_NAME, "html")
+                driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", matching[0])
+                matching[0].click()
+                evidence_passage(driver, text)
+                assert driver.find_element(By.TAG_NAME, "html") == page
                 activate(".support-header-open")
                 assert text in driver.find_element(By.CSS_SELECTOR, ".extracted-reader").text
                 go(research_path)

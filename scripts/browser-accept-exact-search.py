@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import uvicorn
 from selenium import webdriver
@@ -120,10 +120,12 @@ def main():
                 driver.save_screenshot(str(args.output / f"{name}.png"))
 
             navigate_to(driver, base + f"/matters/{matter.slug}/home", diagnostics=args.output)
-            click(driver.find_element(By.CSS_SELECTOR, '.matter-section-tabs a[href$="/exact-search"]'))
+            click(driver.find_element(By.CSS_SELECTOR, '.tool-menu > summary'))
+            click(driver.find_element(By.CSS_SELECTOR, '.tool-menu a[href$="/exact-search"]'))
             wait.until(lambda d: d.current_url == path)
-            assert driver.find_element(By.CSS_SELECTOR, '.matter-section-tabs [aria-current="page"]').text == "Search"
-            assert not driver.find_element(By.ID, "find-query").is_displayed()
+            assert driver.find_element(By.CSS_SELECTOR, '.matter-section-tabs [aria-current="page"]').text == "Workspace"
+            assert driver.find_element(By.CSS_SELECTOR, '.find-sources-heading h1').text == "Search"
+            assert driver.find_element(By.ID, "find-query").is_displayed()
             for width in (901, 960, 1000):
                 screenshot(f"exact-search-tabs-{width}", width)
                 tabs = driver.find_element(By.CSS_SELECTOR, ".matter-section-tabs")
@@ -135,7 +137,7 @@ def main():
             collection = Select(driver.find_element(By.ID, "find-collection"))
             collection.select_by_visible_text("Synthetic selected collection")
             selected_collection = collection.first_selected_option.get_attribute("value")
-            fill("find-words", "bicycle").send_keys(Keys.ENTER)
+            fill("find-query", "bicycle").send_keys(Keys.ENTER)
             expect_count(31)
             click(driver.find_element(By.CSS_SELECTOR, ".find-pagination a"))
             wait.until(EC.text_to_be_present_in_element((By.CSS_SELECTOR, ".find-pagination"), "Page 2 of 2"))
@@ -143,20 +145,29 @@ def main():
             assert "collection=" + selected_collection in driver.current_url
             search_context = driver.current_url
             click(driver.find_element(By.CSS_SELECTOR, ".find-open-source"))
-            wait.until(lambda d: "/sources/" in d.current_url)
-            click(driver.find_element(By.XPATH, '//a[text()="Return to review context"]'))
-            wait.until(lambda d: d.current_url == search_context)
+            full_reader = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, ".evidence-pane .support-header-open")))
+            assert driver.current_url == search_context
+            origin = parse_qs(urlsplit(full_reader.get_attribute("href")).query)["entity_return_to"][0]
+            assert base + origin == search_context
+            click(driver.find_element(By.CSS_SELECTOR, "[data-close-evidence]"))
+            wait.until(EC.invisibility_of_element_located((By.CSS_SELECTOR, ".evidence-drawer")))
+            assert driver.current_url == search_context
+            assert len(driver.find_elements(By.CSS_SELECTOR, ".find-document")) == 6
             click(driver.find_element(By.CSS_SELECTOR, '.find-document form button'))
             wait.until(lambda d: "source_set=" in d.current_url and "#matter-question" in d.current_url)
+            click(driver.find_element(By.CSS_SELECTOR, ".composer-notebook-context > summary"))
             assert Select(driver.find_element(By.ID, "answer-source-set")).first_selected_option.text.startswith("Only")
+            driver.execute_script("window.sameThread = true")
             fill("matter-question", "What does the bicycle record say?")
             click(driver.find_element(By.CSS_SELECTOR, "[data-question-form] .ask-button"))
-            wait.until(lambda d: d.current_url.endswith("#latest"))
+            wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".conversation-thread #latest")))
+            assert driver.execute_script("return window.sameThread")
             assert "entity_return_to=" in driver.current_url
             # Keep the synthetic investigation queued so its native controls are deterministic.
             bench.research.close()
             bench.research = None
             fill("matter-question", "Investigate the bicycle arrival")
+            click(driver.find_element(By.CSS_SELECTOR, ".composer-notebook-context > summary"))
             click(driver.find_element(By.CSS_SELECTOR, "[data-question-form] .investigate-button"))
             details = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".conversation-research-details")))
             click(details)
@@ -195,18 +206,25 @@ def main():
 
             # Retained basic words may not replace an expression submitted by Enter.
             navigate_to(driver, path + "?words=missing", diagnostics=args.output)
-            click(driver.find_element(By.CSS_SELECTOR, ".find-refinements > summary"))
-            click(driver.find_element(By.CSS_SELECTOR, ".find-advanced > summary"))
             fill("find-query", '"red bicycle" NEAR/4 depot').send_keys(Keys.ENTER)
             expect_count(30)
-            assert "advanced=1" in driver.current_url
+            assert "words=missing" not in driver.current_url and "q=" in driver.current_url
             link = driver.find_element(By.CSS_SELECTOR, ".find-location")
             assert "?unit=1" in link.get_attribute("href")
+            return_path = parse_qs(urlsplit(link.get_attribute("href")).query)["entity_return_to"][0]
+            assert "q=" in return_path
             click(link)
+            full_reader = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, ".evidence-pane .support-header-open")))
+            assert "/exact-search" in driver.current_url
+            click(full_reader)
             wait.until(lambda d: "/sources/" in d.current_url)
             assert "Review Synthetic record" in driver.title
             assert "red bicycle returned to the depot" in driver.find_element(By.TAG_NAME, "body").text
             screenshot("proximity-source-mobile", 390)
+            back = driver.find_element(By.LINK_TEXT, "Return to review context")
+            assert back.get_dom_attribute("href") == return_path
+            click(back)
+            expect_count(30)
             # Exercise distinct conditions in one long unit through rendered
             # highlights, including a literal inside the proximity span.
             mixed = "red " + "neutral " * 50 + "anchor " + "neutral " * 49 + "bicycle"

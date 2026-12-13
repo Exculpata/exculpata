@@ -492,10 +492,10 @@ def test_the_reconciliation_form_keeps_the_inbox_position(workbench):  # noqa: F
 
 def test_long_suggestion_names_wrap_instead_of_overflowing():
     from pathlib import Path
-    css = (Path(__file__).resolve().parents[1] / "src/case_intelligence/static/workspace-layout.css").read_text()
-    rule = re.search(r"\.suggestion-title a \{([^}]*)\}", css)[1]
-    assert "overflow-wrap: anywhere" in rule and "min-width: 0" in rule
-    assert "overflow-wrap: anywhere" in re.search(r"\.notebook-tool-card h3 \{([^}]*)\}", css)[1]
+    css = (Path(__file__).resolve().parents[1] / "src/case_intelligence/static/case-intelligence.css").read_text()
+    # Names in both inbox links and note headings inherit the shared type rules.
+    assert "overflow-wrap: anywhere" in re.search(r"^body \{([^}]*)\}", css, re.M)[1]
+    assert "min-width: 0" in re.search(r"^\* \{([^}]*)\}", css, re.M)[1]
 
 
 def test_candidate_and_review_pages_keep_the_inbox_position(workbench):  # noqa: F811

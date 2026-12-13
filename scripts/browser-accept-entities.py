@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, wait_for_replacement
+from browser_navigation import evidence_passage, navigate_to, wait_for_replacement
 import argparse
 import json
 from pathlib import Path
@@ -15,7 +15,7 @@ import socket
 import sys
 import tempfile
 import threading
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 import uvicorn
 from selenium import webdriver
@@ -116,7 +116,7 @@ def main():
             click('.matter-form button[type=submit]')
             slug = urlparse(driver.current_url).path.split('/')[2]
             prefix = f'/matters/{slug}'
-            driver.find_element(By.CSS_SELECTOR, '[data-assistant-collapse]').click()
+            go(prefix + '/setup')
             collection_name = driver.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]")
             collection_name.clear()
             collection_name.send_keys("Synthetic entities collection")
@@ -137,19 +137,29 @@ def main():
             entity_path = urlparse(driver.current_url).path
             record('Visible empty state and keyboard creation of a person with an alias')
             for term in ('depot', 'archive'):
-                go(prefix + '?mode=search&q=' + term)
-                link = driver.find_element(By.CSS_SELECTOR, 'a[href*="?support="]')
+                go(prefix + '/exact-search?q=' + term)
+                page = driver.find_element(By.TAG_NAME, 'html')
+                link = driver.find_element(By.CSS_SELECTOR, '.find-location')
                 driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", link)
                 link.click()
-                wait.until(lambda d: d.find_element(By.ID, 'support-pane'))
+                pane = evidence_passage(driver, term)
+                assert page == driver.find_element(By.TAG_NAME, 'html')
                 if term == 'archive':
                     click('.support-header-open')
+                else:
+                    pane.find_element(By.CSS_SELECTOR, '.evidence-receipt summary').click()
                 click('a[href*="/entities?support="]')
                 assert 'Selected original passage' in body()
                 click('form:has(input[value="attach"]) button')
                 assert 'Original-source mentions' in body()
-                driver.find_element(By.LINK_TEXT, 'Return to source review').click()
-                assert 'mode=search' in driver.current_url and 'q=' + term in driver.current_url
+                back = driver.find_element(By.LINK_TEXT, 'Return to source review')
+                assert term not in back.get_attribute('href')
+                back.click()
+                if term == 'archive':
+                    wait.until(lambda d: urlparse(d.current_url).path == prefix + '/exact-search')
+                    assert not urlparse(driver.current_url).query
+                else:
+                    evidence_passage(driver, term)
                 go(entity_path)
             assert 'Original-source mentions (2)' in body()
             detail = bench.entity_service(matter).detail(matter.matter_id, ACTOR, entity_path.split('/')[-1])
@@ -160,8 +170,8 @@ def main():
                 links = driver.find_elements(By.LINK_TEXT, 'Open original passage')
                 driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", links[index])
                 links[index].click()
-                wait.until(lambda d: d.find_element(By.ID, 'support-pane'))
-                assert 'Alex Example' in driver.find_element(By.ID, 'support-pane').text
+                evidence_passage(driver, 'Alex Example')
+                assert urlparse(driver.current_url).path == entity_path
             record('Two exact source passages attached to one identity and both reopened from its detail page')
             go(prefix + '/entities')
             fill('input[name=display_name]', 'Alex Example')
@@ -199,10 +209,11 @@ def main():
             driver.set_window_size(1440, 1000)
             click('.notebook-item-form button')
             assert 'Unsaved synthetic correction' in body()
-            go(prefix + '/entities?return_to=' + prefix.replace('/', '%2F') + '%3Fmode%3Dsearch%26q%3Ddepot')
+            explicit = prefix + '/exact-search?q=depot'
+            go(prefix + '/entities?' + urlencode(dict(return_to=explicit)))
             driver.find_element(By.LINK_TEXT, 'Return to source review').click()
-            assert 'mode=search' in driver.current_url and 'q=depot' in driver.current_url
-            record('Return link retains the source-review search context')
+            wait.until(lambda d: d.current_url == base + explicit)
+            record('Explicit review return keeps its query while the drawer omits it from generated links')
             receipt = dict(synthetic=True, success=True, checks=checks, browser=driver.capabilities.get('browserVersion'))
             (args.output / 'receipt.json').write_text(json.dumps(receipt, indent=2))
         except Exception as exc:

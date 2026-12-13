@@ -810,11 +810,13 @@ def test_templates_show_schema_and_qualification_notices():
     home = (templates / "workbench_matter_home.html").read_text()
     assert 'include "workbench_model_notices.html"' in workspace
     assert 'include "workbench_model_notices.html"' in home
-    assert "Schema enforcement: verified." in workspace
-    for name in ("workbench_assistant.html", "workbench_research.html"):
+    for page in (workspace, (templates / "workbench_assistant.html").read_text()):
+        assert 'include "workbench_answer.html"' in page
+    for name in ("workbench_answer.html", "workbench_research.html"):
         text = (templates / name).read_text()
         assert "model_notice" in text
         assert "schema_enforcement" in text
+    assert "Schema enforcement: {{ payload.schema_enforcement }}" in (templates / "workbench_answer.html").read_text()
     admin = (templates / "workbench_admin.html").read_text()
     assert "model_qualification" in admin
     compose = (ROOT / "compose.yaml").read_text()

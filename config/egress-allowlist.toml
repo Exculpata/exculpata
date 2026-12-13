@@ -1748,30 +1748,6 @@ detail = "conversation.rename"
 [[source]]
 path = "src/case_intelligence/workbench.py"
 kind = "host"
-digest = "192f5eadadff0f2e17e6b9aedbcf43cab4588304150fd95905ffc5d3e64478fa"
-detail = "conversation.pin"
-
-[[source]]
-path = "src/case_intelligence/workbench.py"
-kind = "host"
-digest = "e5c3784325b443824bff6fdff4a09561ed185331128d3a4d9736acfa1a6e1749"
-detail = "conversation.unpin"
-
-[[source]]
-path = "src/case_intelligence/workbench.py"
-kind = "host"
-digest = "cf03f76057cc0843f2849852cb0fbfcf8d0c7ae544b741ab9f4d6bcb9a4737cb"
-detail = "conversation.archive"
-
-[[source]]
-path = "src/case_intelligence/workbench.py"
-kind = "host"
-digest = "819aebce4fc6b7a06de88075511f5daa51938f4eff6f3cd14e8ce360110dec8e"
-detail = "conversation.restore"
-
-[[source]]
-path = "src/case_intelligence/workbench.py"
-kind = "host"
 digest = "57e30e265e41d2fa7d6198893c18c660c7cfe8697f56acfcae2960ced8ab2112"
 detail = "conversation.delete"
 
@@ -1794,49 +1770,37 @@ digest = "960c38596706e3870d8b15898e9adfbaf30b0c328eb92db366389bc81db6602d"
 detail = "analysis.refresh"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "bcfe0bda465b9e207c24613599b0e2eb295af25b37ef820c83c66a715236af1b"
 detail = "report.compile"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
-kind = "host"
-digest = "dddf7817f486fc51bf0a78c3a48ca2d00429cfeff93fce39bdc2bde5866ed1cb"
-detail = "report.cancel"
-
-[[source]]
-path = "src/case_intelligence/workbench.py"
-kind = "host"
-digest = "a55545a4287cd10d0e27bd168e375e7028082efa3de4812215f9c86cb855a83e"
-detail = "report.retry"
-
-[[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "f89c12bf4210185e2c6a9c056e1b4d29a0e6e5945ffbceed13ba90bab9689dee"
 detail = "report.open"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "f1696f3ef8917d761b46a30c251c94064d58b3b2e2c75003d80f017bbbf34b4c"
 detail = "report.create"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "29c2c931721de08a02c66cff6f84de1cc98bb2686462e47d1b10e3fb4edcf0cc"
 detail = "report.update"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "d851cccf9d2f7a7bd3bab4311d579815888b80a7394ca5c5f6b0481e2b1ba6f3"
 detail = "report.delete"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "aed935917702fbeec8df9f38cb192758e89f9f09729e2632b8605565eb3ec634"
 detail = "report.export"
@@ -1846,18 +1810,6 @@ path = "src/case_intelligence/workbench.py"
 kind = "host"
 digest = "e2063166a95cc5557c17cb932ab92f0c898e8cf5bb18fdac252682b23d8baf45"
 detail = "notebook.suggest"
-
-[[source]]
-path = "src/case_intelligence/workbench.py"
-kind = "host"
-digest = "a0947e41a37046d1ff6c15b0e7e4f8f30c6fd4b166b2388b670b231e4a092632"
-detail = "answer.cancel"
-
-[[source]]
-path = "src/case_intelligence/workbench.py"
-kind = "host"
-digest = "45eecc9f2859198ed25c735c72648a675f530ea4d0faebcb26906e16eb84e93e"
-detail = "answer.retry"
 
 [[source]]
 path = "src/case_intelligence/workbench.py"
@@ -2615,12 +2567,6 @@ path = "scripts/browser-accept-briefing.py"
 kind = "host"
 digest = "0439b978bc36d98dd53ad016f7c8becd92d2c89d922aba78e5308fa9b6476f0a"
 detail = "briefing-sections-430.png"
-
-[[source]]
-path = "scripts/browser-accept-briefing.py"
-kind = "host"
-digest = "4f54dcbf64932b15e57332ad73faaf169f1b90163a3733c9b6be3b72d9d2949e"
-detail = "briefing-ask-fallback-430.png"
 
 [[source]]
 path = "scripts/browser-accept-briefing.py"
@@ -3437,12 +3383,6 @@ path = "scripts/browser-accept-intake-receipts.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-intake-receipts.py"
-kind = "host"
-digest = "7952a481cb3a1d47b550ef6af346afac15123b317996837f88063474a35792c2"
-detail = "synthetic-refresh.html"
 
 [[source]]
 path = "scripts/browser-accept-intake-receipts.py"
@@ -6567,12 +6507,6 @@ detail = "briefing-question-430.png"
 [[source]]
 path = "scripts/run-browser-acceptance.py"
 kind = "host"
-digest = "4f54dcbf64932b15e57332ad73faaf169f1b90163a3733c9b6be3b72d9d2949e"
-detail = "briefing-ask-fallback-430.png"
-
-[[source]]
-path = "scripts/run-browser-acceptance.py"
-kind = "host"
 digest = "ca6aeb02285cb80f3eac03d8e352f296ad24538dc1fa417fca7b9afa6c269544"
 detail = "sources-mobile-actions-320.png"
 
@@ -7961,3 +7895,32 @@ kind = "host"
 digest = "24d5f69bcfd1907cfb35c93d284fe7632e161c6751a8e100fa072ce546fc9598"
 detail = "attachment.txt"
 
+[[source]]
+path = "scripts/browser_navigation.py"
+kind = "host"
+digest = "12ce49bf3911273212f88f61067a300204db80281732c6b4c53058c4bb621e69"
+detail = "browser.setdownloadbehavior"
+
+[[source]]
+path = "src/case_intelligence/binder_verifier.py"
+kind = "host"
+digest = "0eb547304658805aad788d320f10bf1f292797b5e6d745a3bf617584da017051"
+detail = "index.html"
+
+[[source]]
+path = "src/case_intelligence/binder_verifier.py"
+kind = "host"
+digest = "241d2551c334294af10366940bd4602be4d985d5a4e4a9c0cfe6c2dba8a66259"
+detail = "proof.json"
+
+[[source]]
+path = "src/case_intelligence/binder_verifier.py"
+kind = "host"
+digest = "8161e9e7667539d253a25699d988ddf752338b7ea117c5c0ed4d619f22d44e2c"
+detail = "verify.py"
+
+[[source]]
+path = "src/case_intelligence/courtroom_binder.py"
+kind = "host"
+digest = "5531196f44b83c987130f4fefac3927e7a58460200a8754bbb301fceb1843af7"
+detail = "courtroom-binder.zip"

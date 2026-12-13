@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, wait_for_replacement
+from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, pin_evidence, wait_for_replacement
 
 import argparse
 from datetime import datetime, timedelta
@@ -97,12 +97,10 @@ def main():
         options.binary_location = str(args.chrome_binary)
         for flag in ("--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--window-size=1440,1000"):
             options.add_argument(flag)
-        options.add_experimental_option("prefs", {
-            "download.default_directory": str(downloads), "download.prompt_for_download": False,
-        })
         driver = None
         try:
             driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
+            allow_downloads_to(driver, downloads)
             driver.set_page_load_timeout(30)
             driver.set_script_timeout(30)
             driver.execute_cdp_cmd("Emulation.setTimezoneOverride", {"timezoneId": "America/New_York"})
@@ -135,7 +133,10 @@ def main():
             def download(selector, suffix):
                 before = set(downloads.iterdir())
                 click(selector)
-                return wait.until(lambda _: completed_download(downloads, before, suffix))
+                artifact = wait.until(lambda _: completed_download(downloads, before, suffix))
+                # CDP may reuse the filename on a second export. Keep each result
+                # separately so every check must observe a fresh browser transfer.
+                return artifact.rename(Path(tempfile.mkdtemp(dir=root)) / artifact.name)
 
             def login(subject=PREVIEW.subject):
                 driver.delete_all_cookies()
@@ -147,13 +148,6 @@ def main():
                 for width in (1440, 430):
                     driver.set_window_size(width, 1000)
                     settle_layout()
-                    if width < 901:
-                        rail = driver.find_elements(By.CSS_SELECTOR, "[data-rail-toggle]")
-                        if rail and rail[0].get_attribute("aria-expanded") == "true":
-                            click("[data-rail-toggle]")
-                        wait.until(lambda d: d.execute_script(
-                            "return document.querySelector('[data-matter-rail]').getBoundingClientRect().right <= 0 "
-                            "&& getComputedStyle(document.querySelector('[data-rail-scrim]')).visibility === 'hidden'"))
                     wait.until(lambda d: d.execute_script(
                         "const box = document.querySelector('.close-matter-card').getBoundingClientRect(); "
                         "return box.left >= 0 && box.right <= innerWidth + 1 "
@@ -189,12 +183,6 @@ def main():
                 for width in (1440, 430):
                     driver.set_window_size(width, 1000)
                     settle_layout()
-                    if width < 901 and driver.find_element(By.CSS_SELECTOR, "[data-rail-toggle]").get_attribute("aria-expanded") == "true":
-                        click("[data-rail-toggle]")
-                    if width < 901:
-                        wait.until(lambda d: d.execute_script(
-                            "return document.querySelector('[data-matter-rail]').getBoundingClientRect().right <= 0 "
-                            "&& getComputedStyle(document.querySelector('[data-rail-scrim]')).visibility === 'hidden'"))
                     wait.until(lambda d: d.execute_script(
                         "const box = document.querySelector('[data-closure-notices]').getBoundingClientRect(); "
                         "return box.left >= 0 && box.right <= innerWidth + 1 "
@@ -204,8 +192,9 @@ def main():
                 driver.set_window_size(1440, 1000)
 
             def settle_layout():
+                assert not driver.find_element(By.ID, "matter-rail").is_displayed()
                 wait.until(lambda d: d.execute_script(
-                    "const elements = [...document.querySelectorAll('[data-matter-rail],.app-frame')]; "
+                    "const elements = [...document.querySelectorAll('.app-frame')]; "
                     "elements.forEach(element => element.getBoundingClientRect()); "
                     "return elements.every(element => element.getAnimations().every(animation => animation.playState !== 'running')) "
                     "&& document.documentElement.scrollWidth <= innerWidth + 1"))
@@ -238,19 +227,10 @@ def main():
             go("/matters/new")
             fill("#matter-name", "Synthetic report acceptance")
             click(".matter-form button[type=submit]")
-            wait.until(lambda d: "/setup" in d.current_url)
+            wait.until(lambda d: urlparse(d.current_url).path.endswith("/home"))
             slug = urlparse(driver.current_url).path.split("/")[2]
             prefix = f"/matters/{slug}"
-            click("[data-assistant-collapse]")
-            driver.execute_script("""
-                window.__reportsCollapseSettled = false;
-                requestAnimationFrame(() => requestAnimationFrame(() => {
-                    window.__reportsCollapseSettled = true;
-                }));
-            """)
-            wait.until(lambda d: d.execute_script(
-                "return document.body.classList.contains('assistant-collapsed') "
-                "&& window.__reportsCollapseSettled"))
+            go(prefix + "/setup")
             # Real selection, preflight, and confirmed browser upload.
             fill("[data-upload-collection-name]", "Synthetic report sources")
             assert driver.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]").get_attribute(
@@ -282,9 +262,7 @@ def main():
             candidate = bench._candidate(matter, document, document.parsed_units()[0], 1)
             token = bench._support_token(candidate)
             go(prefix + f"?support={token}#support-pane")
-            assert "the blue vehicle arrived at noon" in driver.find_element(By.ID, "support-pane").text
-            click(".support-save-button")
-            wait.until(lambda d: "/notebook" in d.current_url)
+            pin_evidence(driver, wait, "the blue vehicle arrived at noon")
             record_check("Upload, exact source passage, and save to case notes")
 
             go(prefix + "/reports")
@@ -318,7 +296,7 @@ def main():
             individual_md = download(".report-export-actions a[href$='markdown']", ".md").read_text()
             individual_docx = download(".report-export-actions a[href$='docx']", ".docx").read_bytes()
             click(".report-reading-sources a")
-            assert "the blue vehicle arrived at noon" in driver.find_element(By.ID, "support-pane").text
+            evidence_passage(driver, "the blue vehicle arrived at noon")
             record_check("Individual Markdown/Word download and Report citation opens exact source")
 
             source_support_expected = True
@@ -349,11 +327,7 @@ def main():
             go(prefix + "/reports")
             driver.save_screenshot(str(args.output / "reports-desktop.png"))
             driver.set_window_size(390, 844)
-            if driver.find_element(By.CSS_SELECTOR, "[data-rail-toggle]").get_attribute("aria-expanded") == "true":
-                click("[data-rail-toggle]")
-            wait.until(lambda d: d.execute_script(
-                "return document.querySelector('[data-matter-rail]').getBoundingClientRect().right <= 1;"
-            ))
+            settle_layout()
             driver.execute_script("window.scrollTo({top:0,left:0,behavior:'instant'});")
             driver.save_screenshot(str(args.output / "reports-mobile.png"))
             # Exercise the same reachable download at a narrow viewport.
@@ -387,8 +361,7 @@ def main():
                 assert bench.workspace.report(matter.matter_id, report.report_id).updated_at == before_revision
                 for width in (1440, 430):
                     driver.set_window_size(width, 1000)
-                    if width < 901:
-                        wait.until(lambda d: d.execute_script("return document.querySelector('[data-matter-rail]').getBoundingClientRect().right <= 1"))
+                    settle_layout()
                     assert driver.execute_script("return document.documentElement.scrollWidth <= innerWidth + 2")
                     driver.save_screenshot(str(args.output / f"export-ready-{width}.png"))
                 record_check("Deliberate export check shows its inspection time at desktop and narrow widths without a download or Report edit")
@@ -475,8 +448,7 @@ def main():
                 assert not driver.find_elements(By.CSS_SELECTOR, f'a[href^="{recovery_prefix}/reports"]')
                 for width in (1440, 430):
                     driver.set_window_size(width, 1000)
-                    if width < 901:
-                        wait.until(lambda d: d.execute_script("return document.querySelector('[data-matter-rail]').getBoundingClientRect().right <= 1"))
+                    settle_layout()
                     wait.until(lambda d: d.execute_script("const box = document.querySelector('.close-matter-card').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1"))
                     driver.execute_async_script("const done = arguments[arguments.length - 1]; requestAnimationFrame(() => requestAnimationFrame(done));")
                     driver.save_screenshot(str(args.output / f"readiness-failed-close-{width}.png"))

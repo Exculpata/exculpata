@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""Check shared alignment and independent scrolling using synthetic records."""
+"""Exercise the local matter workspace with long synthetic records and conflicting accounts."""
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    CURRENT_STEM,
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 from browser_navigation import navigate_to
 
@@ -35,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from case_intelligence.generation import UnavailableGenerator
 from case_intelligence.managed_storage import StoragePolicy
+from case_intelligence.pilot_uploads import TEXT_LINES_PER_CHUNK
 from case_intelligence.workbench import create_workbench_app
 
 ACTOR = "development-taylor-morgan"
@@ -65,7 +63,10 @@ def seed(bench):
         bench.create_matter(f"Synthetic workspace {index:02}", "Invented layout acceptance", ACTOR)
     matter = bench.create_matter("Synthetic long review", "Invented records for layout acceptance", ACTOR)
     document, _ = bench.source_store(matter).store_stream(SOURCE_NAME, "text/plain",
-        io.BytesIO(SOURCE_TEXT.encode()))
+        io.BytesIO((SOURCE_TEXT + "\n" * TEXT_LINES_PER_CHUNK + "A second entry was signed at 11:20.").encode()))
+    bench.source_store(matter).store_stream(
+        "Synthetic gate log.txt", "text/plain", io.BytesIO(SOURCE_TEXT.replace("09:15", "10:15").encode())
+    )
     for index in range(32):
         bench.workspace.create_notebook_item(matter.matter_id, ACTOR, item_type="note", status="needs_review",
             title=f"Synthetic observation {index:02}", body="The invented reviewer is checking the blue crate against the source record. " * 18)
@@ -132,248 +133,17 @@ def main(argv=None):
                 driver.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {
                     "width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
 
-            def settle_fonts():
-                # Geist swaps in after first paint. The section navigator
-                # detaches when that swap moves the tab bar across its content
-                # breakpoint, so measurements wait until the faces have loaded.
-                wait.until(lambda _: js("return document.fonts.status === 'loaded'"))
-
-            def open_page(suffix):
-                navigate_to(driver, base + prefix + suffix, diagnostics=args.output)
-                settle_fonts()
-
             def go(suffix):
-                open_page(suffix)
-                # Use the existing dock control so all pages expose their main
-                # working area; this preference is retained across navigation.
-                buttons = driver.find_elements(By.CSS_SELECTOR, "[data-assistant-collapse]")
-                if buttons and buttons[0].is_displayed():
-                    buttons[0].click()
-                wait.until(lambda _: js("return document.documentElement.scrollWidth <= innerWidth"))
-
-            def wheel(x, y, amount):
-                ActionChains(driver).scroll_from_origin(ScrollOrigin.from_viewport(round(x), round(y)), 0, amount).perform()
+                navigate_to(driver, base + prefix + suffix, diagnostics=args.output)
+                wait.until(lambda _: js("return document.fonts.status === 'loaded'"))
+                no_page_overflow()
 
             def screenshot(name):
                 driver.save_screenshot(str(args.output / f"{name}.png"))
 
-            paths = {"review": f"?conversation={conversation}", "work-product": "/work-product", "notes": "/notebook"}
-            for width, height in ((1800, 1000), (1440, 480), (390, 844)):
-                viewport(width, height)
-                edges = []
-                for name, suffix in paths.items():
-                    go(suffix)
-                    compact_navigation = driver.find_elements(By.CSS_SELECTOR, ".matter-section-disclosure")
-                    navigation = next((element for element in compact_navigation if element.is_displayed()),
-                        find("main .matter-section-tabs"))
-                    edge = rect(navigation)["left"]
-                    edges.append(edge)
-                    screenshot(f"{name}-{width}x{height}")
-                    if width == 390 and name == "notes":
-                        assert js("return getComputedStyle(arguments[0]).position", find(".notebook-tools")) == "static"
-                        assert js("return arguments[0].clientHeight >= arguments[0].scrollHeight - 1", find(".notebook-tools"))
-                assert max(edges) - min(edges) <= 1, edges
-                alignment[f"{width}x{height}"] = edges
-            checks.append("Review, Work product and Case notes share a left edge at wide, short and mobile sizes")
-            checks.append("Narrow Case notes tools stay in ordinary page flow without a nested scroll viewport")
+            def elements(selector):
+                return driver.find_elements(By.CSS_SELECTOR, selector)
 
-            for height in (900, 480):
-                viewport(1440, height)
-                go(paths["review"])
-                pane = find(".workspace-main")
-                wheel(1200, height // 2, 1900)
-                wait.until(lambda _: scroll(pane) > 1000)
-                history = find(".conversation-history")
-                history_bounds = rect(history)
-                assert history_bounds["top"] >= rect(find(".topbar"))["bottom"]
-                assert history_bounds["bottom"] <= rect(find(".composer-wrap"))["top"] - 5
-                nav = find("[data-conversation-list]")
-                previous_pane = scroll(pane)
-                bounds = rect(nav)
-                wheel(bounds["right"] - 8, (bounds["top"] + bounds["bottom"]) / 2, 700)
-                wait.until(lambda _: scroll(nav) > 0)
-                assert abs(scroll(pane) - previous_pane) <= 1
-                nav.send_keys(Keys.END)
-                wait.until(lambda _: js("return arguments[0].scrollTop + arguments[0].clientHeight >= arguments[0].scrollHeight - 2", nav))
-                last = nav.find_elements(By.CSS_SELECTOR, "a")[-1]
-                assert rect(last)["bottom"] <= rect(nav)["bottom"] + 1
-                screenshot(f"review-independent-history-{height}")
-
-                go(paths["notes"])
-                wheel(1200, height // 2, 1900)
-                wait.until(lambda _: js("return scrollY") > 1000)
-                tools = find(".notebook-tools")
-                assert js("return getComputedStyle(arguments[0]).position", tools) == "static"
-                assert js("return getComputedStyle(arguments[0]).overflowY", tools) == "visible"
-                assert js("return arguments[0].clientHeight >= arguments[0].scrollHeight - 1", tools)
-                # Tools move with the document, so a wheel over them must scroll
-                # the page rather than trap input inside a second viewport.
-                js("arguments[0].scrollIntoView({block:'start',behavior:'instant'})", tools)
-                previous_page = js("return scrollY")
-                bounds = rect(tools)
-                wheel(bounds["right"] - 8, min(height - 30, rect(find(".topbar"))["bottom"] + 80), 500)
-                wait.until(lambda _: js("return scrollY") > previous_page + 100)
-                assert scroll(tools) == 0
-                # Ordinary keyboard traversal must reveal the discovery action
-                # below the manual-note form at both normal and short heights.
-                find(".suggestion-tool select").send_keys(Keys.TAB)
-                suggestion = find(".suggestion-tool button")
-                def discovery_visible(_):
-                    # Native focus scrolling can land on a fractional CSS pixel.
-                    # Measure one frame, allowing the same 1px rounding tolerance
-                    # used elsewhere while also checking the center is unobscured.
-                    result = js("""const e=arguments[0],r=e.getBoundingClientRect();
-                        const top=document.querySelector('.topbar').getBoundingClientRect().bottom;
-                        const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-                        return {focused:document.activeElement===e,top:r.top,bottom:r.bottom,
-                            topbar_bottom:top,viewport_height:innerHeight,
-                            unobscured:e.contains(hit)};""", suggestion)
-                    measurements[f"notes_discovery_focus_{height}"] = result
-                    return (result["focused"] and result["unobscured"]
-                        and result["top"] >= result["topbar_bottom"] - 1
-                        and result["bottom"] <= result["viewport_height"] + 1)
-                wait.until(discovery_visible)
-
-                rail, matter_list = find(".matter-rail"), find(".matter-list")
-                rail_before = rect(rail)
-                previous_page = js("return scrollY")
-                bounds = rect(matter_list)
-                wheel(bounds["right"] - 8, (bounds["top"] + bounds["bottom"]) / 2, 1600)
-                wait.until(lambda _: scroll(matter_list) > 0)
-                matter_list.send_keys(Keys.END)
-                wait.until(lambda _: js("return arguments[0].scrollTop + arguments[0].clientHeight >= arguments[0].scrollHeight - 2", matter_list))
-                assert rect(matter_list.find_elements(By.CSS_SELECTOR, "a")[-1])["bottom"] <= rect(matter_list)["bottom"] + 1
-                assert abs(js("return scrollY") - previous_page) <= 1
-                assert rect(rail) == rail_before
-                assert rect(find("[data-rail-collapse]"))["bottom"] <= height
-                screenshot(f"notes-and-matter-rail-independent-{height}")
-            checks.append("Native wheel scrolls long right-hand content while Review history remains above the composer")
-            checks.append("Native wheel and End key reach the bottom of conversation history without moving the review pane")
-            checks.append("Case notes tools scroll with the document; native Tab reaches discovery without a nested scroll viewport")
-            checks.append("37-matter rail scrolls independently, remains fixed and keeps its bottom control reachable")
-            for width in (761, 820, 900):
-                viewport(width, 900)
-                go(paths["review"])
-                pane = find(".workspace-main")
-                # Exercise the space consumed by classic scrollbars on Linux
-                # and by accessibility scrollbar preferences on other hosts.
-                js("const s=document.createElement('style');s.textContent='.workspace-main{scrollbar-width:auto;overflow-x:scroll}.workspace-main::-webkit-scrollbar{height:24px;width:24px}';document.head.append(s)")
-                assert js("return arguments[0].clientHeight < arguments[0].getBoundingClientRect().height", pane)
-                wheel(width - 30, 300, 1900)
-                wait.until(lambda _: scroll(pane) > 1000)
-                history, active = find(".conversation-history"), find(".conversation-active")
-                composer = find(".composer-wrap")
-                history_bounds, active_bounds = rect(history), rect(active)
-                assert history_bounds["right"] + 16 <= active_bounds["left"]
-                wait.until(lambda _: rect(history)["bottom"] <= rect(composer)["top"] - 5)
-                history_bounds = rect(history)
-                assert js("const r=arguments[0].getBoundingClientRect(); return arguments[0].contains(document.elementFromPoint(r.left+r.width/2, arguments[1]))", active, history_bounds["top"] + 100)
-                conversation_layouts[str(width)] = {
-                    "columns": js("return getComputedStyle(arguments[0]).gridTemplateColumns", find(".conversation-workspace")),
-                    "history_right": history_bounds["right"], "active_left": active_bounds["left"],
-                    "history_bottom": history_bounds["bottom"], "composer_top": rect(composer)["top"],
-                }
-                nav = find("[data-conversation-list]")
-                previous_pane, bounds = scroll(pane), rect(nav)
-                # Wheel the list content. The right edge is the scrollbar gutter, and a
-                # wheel there can leave the list mid-scroll so End never becomes its key.
-                wheel((bounds["left"] + bounds["right"]) / 2, (bounds["top"] + bounds["bottom"]) / 2, 700)
-                seen = []
-                def list_wheel_settled(_):
-                    seen.append(scroll(nav))
-                    return len(seen) >= 2 and seen[-1] > 0 and seen[-1] == seen[-2]
-                wait.until(list_wheel_settled)
-                js("arguments[0].focus({preventScroll:true})", nav)
-                nav.send_keys(Keys.END)
-                wait.until(lambda _: js("return arguments[0].scrollTop + arguments[0].clientHeight >= arguments[0].scrollHeight - 2", nav))
-                assert abs(scroll(pane) - previous_pane) <= 1
-                screenshot(f"review-support-closed-{width}")
-            checks.append("Classic scrollbars reduce the available review pane height without obscuring conversation history behind the composer")
-            viewport(760, 900)
-            go(paths["review"])
-            pane, history, active, nav = find(".workspace-main"), find(".conversation-history"), find(".conversation-active"), find("[data-conversation-list]")
-            assert js("return getComputedStyle(arguments[0]).position", history) == "static"
-            assert js("return getComputedStyle(arguments[0]).maxHeight", nav) == "250px"
-            assert rect(history)["bottom"] <= rect(active)["top"]
-            assert abs(rect(history)["left"] - rect(active)["left"]) <= 1
-            wheel(730, 300, 1900)
-            wait.until(lambda _: scroll(pane) > 1000)
-            assert rect(history)["bottom"] <= rect(find(".topbar"))["bottom"]
-            assert js("const r=arguments[0].getBoundingClientRect(); return arguments[0].contains(document.elementFromPoint(r.left+r.width/2, 200))", active)
-            conversation_layouts["760"] = {"history_position": "static", "list_max_height": "250px", "history_bottom_after_scroll": rect(history)["bottom"]}
-            screenshot("review-support-closed-760-stacked")
-            checks.append("Without support, 761/820/900px history stays beside clickable active content and scrolls independently; at760px capped static history scrolls away above the conversation")
-            def storage_banner():
-                banner = find(".evaluation-node-banner")
-                offset = js("return getComputedStyle(document.body).getPropertyValue('--evaluation-banner-offset').trim()")
-                assert banner.is_displayed()
-                assert banner.text == "Test node: no storage reserve, not for real case data"
-                assert offset == "38px", offset
-                return banner, offset
-
-            for width in (761, 820, 900):
-                viewport(width, 900)
-                go(paths["review"] + f"&support={support}")
-                pane = find(".workspace-main")
-                # Scroll the review itself, above the open support drawer.
-                wheel(width - 30, 180, 1900)
-                wait.until(lambda _: scroll(pane) > 1000)
-                history, composer, drawer = find(".conversation-history"), find(".composer-wrap"), find(".support-pane")
-                banner, offset = storage_banner()
-                shell = find(".workspace-shell")
-                assert rect(shell)["top"] >= rect(banner)["bottom"] - 1
-                assert rect(shell)["bottom"] <= js("return innerHeight") + 1, (width, rect(shell), offset)
-                assert rect(history)["top"] >= rect(find(".topbar"))["bottom"]
-                assert rect(history)["bottom"] <= rect(composer)["top"] - 5, (width, rect(history), rect(composer))
-                composer_box, drawer_box = rect(composer), rect(drawer)
-                assert composer_box["bottom"] <= drawer_box["top"] + 1, (width, composer_box, drawer_box, offset)
-                measurements[f"support_drawer_{width}"] = {
-                    "banner_offset": offset,
-                    "composer_bottom": composer_box["bottom"],
-                    "drawer_top": drawer_box["top"],
-                    "shell_bottom": rect(shell)["bottom"],
-                }
-                nav = find("[data-conversation-list]")
-                bounds, previous_pane = rect(nav), scroll(pane)
-                wheel((bounds["left"] + bounds["right"]) / 2, (bounds["top"] + bounds["bottom"]) / 2, 700)
-                seen = []
-                def open_list_settled(_):
-                    seen.append(scroll(nav))
-                    return len(seen) >= 2 and seen[-1] > 0 and seen[-1] == seen[-2]
-                wait.until(open_list_settled)
-                js("arguments[0].focus({preventScroll:true})", nav)
-                nav.send_keys(Keys.END)
-                wait.until(lambda _: js("return arguments[0].scrollTop + arguments[0].clientHeight >= arguments[0].scrollHeight - 2", nav))
-                assert abs(scroll(pane) - previous_pane) <= 1
-                assert rect(nav.find_elements(By.CSS_SELECTOR, "a")[-1])["bottom"] <= rect(nav)["bottom"] + 1
-                screenshot(f"review-support-open-{width}")
-            viewport(820, 650)
-            # Resize the open page without navigation: the drawer offset changes
-            # independently of the composer's intrinsic dimensions. The storage
-            # banner stays on, so this width still has to clear the drawer.
-            wait.until(lambda _: rect(find(".conversation-history"))["bottom"] <= rect(find(".composer-wrap"))["top"] - 5)
-            _, offset = storage_banner()
-            composer_box, drawer_box = rect(find(".composer-wrap")), rect(find(".support-pane"))
-            assert composer_box["bottom"] <= drawer_box["top"] + 1, (composer_box, drawer_box, offset)
-            assert rect(find(".workspace-shell"))["bottom"] <= js("return innerHeight") + 1
-            measurements["support_drawer_820x650"] = {
-                "banner_offset": offset,
-                "composer_bottom": composer_box["bottom"],
-                "drawer_top": drawer_box["top"],
-            }
-            history, nav = find(".conversation-history"), find("[data-conversation-list]")
-            previous_pane = scroll(find(".workspace-main"))
-            bounds = rect(history)
-            wheel(bounds["right"] - 8, (bounds["top"] + bounds["bottom"]) / 2, 1900)
-            nav.send_keys(Keys.END)
-            last = nav.find_elements(By.CSS_SELECTOR, "a")[-1]
-            wait.until(lambda _: rect(last)["bottom"] <= rect(history)["bottom"] + 1)
-            assert rect(last)["top"] >= rect(history)["top"]
-            assert js("const r=arguments[0].getBoundingClientRect(); return arguments[0].contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))", last)
-            assert abs(scroll(find(".workspace-main")) - previous_pane) <= 1
-            screenshot("review-support-open-short-tablet")
-            checks.append("Tablet support drawer and composer leave conversation navigation independently scrollable at 761, 820 and 900 pixels with the test-node banner on")
-            checks.append("Resizing open support to 820x650 keeps the whole history scrollable and its final link clickable above the composer")
             def no_page_overflow():
                 assert js("return document.documentElement.scrollWidth <= innerWidth + 1"), "Page scrolls sideways"
 
@@ -390,162 +160,189 @@ def main(argv=None):
                 wait.until(lambda _: js("const r=arguments[0].getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight+1 && arguments[0].contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))", element))
                 fits(element)
 
-            def expanded_panels():
-                if "rail-collapsed" in find("body").get_attribute("class"):
-                    find("[data-rail-toggle]").click()
-                if "assistant-collapsed" in find("body").get_attribute("class"):
-                    find("[data-assistant-expand]").click()
 
-            def disclosure_links():
-                disclosure = find(".matter-section-disclosure")
-                assert disclosure.is_displayed()
-                summary = disclosure.find_element(By.CSS_SELECTOR, "summary")
-                fits(summary)
-                assert summary.text.strip(), "The current section has no visible label"
-                if not disclosure.get_attribute("open"):
-                    reachable(summary)
-                    summary.click()
-                links = disclosure.find_elements(By.CSS_SELECTOR, "a")
-                assert len(links) == 6
-                assert len({link.get_attribute("href") for link in links}) == 6
-                assert len([link for link in links if link.get_attribute("aria-current") == "page"]) == 1
-                for link in links:
-                    assert link.is_displayed()
-                    fits(link, disclosure)
-                    # The label must wrap or fit, never be silently clipped.
-                    assert js("const range=document.createRange();range.selectNodeContents(arguments[0]);const a=arguments[0].getBoundingClientRect();return [...range.getClientRects()].every(r=>r.left>=a.left-1&&r.right<=a.right+1)", link)
-                return disclosure, summary, links
+            def scroll_panel(panel, last):
+                bounds = fits(panel)
+                page_scroll = js("return scrollY")
+                visible_bottom = min(bounds["bottom"], js("return innerHeight"))
+                origin = ScrollOrigin.from_viewport(
+                    round(bounds["left"] + bounds["width"] / 2), round((bounds["top"] + visible_bottom) / 2)
+                )
+                ActionChains(driver).scroll_from_origin(origin, 0, 250).perform()
+                wait.until(lambda _: scroll(panel) > 0)
+                assert abs(js("return scrollY") - page_scroll) <= 1
+                reachable(last)
+                assert rect(panel)["top"] <= rect(last)["top"] < rect(panel)["bottom"]
+                return {"bounds": bounds, "scroll": scroll(panel)}
 
-            def section_navigation():
-                """Six destinations: direct links when they fit, else the navigator."""
-                if driver.find_elements(By.CSS_SELECTOR, ".matter-section-disclosure"):
-                    return disclosure_links()[2]
-                links = find("main .matter-section-tabs").find_elements(By.CSS_SELECTOR, ":scope > a")
-                assert len(links) == 6
-                assert len([link for link in links if link.get_attribute("aria-current") == "page"]) == 1
-                for link in links:
-                    assert link.is_displayed()
-                    fits(link)
-                    assert js("const range=document.createRange();range.selectNodeContents(arguments[0]);const a=arguments[0].getBoundingClientRect();return [...range.getClientRects()].every(r=>r.left>=a.left-1&&r.right<=a.right+1)", link)
-                return links
-
-            viewport(1024, 768)
-            open_page(paths["notes"])
-            expanded_panels()
-            tools, library = find(".notebook-tools"), find(".notebook-library")
-            wait.until(lambda _: rect(library)["top"] >= rect(tools)["bottom"] - 1)
-            assert rect(library)["width"] >= 380
-            for element in (library, find(".notebook-stats"), find(".notebook-filter-form")):
-                fits(element, find(".notebook-shell"))
-            assert js("return arguments[0].clientHeight >= arguments[0].scrollHeight - 1", tools)
-            if driver.find_elements(By.CSS_SELECTOR, ".matter-section-disclosure"):
-                disclosure_links()[1].click()
-            else:
-                section_navigation()
-            no_page_overflow()
-            measurements["constrained_notes"] = {"tools": rect(tools), "library": rect(library), "panels": find("body").get_attribute("class")}
-            screenshot("notes-constrained-with-assistant")
-            checks.append("1024x768 with both panels open stacks complete tools above usable notes, filters and statistics; current navigation fits")
-
-            # Resize and toggle the live page rather than relying on fresh-load breakpoints.
-            viewport(1800, 1000)
-            find("[data-assistant-collapse]").click()
-            wait.until(lambda _: js("return !document.querySelector('.matter-section-disclosure')"))
-            assert all(link.is_displayed() for link in find("main .matter-section-tabs").find_elements(By.CSS_SELECTOR, "a"))
-            viewport(940, 768)
-            find("[data-assistant-expand]").click()
-            wait.until(lambda _: find(".matter-section-disclosure").is_displayed())
-            disclosure_links()[1].click()
-            viewport(1800, 1000)
-            wait.until(lambda _: js("return !document.querySelector('.matter-section-disclosure')"))
-            fits(find("main .matter-section-tabs"))
-            checks.append("Navigation changes between direct links and a section disclosure after live resizing and Assistant toggles")
-
-            # A compact navigation action must not cover destinations or destroy
-            # an in-progress question. Resizing must preserve visible focus.
-            viewport(1024, 768)
-            open_page(paths["notes"])
-            expanded_panels()
-            preference = f"{CURRENT_STEM}:assistant:display:v2"
-            legacy_compact_preference = f"{LEGACY_STEM}:assistant:display:v2:compact"
-            js("localStorage.removeItem(arguments[0])", preference + ":compact")
-            js("localStorage.setItem(arguments[0], 'open')", legacy_compact_preference)
-            question = find("#assistant-question")
-            question.send_keys("Synthetic unsent question")
-            picker = find("[data-assistant-conversation-picker]")
-            picker.send_keys(Keys.NULL)
-            viewport(820, 768)
-            wait.until(lambda _: driver.switch_to.active_element == picker and picker.is_displayed())
-            wait.until(lambda _: js("return localStorage.getItem(arguments[0])", preference + ":compact") == "open")
-            assert js("return localStorage.getItem(arguments[0])", legacy_compact_preference) is None
-            viewport(1024, 768)
-            wait.until(lambda _: driver.switch_to.active_element == picker and picker.is_displayed())
-            viewport(390, 844)
-            # The page builds the disclosure from resize callbacks after the resize returns.
-            wait.until(lambda _: driver.find_elements(By.CSS_SELECTOR, ".matter-section-disclosure summary"))
-            summary = find(".matter-section-disclosure summary")
-            reachable(summary)
-            summary.click()
-            wait.until(lambda _: "assistant-collapsed" in find("body").get_attribute("class"))
-            assert js("return localStorage.getItem(arguments[0])", preference) == "open"
-            find("[data-assistant-expand]").click()
-            assert find("#assistant-question").get_attribute("value") == "Synthetic unsent question"
-            find("[data-assistant-collapse]").click()
-            wait.until(lambda _: find("[data-assistant-expand]").is_displayed())
-            js("arguments[0].disabled=true", question)
-            viewport(1024, 768)
-            wait.until(lambda _: "assistant-collapsed" not in find("body").get_attribute("class")
-                and question.is_displayed()
-                and driver.switch_to.active_element == find("[data-assistant-collapse]"))
-            js("arguments[0].disabled=false", question)
-            reachable(question)
-            question.clear()
-            checks.append("Assistant preserves drafts and desktop preference when compact navigation opens; resizing preserves visible focus and provides an enabled fallback when the question field is disabled")
-
-            # All destinations are actual working links. Keep query and fragment contracts.
-            for width, height in ((390, 844), (320, 568)):
+            review = f"?conversation={conversation}"
+            paths = {"/home": "Workspace", review: "Workspace", "/setup?view=list": "Discovery",
+                     "/work-product": "Case File", "/notebook": "Case File", "/settings": "Settings"}
+            labels = ["Workspace", "Discovery", "Case File", "Settings"]
+            for width, height in ((1800, 1000), (1440, 480), (390, 844), (320, 568)):
                 viewport(width, height)
-                open_page("/setup?view=list")
-                disclosure, summary, links = disclosure_links()
-                assert "Review" in summary.text
-                destinations = [(link.text, link.get_attribute("href")) for link in links]
-                if width == 390:
-                    for label, destination in destinations:
-                        open_page("/setup?view=list")
-                        _, _, choices = disclosure_links()
-                        link = next(link for link in choices if link.get_attribute("href") == destination)
-                        reachable(link)
-                        link.click()
-                        wait.until(lambda _: urlsplit(driver.current_url).path == urlsplit(destination).path)
-                        assert driver.find_elements(By.CSS_SELECTOR, "main"), label
-                        assert "Internal Server Error" not in find("body").text, label
-                        if urlsplit(destination).query:
-                            assert urlsplit(driver.current_url).query == urlsplit(destination).query, (label, driver.current_url)
-                        if urlsplit(destination).fragment:
-                            assert urlsplit(driver.current_url).fragment == urlsplit(destination).fragment, (label, driver.current_url)
-                open_page("/setup?view=list")
-                disclosure = find(".matter-section-disclosure")
-                summary = disclosure.find_element(By.CSS_SELECTOR, "summary")
-                summary.send_keys(Keys.ENTER)
-                links = disclosure.find_elements(By.CSS_SELECTOR, "a")
+                edges, offsets = [], []
+                for suffix, label in paths.items():
+                    go(suffix)
+                    navigation = find(".matter-section-tabs")
+                    links = elements(".matter-section-tabs a")
+                    assert [link.get_attribute("title") for link in links] == labels
+                    assert [link.get_attribute("title") for link in links if link.get_attribute("aria-current")] == [label]
+                    for link in links:
+                        fits(link, navigation)
+                        assert link.accessible_name
+                    # Long pages reserve space for the native scrollbar. Compare
+                    # the position within the available document, not the window.
+                    box = fits(navigation)
+                    edges.append(box["left"])
+                    offsets.append((box["left"] + box["right"] - js("return document.documentElement.clientWidth")) / 2)
+                    if suffix in ("/home", review):
+                        assert len(elements('[name="question"]')) == 1
+                        reachable(find("#one-box-question" if suffix == "/home" else "#matter-question"))
+                    if suffix == "/notebook" and width <= 390:
+                        assert js("return arguments[0].clientHeight >= arguments[0].scrollHeight - 1", find(".notebook-tools"))
+                    name = "conversation" if suffix == review else suffix[1:].split("?")[0]
+                    screenshot(f"{name}-{width}x{height}")
+                assert max(offsets) - min(offsets) <= 1, offsets
+                alignment[f"{width}x{height}"] = edges
+            checks.append("Shared navigation aligns across six pages at wide, short and narrow sizes")
+            checks.append("All four destinations have accessible names and the correct current section")
+            checks.append("Home and conversations each offer one reachable question field")
+            checks.append("Narrow Case File note tools stay in page flow without a nested scroll viewport")
+
+            draft = "When did the crate arrive?"
+            for width, height in ((1440, 900), (1440, 480), (390, 844), (320, 568)):
+                viewport(width, height)
+                go(review)
+                question = find("#matter-question")
+                question.clear()
+                question.send_keys(draft)
+                switcher = find('.matter-switcher[popovertarget="matter-rail"]')
+                switcher.send_keys(Keys.ENTER)
+                rail = find("#matter-rail")
+                wait.until(lambda _: rail.is_displayed())
+                matters = elements("[data-matter-item]")
+                assert len(matters) == 37
+                measurements[f"matters_{width}x{height}"] = scroll_panel(rail, matters[-1])
+                reachable(find("#matter-filter"))
+                find("#matter-filter").send_keys("Synthetic workspace 28")
+                assert [e.get_attribute("title") for e in matters if e.is_displayed()] == ["Synthetic workspace 28"]
+                screenshot(f"matter-filter-{width}x{height}")
+                find("#matter-filter").send_keys(Keys.TAB)
+                driver.switch_to.active_element.send_keys(Keys.ESCAPE)
+                wait.until(lambda _: not rail.is_displayed())
+                switcher.send_keys(Keys.TAB)
+                assert driver.switch_to.active_element == find(".matter-section-tabs a")
+
+                history = find(".conversation-history summary")
+                reachable(history)
+                history.send_keys(Keys.ENTER, Keys.TAB)
+                search = find("[data-conversation-filter]")
+                assert driver.switch_to.active_element == search
+                items = elements("a.conversation-history-item")
+                assert len(items) >= 28  # New matters may also have an initial empty conversation.
+                panel = find("[data-conversation-list]")
+                conversation_layouts[f"{width}x{height}"] = scroll_panel(panel, items[-1])
+                reachable(search)
+                search.send_keys("Synthetic conversation 19")
+                assert [e.text for e in elements(".conversation-history-item > span") if e.is_displayed()] == [
+                    "Synthetic conversation 19"
+                ]
+                history.send_keys(Keys.ENTER, Keys.TAB)
+                assert not panel.is_displayed()
+                assert not js("return arguments[0].contains(document.activeElement)", panel)
+                assert question.get_property("value") == draft
+                no_page_overflow()
+            checks.append("Native matter chooser scrolls independently to the last of 37 matters and filters by title")
+            checks.append("Escape closes the matter chooser and Tab bypasses its links")
+            checks.append("History opens by keyboard, scrolls independently through 28 conversations and filters titles")
+            checks.append("Closed history leaves the tab order and both disclosures preserve a draft")
+
+            viewport(1440, 900)
+            go(review + "&q=crate")
+            question = find("#matter-question")
+            question.clear()
+            question.send_keys(draft)
+            links = elements(".search-result .open-support-link")
+            assert len(links) == 2
+            opener = next(link for link in links if SOURCE_NAME in link.text)
+            reachable(opener)
+            opener.click()
+            pane = ".evidence-pane[data-token]"
+            def original_passage(_):
+                return js("return document.querySelector(arguments[0])?.innerText.includes(arguments[1])", pane, SOURCE_TEXT)
+
+            wait.until(original_passage)
+            assert question.get_property("value") == draft
+            screenshot("source-beside-conversation")
+            checks.append("Search opens a verified passage beside the same conversation and unsent question")
+            find("[data-compare]").click()
+            picker = Select(find('select[aria-label="Choose a second passage"]'))
+            picker.select_by_index(1)
+            wait.until(lambda _: len(elements(pane)) == 2)
+            original, second = elements(pane)
+            assert "09:15" in original.text and "10:15" in second.text
+            assert fits(original)["right"] <= fits(second)["left"] + 1
+            screenshot("conflicting-accounts")
+            checks.append("Comparison places conflicting arrival times side by side")
+            find("[data-compare]").click()
+            find("[data-compare]").click()
+            picker.select_by_visible_text("Next section")
+            wait.until(lambda _: len(elements(pane)) == 2)
+            original, second = elements(pane)
+            assert "09:15" in original.text and "11:20" in second.text
+            second.find_element(By.CSS_SELECTOR, '[aria-label="Previous section"]').click()
+            wait.until(lambda _: len(elements(pane)) == 2 and "09:15" in elements(pane)[1].text)
+            assert elements(pane)[0] == original
+            checks.append("Comparing adjacent sections retains the original while paging through the second")
+            pin = original.find_element(By.CSS_SELECTOR, "[data-pin] button")
+            reachable(pin)
+            pin.click()
+            wait.until(lambda _: "Pinned to Case File" in pin.text)
+            driver.switch_to.active_element.send_keys(Keys.ESCAPE)
+            wait.until(lambda _: not find("[data-evidence-root]").is_displayed())
+            assert driver.switch_to.active_element == opener
+            assert question.get_property("value") == draft
+            checks.append("Pin saves in place and Escape restores focus and the original draft without a reload")
+
+            go(review + f"&support={support}#support-pane")
+            wait.until(original_passage)
+            for width in (900, 820, 761, 390, 320):
+                viewport(width, 740)
+                wait.until(lambda _: js("return document.documentElement.scrollWidth <= innerWidth + 1"))
+                reachable(find("[data-close-evidence]"))
+                reachable(find(f"{pane} [data-pin] button"))
+                screenshot(f"deep-linked-source-{width}")
+            checks.append("A direct citation survives live resizes across the drawer breakpoint with reachable pin and close")
+
+            for width in (320, 390):
+                viewport(width, 740)
+                go("/home")
+                links = elements(".matter-section-tabs a")
+                find(".matter-switcher").send_keys(Keys.TAB)
                 for link in links:
-                    driver.switch_to.active_element.send_keys(Keys.TAB)
                     assert driver.switch_to.active_element == link
-                destination = links[-1].get_attribute("href")
-                driver.switch_to.active_element.send_keys(Keys.ENTER)
-                wait.until(lambda _: urlsplit(driver.current_url).path == urlsplit(destination).path)
-                open_page("/setup?view=list")
-                summary = find(".matter-section-disclosure summary")
-                summary.send_keys(Keys.TAB)
-                assert not js("return arguments[0].contains(document.activeElement)", find(".matter-section-disclosure")), "Closed links remain in tab order"
-                for element in (find("[data-activity-toggle]"), find(".account-menu summary")):
+                    link.send_keys(Keys.TAB)
+                for index, label in enumerate(labels):
+                    link = elements(".matter-section-tabs a")[index]
+                    destination = urlsplit(link.get_attribute("href"))
+                    reachable(link)
+                    link.send_keys(Keys.ENTER)
+                    wait.until(lambda _: urlsplit(driver.current_url).path == destination.path)
+                    assert find(".matter-section-tabs [aria-current]").get_attribute("title") == label
+                    if label == "Case File":
+                        sections = elements(".work-product-tabs a")
+                        assert len(sections) == 8
+                        for section in sections:
+                            reachable(section)
+                go("/setup?view=list")
+                for element in (find("[data-activity-toggle]"), find(".account-menu summary"), find(".theme-picker")):
                     fits(element, find(".topbar"))
                 find(".account-menu summary").click()
-                for element in (find(".account-menu-panel"), find("#account-appearance-theme"), find(".logout-form button")):
-                    fits(element)
-                    assert element.is_displayed()
+                for element in (find(".account-menu-panel"), find("#account-appearance-accent"), find(".logout-form button")):
+                    reachable(element)
                 find(".account-menu summary").click()
-                row = find(".source-table-row")
+                row = next(item for item in elements(".source-table-row") if SOURCE_NAME in item.text)
                 name = row.find_element(By.CSS_SELECTOR, ".source-name-cell strong")
                 assert name.text == SOURCE_NAME
                 name_bounds = fits(name, row)
@@ -561,9 +358,9 @@ def main(argv=None):
                 assert find("[data-source-selected-count]").text == "1"
                 bulk_action = find("#source-bulk-action")
                 assert bulk_action.accessible_name == "Bulk action"
-                labels = js("return Array.from(arguments[0].labels || [])", bulk_action)
-                assert labels and any(label.is_displayed() and rect(label)["width"] > 20
-                    and rect(label)["height"] > 10 for label in labels), "Bulk action needs a visible associated label"
+                bulk_labels = js("return Array.from(arguments[0].labels || [])", bulk_action)
+                assert bulk_labels and any(label.is_displayed() and rect(label)["width"] > 20
+                    and rect(label)["height"] > 10 for label in bulk_labels), "Bulk action needs a visible associated label"
                 Select(bulk_action).select_by_value("reviewed")
                 assert find("[data-source-bulk-submit]").is_enabled()
                 action = row.find_element(By.CSS_SELECTOR, ".source-open-action")
@@ -575,13 +372,16 @@ def main(argv=None):
                 action.click()
                 wait.until(lambda _: urlsplit(driver.current_url).path == urlsplit(destination).path)
                 wait.until(lambda _: SOURCE_TEXT in find("main").text)
-            checks.append("320px and 390px provide current section, all nine navigable destinations, native keyboard traversal and no closed-menu tab stops")
-            checks.append("Mobile Activity/account/Appearance/sign-out are visible; source filename, review status, selection, labelled bulk action and Read document work together")
+
+            checks.append("Mobile keyboard navigation reaches all four destinations and eight Case File sections")
+            checks.append("Mobile Activity, theme, accent and sign-out controls remain reachable")
+            checks.append("Long filenames wrap inside their row with readable review status and labelled bulk actions")
+            checks.append("Read document reaches the selected discovery record and displays its original source text")
 
             # At short desktop height, submit the action users reported losing and
             # follow the generated candidate all the way to its original support.
             viewport(1440, 480)
-            go(paths["notes"])
+            go("/notebook")
             # The tools now belong to the document. End would start a smooth
             # scroll to the bottom of the entire notes collection, racing an
             # immediate scrollIntoView. Traverse to the action as a keyboard
@@ -616,10 +416,9 @@ def main(argv=None):
             support_link = candidate.find_element(By.CSS_SELECTOR, ".notebook-provenance a")
             reachable(support_link)
             support_link.click()
-            wait.until(lambda _: find(".support-pane").is_displayed())
-            assert "North Annex" in find(".support-pane").text
+            wait.until(lambda _: "North Annex" in find(pane).text)
             screenshot("notes-suggestion-original-support")
-            checks.append("At 1440x480, native Tab reaches Find review suggestions and settles visibly; native click produces a Suggested North Annex candidate and its source support opens")
+            checks.append("At 1440x480 keyboard navigation reaches review suggestions and opens the candidate source")
 
             def keyboard_focus(element):
                 reachable(element)
@@ -638,7 +437,7 @@ def main(argv=None):
             from browser_appearance import APPEARANCES
             for mode, accent in APPEARANCES:
                 theme = f"{mode}-{accent}"
-                open_page(paths["notes"])
+                go("/notebook")
                 js("document.documentElement.dataset.theme=arguments[0];document.documentElement.dataset.accent=arguments[1]", mode, accent)
                 driver.find_element(By.TAG_NAME, "body").send_keys(Keys.TAB)
                 skip = find(".skip-link")
@@ -649,8 +448,7 @@ def main(argv=None):
                 assert driver.switch_to.active_element == main
                 driver.switch_to.active_element.send_keys(Keys.TAB)
                 assert js("return arguments[0].contains(document.activeElement)", main)
-                expanded_panels()
-                controls = [find("#matter-filter"), find("#assistant-question"),
+                controls = [find(".matter-switcher"), find(".matter-section-tabs a"),
                     find('.notebook-item-form input[name="title"]'), find('.notebook-item-form select[name="item_type"]'),
                     find('.notebook-item-form button'), find('.notebook-export-menu summary'), find('.notebook-stats a')]
                 measurements[f"focus_{theme}"] = [keyboard_focus(control) for control in controls]
@@ -658,18 +456,13 @@ def main(argv=None):
                 assert js("return matchMedia('(forced-colors: active)').matches")
                 measurements[f"forced_colors_focus_{theme}"] = [keyboard_focus(control) for control in controls]
                 driver.execute_cdp_cmd("Emulation.setEmulatedMedia", {"features": []})
-                go(paths["review"])
-                js("document.documentElement.dataset.theme=arguments[0];document.documentElement.dataset.accent=arguments[1]", mode, accent)
-                question = find('.composer-wrap textarea[name="question"]')
-                measurements[f"question_focus_{theme}"] = keyboard_focus(question)
-            checks.append("All six mode/accent combinations skip links activate actual main content; keyboard links, summaries, inputs, selects and buttons have opaque outlines including forced-colors")
+            checks.append("Skip links focus main content and keyboard outlines remain visible in all themes and forced colors")
 
             # Font preference and WCAG-style spacing are separate stress cases.
             # Neither this nor a CSS viewport change is evidence of native zoom.
             for treatment in ("root-font-200-percent", "text-spacing"):
                 viewport(1024, 768)
-                open_page(paths["notes"])
-                expanded_panels()
+                go("/notebook")
                 if treatment == "root-font-200-percent":
                     js("document.documentElement.style.fontSize='200%'")
                     assert js("return parseFloat(getComputedStyle(document.documentElement).fontSize)") >= 32
@@ -681,24 +474,22 @@ def main(argv=None):
                 button = find(".suggestion-tool button")
                 reachable(button)
                 assert button.is_enabled()
-                section_navigation()
+                for link in elements(".matter-section-tabs a"):
+                    reachable(link)
                 screenshot(treatment)
-            checks.append("At 1024px with panels open, independent 200% root-font and expanded text-spacing stress cases retain reachable suggestion controls and navigation without horizontal clipping")
+            checks.append("At 1024px independent 200% root-font and expanded text-spacing stress cases retain reachable suggestion controls and navigation without horizontal clipping")
 
             viewport(3840, 2160)
-            go(paths["notes"])
+            go("/notebook")
             prose = find(".notebook-body")
             bounds = fits(prose)
             ch = js("const s=document.createElement('span');s.style.cssText='position:absolute;width:1ch';s.style.font=getComputedStyle(arguments[0]).font;document.body.append(s);const w=s.getBoundingClientRect().width;s.remove();return w", prose)
             assert 50 <= bounds["width"] / ch <= 90, (bounds["width"], ch)
             article = find(".notebook-item")
             assert rect(article)["width"] <= 1400, rect(article)
-            assert abs(rect(find(".notebook-heading"))["left"] - rect(find("main .matter-section-tabs"))["left"]) <= 1
-            actions = article.find_element(By.CSS_SELECTOR, ".notebook-item-actions")
-            assert rect(actions)["right"] <= bounds["right"] + 100
             measurements["wide_notes"] = {"prose": bounds, "characters_approx": bounds["width"] / ch, "card": rect(article)}
             screenshot("notes-balanced-4k")
-            checks.append("At 3840x2160, notes maintain a bounded reading measure and nearby actions without turning the whole workspace into a narrow column")
+            checks.append("At 3840x2160 notes maintain a bounded reading measure")
             receipt["passed"] = True
             (args.output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
             print(json.dumps(receipt))

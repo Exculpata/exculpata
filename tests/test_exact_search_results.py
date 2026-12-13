@@ -653,7 +653,7 @@ def test_repeated_pdf_pages_do_not_produce_exact_results(tmp_path):
         assert page.status_code == 503
 
 
-def test_advanced_form_keyboard_submission_has_its_own_explicit_mode(tmp_path):
+def test_one_keyboard_search_combines_expressions_and_refinements(tmp_path):
     from html.parser import HTMLParser
     class FormParser(HTMLParser):
         def __init__(self):
@@ -682,6 +682,7 @@ def test_advanced_form_keyboard_submission_has_its_own_explicit_mode(tmp_path):
         page = client.get(f"/matters/{slug}/exact-search", params={"words": "missing"})
         parser = FormParser()
         parser.feed(page.text)
+        assert "find-basic-form" not in parser.forms
         expression = parser.forms["find-expression-form"]
         assert any(item.get("id") == "find-query" for item in expression["inputs"])
         assert expression["id"] == "find-expression-form"
@@ -691,6 +692,12 @@ def test_advanced_form_keyboard_submission_has_its_own_explicit_mode(tmp_path):
         result = client.get(expression["action"], params=params)
         assert result.status_code == 200 and "1 source found" in result.text
         assert "words" not in params and params["advanced"] == "1"
+        for refinement in ({"exclude": "bicycle"}, {"phrase": "green bicycle"},
+                           {"proximity_first": "bicycle", "proximity_second": "red", "proximity_order": "first"}):
+            result = client.get(expression["action"], params={**params, "q": "red OR blue", **refinement})
+            assert result.status_code == 200 and "0 sources found" in result.text
+        result = client.get(expression["action"], params={**params, "q": "", "phrase": "red bicycle"})
+        assert result.status_code == 200 and "1 source found" in result.text
 
 
 def test_boolean_preview_uses_only_a_satisfied_branch_even_after_many_false_starts():

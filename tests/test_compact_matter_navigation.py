@@ -3,14 +3,13 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
-import re
 
 import pytest
 
 from tests.test_answer_cited_context import context_path, long_answer  # noqa: F401
 from tests.test_saved_answer_report_support import ACTOR, cedar  # noqa: F401
 
-DESTINATIONS = ["Home", "Review", "Ask", "Search", "Case file", "Settings"]
+DESTINATIONS = ["Workspace", "Discovery", "Case File", "Settings"]
 CASE_FILE = ["Overview", "Notes", "People & things", "Timeline", "Draft timeline", "Production summary", "Review map", "Reports"]
 
 
@@ -52,29 +51,29 @@ def navigation(html: str, label: str) -> list[dict]:
     return parser.links
 
 
-def test_every_matter_page_offers_the_same_six_destinations(cedar):  # noqa: F811
+def test_every_matter_page_offers_the_same_destinations(cedar):  # noqa: F811
     client, bench, matter, documents = cedar
     prefix = f"/matters/{matter.slug}"
     store = bench.source_store(matter)
     reader = f"{prefix}/sources/{store.action_token(documents['pdf'])}?unit=1"
     expected_current = {
-        f"{prefix}/home": "Home",
-        f"{prefix}/setup?view=list&page_size=100": "Review",
-        f"{prefix}/full-review": "Review",
-        reader: "Review",
-        prefix: "Ask",
-        f"{prefix}/exact-search": "Search",
-        f"{prefix}/work-product": "Case file",
-        f"{prefix}/notebook": "Case file",
-        f"{prefix}/entities": "Case file",
-        f"{prefix}/chronology": "Case file",
-        f"{prefix}/timeline/draft": "Case file",
-        f"{prefix}/reports": "Case file",
-        f"{prefix}/export-readiness": "Case file",
-        f"{prefix}/reports/new": "Case file",
-        f"{prefix}/context": "Case file",
+        f"{prefix}/home": "Workspace",
+        f"{prefix}/setup?view=list&page_size=100": "Discovery",
+        f"{prefix}/full-review": "Discovery",
+        reader: "Discovery",
+        prefix: "Workspace",
+        f"{prefix}/exact-search": "Workspace",
+        f"{prefix}/work-product": "Case File",
+        f"{prefix}/notebook": "Case File",
+        f"{prefix}/entities": "Case File",
+        f"{prefix}/chronology": "Case File",
+        f"{prefix}/timeline/draft": "Case File",
+        f"{prefix}/reports": "Case File",
+        f"{prefix}/export-readiness": "Case File",
+        f"{prefix}/reports/new": "Case File",
+        f"{prefix}/context": "Case File",
         f"{prefix}/close": "Settings",
-        f"{prefix}/conversations/{bench.workspace.get_conversation(matter.matter_id).conversation_id}/delete": "Ask",
+        f"{prefix}/conversations/{bench.workspace.get_conversation(matter.matter_id).conversation_id}/delete": "Workspace",
         f"{prefix}/settings": "Settings",
     }
     for path, current in expected_current.items():
@@ -101,15 +100,16 @@ def test_case_file_sections_share_one_sub_navigation(cedar):  # noqa: F811
     assert "Case file sections" not in client.get(f"{prefix}/home").text
 
 
-def test_matter_search_box_submits_an_ordinary_exact_search(cedar):  # noqa: F811
+def test_workspace_has_one_composer_and_no_repeated_search(cedar):
     client, _bench, matter, _documents = cedar
-    home = client.get(f"/matters/{matter.slug}/home").text
-    form = re.search(r'<form class="matter-bar-search"[^>]*action="([^"]+)"[^>]*>(.*?)</form>', home, re.S)
-    assert form is not None
-    assert form[1] == f"/matters/{matter.slug}/exact-search"
-    assert 'name="words"' in form[2] and 'name="search" value="1"' in form[2]
-    result = client.get(form[1], params={"search": "1", "advanced": "0", "words": "gauge"})
-    assert result.status_code == 200
+    root = f"/matters/{matter.slug}"
+    home = client.get(root + "/home").text
+    assert home.count('name="question"') == 1
+    assert 'data-one-box-form' in home and 'data-assistant-dock' not in home
+    assert 'action="' + root + '/one-box"' in home
+    assert 'class="matter-bar-search"' not in home
+    result = client.post(root + '/one-box', data={'question': '"gauge"'})
+    assert result.status_code == 200 and result.url.path == root + '/exact-search'
     assert 'class="matter-bar-search"' not in result.text
 
 
@@ -126,7 +126,8 @@ def test_source_reader_keeps_matter_navigation_visible(cedar):  # noqa: F811
 def test_ready_readiness_offers_extraction_limits_without_losing_guidance(cedar):  # noqa: F811
     client, _bench, matter, _documents = cedar
     page = client.get(f"/matters/{matter.slug}/home").text
-    assert 'data-readiness-limits-toggle aria-expanded="false" aria-controls="matter-readiness-guidance" hidden' in page
+    assert '<details class="matter-readiness' in page
+    assert '<summary class="matter-readiness-summary"' in page
     # The guidance stays in the document for assistive technology and no-script use.
     assert 'id="matter-readiness-guidance" data-readiness-guidance>' in page
 
@@ -179,4 +180,4 @@ def test_full_cited_context_page_keeps_matter_navigation(long_answer):  # noqa: 
     assert page.status_code == 200
     links = navigation(page.text, "Matter workspace sections")
     assert [link["text"] for link in links] == DESTINATIONS
-    assert [link["text"] for link in links if link["current"] == "page"] == ["Ask"]
+    assert [link["text"] for link in links if link["current"] == "page"] == ["Workspace"]

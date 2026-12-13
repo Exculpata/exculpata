@@ -308,10 +308,18 @@ for(const raw of EXPRESSIONS){
 
 
 def test_application_route_suffixes_preserve_scope_and_encoding():
-    wanted = [66,1394,1602,1605,1630,3746,4700]
-    expressions = dict(node_expressions('src/case_intelligence/static/case-intelligence.js',
-                                       'template_string', lambda source: '${' in source))
-    source = '[' + ','.join(expressions[line] for line in wanted) + ']'
+    # Match the seven route constructions by their inputs so unrelated edits
+    # above them cannot silently point this test at a different expression.
+    prefixes = ('details.dataset.contextUrl', 'activeUpload.status_url', 'sessionRoot',
+                'sessionUrl}?compact', 'sessionUrl}/cancel', 'next.pathname', 'base}')
+    expressions = node_expressions('src/case_intelligence/static/case-intelligence.js',
+                                   'template_string', lambda source: '${' in source)
+    routes = []
+    for prefix in prefixes:
+        matches = [text for _, text in expressions if text.startswith('`${' + prefix)]
+        assert len(matches) == 1, prefix
+        routes.extend(matches)
+    source = '[' + ','.join(routes) + ']'
     run_node("const assert=require('node:assert/strict');\n" + r'''
 const details={dataset:{contextUrl:'/matters/m-1/conversations/c-1/messages/msg-1/cited-context/0/1'}};
 const activeUpload={status_url:'/matters/m-1/upload-sessions/upload-session-1?existing=1'},separator='&';
@@ -336,7 +344,7 @@ def test_request_keys_use_crypto_bytes_and_fixed_request_namespace():
 const answerRequestKey={value:'unchanged'},field={value:'unchanged'};
 const assistantDock={querySelector:()=>field};
 const window={crypto:{randomUUID:()=> '00010203-0405-0607-0809-0a0b0c0d0e0f',getRandomValues:bytes=>bytes.forEach((_,index)=>bytes[index]=index)}};
-''' + declarations('newAnswerRequestKey','newAssistantRequestKey') + r'''
+''' + declarations('refreshRequestKey','newAnswerRequestKey','newAssistantRequestKey') + r'''
 newAnswerRequestKey();newAssistantRequestKey();
 assert.equal(answerRequestKey.value,'answer-request-000102030405060708090a0b0c0d0e0f');
 assert.equal(field.value,answerRequestKey.value);

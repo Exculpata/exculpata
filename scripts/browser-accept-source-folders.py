@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, refresh_page, wait_for_replacement
+from browser_navigation import allow_downloads_to, navigate_to, refresh_page, wait_for_replacement
 
 import argparse
 import json
@@ -90,11 +90,10 @@ def main():
         for flag in ('--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
                      '--disable-gpu', '--no-proxy-server', '--window-size=1440,1000'):
             options.add_argument(flag)
-        options.add_experimental_option('prefs', {'download.default_directory': str(downloads),
-            'download.prompt_for_download': False})
         driver = None
         try:
             driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
+            allow_downloads_to(driver, downloads)
             wait = WebDriverWait(driver, 30)
 
             def ready():
@@ -118,6 +117,9 @@ def main():
                 click_element(driver.find_element(By.CSS_SELECTOR, selector), navigation)
 
             def child(name):
+                filters = driver.find_element(By.CSS_SELECTOR, '.source-filter-panel')
+                if not filters.get_attribute('open'):
+                    click_element(filters.find_element(By.TAG_NAME, 'summary'), False)
                 link = next(a for a in driver.find_elements(By.CSS_SELECTOR, '.source-folder-list a')
                     if a.find_element(By.TAG_NAME, 'span').text == name)
                 click_element(link)
@@ -132,7 +134,7 @@ def main():
             slug = urlparse(driver.current_url).path.split('/')[2]
             prefix = f'/matters/{slug}'
             matter = bench.matter(slug, ACTOR)
-            click('[data-assistant-collapse]', False)
+            go(prefix + '/setup')
             wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[data-folder-input]').is_enabled())
             collection_name = driver.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]")
             collection_name.clear()
@@ -185,7 +187,9 @@ def main():
             checked('Existing bulk source-set creation and Apply preserve folder, source set and status')
 
             click('.source-open-action')
-            source_links = driver.find_elements(By.CSS_SELECTOR, '[data-source-browser] li a')
+            if driver.find_element(By.CSS_SELECTOR, '[data-review-queue-toggle]').get_attribute("aria-expanded") != "true":
+                click('[data-review-queue-toggle]', False)
+            source_links = driver.find_elements(By.CSS_SELECTOR, '[data-source-browser] nav[aria-label="Source list"] li a')
             assert len(source_links) == 2
             assert source_links[0].get_attribute('aria-current') == 'page'
             source_links[0].send_keys(Keys.ARROW_DOWN)
@@ -245,11 +249,15 @@ def main():
             assert 'Synthetic literal punctuation folder source.' in driver.find_element(By.TAG_NAME, 'body').text
             checked('Unicode and percent/underscore folder links open their exact source passages')
 
-            go(prefix + '?' + urlencode({'mode': 'search', 'q': 'copper journal'}))
-            click('.open-support-link')
-            assert 'the north vehicle arrived at noon' in driver.find_element(By.ID, 'support-pane').text
-            click('.support-save-button')
-            assert len(bench.workspace.all_notebook_items(matter.matter_id, ACTOR)) == 1
+            go(prefix + '/home')
+            driver.find_element(By.ID, 'one-box-question').send_keys('"copper journal"')
+            click('[data-one-box-form] button[type=submit]')
+            page = driver.find_element(By.TAG_NAME, 'html')
+            click('.find-open-source', False)
+            wait.until(lambda d: 'the north vehicle arrived at noon' in d.find_element(By.CSS_SELECTOR, '.evidence-drawer').text)
+            click('[data-pin] button', False)
+            wait.until(lambda _: len(bench.workspace.all_notebook_items(matter.matter_id, ACTOR)) == 1)
+            assert driver.find_element(By.TAG_NAME, 'html') == page
             checked('Normal search opens exact northern source support and saves it to case notes')
 
             other = 'generated-foreign-owner'

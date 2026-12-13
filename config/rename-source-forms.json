@@ -1298,26 +1298,6 @@
         }
       ]
     },
-    "scripts/browser-accept-briefing.py": {
-      "diagnostics": [
-        {
-          "line": 368,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "main",
-          "reason": "Dispatch the already registered readiness event through the local WebDriver adapter; script text is unchanged and remains scanned.",
-          "validation": "tests/test_browser_acceptance_runner.py",
-          "source_line_sha256": "224fe38d068fbf2017c4cb753ddc1a12201f50a8e1184c79ac4b161a98f8fb6c"
-        },
-        {
-          "line": 372,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "main",
-          "reason": "Dispatch the already registered readiness event through the local WebDriver adapter; script text is unchanged and remains scanned.",
-          "validation": "tests/test_browser_acceptance_runner.py",
-          "source_line_sha256": "224fe38d068fbf2017c4cb753ddc1a12201f50a8e1184c79ac4b161a98f8fb6c"
-        }
-      ]
-    },
     "scripts/pre-push-publication.py": {
       "diagnostics": [
         {
@@ -3285,38 +3265,6 @@
           "source_line_sha256": "2ee9a5bb6c32ce7119fc381aded7dd15b4167e744c018165779d312749e77ca7"
         },
         {
-          "line": 166,
-          "identifier": "unsupported JavaScript construction (+) at 23-166:79 sha256=8b66124bea92f4f5048c5a24685ba8c127f5aa6f37d5130adddc8467bf400505; use the rename-compat contract helper",
-          "function": "source columns 23-166:79",
-          "reason": "Retain this exact existing DOM geometry, selection indexes and scroll positioning expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "4a3d735b5e58cd5d2d7c8cefa1bf9ed1e2382312c71b47c6292fd9d20adeca2b"
-        },
-        {
-          "line": 167,
-          "identifier": "unsupported JavaScript construction (+) at 26-167:57 sha256=5c0e9b6f6e34539e189e835a1c44a74276403adb2d9df931ef262f9737c4e30b; use the rename-compat contract helper",
-          "function": "source columns 26-167:57",
-          "reason": "Retain this exact existing DOM geometry, selection indexes and scroll positioning expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "70ce4c145813383a136cc5aaf2ee9feb11a7d2ebb932745e6698bb5dce88a1f4"
-        },
-        {
-          "line": 170,
-          "identifier": "unsupported JavaScript construction (+) at 31-170:77 sha256=d222fd934511b5a18cc2c73c08f163d548d3ab7cd5487bb2519b78434f41ca59; use the rename-compat contract helper",
-          "function": "source columns 31-170:77",
-          "reason": "Retain this exact existing DOM geometry, selection indexes and scroll positioning expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "6a2ec2912a07e6c5853c8e40b7402f30efa9048a91badc985a9327a26c6fe52a"
-        },
-        {
-          "line": 171,
-          "identifier": "unsupported JavaScript construction (+) at 30-171:72 sha256=7a1baa6a9446f5864e08381956b60a3a4bdd433bd784aeff062e6854dafc58bb; use the rename-compat contract helper",
-          "function": "source columns 30-171:72",
-          "reason": "Retain this exact existing DOM geometry, selection indexes and scroll positioning expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "cd168d16e2643c8a9af1a3a05564cf567a4a5c31e6c82facf8ca993219675d96"
-        },
-        {
           "line": 393,
           "identifier": "unsupported JavaScript construction (+=) at 22-393:41 sha256=049a3eefc616a9f62a3de9a2f731299cedc1cc132591568bc84ca6ce633ab90c; use the rename-compat contract helper",
           "function": "source columns 22-393:41",
@@ -3339,14 +3287,6 @@
           "reason": "Upload recovery key: workbench_setup.html renders matter.slug from WorkspaceStore.create_matter (m- plus 12 UUID hex characters), not the editable matter title or selected filenames. The fixed case-intelligence:upload: prefix scopes one checkpoint per origin and matter; an absent slug disables persistence. storedUploadCheckpoint separately validates session/collection IDs and fingerprints; this key grants no server access.",
           "validation": "tests/test_rename_javascript_consumers.py::test_upload_and_selection_keys_keep_matters_and_checkpoint_kinds_separate; tests/test_rename_javascript_consumers.py::test_matter_namespace_inputs_are_generated_instead_of_using_display_names",
           "source_line_sha256": "f497e9d6778d3a2cc9e467dbe32c813092016a86b871045c38dc6a1a10dfbaa3"
-        },
-        {
-          "line": 472,
-          "identifier": "unsupported JavaScript construction (+) at 69-472:76 sha256=16cc4da1288c5b62491aea0f83ff6a0c8438bef396f95c76b522b3f1e5d250e8; use the rename-compat contract helper",
-          "function": "source columns 69-472:76",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "42c5fabb8d9b29f79c80f38687de38adbb40d6f55bae546a8f2ece02bbd3846a"
         },
         {
           "line": 487,
@@ -3637,220 +3577,12 @@
           "source_line_sha256": "160de5b0d5a0faefeecfbc3cffaa43fcc0f44ae1fe4ab2561cda8a91e5723b32"
         },
         {
-          "line": 1273,
-          "identifier": "unsupported JavaScript construction (+) at 34-1273:60 sha256=2b53e3613f6678367f15745a759db8b26fac1cee9d52b1489f857a84f052079b; use the rename-compat contract helper",
-          "function": "source columns 34-1273:60",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "19963af5ad561969cd4237d8b1464c061d5416105153c41fbe5fdaeccdec6543"
-        },
-        {
-          "line": 1274,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 42-1274:85 sha256=ac001b7439ae68b8ca5bf3ddcf9ff733e3d023448eedd8bfd44e6bc18be36935; use the rename-compat contract helper",
-          "function": "source columns 42-1274:85",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "5fc5d6009775eb7add9bb1ba3038d1720051db718b595a4356c091130d271bc4"
-        },
-        {
-          "line": 1277,
-          "identifier": "unsupported JavaScript construction (+) at 31-1277:49 sha256=958fd5b4512c275ce8a7c6d8419bed6fbb6e58bd0a6f62044fd38b0c8c82d618; use the rename-compat contract helper",
-          "function": "source columns 31-1277:49",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "1ca89b6d13c593b07f22b9896ef669f1d871dcd954070e6bf6768bb9c75a9941"
-        },
-        {
-          "line": 1280,
-          "identifier": "unsupported JavaScript construction (+) at 31-1280:94 sha256=d13c2e135bc5111ca0c75eba5fde2bea4739579358dfe3b3e45a7c89bed3be06; use the rename-compat contract helper",
-          "function": "source columns 31-1280:94",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "38acdd0f7f0488a9ac76ad3714fddeea5b63722bc63d2951cee26b2aef273109"
-        },
-        {
-          "line": 1280,
-          "identifier": "unsupported JavaScript construction (+) at 70-1280:90 sha256=e4eb60bda66793bc85a7e023c0d66781774bccbf7a94236dbedb40e3a81548a4; use the rename-compat contract helper",
-          "function": "source columns 70-1280:90",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "38acdd0f7f0488a9ac76ad3714fddeea5b63722bc63d2951cee26b2aef273109"
-        },
-        {
-          "line": 1281,
-          "identifier": "unsupported JavaScript construction (+) at 62-1281:80 sha256=958fd5b4512c275ce8a7c6d8419bed6fbb6e58bd0a6f62044fd38b0c8c82d618; use the rename-compat contract helper",
-          "function": "source columns 62-1281:80",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "4f6c5058be40d5473d151ffa437f0e3558b35aee0278004c9082c13d80396e59"
-        },
-        {
-          "line": 1282,
-          "identifier": "unsupported JavaScript construction (+) at 28-1282:59 sha256=71a31f384654345adec995687aa3eb781f0557c30ced3eb86265e4f64d2f0c1c; use the rename-compat contract helper",
-          "function": "source columns 28-1282:59",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "4099a6ec6932f1498ccc377712bffe0b6914eb5dff5e976c3197040219396a23"
-        },
-        {
-          "line": 1289,
-          "identifier": "unsupported JavaScript construction (+) at 53-1289:116 sha256=e524d558874f6d4c05986e6c833c2b04640d3560235a1235148ca508b67db79a; use the rename-compat contract helper",
-          "function": "source columns 53-1289:116",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "46d6c5e8c723662d5daca1b65f343d60173283b4f7743f8af2d9091c3d82cd02"
-        },
-        {
           "line": 1300,
           "identifier": "unsupported JavaScript construction (interpolated template) at 60-1300:73 sha256=7fa53339106ea33e3de6174478b8c828cc8e197210d114bab0d63d62696c7032; use the rename-compat contract helper",
           "function": "source columns 60-1300:73",
           "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
           "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
           "source_line_sha256": "4c4e44c95ae04ac36e84d49e5c96f7c3fb0dab5955928e718c25bffc4ca045b5"
-        },
-        {
-          "line": 1303,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 11-1303:210 sha256=0d47aaba2b915b6caa2d4d905add442bf78403ea12e63c52278dd264c4484178; use the rename-compat contract helper",
-          "function": "source columns 11-1303:210",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "c298552b369175ad69b02f6fa84c51b379bb57b4e6c79cfa6b9d155bbff2fb4f"
-        },
-        {
-          "line": 1303,
-          "identifier": "unsupported JavaScript construction (+) at 37-1303:75 sha256=38b7f14e12756df0c8dd7c3c217d0700efecd82b6a649e0226412ac7b313b904; use the rename-compat contract helper",
-          "function": "source columns 37-1303:75",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "c298552b369175ad69b02f6fa84c51b379bb57b4e6c79cfa6b9d155bbff2fb4f"
-        },
-        {
-          "line": 1303,
-          "identifier": "unsupported JavaScript construction (+) at 37-1303:66 sha256=5187da7a1b7a5ddd243fc522ed6e53c0f353deba72b922fc424d724e0df3a4df; use the rename-compat contract helper",
-          "function": "source columns 37-1303:66",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "c298552b369175ad69b02f6fa84c51b379bb57b4e6c79cfa6b9d155bbff2fb4f"
-        },
-        {
-          "line": 1303,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 159-1303:203 sha256=1e5ae79be40006d7c0c33d64ed32ea4e62a636d04979c24fc37bd4c72ee15d5d; use the rename-compat contract helper",
-          "function": "source columns 159-1303:203",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "c298552b369175ad69b02f6fa84c51b379bb57b4e6c79cfa6b9d155bbff2fb4f"
-        },
-        {
-          "line": 1305,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 13-1305:46 sha256=4d410b32cba23e4ec01e50bb5e39604fe5732f5dd0b2a9591c3cbb369bc4228a; use the rename-compat contract helper",
-          "function": "source columns 13-1305:46",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "e852a5c1be1966d478fbeadb59e98330535bf2180641926c7efe4729197bb028"
-        },
-        {
-          "line": 1307,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 15-1307:170 sha256=bd8493fb959bcc5a29e9b0787722ff236961817c5e5177ad7cb773f1ea62b293; use the rename-compat contract helper",
-          "function": "source columns 15-1307:170",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "bcb3d12d410d3ba00d1de367adcb77cacb18416ad7e78348ac8b6c8ec95e3538"
-        },
-        {
-          "line": 1307,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 75-1307:110 sha256=86088c0bf38eed83dc4becc641d0b21caf775e753091928218ac38e1eab17674; use the rename-compat contract helper",
-          "function": "source columns 75-1307:110",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "bcb3d12d410d3ba00d1de367adcb77cacb18416ad7e78348ac8b6c8ec95e3538"
-        },
-        {
-          "line": 1307,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 130-1307:163 sha256=abda3eeb608da3e0e2dad68fecc6ecc06c3b090a6c03f12e030b240767d5ffc1; use the rename-compat contract helper",
-          "function": "source columns 130-1307:163",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "bcb3d12d410d3ba00d1de367adcb77cacb18416ad7e78348ac8b6c8ec95e3538"
-        },
-        {
-          "line": 1308,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 15-1308:92 sha256=4c37c5e080cdec99f9c5aecf3a6dc79ec6d1bbfd95cdf6d606f215a2fe9f82d6; use the rename-compat contract helper",
-          "function": "source columns 15-1308:92",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "7884fd718e4f50ecd3af6be433dc6736196469973f33872e214d4dc76c2b3710"
-        },
-        {
-          "line": 1308,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 55-1308:85 sha256=d087b714d6e0289117200d076a19669e76b5b0378e1481c62b59dd1f9c6fcedc; use the rename-compat contract helper",
-          "function": "source columns 55-1308:85",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "7884fd718e4f50ecd3af6be433dc6736196469973f33872e214d4dc76c2b3710"
-        },
-        {
-          "line": 1312,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 11-1312:87 sha256=714892bffb458d7aee532354d0e7e44d927a49380c9fb6cdb4211f394aa41828; use the rename-compat contract helper",
-          "function": "source columns 11-1312:87",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "77edf9ebf13671826a97fa12c6f6b8311080f2d469b15da14fe5da2f463d2e2d"
-        },
-        {
-          "line": 1314,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 13-1314:66 sha256=3af63282219273d0400b1001b2e67fa55c7adf76e14f186d8e197db31f3b0782; use the rename-compat contract helper",
-          "function": "source columns 13-1314:66",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "0df7d0357ea7239ad4291271169b11e4725eb72de4e796c91f6485068bc4322e"
-        },
-        {
-          "line": 1315,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 13-1315:69 sha256=84e900d3695ab42a7d980f7961877178b8af41da6aff8e2d1216ab4f8e7d4eb4; use the rename-compat contract helper",
-          "function": "source columns 13-1315:69",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "7293a55b65f2d0222e08023c610b540bbcffb66954bbd26ea4322bc4f74a3768"
-        },
-        {
-          "line": 1319,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 11-1319:58 sha256=b7ef14ca300029449be4218e844f2c383b8ba211630afe4496fce51574eff762; use the rename-compat contract helper",
-          "function": "source columns 11-1319:58",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "1ffa7b0bf432388a3dd2c0e3b6a47b905cb2fcf791be0b87556c8d4ae586ca68"
-        },
-        {
-          "line": 1330,
-          "identifier": "unsupported JavaScript construction (+) at 31-1330:51 sha256=3d1eee61a3c6628b31a89fbf1598e6bdd222c69f51be821772c1a1a90f62679f; use the rename-compat contract helper",
-          "function": "source columns 31-1330:51",
-          "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "654f732c47170690440fb30b9f886abfa43707895f1b3540ceb6cebfcf578df9"
-        },
-        {
-          "line": 1343,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 13-1343:194 sha256=07f64ffdc1138f43e657b4622eec9db2699966364b78d1a334a7131ed1657edd; use the rename-compat contract helper",
-          "function": "source columns 13-1343:194",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "8660b85e265279000e2edbd3b37496300c9a180b6d09ef96ba1edbaa58e46121"
-        },
-        {
-          "line": 1349,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 13-1349:206 sha256=a45d09a4eee3e7815e26b42e1ab7900b0af8ae120b00debe8c43524acbb794e1; use the rename-compat contract helper",
-          "function": "source columns 13-1349:206",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "34d00ac97c16988ed4db406f385ad29e721423f48547fdd952f3424443a4507d"
-        },
-        {
-          "line": 1349,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 83-1349:143 sha256=784aab7b158274394b7bc53d0930e9aa53fe22f8044fb3788fe12668a473ddd8; use the rename-compat contract helper",
-          "function": "source columns 83-1349:143",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "34d00ac97c16988ed4db406f385ad29e721423f48547fdd952f3424443a4507d"
         },
         {
           "line": 1366,
@@ -4125,14 +3857,6 @@
           "source_line_sha256": "e0b0aad0ef24f1f7ef9d0f5635f1ef3ebe451bba99cac5af50dc91236f0f497b"
         },
         {
-          "line": 1935,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 70-1935:246 sha256=562b8c16250a5692e7ea708746bc95fa4dd032f747c7d1911c8f74845f7f9358; use the rename-compat contract helper",
-          "function": "source columns 70-1935:246",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "d659dd58277b7ef3130c064a3a2e1e7bad433b47a7c81daf601e02bcc0a633db"
-        },
-        {
           "line": 1940,
           "identifier": "unsupported JavaScript construction (interpolated template) at 70-1940:178 sha256=3cc34c274db8cbc0390c2cd8106c4cc7d4bfc413c3f5319afde53d6121746f1f; use the rename-compat contract helper",
           "function": "source columns 70-1940:178",
@@ -4147,78 +3871,6 @@
           "reason": "Retain this exact existing upload byte/count accounting and progress expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
           "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
           "source_line_sha256": "7d9f71ac6b6ed63c72688c3b03fd5c29fd221672a6fc1f93e936a76553aaa0b2"
-        },
-        {
-          "line": 2081,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 29-2081:72 sha256=58b8dbdb337a78b584dca2b62840f7c7aba3bd43058969931d6db8481b81ec6e; use the rename-compat contract helper",
-          "function": "source columns 29-2081:72",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "d8721459cd2eb329479eba96db1abc5617b8b8ba1245d4d23ede1cdb4584f671"
-        },
-        {
-          "line": 2093,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 60-2093:90 sha256=2ca3dfb8a3cac188afc93d2162deb42a8d826b1bfbfa3d9b63eaa8d2aab9f26c; use the rename-compat contract helper",
-          "function": "source columns 60-2093:90",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "f8336007981986c6da47d48ef51fdaa157c47e596484aa714c9afea382043cdc"
-        },
-        {
-          "line": 2094,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 64-2094:127 sha256=ac60407d095dfa3238585052bd64764477768add713a6413d4d34c9d1f99d6a2; use the rename-compat contract helper",
-          "function": "source columns 64-2094:127",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "f10e1487d779500727d4cbbfb9d074cde0667027d7162f3487bd1cf3c0cfb221"
-        },
-        {
-          "line": 2095,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 64-2095:127 sha256=0e95fbf9485080f706660d732d4d046f4503a5b99b226d5cfff3d4f38f5834df; use the rename-compat contract helper",
-          "function": "source columns 64-2095:127",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "e1565e8acc9b741e9c3730a480b94a805bb7eedcb50a0fa07c28df8ac6808272"
-        },
-        {
-          "line": 2132,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 42-2132:68 sha256=18b87e45574d6f393e02e936b0e01412a3e21f31a72b80d9781fbd1612bcb3eb; use the rename-compat contract helper",
-          "function": "source columns 42-2132:68",
-          "reason": "Answer idempotency key: crypto.randomUUID supplies the random identifier; hyphens are removed and the fixed answer-request- prefix is retained. No key is written if the API/field is absent. This is request deduplication identity, not a path or authority; no user text enters the key.",
-          "validation": "tests/test_rename_javascript_consumers.py::test_request_keys_use_crypto_bytes_and_fixed_request_namespace",
-          "source_line_sha256": "2b7e07011f366ea49d794cabc20501fa04bd3c7a5398325fb3d2e338bbf0c2c8"
-        },
-        {
-          "line": 2183,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 9-2183:76 sha256=0c2f8271850764a5b03d28d7e01208a5891bce6142557ef09b6b4bd62d3c33cb; use the rename-compat contract helper",
-          "function": "source columns 9-2183:76",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "ee24d6922cc5345bfb413400dc3d00a9a821b53dd370fe0394f80299f3584e6b"
-        },
-        {
-          "line": 2184,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 9-2184:69 sha256=1f428b9a5b0ae06dceef7665f7fd69732d9c3bfb26164371986bebc082ebb959; use the rename-compat contract helper",
-          "function": "source columns 9-2184:69",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "e7ecf725dd057edf60a99862d175aa62f238d0b1e325e322f804cae9ba21a0d5"
-        },
-        {
-          "line": 2207,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 11-2207:65 sha256=1173472173a08e481c953e63408c5c230d0eafba2cbb381c6b43a2e5566a1151; use the rename-compat contract helper",
-          "function": "source columns 11-2207:65",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "48b0f27babfb4d2ddaad38fea9889195b5a039e7ed48caf8deb22c47d523d75a"
-        },
-        {
-          "line": 2311,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 41-2311:126 sha256=06685c1d882d08da1be3dbce9fd9991ad7ea6063e003e8027c8f1b3b90853d3d; use the rename-compat contract helper",
-          "function": "source columns 41-2311:126",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "d15a8a60058d14c5fb8988e74f3d559f2076b1ad32eb791dcdfe201a3b5322a5"
         },
         {
           "line": 2357,
@@ -4349,14 +4001,6 @@
           "source_line_sha256": "400182ac4937382e5927a8d5d26e8cc1be613883aec443526c096303dd4c7631"
         },
         {
-          "line": 2944,
-          "identifier": "unsupported JavaScript construction (+=) at 11-2944:88 sha256=ea48dc66c9403f3c1e62ec6aa3eecdae29081aae66e4ed81e8e526881e675752; use the rename-compat contract helper",
-          "function": "source columns 11-2944:88",
-          "reason": "Retain this exact existing DOM geometry, selection indexes and scroll positioning expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "08ac8daf467e0e95cb0957c2ee5825477bed7657e6ed45bde3bb77225f27d13e"
-        },
-        {
           "line": 3040,
           "identifier": "unsupported JavaScript construction (interpolated template) at 34-3040:50 sha256=1d886092a269dc3a501b191a9633df69f3e0b9cb1fc6553baa70bd83b2a2999f; use the rename-compat contract helper",
           "function": "source columns 34-3040:50",
@@ -4395,14 +4039,6 @@
           "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
           "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
           "source_line_sha256": "4bb84cf140e1dda82f0342d6b42438575fc42c4c31533405cfed999ed9e0d386"
-        },
-        {
-          "line": 3176,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 38-3176:93 sha256=f984827e9e9d8da678efa17f0c636d84ac5155c6b28a0b9e28af2663caa1b463; use the rename-compat contract helper",
-          "function": "source columns 38-3176:93",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "52a38b1729bb9b157ca4d4b6ff411cf5631b775e2af068efdab2faffa947ef2b"
         },
         {
           "line": 3230,
@@ -4498,7 +4134,7 @@
           "function": "source columns 19-3620:113",
           "reason": "Dock answer idempotency key: exactly 16 bytes from crypto.getRandomValues are converted to two-digit lowercase hex and appended to fixed answer-request-. Field/API absence disables generation. The prefix separates answer request identity from other persisted IDs; no question text or matter name is used.",
           "validation": "tests/test_rename_javascript_consumers.py::test_request_keys_use_crypto_bytes_and_fixed_request_namespace",
-          "source_line_sha256": "cb048916c4e49041923d3d58124ac21b76ec0b1d08a34f8200337a877dd9ce48"
+          "source_line_sha256": "01144fbf48b1b82511774ae59539e349c373d19aa90b087a5e9b18ef8a9b9425"
         },
         {
           "line": 3622,
@@ -4506,7 +4142,7 @@
           "function": "source columns 37-3620:111",
           "reason": "Answer request nonce encoding: bytes is a fresh Uint8Array(16) filled by crypto.getRandomValues immediately above. Each byte becomes two lowercase hex digits; joining with the empty separator yields exactly 32 hex characters under the fixed answer-request namespace. No source text or user filename is an element.",
           "validation": "tests/test_rename_javascript_consumers.py::test_request_keys_use_crypto_bytes_and_fixed_request_namespace",
-          "source_line_sha256": "cb048916c4e49041923d3d58124ac21b76ec0b1d08a34f8200337a877dd9ce48"
+          "source_line_sha256": "01144fbf48b1b82511774ae59539e349c373d19aa90b087a5e9b18ef8a9b9425"
         },
         {
           "line": 3660,
@@ -4827,6 +4463,78 @@
           "reason": "Retain this exact existing request-generation fencing and pending-operation counters expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
           "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
           "source_line_sha256": "58f551ab38435e7834df268ebf9b2a5ca5cfbb52c3c2eb40760cf681bbcc52bc"
+        },
+        {
+          "line": 1142,
+          "identifier": "unsupported JavaScript construction (+) at 34-1142:60 sha256=2b53e3613f6678367f15745a759db8b26fac1cee9d52b1489f857a84f052079b; use the rename-compat contract helper",
+          "function": "source columns 34-1142:60",
+          "reason": "Bound the displayed batch number to the count of files selected locally.",
+          "validation": "tests/test_loose_file_preflight.py",
+          "source_line_sha256": "50dbbb8886b08f4c355e2690178746bce8d9831b1ebd91949efbd52d17bb985e"
+        },
+        {
+          "line": 1806,
+          "identifier": "unsupported JavaScript construction (interpolated template) at 55-1806:120 sha256=e48c5bb117681b9063e6fe042237ab379d5513f3c18542d8fe8574e34235ba43; use the rename-compat contract helper",
+          "function": "source columns 55-1806:120",
+          "reason": "Report the server-rendered direct upload limit in the native file picker.",
+          "validation": "tests/test_loose_file_preflight.py",
+          "source_line_sha256": "44ea78d02a2f865fd8b7bd3619608a81ea6efe5b295819dcb9c24ae1e6be0d04"
+        },
+        {
+          "line": 1808,
+          "identifier": "unsupported JavaScript construction (.join()) at 40-1808:81 sha256=df35afee4f975a14a31e844fa2141c112081db82e001c3aff91bc9e9b7695eed; use the rename-compat contract helper",
+          "function": "source columns 40-1808:81",
+          "reason": "List the selected local filenames in the upload summary using textContent.",
+          "validation": "tests/test_loose_file_preflight.py",
+          "source_line_sha256": "d807792f8ecbe1de80691ab09262997bc596ec1bc22f411931fb8d3926c1ee1a"
+        },
+        {
+          "line": 1901,
+          "identifier": "unsupported JavaScript construction (interpolated template) at 73-1901:97 sha256=8ac76d22706b06567acbe8111919916be1bcf3551f514d43e4034abee448115b; use the rename-compat contract helper",
+          "function": "source columns 73-1901:97",
+          "reason": "Show the selected set and notebook context with fixed strings in the composer disclosure.",
+          "validation": "tests/test_question_drafts.py",
+          "source_line_sha256": "c577d3f1dfe586113f9bd0100146f02cfaadc6a2cd340dba26c733e85b038d1c"
+        },
+        {
+          "line": 1901,
+          "identifier": "unsupported JavaScript construction (interpolated template) at 100-1901:120 sha256=e9a95f4b7ca0fb050509e3daee0ebdebb041b850a8a1935920584a60246d9947; use the rename-compat contract helper",
+          "function": "source columns 100-1901:120",
+          "reason": "Show the selected set and notebook context with fixed strings in the composer disclosure.",
+          "validation": "tests/test_question_drafts.py",
+          "source_line_sha256": "c577d3f1dfe586113f9bd0100146f02cfaadc6a2cd340dba26c733e85b038d1c"
+        },
+        {
+          "line": 1923,
+          "identifier": "unsupported JavaScript construction (interpolated template) at 38-1923:96 sha256=3b69ae8f1390bb06f4eaa2a5c6413997eb87177d678b7010c81f5e1854c407b9; use the rename-compat contract helper",
+          "function": "source columns 38-1923:96",
+          "reason": "Refresh the visible count of searchable sources from the matter readiness response.",
+          "validation": "tests/test_one_box_routes.py",
+          "source_line_sha256": "a2ce9f942aa9078dd291659cde4c06028754cb45275d88bda2227986dafd40fd"
+        },
+        {
+          "line": 1937,
+          "identifier": "unsupported JavaScript construction (interpolated template) at 31-1937:74 sha256=58b8dbdb337a78b584dca2b62840f7c7aba3bd43058969931d6db8481b81ec6e; use the rename-compat contract helper",
+          "function": "source columns 31-1937:74",
+          "reason": "Size the composer in pixels using bounded measured scroll height.",
+          "validation": "tests/test_question_drafts.py",
+          "source_line_sha256": "ad506d9bd85d849b634edda9da21b182bbb333c091bb1df39a704d832648182e"
+        },
+        {
+          "line": 1996,
+          "identifier": "unsupported JavaScript construction (interpolated template) at 54-1996:86 sha256=8f0ee59caf2d76f3598a2d05c470d2123255ed2f01e6fcfed11beb4921972f22; use the rename-compat contract helper",
+          "function": "source columns 54-1996:86",
+          "reason": "Display the local answer job queue position with a fixed suffix as text.",
+          "validation": "tests/test_ask_router.py",
+          "source_line_sha256": "b2387eed6f88b38291cc04b22ac0f104f0795ac18c983ff7db046e73ebff86a6"
+        },
+        {
+          "line": 2035,
+          "identifier": "unsupported JavaScript construction (+=) at 49-2035:61 sha256=83837b122901e3bc0202c76ad837c058a05b432f0254cbf0948764d17801fce7; use the rename-compat contract helper",
+          "function": "source columns 49-2035:61",
+          "reason": "Invalidate the open polling request by incrementing its generation on navigation.",
+          "validation": "tests/test_ask_router.py",
+          "source_line_sha256": "814d99369f2aec405086aaf5ee036ae8afb8ad45f27e03dccb60bd58689001a8"
         }
       ]
     },

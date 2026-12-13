@@ -8,7 +8,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, wait_for_replacement
+from browser_navigation import allow_downloads_to, navigate_to, wait_for_replacement
 
 import argparse
 from email.message import EmailMessage
@@ -24,7 +24,7 @@ import zipfile
 
 import uvicorn
 from selenium import webdriver
-from selenium.common.exceptions import StaleElementReferenceException, TimeoutException, WebDriverException
+from selenium.common.exceptions import StaleElementReferenceException, WebDriverException
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
@@ -113,6 +113,7 @@ def main():
         driver = None
         try:
             driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
+            allow_downloads_to(driver, downloads)
             wait = WebDriverWait(driver, 30)
 
             def ready():
@@ -130,15 +131,9 @@ def main():
                     return ""
 
             def rail_hidden():
-                # The narrow rail slides off-canvas over a short transition.
-                rail = "document.querySelector('[data-matter-rail]')"
-                try:
-                    wait.until(lambda d: d.execute_script(f"return {rail}.getBoundingClientRect().right <= 1"))
-                except TimeoutException:
-                    state = driver.execute_script(f"return {{width: innerWidth, body: document.body.className, "
-                        f"right: {rail}.getBoundingClientRect().right, transform: getComputedStyle({rail}).transform}}")
-                    raise AssertionError(f"Matter rail stayed on-screen at narrow width: {state}") from None
-                assert driver.execute_script(f"return {rail}.getAttribute('aria-hidden') === 'true' && {rail}.inert")
+                rail = driver.find_element(By.CSS_SELECTOR, "[data-matter-rail]")
+                assert not rail.is_displayed()
+                assert not driver.execute_script("return arguments[0].matches(':popover-open')", rail)
 
             def go(path):
                 old = driver.find_element(By.TAG_NAME, "html")
@@ -161,7 +156,7 @@ def main():
             slug = urlparse(driver.current_url).path.split("/")[2]
             prefix = f"/matters/{slug}"
             matter = bench.matter(slug, ACTOR)
-            click("[data-assistant-collapse]", False)
+            go(prefix + "/setup")
             collection_name = driver.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]")
             collection_name.clear()
             collection_name.send_keys("Synthetic email-coverage collection")
@@ -178,7 +173,8 @@ def main():
             # The reader keeps source coverage in its collapsed details panel.
             click("details.review-source-details > summary", False)
             wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "details.review-source-details").get_attribute("open") is not None)
-            assert EMAIL_COVERAGE_NOTICE in driver.find_element(By.CSS_SELECTOR, "details.review-source-details").text
+            wait.until(lambda d: "Updated just now" in d.find_element(By.CSS_SELECTOR, "[data-readiness-updated]").text)
+            assert driver.find_element(By.CSS_SELECTOR, "details.review-source-details").text.count(EMAIL_COVERAGE_NOTICE) == 1
             store = bench.source_store(matter)
             document = next(iter(store.documents.values()))
             token = store.action_token(document)
@@ -203,15 +199,17 @@ def main():
             checked("Desktop and narrow review retain readable coverage and the exact parent-body passage")
 
             for canary in ("AttachmentOnlyCanary", "TextAttachmentCanary"):
-                go(prefix + "?" + urlencode({"mode": "search", "q": canary}))
+                go(prefix + "?" + urlencode({"q": canary}))
                 assert not driver.find_elements(By.CSS_SELECTOR, ".search-result")
                 assert "No matching record found" in driver.find_element(By.CSS_SELECTOR, ".empty-result").text
-                hint = driver.find_element(By.CSS_SELECTOR, "[data-search-readiness-hint]")
+                click("[data-conversation-coverage] > summary", False)
+                hint = driver.find_element(By.CSS_SELECTOR, "[data-conversation-coverage]")
                 assert hint.is_displayed() and EMAIL_COVERAGE_NOTICE in hint.text
-            go(prefix + "?" + urlencode({"mode": "search", "q": "ParentBodyCanary"}))
-            click(".open-support-link")
-            assert "ParentBodyCanary" in driver.find_element(By.ID, "support-pane").text
-            click(".support-save-button")
+            go(prefix + "?" + urlencode({"q": "ParentBodyCanary"}))
+            click(".open-support-link", False)
+            wait.until(lambda d: "ParentBodyCanary" in d.find_element(By.CSS_SELECTOR, ".evidence-pane").text)
+            click(".evidence-pane form[data-pin] button", False)
+            wait.until(lambda d: "Pinned" in d.find_element(By.CSS_SELECTOR, ".evidence-pane form[data-pin] button").text)
             assert len(bench.workspace.all_notebook_items(matter.matter_id, ACTOR)) == 1
             checked("Attachment-only searches show no matches and coverage; parent search opens exact support and saves a case note")
 
@@ -230,7 +228,7 @@ def main():
             go(prefix + "?" + urlencode({"conversation": conversation.conversation_id}))
             driver.execute_script(open_about)
             assert EMAIL_COVERAGE_NOTICE in driver.find_element(By.TAG_NAME, "body").text
-            click(".answer-completion-bar details summary", False)
+            click(".answer-actions > summary", False)
             click('a[href*="/messages/"][href*="/export"][href*="markdown"]', False)
             markdown = wait.until(lambda _: next(downloads.glob("*.md"), None))
             assert EMAIL_COVERAGE_NOTICE in markdown.read_text()
@@ -238,6 +236,7 @@ def main():
 
             go(prefix + "?" + urlencode({"conversation": conversation.conversation_id}))
             driver.find_element(By.ID, "matter-question").send_keys("Investigate what ParentBodyCanary recorded.")
+            click(".composer-notebook-context > summary", False)
             click(".investigate-button", False)
             wait.until(lambda _: bench.workspace.research_jobs(matter.matter_id, ACTOR))
             research_id = bench.workspace.research_jobs(matter.matter_id, ACTOR)[0].job_id
@@ -283,9 +282,10 @@ def main():
             driver.close()
             driver.switch_to.window(main_window)
             wait.until(lambda d: d.execute_script("return window.emailMixedCoverage === true"))
-            href = driver.find_element(By.CSS_SELECTOR, "[data-conversation-coverage-action]").get_attribute("href")
+            click("[data-conversation-coverage] > summary", False)
+            href = driver.find_element(By.CSS_SELECTOR, "[data-conversation-coverage] a").get_attribute("href")
             assert "status=attention" not in href and "view=list" in href
-            click("[data-conversation-coverage-action]")
+            click("[data-conversation-coverage] a")
             library_text = driver.find_element(By.TAG_NAME, "body").text
             assert "generated.eml" in library_text and "damaged.pdf" in library_text
             click(f'a[href^="{prefix}/sources/{token}?browse="]')
