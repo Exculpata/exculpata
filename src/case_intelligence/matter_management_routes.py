@@ -435,6 +435,24 @@ def install_matter_management_routes(
                 "progress_percent": progress_percent,
                 "status_line": " · ".join(part for part in status_parts if part),
                 "media_activity": media_activity,
+                "upload_limits": {
+                    "direct": 10,
+                    "items": MAX_UPLOAD_INTAKE_ITEMS,
+                    "item_label": f"{MAX_UPLOAD_INTAKE_ITEMS:,}",
+                    "batch_items": MAX_UPLOAD_SESSION_ITEMS,
+                    "batch_item_label": f"{MAX_UPLOAD_SESSION_ITEMS:,}",
+                    "preflight_request_bytes": MAX_UPLOAD_PREFLIGHT_REQUEST_BYTES,
+                    "document_bytes": bench.storage_policy.document_file_bytes,
+                    "media_bytes": bench.storage_policy.media_file_bytes,
+                    "collection_bytes": bench.storage_policy.upload_session_bytes,
+                    "document_label": format_bytes(
+                        bench.storage_policy.document_file_bytes
+                    ),
+                    "media_label": format_bytes(bench.storage_policy.media_file_bytes),
+                    "collection_label": format_bytes(
+                        bench.storage_policy.upload_session_bytes
+                    ),
+                },
                 "work_product_counts": {
                     "notes": notebook.total,
                     "findings": len(findings),
@@ -618,6 +636,7 @@ def install_matter_management_routes(
                 "storage_policy": bench.storage_policy,
                 "malware_scan_mode": bench.malware_scan_mode,
                 "upload_limits": {
+                    "direct": 10,
                     "items": MAX_UPLOAD_INTAKE_ITEMS,
                     "item_label": f"{MAX_UPLOAD_INTAKE_ITEMS:,}",
                     "batch_items": MAX_UPLOAD_SESSION_ITEMS,
