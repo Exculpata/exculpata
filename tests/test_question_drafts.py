@@ -485,8 +485,11 @@ def test_the_actions_appear_on_answers_in_the_dock_and_the_full_conversation(dra
     assert '<button type="submit" name="purpose" value="discovery">Discovery requests</button>' in form[1]
     assert 'data-question-draft-status role="status"' in form[1]
     full = client.get(f'/matters/{matter.slug}', params={'conversation': conversation.conversation_id}).text
-    assert full.count(f'action="{base}"') == 2
-    assert '<input type="hidden" name="purpose" value="witness">' in full
+    assert full.count(f'action="{base}"') == 1
+    full_form = re.search(r'<form class="question-draft-form" method="post" action="' + re.escape(base) + r'"[^>]*>(.*?)</form>', full, re.S)
+    assert full_form
+    for purpose in ("witness", "discovery"):
+        assert f'<button type="submit" name="purpose" value="{purpose}">' in full_form[1]
     identifiers = re.findall(r'\bid="([^"]+)"', full)
     assert len(identifiers) == len(set(identifiers))
 

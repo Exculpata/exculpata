@@ -10,7 +10,7 @@ import socket
 import sys
 import tempfile
 import threading
-import time
+from urllib.parse import urlparse
 
 import uvicorn
 from selenium import webdriver
@@ -43,12 +43,13 @@ DELAY_COLLAPSE_FRAME = """
         if (!delayNext) return originalFrame(callback);
         delayNext = false;
         const frame = window.__assistantCollapseFrame;
-        return setTimeout(() => originalFrame(timestamp => {
+        // Release after the intervening browser action, regardless of host load.
+        frame.release = () => originalFrame(timestamp => {
             frame.collectionFocused = document.activeElement ===
                 document.querySelector('[data-upload-collection-name]');
             callback(timestamp);
             frame.completed = true;
-        }), 150);
+        });
     };
 })();
 """
@@ -109,8 +110,8 @@ def main():
                 return driver.execute_script(
                     "return document.body.classList.contains('assistant-collapsed')")
 
-            def wait_for_collapse_frame():
-                time.sleep(0.4)
+            def release_collapse_frame():
+                driver.execute_script("window.__assistantCollapseFrame.release()")
                 wait.until(lambda d: d.execute_script(
                     "return window.__assistantCollapseFrame.completed"))
 
@@ -130,7 +131,7 @@ def main():
             go("/matters/new")
             find("#matter-name").send_keys("Synthetic assistant focus acceptance")
             submit(".matter-form button[type=submit]")
-            wait.until(lambda d: "/setup" in d.current_url)
+            wait.until(lambda d: urlparse(d.current_url).path.endswith("/setup"))
             if collapsed():
                 expand()
             assert not collapsed()
@@ -139,7 +140,7 @@ def main():
             find("[data-assistant-collapse]").click()
             name.click()
             name.send_keys("Synthetic collapse focus check")
-            wait_for_collapse_frame()
+            release_collapse_frame()
             assert driver.execute_script(
                 "return window.__assistantCollapseFrame.collectionFocused"
             ), "The name field must take focus before the delayed collapse callback"
@@ -154,7 +155,7 @@ def main():
 
             expand()
             find("[data-assistant-collapse]").click()
-            wait_for_collapse_frame()
+            release_collapse_frame()
             assert collapsed()
             assert driver.switch_to.active_element == find("[data-assistant-expand]")
             report["checks"].append("B: Collapse with no other action focuses the expand tab")

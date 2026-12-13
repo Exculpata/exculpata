@@ -1,5 +1,5 @@
 {% extends "workbench_base.html" %}
-{% set one_box_draft = one_box_context(request, matter) if one_box_enabled else none %}
+{% set one_box_draft = one_box_context(request, matter) %}
 {% set one_box_prefill = one_box_draft.text if one_box_draft and one_box_draft.kind == 'every_source' else '' %}
 
 {% macro criterion_form() -%}
@@ -30,7 +30,6 @@
   <header class="matter-heading workflow-heading"><div><p class="eyebrow">Review workspace</p><h1>{{ matter.display_name }}</h1><p>{{ matter.descriptor or 'Active case review' }}</p></div><div class="matter-actions"><a class="button button-secondary" href="/matters/{{ matter.slug }}/setup?view=list#source-library">Sources</a><a class="button button-secondary" href="/matters/{{ matter.slug }}/work-product">Work product</a></div></header>
   {% with active='full_review' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
   {% include "workbench_one_box_route.html" %}
-  {% include "workbench_review_modes.html" %}
   {% if notice %}<div class="notice notice-success" role="status">{{ notice }}</div>{% endif %}
   {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
 

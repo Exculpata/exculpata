@@ -511,16 +511,15 @@ def main():
         except Exception as exc:
             if driver:
                 driver.save_screenshot(str(output / 'failure.png'))
-                print(json.dumps(driver.execute_script('''const pane=document.querySelector('.workspace-main');
-                    const composer=document.querySelector('.composer-wrap');
+                print(json.dumps(driver.execute_script('''const pane=document.activeElement.closest('.assistant-thread') || document.scrollingElement;
+                    const composer=document.querySelector('.composer-wrap, .assistant-composer');
                     const rect=e => e ? ({x:e.getBoundingClientRect().x,y:e.getBoundingClientRect().y,
                         width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height}) : null;
                     return {focus:rect(document.activeElement),composer:rect(composer),pane:rect(pane),
                         scrollTop:pane?.scrollTop,clientHeight:pane?.clientHeight,
-                        composerHeight:pane&&getComputedStyle(pane).getPropertyValue('--review-composer-height'),
                         scrollPadding:pane&&getComputedStyle(pane).scrollPaddingBottom,
                         paneWidth:pane&&[pane.clientWidth,pane.scrollWidth],
-                        overflowing:pane?[...pane.querySelectorAll('*')].filter(e=>e.scrollWidth>e.clientWidth+1)
+                        overflowing:pane?[...pane.querySelectorAll('*')].filter(e=>e.clientWidth>1 && e.scrollWidth>e.clientWidth+1)
                             .slice(0,12).map(e=>({tag:e.tagName,classes:e.className,width:e.clientWidth,scroll:e.scrollWidth})):[]};''')), flush=True)
             (output / 'receipt.json').write_text(json.dumps(dict(synthetic_only=True, passed=False,
                 checks=checks, error=type(exc).__name__), indent=2))

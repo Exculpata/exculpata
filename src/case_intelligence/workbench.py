@@ -56,7 +56,7 @@ from .source_find import highlight_find
 from .citation_highlight import has_readable_highlight, highlight_segments
 from .answer_jobs import AnswerCoordinator, AnswerJobFailure, AnswerResult
 from .answer_queries import MAX_SEARCH_CHARS, append_notebook_query, contextual_query, query_windows, search_windows
-from .answer_presentation import GENERATED_REVIEW_NOTICE, answer_content, answer_introduction, answer_limitation, modality_coverage_notice, research_content, rejected_answer_content, rejected_answer_notice, review_rejection_notice, REJECTED_ANSWER_NOTICE
+from .answer_presentation import GENERATED_REVIEW_NOTICE, answer_content, answer_introduction, answer_limitation, answer_passages, modality_coverage_notice, research_content, rejected_answer_content, rejected_answer_notice, review_rejection_notice, REJECTED_ANSWER_NOTICE
 from .branding import PRODUCT_DESCRIPTION, PRODUCT_NAME, PRODUCT_TAGLINE
 from .exact_search_results import (
     ExactSearchBackend, ExactSearchPage, ReferenceExactSearchBackend,
@@ -6520,7 +6520,7 @@ def create_workbench_app(
         research_content=research_content,
         rejected_answer_notice=rejected_answer_notice,
         review_rejection_notice=review_rejection_notice,
-        answer_limitation=answer_limitation,
+        answer_limitation=answer_limitation, answer_passages=answer_passages,
         modality_coverage_notice=modality_coverage_notice,
         generated_review_notice=GENERATED_REVIEW_NOTICE,
         product_name=PRODUCT_NAME,

@@ -116,6 +116,21 @@ def frozen(tmp_path):
     store.close()
 
 
+def test_inventory_resolves_citations_before_entering_the_workspace_transaction(frozen):
+    store, _, run, decision = frozen
+    positions = []
+
+    def citation_for(unit, ordinal):
+        assert not store._lock._is_owned()
+        assert not store.connection.in_transaction
+        positions.append(ordinal)
+        return {"location": unit.location}
+
+    FullTextReviewLedger(store).inventory(run, decision, [PilotUnit(1, "Synthetic gate log")],
+                                          current_source=lambda: True, citation_for=citation_for)
+    assert positions == [1]
+
+
 def test_durable_coverage_resume_attempt_fencing_and_clean_restore(frozen, tmp_path):
     store, matter, run, decision = frozen
     ledger = FullTextReviewLedger(store)

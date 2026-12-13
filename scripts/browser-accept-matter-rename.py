@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, wait_for_replacement
+from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, pin_evidence, wait_for_replacement
 
 import argparse
 import json
@@ -78,9 +78,9 @@ def main():
                 options.binary_location = str(args.chrome_binary)
                 for flag in ('--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--window-size=1440,1000'):
                     options.add_argument(flag)
-                options.add_experimental_option('prefs', {'download.default_directory': str(downloads)})
                 driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
                 browsers.append(driver)
+                allow_downloads_to(driver, downloads)
                 driver.execute_cdp_cmd('Network.enable', {})
                 driver.execute_cdp_cmd('Network.setExtraHTTPHeaders', {'headers': {
                     KERBEROS_USER_HEADER: identity, KERBEROS_SECRET_HEADER: SECRET,
@@ -111,7 +111,7 @@ def main():
             submit(owner, '.matter-form button[type=submit]')
             slug = urlparse(owner.current_url).path.split('/')[2]
             prefix = f'/matters/{slug}'
-            owner.find_element(By.CSS_SELECTOR, '[data-assistant-collapse]').click()
+            go(owner, prefix + '/setup')
             collection_name = owner.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]")
             collection_name.clear()
             collection_name.send_keys("Synthetic matter-rename collection")
@@ -127,8 +127,7 @@ def main():
             token = bench._support_token(bench._candidate(matter, document, document.parsed_units()[0], 1))
             support = prefix + f'?support={token}#support-pane'
             go(owner, support)
-            assert 'the blue vehicle arrived at noon' in owner.find_element(By.ID, 'support-pane').text
-            submit(owner, '.support-save-button')
+            pin_evidence(owner, wait, 'the blue vehicle arrived at noon')
             checks.append('Browser upload, exact source passage, and saved case note')
 
             go(owner, prefix + '/settings')
@@ -148,7 +147,7 @@ def main():
             go(owner, prefix + '/home')
             assert 'Administrator revised name' in body(owner)
             go(owner, support)
-            assert 'the blue vehicle arrived at noon' in owner.find_element(By.ID, 'support-pane').text
+            evidence_passage(owner, 'the blue vehicle arrived at noon')
             go(owner, prefix + '/notebook')
             assert 'the blue vehicle arrived at noon' in body(owner)
             assert bench.matter(slug, owner_id).matter_id == matter.matter_id

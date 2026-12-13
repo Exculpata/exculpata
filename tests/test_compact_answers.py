@@ -43,12 +43,13 @@ def test_each_answer_states_its_caveats_once_inside_about(cedar, monkeypatch):  
     answer = _answer_html(page.text, message.message_id)
     about = re.search(r'<details class="answer-about" data-answer-about>(.*?)</details>', answer, re.S)
     assert about is not None
-    assert "<summary>About this answer<small>Check each statement against its sources" in about.group(1)
+    assert answer.index('class="answer-claims"') < about.start()
     assert answer.count(html.escape(GENERATED_REVIEW_NOTICE, quote=False)) == 1
     assert html.escape(GENERATED_REVIEW_NOTICE, quote=False) in about.group(1)
     assert "Machine transcript" in about.group(1) and answer.count("Machine transcript") == 1
-    summary = re.search(r"<summary>About this answer<small>([^<]*)</small></summary>", about.group(1))[1]
-    assert summary == "Check each statement against its sources · includes machine transcript · searchable text was partial"
+    summary = re.search(r"<summary>([^<]*)</summary>", about.group(1))[1]
+    assert " ".join(summary.split()) == "Generated · 2 citations · Partial coverage · Machine transcript"
+    assert message.payload["source_coverage"]["notice"] in about.group(1)
     assert answer.count("data-answer-about") == 1
 
 
@@ -131,7 +132,7 @@ def test_numbered_transcript_citations_place_each_part_in_its_own_column():
     css = (Path(__file__).resolve().parents[1] / "src/case_intelligence/static/workspace-layout.css").read_text()
     for part, column in ((".citation-action", "grid-column: 1 / -1"), (".citation-number", "grid-column: 1"),
                          (".citation-label", "grid-column: 2"), ("svg", "grid-column: 3")):
-        rule = re.search(r"\.answer-claims \.media-citation " + re.escape(part) + r"[^{]*\{([^}]*)\}", css)
+        rule = re.search(r"\.media-citation " + re.escape(part) + r"[^{]*\{([^}]*)\}", css)
         assert rule and column in rule[1], part
-    label = re.search(r"\.answer-claims \.media-citation \.citation-label[^{]*\{([^}]*)\}", css)[1]
+    label = re.search(r"\.media-citation \.citation-label[^{]*\{([^}]*)\}", css)[1]
     assert "min-width: 0" in label and "overflow-wrap: anywhere" in label

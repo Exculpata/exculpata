@@ -83,7 +83,8 @@ def main():
                 button = find('.matter-purpose-form button')
                 focus(button)
                 button.send_keys(Keys.ENTER)
-                wait.until(lambda _: '/home' in driver.current_url and not driver.find_elements(By.CSS_SELECTOR, '#matter-purpose details[open]'))
+                wait_for_replacement(driver, wait, button)
+                wait.until(lambda _: '/home' in driver.current_url and not find('#matter-objective').is_displayed())
             navigate_to(driver, home, diagnostics=args.output)
             assert 'Add an objective.' in find('#matter-purpose').text
             driver.save_screenshot(str(args.output / 'purpose-empty-1440.png'))

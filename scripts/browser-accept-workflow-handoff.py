@@ -256,8 +256,8 @@ def main():
                 element.click()
             go(prefix)
             driver.find_element(By.CSS_SELECTOR, 'textarea[name="question"]').send_keys(QUESTION + " Compare the documents and recording.")
-            click('button[name="review_task"][value="answer"]')
-            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".answer-completion-bar")))
+            click('button[name="review_task"][value="auto"]')
+            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".answer-actions")))
             conversation = bench.workspace.get_conversation(matter.matter_id)
             saved = bench.workspace.messages(matter.matter_id, conversation.conversation_id)[-1]
             assert saved.payload["kind"] == "generated"
@@ -282,7 +282,8 @@ def main():
                 driver.save_screenshot(str(output / (kind + "-source.png")))
             checked("Original PDF and recording readers opened from saved citations; transcript moment resolved.")
             go(prefix + f"?conversation={conversation.conversation_id}")
-            click('.answer-completion-bar a[href*="/reports/new"]')
+            click('.answer-actions > summary')
+            click('.answer-actions a[href*="/reports/new"]')
             wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".report-compose-submit")))
             click('.report-compose-submit button')
             deadline = time.monotonic() + 45
@@ -319,6 +320,7 @@ def main():
             field = driver.find_element(By.CSS_SELECTOR, 'textarea[name="question"]')
             field.clear()
             field.send_keys(INVESTIGATE)
+            click('.composer-notebook-context > summary')
             click('button[name="review_task"][value="research"]')
             deadline = time.monotonic() + 45
             while time.monotonic() < deadline:

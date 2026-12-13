@@ -224,9 +224,10 @@ def main():
             report['checks'].append('Contrast calculation composites transparent text and ancestor backgrounds')
             verify_contrast_compositing(driver)
             report['checks'].append('Contrast probes preserve inherited surfaces, alpha colors, nested opacity and placeholder opacity')
-            one('[data-assistant-collapse]').click()
+            if one('[data-assistant-collapse]').is_displayed():
+                one('[data-assistant-collapse]').click()
             # Dark is the default appearance. Capture Light only after it is applied.
-            Select(one('[data-theme-picker]')).select_by_value('light')
+            Select(one('select[data-theme-picker]')).select_by_value('light')
             wait.until(lambda _: one('html').get_attribute('data-theme') == 'light')
             light = snapshot()
             def outside_disabled_style():
@@ -244,9 +245,9 @@ def main():
                 select_appearance(driver, wait, mode, accent)
                 appearance = f'{mode}/{accent}'
                 # Require normal-text AA even for large headings (a stricter target).
-                for selector in ('.source-library-heading h1', '#setup-source-title', '.source-results-heading h3'):
+                for selector in ('.source-library-title-row h1', '.source-results-heading h3', '.source-results-heading span'):
                     check(selector)
-                for selector in ('.source-stat-card strong', '.source-stat-card span',
+                for selector in ('.source-stat-card strong', '.source-stat-card',
                                  '.source-library-filters input[type=search]', '.source-library-filters select',
                                  '.source-bulk-toolbar strong', '.source-bulk-toolbar select',
                                  '[data-source-bulk-submit]:disabled'):
@@ -284,22 +285,22 @@ def main():
             one('.source-status-overview').screenshot(str(output / 'accent-status.png'))
             one('.source-library-filters').screenshot(str(output / 'accent-filters.png'))
             one('.source-bulk-toolbar').screenshot(str(output / 'accent-bulk.png'))
-            for selector in ('.source-stat-card strong', '.source-stat-card span', '.source-library-filters input[type=search]',
+            for selector in ('.source-stat-card strong', '.source-stat-card', '.source-library-filters input[type=search]',
                              '.source-library-filters select', '.source-library-filters > a',
                              '.source-bulk-toolbar strong', '.source-bulk-toolbar select',
                              '[data-source-bulk-submit]:disabled', '.source-pagination .disabled'):
                 check(selector)
             check('.source-library-filters input[type=search]', '::placeholder')
             navigate_to(driver, base + f'/matters/{matter.slug}/setup', diagnostics=args.output)
-            check('.source-chip span')
-            check('.source-chip small')
+            check('.source-name-cell strong')
+            check('.matter-storage-copy')
             navigate_to(driver, base + f'/matters/{matter.slug}/setup?view=list&page_size=25&q=synthetic', diagnostics=args.output)
             card = one('.source-stat-card.ready')
             ActionChains(driver).move_to_element(card).perform()
-            check('.source-stat-card.ready span')
+            check('.source-stat-card.ready')
             card.click()
-            wait.until(lambda _: one('.source-stat-card.ready').get_attribute('class').endswith('selected'))
-            check('.source-stat-card.ready.selected span')
+            wait.until(lambda _: one('.source-stat-card.ready').get_attribute('aria-current') == 'page')
+            check('.source-stat-card.ready[aria-current="page"]')
             navigate_to(driver, base + f'/matters/{matter.slug}/setup?view=list&page_size=25&q=synthetic', diagnostics=args.output)
             # Keyboard focus must be visible on links, inputs, selects and buttons.
             for selector in ('.source-stat-card', '.source-library-filters input[type=search]', '.source-library-filters select', '.source-library-filters button'):

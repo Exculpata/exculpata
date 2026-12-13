@@ -216,7 +216,7 @@ def main():
                 checkbox.send_keys(Keys.SPACE)
                 question = driver.find_element(By.ID,'matter-question')
                 question.send_keys('What do Morgan Sample and Riley Demo say about the parcel delivery?')
-                driver.find_element(By.CSS_SELECTOR,'button[name=review_task][value=answer]').send_keys(Keys.ENTER)
+                driver.find_element(By.CSS_SELECTOR,'button.ask-button').send_keys(Keys.ENTER)
                 wait.until(lambda _: 'Context supplied for this answer' in body())
                 assert 'Morgan Sample' in body() and 'Riley Demo' in body()
                 assert not driver.find_element(By.NAME,'use_saved_context').is_selected()

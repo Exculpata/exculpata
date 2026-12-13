@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the optional shared Home entry point with temporary synthetic records.
+"""Exercise the shared workspace entry point with temporary synthetic records.
 
 The deterministic answer client checks routing and cited-answer presentation;
 it does not measure model quality. Every action uses the existing product UI.
@@ -75,9 +75,11 @@ def prepare_output(output: Path) -> None:
 def wait_for_destination(wait, path, reason):
     """Re-find the route reason if answer completion replaces the document."""
     def arrived(driver):
-        if not driver.execute_script("""return location.pathname === arguments[0]
-            && document.readyState === 'complete'
-            && document.querySelector('.one-box-route-reason')?.textContent.includes(arguments[1])""",
+        if not driver.execute_script("""const route = document.querySelector('[data-one-box-switch]');
+            if (location.pathname !== arguments[0] || document.readyState !== 'complete'
+                || !route?.querySelector('.one-box-route-reason')?.textContent.includes(arguments[1])) return false;
+            if (!route.open) route.querySelector('summary').click();
+            return true;""",
             path, reason):
             return False
         try:
@@ -99,7 +101,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     prepare_output(args.output)
     isolate_environment()
-    os.environ["CASE_INTELLIGENCE_ONE_BOX"] = "1"
     os.environ["CASE_INTELLIGENCE_DEEPER_INVESTIGATION"] = "1"
     report = {"synthetic_only": True, "passed": False, "checks": []}
     checks = report["checks"]
@@ -211,11 +212,19 @@ def main(argv=None):
             def destination(path, text):
                 wait_for_destination(wait, prefix + path, classify(text).reason)
 
+            def conversation():
+                wait.until(lambda _: urlsplit(driver.current_url).path == prefix
+                    and "conversation" in parse_qs(urlsplit(driver.current_url).query))
+                query = parse_qs(urlsplit(driver.current_url).query)
+                assert "conversation" in query and "one_box_text" not in query
+                assert set(query) <= {"conversation", "one_box_kind"}
+
             def alternatives(current):
                 summary = find("[data-one-box-switch] > summary")
                 assert summary.text == "Not what you meant?"
-                keyboard_to(summary)
-                summary.send_keys(Keys.ENTER)
+                if not find("[data-one-box-switch]").get_property("open"):
+                    keyboard_to(summary)
+                    summary.send_keys(Keys.ENTER)
                 controls = driver.find_elements(By.CSS_SELECTOR, "[data-one-box-kind]")
                 assert {item.get_attribute("data-one-box-kind") for item in controls} == (
                     {"exact", "question", "every_source"} - {current})
@@ -231,18 +240,21 @@ def main(argv=None):
 
             navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
             field = find("#one-box-question")
-            assert field.accessible_name == "Ask, search or find records"
+            assert field.accessible_name == "Ask a question or search discovery"
             assert js("return Array.from(arguments[0].labels).some(e=>e.getClientRects().length)", field)
             form = find("[data-one-box-form]")
             assert urlsplit(form.get_attribute("action")).path == prefix + "/one-box"
             assert form.find_element(By.CSS_SELECTOR, 'input[name="csrf_token"]').get_attribute("value")
-            launcher = find("[data-task-launcher]")
-            quiet = {item.text: item.get_attribute("href") for item in launcher.find_elements(By.CSS_SELECTOR, "a")}
-            assert urlsplit(quiet["Review records manually"]).path == prefix + "/setup"
-            assert parse_qs(urlsplit(quiet["Review records manually"]).query)["view"] == ["list"]
-            assert urlsplit(quiet["Investigate a topic"]).fragment == "matter-question"
-            assert len(quiet) == 2 and "Ask a focused question" not in launcher.text
-            checks.append("Home replaces task cards with one visibly labeled CSRF form and the two existing quiet links")
+            assert driver.find_elements(By.CSS_SELECTOR, 'main [name="question"]') == [field]
+            assert find("[data-upload-form]").get_attribute("action") == base + prefix + "/uploads"
+            nav = {item.get_attribute("title"): urlsplit(item.get_attribute("href"))
+                for item in driver.find_elements(By.CSS_SELECTOR, ".matter-section-tabs a")}
+            assert nav["Discovery"].path == prefix + "/setup"
+            assert parse_qs(nav["Discovery"].query)["view"] == ["list"]
+            assert nav["Case File"].path == prefix + "/work-product"
+            ActionChains(driver).send_keys("/").perform()
+            assert driver.switch_to.active_element == field and not field.get_attribute("value")
+            checks.append("The workspace has one labeled CSRF form with a keyboard shortcut, intake, Discovery and Case File")
 
             home_submit(EXACT)
             destination("/exact-search", EXACT)
@@ -289,10 +301,10 @@ def main(argv=None):
             assert js("return innerWidth") == 430
             assert js("const r=arguments[0].getBoundingClientRect();return r.left>=0&&r.right<=innerWidth", field)
             driver.save_screenshot(str(args.output / "one-box-home-430.png"))
-            checks.append("At 430 CSS pixels, native Tab keeps the labeled box fully above the Assistant dock with its center unobscured and no horizontal overflow")
+            checks.append("At 430 CSS pixels, native Tab keeps the labeled box fully visible with its center unobscured and no horizontal overflow")
 
             home_submit(QUESTION, keyboard=True)
-            destination("", QUESTION)
+            conversation()
             wait.until(lambda _: js("return document.querySelector('.answer-claims')?.textContent.includes(arguments[0])", SOURCE_TEXT))
             assert generator.calls == 1
             assert not driver.find_elements(By.CSS_SELECTOR, "[data-deeper-investigation]")
@@ -304,11 +316,10 @@ def main(argv=None):
             checks.append("Native Tab and Enter submit a question through the existing cited-answer flow exactly once with unchanged text")
             no_overflow()
             driver.save_screenshot(str(args.output / "one-box-answer-430.png"))
-            alternatives("question")
-            checks.append("The 430-pixel cited-answer destination shows its classifier reason and offers both other routes without overflow")
+            checks.append("The 430-pixel answer fits the viewport and keeps the submitted question out of its URL")
             click(find(".citation-ref"))
-            wait.until(lambda _: find(".support-pane").is_displayed())
-            assert SOURCE_TEXT in find(".support-pane").text
+            wait.until(lambda _: find("#support-pane").is_displayed() and SOURCE_TEXT in find("#support-pane").text)
+            no_overflow()
             checks.append("The generated answer citation opens the original supporting passage")
 
             navigate_to(driver, base + f"/matters/{empty.slug}/home", diagnostics=args.output)
@@ -324,7 +335,7 @@ def main(argv=None):
             bench.research.close()
             bench.research = None
             home_submit(UNSUPPORTED_QUESTION, keyboard=True)
-            destination("", UNSUPPORTED_QUESTION)
+            conversation()
             wait.until(lambda _: js("return !!document.querySelector('[data-deeper-investigation]')"))
             assert generator.calls == 2
             # Completion reloads the one-box conversation. The offer may be
@@ -364,7 +375,10 @@ def main(argv=None):
             assert job.question == UNSUPPORTED_QUESTION and job.conversation_id == conversation_id
             assert job.state == "queued" and job.actor_id == ACTOR
             assert job.idempotency_key.startswith("research-request-")
-            assert UNSUPPORTED_QUESTION in find(".conversation-research-progress").text
+            progress = find(".conversation-research-progress")
+            assert progress.is_displayed() and job.job_id in progress.get_attribute("data-status-url")
+            assert any(UNSUPPORTED_QUESTION in item.text for item in driver.find_elements(
+                By.CSS_SELECTOR, "#conversation-heading, .user-question"))
             refresh_page(driver, wait)
             wait.until(lambda _: js("return !!document.querySelector('.conversation-research-progress')"))
             assert len(bench.workspace.research_jobs(matter.matter_id, ACTOR)) == 1

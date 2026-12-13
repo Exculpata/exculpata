@@ -58,9 +58,12 @@ def install_search_routes(
             if page_size not in {25, 50, 100}:
                 raise ValueError("Choose a positive page and a page size of 25, 50, or 100.")
             if search or any(value.strip() for value in (q, words, phrase, exclude, proximity_first, proximity_second)):
-                query = q if using_expression else build_search_query(words, phrase, exclude,
-                    proximity_first=proximity_first, proximity_second=proximity_second,
-                    proximity_gap=proximity_gap, proximity_order=proximity_order)
+                query = q if using_expression else ""
+                if not query.strip() or any(value.strip() for value in (phrase, exclude, proximity_first, proximity_second)):
+                    refinements = build_search_query("" if using_expression else words, phrase, exclude,
+                        proximity_first=proximity_first, proximity_second=proximity_second,
+                        proximity_gap=proximity_gap, proximity_order=proximity_order)
+                    query = f"({query}) AND {refinements}" if query.strip() else refinements
                 parse_query(query)
                 effective_query = query
         except KeyError as exc:
@@ -134,7 +137,7 @@ def install_search_routes(
               details={"result_count": results.total} if results else {})
         return templates.TemplateResponse(request=request, name="workbench_exact_search.html",
             status_code=status, context={
-                **base_context(request, matter), "matter": matter, "query": q if using_expression else "",
+                **base_context(request, matter), "matter": matter, "query": q if using_expression else words,
                 "words": words, "phrase": phrase, "exclude": exclude,
                 "proximity_first": proximity_first, "proximity_second": proximity_second,
                 "proximity_gap": proximity_gap, "proximity_order": proximity_order,
@@ -143,6 +146,7 @@ def install_search_routes(
                     q=q if using_expression else ""),
                 "source_sets": bench.workspace.source_sets(matter.matter_id),
                 "collections": bench.workspace.source_collections(matter.matter_id),
+                "source_set": source_set, "collection": collection,
                 "selected_source_set": source_set, "selected_collection": collection,
                 "results": results, "links": links, "error": action_error,
                 "extraction_coverage_notice": str(_source_coverage(

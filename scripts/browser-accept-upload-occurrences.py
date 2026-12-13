@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, refresh_page, wait_for_replacement
+from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, pin_evidence, refresh_page, wait_for_replacement
 
 import argparse
 import json
@@ -90,6 +90,7 @@ def main():
         driver = None
         try:
             driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
+            allow_downloads_to(driver, downloads)
             wait = WebDriverWait(driver, 30)
 
             def ready():
@@ -122,14 +123,12 @@ def main():
             slug = urlparse(driver.current_url).path.split('/')[2]
             prefix = f'/matters/{slug}'
             matter = bench.matter(slug, ACTOR)
-            click('[data-assistant-collapse]', False)
             from case_intelligence.intake_receipts import IntakeReceipts
             receipts = IntakeReceipts(bench.workspace)
             documents = []
             collections = []
             for index, original in enumerate(originals):
-                if index:
-                    go(prefix + '/setup')
+                go(prefix + '/setup')
                 wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[data-folder-input]').is_enabled())
                 driver.find_element(By.CSS_SELECTOR, '[data-folder-input]').send_keys(str(original.parent))
                 wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[data-upload-preflight-confirm]').text == 'Upload 1 ready file')
@@ -172,11 +171,7 @@ def main():
                 assert len(rows()) == 2  # Deliberate comparison crosses collections.
                 assert collections[2].name not in driver.find_element(By.CSS_SELECTOR, '.source-library-table').text
                 assert all(d.digest not in driver.page_source for d in documents)
-                driver.current_url
-                old = driver.find_element(By.TAG_NAME, 'html')
                 refresh_page(driver, wait)
-                wait_for_replacement(driver, wait, old)
-                ready()
                 assert len(rows()) == 2
                 Select(driver.find_element(By.NAME, 'matching_only')).select_by_value('true')
                 click('.source-library-filters button[type=submit]')
@@ -186,8 +181,7 @@ def main():
                 for width in (1440, 430):
                     driver.set_window_size(width, 1000)
                     if width < 901:
-                        wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[data-rail-toggle]').get_attribute('aria-expanded') == 'false')
-                        wait.until(lambda d: d.execute_script("return document.querySelector('[data-matter-rail]').getBoundingClientRect().right <= 1"))
+                        assert not driver.find_element(By.CSS_SELECTOR, '[data-matter-rail]').is_displayed()
                     assert driver.execute_script('return document.documentElement.scrollWidth <= innerWidth + 2')
                     assert 'identical bytes' in driver.find_element(By.CSS_SELECTOR, '[data-source-byte-comparison]').text
                     driver.execute_script('arguments[0].scrollIntoView({block:"start",behavior:"instant"});', driver.find_element(By.CSS_SELECTOR, '[data-source-byte-comparison]'))
@@ -215,11 +209,11 @@ def main():
             driver.find_element(By.CSS_SELECTOR, '[data-bulk-set-name]').send_keys('Generated first production review')
             click('[data-source-bulk-submit]')
             group = next(g for g in bench.workspace.source_sets(matter.matter_id) if g.name == 'Generated first production review')
-            query = '?' + urlencode({'mode': 'search', 'q': 'copper journal', 'source_set': group.source_set_id})
+            query = '/exact-search?' + urlencode({'q': 'copper journal', 'advanced': 1, 'source_set': group.source_set_id})
             go(prefix + query)
-            click('.open-support-link')
-            assert 'the first vehicle arrived at noon' in driver.find_element(By.ID, 'support-pane').text
-            click('.support-save-button')
+            assert len(driver.find_elements(By.CSS_SELECTOR, '.find-document')) == 1
+            click('.find-location', False)
+            pin_evidence(driver, wait, 'the first vehicle arrived at noon')
             assert len(bench.workspace.all_notebook_items(matter.matter_id, ACTOR)) == 1
             checked('A source set selects one production occurrence and normal search saves its exact support to case notes')
 
@@ -231,8 +225,8 @@ def main():
             assert documents[2].document_id in bench.source_store(matter).documents
             assert bench.workspace.source_set(matter.matter_id, group.source_set_id).source_count == 1
             go(prefix + query)
-            click('.open-support-link')
-            assert 'the first vehicle arrived at noon' in driver.find_element(By.ID, 'support-pane').text
+            click('.find-location', False)
+            evidence_passage(driver, 'the first vehicle arrived at noon')
             assert len(bench.workspace.all_notebook_items(matter.matter_id, ACTOR)) == 1
             checked('Removing one equal-content occurrence preserves the other source, its review group and saved support')
             if args.verify_byte_matches:

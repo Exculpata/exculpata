@@ -172,23 +172,25 @@ def test_full_matter_upload_search_generated_answer_support_and_restart(tmp_path
         workspace = client.get(f"/matters/{slug}")
         assert 'aria-current="page"' in workspace.text
         assert 'data-rail-toggle' in workspace.text
-        assert 'data-rail-switcher' in workspace.text
-        assert 'data-rail-collapse' in workspace.text
-        assert 'aria-controls="matter-rail"' in workspace.text
+        assert 'popovertarget="matter-rail"' in workspace.text
+        assert 'id="matter-rail"' in workspace.text
+        assert 'data-rail-switcher' not in workspace.text
         assert 'data-answer-wait-status' in workspace.text
         assert 'role="status"' in workspace.text
         assert 'class="matter-section-tabs"' in workspace.text
         links = [(href, label.strip()) for href, label in _LinkParser(workspace.text).links]
-        assert (f"/matters/{slug}/setup?view=list&page_size=100#source-library", "Review") in links
+        assert (f"/matters/{slug}/setup?view=list&page_size=100#source-library", "Discovery") in links
         assert any(href == f"/matters/{slug}/full-review" for href, _ in links)
         assert "Find records matching a rule" in workspace.text
         assert "Case notes" in workspace.text
-        assert 'id="conversation-heading">Ask</h2>' in workspace.text
+        assert 'id="conversation-heading">' in workspace.text
         assert "Request sent" in workspace.text
-        assert "Find relevant support" in workspace.text
-        assert "Order it for relevance" in workspace.text
-        assert "Draft from the best support" in workspace.text
-        assert "Check citations and text" in workspace.text
+        assert 'data-answer-wait-title' in workspace.text
+        assert 'data-answer-wait-message' in workspace.text
+        assert 'data-answer-cancel' in workspace.text and 'data-answer-retry' in workspace.text
+        assert 'data-assistant-question-form' not in workspace.text
+        assert 'review-mode-switcher' not in workspace.text
+        assert workspace.text.count('id="matter-question"') == 1
 
         search = client.get(
             f"/matters/{slug}", params={"mode": "search", "q": "canvas bag inventory"}

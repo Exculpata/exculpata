@@ -102,7 +102,7 @@ def test_summary_location_links_equal_the_statement_links(saved_answer):
         client.get(f"/matters/{matter.slug}/assistant", params={"conversation": conversation.conversation_id}).text,
         message.message_id,
     )
-    statement_links = re.findall(r'<div class="cited-context-item">\s*<a href="([^"]+)">', answer)
+    statement_links = re.findall(r'<div class="cited-context-item" [^>]*>\s*<a class="citation" href="([^"]+)">', answer)
     summary_links = re.findall(r'<a href="([^"]+)">[^<]+</a>', _summary(answer))
     assert [html.unescape(link) for link in summary_links] == [html.unescape(link) for link in statement_links]
 

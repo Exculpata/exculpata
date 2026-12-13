@@ -741,11 +741,6 @@ def main() -> int:
             wait_for_replacement(driver, wait, submit_matter)
             wait.until(lambda current: "/setup" in current.current_url)
             slug = urlparse(driver.current_url).path.split("/")[2]
-            driver.find_element(By.CSS_SELECTOR, "[data-assistant-collapse]").click()
-            wait.until(
-                lambda current: "assistant-collapsed"
-                in current.find_element(By.TAG_NAME, "body").get_attribute("class").split()
-            )
             bench = app.state.workbench
             matter = bench.matter(slug, ACTOR)
             _require(bench.workspace.source_collections(matter.matter_id) == (), "new matter unexpectedly has a collection")
@@ -788,7 +783,8 @@ def main() -> int:
                 folder_input.is_enabled()
                 and folder_input.get_attribute("hidden") is None
                 and folder_input.get_attribute("disabled") is None
-                and folder_input.get_attribute("tabindex") is None
+                and folder_input.get_attribute("tabindex") == "-1"
+                and folder_chooser.get_property("tabIndex") == 0
                 and folder_chooser.tag_name == "button"
                 and folder_chooser.is_enabled(),
                 "JavaScript did not expose an accessible folder chooser",
@@ -1050,9 +1046,10 @@ def main() -> int:
             scanner_snapshot_rows = driver.find_elements(
                 By.CSS_SELECTOR, "[data-upload-preflight-items] > li"
             )
-            scanner_snapshot_states = {
-                row.get_attribute("data-state") for row in scanner_snapshot_rows
-            }
+            scanner_snapshot_states = set(driver.execute_script(
+                "return Array.from(document.querySelectorAll('[data-upload-preflight-items] > li'), row => row.dataset.state)"))
+            for row in (scanner_snapshot_rows[0], scanner_snapshot_rows[-1]):
+                row.find_element(By.TAG_NAME, "summary").send_keys(Keys.ENTER)
             if not (
                 scanner_snapshot_states == {"valid"}
                 and driver.find_element(
@@ -1313,8 +1310,9 @@ def main() -> int:
             _require(
                 sum(
                     2 if index == 4096 else 1
-                    for index, row in enumerate(scale_rows)
-                    if row.get_attribute("data-state") == "valid"
+                    for index, state in enumerate(driver.execute_script(
+                        "return Array.from(document.querySelectorAll('[data-upload-preflight-items] > li'), row => row.dataset.state)"))
+                    if state == "valid"
                 )
                 <= 4_096,
                 "preflight marked more ready bytes than matter capacity",
@@ -1385,7 +1383,7 @@ def main() -> int:
                 and "0 repeated paths"
                 in driver.find_element(
                     By.CSS_SELECTOR, "[data-upload-preflight-counts]"
-                ).text,
+                ).get_attribute("textContent"),
                 "an oversized earlier batch suppressed its usable canonical successor",
             )
 
@@ -2310,18 +2308,6 @@ def main() -> int:
                 )
             )
             panel = driver.find_element(By.CSS_SELECTOR, "[data-upload-preflight]")
-            if "assistant-collapsed" not in driver.find_element(
-                By.TAG_NAME, "body"
-            ).get_attribute("class").split():
-                driver.find_element(
-                    By.CSS_SELECTOR, "[data-assistant-collapse]"
-                ).click()
-                wait.until(
-                    lambda current: "assistant-collapsed"
-                    in current.find_element(By.TAG_NAME, "body")
-                    .get_attribute("class")
-                    .split()
-                )
             _network_urls(driver)
 
             status_calls_before_preview = scanner.status_calls
@@ -2340,7 +2326,8 @@ def main() -> int:
                 states == ["valid", "valid", "needs_attention", "unsupported", "over_limit"],
                 f"unexpected preflight states: {states}",
             )
-            count_text = driver.find_element(By.CSS_SELECTOR, "[data-upload-preflight-counts]").text
+            counts = driver.find_element(By.CSS_SELECTOR, "[data-upload-preflight-counts]")
+            count_text = counts.get_attribute("textContent")
             for expected in (
                 "2 ready",
                 "1 need attention",
@@ -2350,6 +2337,7 @@ def main() -> int:
                 "0 cannot use",
             ):
                 _require(expected in count_text, f"missing count: {expected}")
+                _require((expected in counts.text) == (not expected.startswith("0 ")), "only nonzero totals should be shown")
             panel_text = panel.text
             for expected in (
                 "Expected from filename",

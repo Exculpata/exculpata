@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to, wait_for_replacement
+from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, pin_evidence, wait_for_replacement
 
 import argparse
 import json
@@ -86,6 +86,7 @@ def main():
                 options.add_experimental_option('prefs', {'download.default_directory': str(downloads),
                     'download.prompt_for_download': False, 'download.directory_upgrade': True})
                 current = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
+                allow_downloads_to(current, downloads)
                 current.set_page_load_timeout(30)
                 current.set_script_timeout(30)
                 drivers.append(current)
@@ -104,12 +105,12 @@ def main():
             def go(path):
                 navigate_to(driver, base + path, diagnostics=args.output)
 
-            def click_element(element, *, current=None):
+            def click_element(element, *, current=None, navigation=True):
                 current = current or driver
                 current.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", element)
                 element.click()
-                wait_for_replacement(current, WebDriverWait(current, 20), element)
-                WebDriverWait(current, 20).until(lambda d: d.execute_script('return document.readyState') == 'complete')
+                if navigation:
+                    wait_for_replacement(current, WebDriverWait(current, 20), element)
 
             def click(selector):
                 click_element(driver.find_element(By.CSS_SELECTOR, selector))
@@ -132,9 +133,8 @@ def main():
 
             def source(term):
                 go(prefix + '?mode=search&q=' + term)
-                click('a.open-support-link')
-                wait.until(lambda d: d.find_element(By.ID, 'support-pane'))
-                assert term in driver.find_element(By.ID, 'support-pane').text
+                driver.find_element(By.CSS_SELECTOR, 'a.open-support-link').click()
+                return evidence_passage(driver, term)
 
             def create_identity(term, name, entity_type='person'):
                 source(term)
@@ -189,7 +189,7 @@ def main():
             click('.matter-form button[type="submit"]')
             slug = urlparse(driver.current_url).path.split('/')[2]
             prefix = f'/matters/{slug}'
-            driver.find_element(By.CSS_SELECTOR, '[data-assistant-collapse]').click()
+            go(prefix + '/setup')
             collection_name = driver.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]")
             collection_name.clear()
             collection_name.send_keys("Synthetic assertions collection")
@@ -200,12 +200,15 @@ def main():
             confirm.click()
             bench = app.state.workbench
             matter = bench.matter(slug, ACTOR)
-            wait.until(lambda _: len([document for document in bench.source_store(matter).documents.values() if document.state == 'ready']) == 4)
+            wait.until(lambda _: (
+                (r := bench.workspace.matter_readiness(matter.matter_id)).can_query
+                and r.searchable_count == 4
+            ))
             record('Four synthetic originals uploaded and searchable with generation unavailable')
             for width in (1440, 1200):
                 driver.set_window_size(width, 1000)
-                source('Morgan')
-                save = driver.find_element(By.CSS_SELECTOR, '.support-save-button')
+                pane = source('Morgan')
+                save = pane.find_element(By.CSS_SELECTOR, '.support-save-button')
                 driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", save)
                 # The real pointer target must be the button, rather than an
                 # overlapping source-navigation arrow or another toolbar item.
@@ -213,11 +216,10 @@ def main():
                     const box = button.getBoundingClientRect();
                     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
                     return !!hit && button.contains(hit);''', save)
-                if width == 1200:
-                    assert driver.find_element(By.ID, 'support-pane').rect['width'] <= 400
+                assert pane.rect['width'] <= driver.execute_script('return innerWidth / 2')
                 driver.save_screenshot(str(args.output / f'assertion-source-toolbar-{width}.png'))
-                click_element(save)
-                assert urlparse(driver.current_url).path == prefix + '/notebook'
+                pin_evidence(driver, wait, ORIGINALS[0][1])
+                go(prefix + '/notebook')
                 assert ORIGINALS[0][1] in body()
             driver.set_window_size(1440, 1000)
             record('Source toolbar saves the original to case notes through real pointer clicks at desktop and narrow-pane widths without overlapping navigation controls')
@@ -262,10 +264,7 @@ def main():
             go(event_path + '?' + urlencode(dict(return_to=review_return)))
             click_element(driver.find_elements(By.LINK_TEXT, 'Open original passage')[0])
             wait.until(lambda d: d.find_element(By.ID, 'support-pane'))
-            # The page behind the drawer keeps its own return link, which may scroll under the
-            # sticky question box; the drawer's link is the one the reviewer must be able to reach.
             return_link = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, '#support-pane a.support-return-context')))
-            # Judge the settled drawer, not a frame of its slide-in animation.
             wait.until(lambda d: d.execute_script(
                 "return document.getElementById('support-pane').getAnimations().every(a => a.playState !== 'running')"))
             assert return_link.text == 'Return to review context'
@@ -286,8 +285,7 @@ def main():
             role_form = form('add_role')
             role_details = role_form.find_element(By.XPATH, 'ancestor::details')
             summary = role_details.find_element(By.TAG_NAME, 'summary')
-            driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", summary)
-            summary.click()
+            click_element(summary, navigation=False)
             choices = Select(form('add_role').find_element(By.CSS_SELECTOR, 'select[name="entity_selection"]'))
             selected = next(option for option in choices.options if option.text.startswith('Cedar Depot'))
             choices.select_by_value(selected.get_attribute('value'))
@@ -321,8 +319,7 @@ def main():
             enclosing = delete_form.find_elements(By.XPATH, 'ancestor::details[not(@open)]')
             for details_element in enclosing:
                 summary = details_element.find_element(By.TAG_NAME, 'summary')
-                driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", summary)
-                summary.click()
+                click_element(summary, navigation=False)
             submit('delete')
             go(prefix + '/chronology')
             assert 'Corrected temporary assertion' not in body()
@@ -367,8 +364,7 @@ def main():
             record('Leaving and returning through chronology restores the reviewed disagreement and source support')
             before = set(downloads.iterdir())
             export_link = driver.find_element(By.CSS_SELECTOR, f'a[href="{event_path}/export"]')
-            driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", export_link)
-            export_link.click()
+            click_element(export_link, navigation=False)
             wait.until(lambda _: any(path not in before and path.suffix == '.json' for path in downloads.iterdir()))
             exported_path = next(path for path in downloads.iterdir() if path not in before and path.suffix == '.json')
             exported = json.loads(exported_path.read_text())

@@ -193,6 +193,10 @@ def main():
                 assert driver.execute_script('return document.documentElement.scrollWidth <= innerWidth')
             def click(element):
                 click_navigation(driver, wait, element)
+            def inspect_source(link):
+                driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", link)
+                link.click()
+                return wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, '[data-support-pane], #support-pane')))
             # Hold actual readiness fetch responses before rendering. Native Tab
             # establishes focus; no stale-element exceptions or JS clicks are
             # swallowed when a polling render removes the focused action.
@@ -234,6 +238,11 @@ def main():
                 count = driver.execute_script('return window.__readinessFocusFixture.rendered')
                 driver.execute_script('window.__readinessFocusFixture.pending(arguments[0])', overrides)
                 wait.until(lambda current: current.execute_script('return window.__readinessFocusFixture.rendered') > count)
+            details = driver.find_element(By.CSS_SELECTOR, '[data-matter-readiness]')
+            badge = details.find_element(By.TAG_NAME, 'summary')
+            keyboard_focus(badge)
+            badge.send_keys(Keys.ENTER)
+            wait.until(lambda _: details.get_attribute('open'))
             original = primary()
             assert original.tag_name == 'a'
             keyboard_focus(original)
@@ -247,40 +256,23 @@ def main():
             assert primary() == original and driver.switch_to.active_element == original
             assert original.text == 'Review synthetic source status'
             assert original.get_attribute('href') == base + changed_url
-            detail = driver.find_element(By.CSS_SELECTOR, actions + ' .readiness-details-action')
-            keyboard_focus(detail)
-            release_readiness(dict(action_url=changed_url, action_label='Updated synthetic source status', state='attention'))
-            assert primary() == original
-            assert driver.find_element(By.CSS_SELECTOR, actions + ' .readiness-details-action') == detail
-            assert driver.switch_to.active_element == detail
-            record('Changed readiness link text and href update in place; an unchanged Details button also keeps identity and focus')
+            release_readiness(dict(action_url=None, state='preparing'))
+            assert primary() == original and driver.switch_to.active_element == original
+            assert original.text == 'Open Source Library'
+            record('The link retains keyboard focus as the readiness panel switches to processing')
 
-            keyboard_focus(original)
-            release_readiness(dict(action_url=None, action_label='Inspect processing', state='attention'))
-            button = primary()
-            assert button.tag_name == 'button' and driver.switch_to.active_element == button
-            assert button.get_attribute('aria-controls') == 'matter-processing-center'
-            expanded_before = button.get_attribute('aria-expanded')
-            button.send_keys(Keys.ENTER)
-            wait.until(lambda _: button.get_attribute('aria-expanded') != expanded_before)
-            release_readiness(dict(action_url=changed_url, action_label='Review updated sources', state='attention'))
-            link = primary()
-            assert link.tag_name == 'a' and link.get_attribute('href') == base + changed_url
-            assert driver.switch_to.active_element == link
-            record('Genuine link-to-button and button-to-link changes transfer focus; the replacement processing button remains keyboard operable')
-
-            detail = driver.find_element(By.CSS_SELECTOR, actions + ' .readiness-details-action')
-            keyboard_focus(detail)
-            release_readiness(dict(action_url=changed_url, action_label='Review updated sources', state='ready'))
-            assert not driver.find_elements(By.CSS_SELECTOR, actions + ' .readiness-details-action')
-            assert primary() == link and driver.switch_to.active_element == link
-            record('Removing focused Details moves focus to the retained primary readiness action')
+            keyboard_focus(badge)
+            badge.send_keys(Keys.ENTER)
+            wait.until(lambda _: not details.get_attribute('open'))
+            release_readiness(dict(action_url=changed_url, state='ready'))
+            assert not details.get_attribute('open') and driver.switch_to.active_element == badge
+            record('A readiness poll leaves the closed panel and keyboard focus intact')
 
             unrelated = driver.find_element(By.CSS_SELECTOR, '.notebook-filter-form input[name=q]')
             keyboard_focus(unrelated)
             release_readiness(dict(action_url=None, action_label='Inspect processing', state='attention'))
             assert driver.switch_to.active_element == unrelated
-            record('Readiness action replacement leaves unrelated keyboard focus untouched')
+            record('Updating source status leaves unrelated keyboard focus untouched')
             driver.execute_cdp_cmd('Page.removeScriptToEvaluateOnNewDocument', {'identifier':harness})
 
             navigate_to(driver, base + path, diagnostics=args.output)
@@ -325,11 +317,10 @@ def main():
                 open_support()
                 link = driver.find_element(By.CSS_SELECTOR, f'.knowledge-{stance} .knowledge-source a')
                 expected_return = parse_qs(urlparse(link.get_attribute('href')).query)['entity_return_to'][0]
-                click(link)
-                pane = wait.until(EC.visibility_of_element_located((By.ID, 'support-pane')))
+                pane = inspect_source(link)
                 assert ' '.join(SOURCES[f'Generated {stance} account.txt'].split()) in ' '.join(pane.text.split())
                 if stance == 'competing':
-                    click(driver.find_element(By.CSS_SELECTOR, 'a.support-header-open'))
+                    click(pane.find_element(By.CSS_SELECTOR, 'a.support-header-open'))
                     click(driver.find_element(By.LINK_TEXT, 'Return to review context'))
                 else:
                     click(pane.find_element(By.CSS_SELECTOR, 'a.support-return-context'))
@@ -377,8 +368,7 @@ def main():
             section = driver.find_element(By.ID, 'knowledge-assertions')
             driver.execute_script("arguments[0].scrollIntoView({block:'start',behavior:'instant'})", section)
             driver.save_screenshot(str(output / 'knowledge-light-amber-mobile.png'))
-            click(driver.find_element(By.CSS_SELECTOR, '.knowledge-competing .knowledge-source a'))
-            pane = wait.until(EC.visibility_of_element_located((By.ID, 'support-pane')))
+            pane = inspect_source(driver.find_element(By.CSS_SELECTOR, '.knowledge-competing .knowledge-source a'))
             no_overflow()
             click(pane.find_element(By.CSS_SELECTOR, 'a.support-return-context'))
             assert urlparse(driver.current_url).path == path

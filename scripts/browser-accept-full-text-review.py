@@ -7,7 +7,7 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from browser_navigation import navigate_to
+from browser_navigation import allow_downloads_to, evidence_passage, navigate_to
 import argparse
 from dataclasses import asdict
 import hashlib
@@ -89,12 +89,15 @@ def main():
         server = uvicorn.Server(uvicorn.Config(app, log_level='warning', access_log=False))
         thread = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True); thread.start()
         options = Options(); options.binary_location = str(args.chrome_binary)
+        if sys.platform == "linux":
+            options.add_argument("--no-sandbox")
         for flag in ('--headless=new', '--disable-dev-shm-usage', '--window-size=1440,1000'):
             options.add_argument(flag)
         options.add_experimental_option('prefs', {'download.default_directory': str(downloads), 'download.prompt_for_download': False})
         driver = None
         try:
             driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
+            allow_downloads_to(driver, downloads)
             wait = WebDriverWait(driver, 30); wait.until(lambda _: server.started)
             navigate_to(driver, base + '/', diagnostics=args.output)
             bench = app.state.workbench
@@ -151,7 +154,7 @@ def main():
             assert '14</strong> units fully processed' in driver.page_source and '1</strong> unit with failed ranges' in driver.page_source
             assert 'The amber bicycle arrived at noon.' in driver.page_source
             collapse = driver.find_elements(By.CSS_SELECTOR, '[data-assistant-collapse]')
-            if collapse:
+            if collapse and collapse[0].is_displayed():
                 collapse[0].click()
             ledger_contrast = measure_ledger_contrast(driver, args.output)
             assert ledger_contrast['passed'], {theme: result['minimum_ratio'] for theme, result in ledger_contrast['themes'].items()}
@@ -186,9 +189,10 @@ def main():
             report_url = driver.current_url
             driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", source_link)
             source_link.click()
-            wait.until(lambda d: 'The amber bicycle arrived at noon.' in d.find_element(By.TAG_NAME, 'body').text)
-            navigate_to(driver, report_url, diagnostics=args.output)
-            wait.until(lambda d: bool(d.find_elements(By.CSS_SELECTOR, '.report-reading-page')))
+            evidence_passage(driver, 'The amber bicycle arrived at noon.')
+            driver.find_element(By.CSS_SELECTOR, '[data-evidence-close]').click()
+            assert driver.current_url == report_url and page.is_displayed()
+            assert driver.switch_to.active_element == source_link
             for width, label in ((1440, 'desktop'), (390, 'mobile')):
                 driver.execute_cdp_cmd('Emulation.setDeviceMetricsOverride', {'width': width, 'height': 1000, 'deviceScaleFactor': 1, 'mobile': False})
                 if width < 901:

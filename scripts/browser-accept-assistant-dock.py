@@ -144,6 +144,12 @@ def main(argv=None):
                     find("[data-assistant-expand]").click()
                     wait.until(lambda _: "assistant-collapsed" not in find("body").get_attribute("class"))
 
+            def show_actions(kind):
+                for summary in driver.find_elements(By.CSS_SELECTOR, f".assistant-thread .{kind}-actions:not([open]) > summary"):
+                    js("arguments[0].scrollIntoView({block: 'center'}); arguments[0].focus()", summary)
+                    summary.send_keys(Keys.ENTER)
+                    wait.until(lambda _, el=summary: js("return Boolean(arguments[0].parentElement?.open)", el))
+
             def no_page_overflow():
                 assert js("return document.documentElement.scrollWidth <= innerWidth"), "page scrolls sideways"
 
@@ -265,6 +271,7 @@ def main(argv=None):
             seed_answer(app.state.workbench, prefix)
             viewport(1440, 900)
             open_page(reader)
+            show_actions("claim")
             suggest = wait.until(lambda _: driver.find_element(By.CSS_SELECTOR, "[data-assistant-suggest-passage] button"))
             assert suggest.text.strip() == "Suggest people, things and dates from this passage", suggest.text
             form = find("[data-assistant-suggest-passage]")
@@ -332,6 +339,7 @@ def main(argv=None):
             for width, height in ((390, 844), (320, 640)):
                 viewport(width, height)
                 open_page(reader)
+                show_actions("claim")
                 form = wait.until(lambda _: driver.find_element(By.CSS_SELECTOR, "[data-assistant-suggest-passage]"))
                 assert rect(form.find_element(By.CSS_SELECTOR, "button"))["right"] <= width + 1
                 no_page_overflow()
@@ -343,6 +351,7 @@ def main(argv=None):
                 long_name, "text/plain", io.BytesIO(b"witness: Morgan Example signed the second log on 2026-04-01."))
             seed_answer(bench, prefix, long_document)
             open_page(prefix + "/notebook")
+            show_actions("claim")
             last_suggest = wait.until(lambda _: driver.find_elements(By.CSS_SELECTOR, "[data-assistant-suggest-passage] button"))[-1]
             driver.execute_script("arguments[0].scrollIntoView({block: 'center'})", last_suggest)
             last_suggest.click()
@@ -375,6 +384,7 @@ def main(argv=None):
             saved_notes = lambda: len(bench.workspace.all_notebook_items(matter.matter_id, ACTOR))
             viewport(1440, 900)
             open_page(notes)
+            show_actions("answer")
             witness = wait.until(lambda _: driver.find_element(By.CSS_SELECTOR, '[data-assistant-draft-questions] button[value="witness"]'))
             js("arguments[0].focus()", witness)
             witness.send_keys(Keys.ENTER)
@@ -561,6 +571,7 @@ def main(argv=None):
             wait.until(lambda _: js("return [...document.querySelectorAll('[data-assistant-conversation-picker] option')]"
                                     ".some((option) => option.value === arguments[0])", other.conversation_id))
             forms = driver.find_elements(By.CSS_SELECTOR, "[data-assistant-draft-questions]")
+            show_actions("answer")
             forms[-1].find_element(By.CSS_SELECTOR, 'button[value="witness"]').click()
             card = forms[-1].find_element(By.XPATH, "following-sibling::*[1]")
             wait.until(lambda _: draft_shown(card, "Questions for a witness"))
@@ -581,7 +592,11 @@ def main(argv=None):
             for width, height in ((390, 844), (320, 640)):
                 viewport(width, height)
                 open_page(notes)
-                witness = wait.until(lambda _: driver.find_element(By.CSS_SELECTOR, '[data-assistant-draft-questions] button[value="witness"]'))
+                wait.until(lambda _: js("return document.querySelector('[data-assistant-dock]')?.dataset.conversationId") == first_conversation)
+                show_actions("answer")
+                witness = wait.until(lambda _: next(
+                    (button for button in driver.find_elements(By.CSS_SELECTOR, '[data-assistant-draft-questions] button[value="witness"]')
+                     if button.is_displayed()), None))
                 driver.execute_script("arguments[0].scrollIntoView({block: 'center'})", witness)
                 witness.click()
                 card = find("[data-question-draft-card]")

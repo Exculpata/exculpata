@@ -104,9 +104,10 @@ def test_one_thousand_sources_are_grouped_and_only_one_page_is_rendered(tmp_path
         overview = client.get(f"/matters/{slug}/setup")
         assert overview.status_code == 200
         assert "1,000 sources" in overview.text  # Aggregate readiness, never 1,000 rows.
-        assert "1000 total" in overview.text
+        assert "All sources <strong>1000</strong>" in overview.text
         assert overview.text.count('name="selected"') == 8
-        assert "A short working view, not the complete receipt" in overview.text
+        assert "Showing the 8 most recent sources" in overview.text
+        assert "Browse all 1000" in overview.text
 
         first_page = client.get(
             f"/matters/{slug}/setup",
@@ -147,7 +148,7 @@ def test_one_thousand_sources_are_grouped_and_only_one_page_is_rendered(tmp_path
         bench._source_rows = full_inventory_forbidden
         home = client.get(f"/matters/{slug}/home")
         assert home.status_code == 200
-        assert "Pick up where you left off" in home.text
+        assert "data-intake-refresh" in home.text
         assert "Review queue" in home.text
         assert "1000 processing" in home.text
 

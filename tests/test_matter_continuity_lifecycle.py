@@ -209,9 +209,9 @@ def test_authenticated_exports_history_rename_and_owner_close_delete_end_to_end(
         assert "Saved conversations" in page.text
         assert "Loading dock timeline" in page.text
         assert "2 messages" in page.text
-        assert "Answer ready" in page.text
-        assert "Save to report" in page.text
-        assert "Continue reviewing" in page.text
+        assert 'data-answer-mode="generated"' in page.text
+        assert f'/reports/new?from=conversation:{conversation.conversation_id}' in page.text
+        assert page.text.count('id="matter-question"') == 1
 
         answer_export = client.get(
             f"/matters/{slug}/conversations/{conversation.conversation_id}/messages/{answer.message_id}/export",

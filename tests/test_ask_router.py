@@ -329,7 +329,7 @@ def test_parser_rejection_falls_back_to_natural_language(monkeypatch, text, expe
 
 
 def test_advertised_upload_formats_are_recognized_as_source_populations():
-    template = (Path(__file__).resolve().parents[1] / "src/case_intelligence/templates/workbench_setup.html").read_text()
+    template = (Path(__file__).resolve().parents[1] / "src/case_intelligence/templates/workbench_upload.html").read_text()
     extensions = {
         item[1:].upper()
         for accept in re.findall(r'\baccept="([^"]+)"', template)

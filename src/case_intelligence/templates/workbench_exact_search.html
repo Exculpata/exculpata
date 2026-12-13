@@ -4,69 +4,60 @@
 {% block content %}
 <main id="main-content" tabindex="-1" class="workflow-shell find-sources-shell">
   {% set search_return = links.get('current', '') %}
-  <header class="find-sources-heading">
-    <div><a class="find-matter-link" href="/matters/{{ matter.slug }}">{{ matter.display_name }}</a>
-      <h1>Search</h1><p>Search document contents across this matter.</p></div>
-    <a class="find-conversation-link" href="/matters/{{ matter.slug }}#matter-question">Ask about this matter <span aria-hidden="true">↗</span></a>
-  </header>
+  {% set filtered = phrase or exclude or proximity_first or proximity_second or source_set or collection %}
+  {% macro preview(item, unit) %}
+  <div data-window-start="{{ unit.start }}" data-window-end="{{ unit.end }}" data-excerpt-digest="{{ unit.digest }}">
+    <a class="find-location" href="/matters/{{ matter.slug }}/sources/{{ item.source_token }}{% if unit.start_ms is not none %}?entity_return_to={{ search_return|urlencode }}&amp;start_ms={{ unit.start_ms }}&amp;unit={{ unit.position }}#segment-{{ unit.position }}{% else %}?unit={{ unit.position }}&amp;entity_return_to={{ search_return|urlencode }}{% endif %}">{{ unit.location }}</a>
+    <p class="find-excerpt">{% for text, highlighted in unit.pieces %}{% if highlighted %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</p>
+  </div>
+  {% endmacro %}
+  <header class="find-sources-heading"><p class="eyebrow">{{ matter.display_name }}</p><h1>Search</h1></header>
   {% with active='search', matter_readiness=none %}{% include "workbench_matter_tabs.html" %}{% endwith %}
   {% include "workbench_one_box_route.html" %}
-
   <section class="find-search-panel" aria-label="Find records">
-    <form id="find-basic-form" class="find-sources-form" method="get" action="/matters/{{ matter.slug }}/exact-search">
+    <form id="find-expression-form" class="find-sources-form" method="get" action="/matters/{{ matter.slug }}/exact-search">
       <input type="hidden" name="search" value="1">
-      <label for="find-words">Find records mentioning…</label>
-      <div class="find-input-row">
-        <div class="find-input-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-          <input id="find-words" name="words" value="{{ words }}" maxlength="512" placeholder="A name, a place, a detail…" aria-describedby="find-help" autocomplete="off">
-        </div>
-        <button class="button button-ink" type="submit" name="advanced" value="0">Search</button>
+      <input type="hidden" name="advanced" value="1">
+      <label class="visually-hidden" for="find-query">Search discovery</label>
+      <div class="find-input-wrap">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="find-query" name="q" value="{{ query }}" maxlength="512" placeholder="Search words or a quoted phrase…" aria-describedby="find-help" autocomplete="off">
+        <button class="button button-primary" type="submit">Search</button>
       </div>
-      <p id="find-help" class="find-help">Finds all entered words in extracted document text. To filter filenames or folders, use Sources.</p>
-    </form>
-      <details class="find-refinements" {% if query or phrase or exclude or proximity_first or proximity_second or selected_source_set or selected_collection %}open{% endif %}>
-        <summary>Narrow your search{% if phrase or exclude or proximity_first or proximity_second or selected_source_set or selected_collection %}<span class="find-refinements-active">Filters on</span>{% endif %}</summary>
+      <details class="find-refinements" {% if filtered %}open{% endif %}>
+        <summary>Narrow your search{% if filtered %}<span class="find-refinements-active"> · Filters on</span>{% endif %}</summary>
         <div class="find-refinement-grid">
-          <div><label for="find-phrase">Include this exact phrase</label><input id="find-phrase" form="find-basic-form" name="phrase" value="{{ phrase }}" maxlength="512" placeholder="e.g. returned to the depot"><small>Keep these words together.</small></div>
-          <div><label for="find-exclude">Leave out these words</label><input id="find-exclude" form="find-basic-form" name="exclude" value="{{ exclude }}" maxlength="512" placeholder="e.g. cancelled"><small>Skip sources containing any of these words.</small></div>
-          <div><label for="find-collection">Look in a collection</label><select id="find-collection" form="find-basic-form" name="collection"><option value="">All collections</option>{% for item in collections %}<option value="{{ item.collection_id }}" {% if selected_collection == item.collection_id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
-          <div><label for="find-source-set">Use a saved source set</label><select id="find-source-set" form="find-basic-form" name="source_set"><option value="">All sources</option>{% for item in source_sets %}<option value="{{ item.source_set_id }}" {% if selected_source_set == item.source_set_id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
+          <div><label for="find-phrase">Include this exact phrase</label><input id="find-phrase" name="phrase" value="{{ phrase }}" maxlength="512" placeholder="e.g. returned to the depot"><small>Keep these words together.</small></div>
+          <div><label for="find-exclude">Leave out these words</label><input id="find-exclude" name="exclude" value="{{ exclude }}" maxlength="512" placeholder="e.g. cancelled"><small>Skip sources containing any of these words.</small></div>
+          <div><label for="find-collection">Look in a collection</label><select id="find-collection" name="collection"><option value="">All collections</option>{% for item in collections %}<option value="{{ item.collection_id }}" {% if collection == item.collection_id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
+          <div><label for="find-source-set">Use a saved source set</label><select id="find-source-set" name="source_set"><option value="">All sources</option>{% for item in source_sets %}<option value="{{ item.source_set_id }}" {% if source_set == item.source_set_id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
         </div>
         <fieldset class="find-proximity">
           <legend>Find two details close together</legend>
           <p id="find-proximity-help" class="find-help">Match both on the same extracted page or section. A detail can be a word or a phrase.</p>
           <div class="find-refinement-grid">
-            <div><label for="find-proximity-first">First detail</label><input id="find-proximity-first" form="find-basic-form" name="proximity_first" value="{{ proximity_first }}" maxlength="256" placeholder="e.g. red bicycle" aria-describedby="find-proximity-help"></div>
-            <div><label for="find-proximity-second">Second detail</label><input id="find-proximity-second" form="find-basic-form" name="proximity_second" value="{{ proximity_second }}" maxlength="256" placeholder="e.g. depot" aria-describedby="find-proximity-help"></div>
-            <div><label for="find-proximity-gap">At most this many words between</label><input id="find-proximity-gap" form="find-basic-form" name="proximity_gap" type="number" min="0" max="100" step="1" value="{{ proximity_gap }}"><small>0 means adjacent; up to 100. Punctuation adds no words.</small></div>
-            <div><label for="find-proximity-order">Order of the details</label><select id="find-proximity-order" form="find-basic-form" name="proximity_order"><option value="either" {% if proximity_order == 'either' %}selected{% endif %}>In either order</option><option value="first" {% if proximity_order == 'first' %}selected{% endif %}>First detail before second</option></select></div>
+            <div><label for="find-proximity-first">First detail</label><input id="find-proximity-first" name="proximity_first" value="{{ proximity_first }}" maxlength="256" placeholder="e.g. red bicycle" aria-describedby="find-proximity-help"></div>
+            <div><label for="find-proximity-second">Second detail</label><input id="find-proximity-second" name="proximity_second" value="{{ proximity_second }}" maxlength="256" placeholder="e.g. depot" aria-describedby="find-proximity-help"></div>
+            <div><label for="find-proximity-gap">At most this many words between</label><input id="find-proximity-gap" name="proximity_gap" type="number" min="0" max="100" step="1" value="{{ proximity_gap }}"><small>0 means adjacent; up to 100. Punctuation adds no words.</small></div>
+            <div><label for="find-proximity-order">Order of the details</label><select id="find-proximity-order" name="proximity_order"><option value="either" {% if proximity_order == 'either' %}selected{% endif %}>In either order</option><option value="first" {% if proximity_order == 'first' %}selected{% endif %}>First detail before second</option></select></div>
           </div>
         </fieldset>
-        <div class="find-filter-actions"><button class="button button-secondary" type="submit" form="find-basic-form" name="advanced" value="0">Apply filters</button>
-        {% if phrase or exclude or proximity_first or proximity_second or selected_source_set or selected_collection %}<a class="find-clear-link" href="{{ clear_refinements_url }}">Clear filters</a>{% endif %}</div>
-    <details class="find-advanced" {% if query %}open{% endif %}>
-      <summary>Advanced search</summary>
-      <form class="find-advanced-fields" id="find-expression-form" method="get" action="/matters/{{ matter.slug }}/exact-search">
-        <input type="hidden" name="search" value="1">
-        <input type="hidden" name="advanced" value="1">
-        <label for="find-query">Search expression</label>
-        <p id="find-advanced-help">Use AND, OR, NOT, parentheses, or quoted phrases. Use NEAR/n for either order and BEFORE/n for first-then-second, with n from 0 to 100 words between two details. Phrases and proximity stay within one extracted page or section; excluded words apply to the whole source.</p>
-        <div class="find-input-row"><input id="find-query" name="q" value="{{ query }}" maxlength="512" aria-describedby="find-advanced-help" placeholder='e.g. bicycle AND (red OR blue)'><button class="button button-secondary" type="submit">Run expression</button></div>
-        <div class="find-refinement-grid">
-          <div><label for="expression-collection">Look in a collection</label><select id="expression-collection" name="collection"><option value="">All collections</option>{% for item in collections %}<option value="{{ item.collection_id }}" {% if selected_collection == item.collection_id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
-          <div><label for="expression-source-set">Use a saved source set</label><select id="expression-source-set" name="source_set"><option value="">All sources</option>{% for item in source_sets %}<option value="{{ item.source_set_id }}" {% if selected_source_set == item.source_set_id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
-        </div>
-      </form>
-    </details>
+        <div class="find-filter-actions"><button class="button button-secondary" type="submit">Apply filters</button>
+        {% if filtered %}<a class="find-clear-link" href="{{ clear_refinements_url }}">Clear filters</a>{% endif %}</div>
       </details>
+      <details class="find-advanced">
+        <summary>Search syntax</summary>
+        <p id="find-help">Use AND, OR, NOT, parentheses or quoted phrases. Use NEAR/n for either order and BEFORE/n for first-then-second, with 0 to 100 words between details. Phrases and proximity stay inside one page or section. Exclusions apply to the whole source.</p>
+      </details>
+      {% if extraction_coverage_notice %}<details class="find-help"><summary>Extracted text only · coverage limits</summary><p>{{ extraction_coverage_notice }}</p></details>{% endif %}
+    </form>
   </section>
 
   {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
-  {% if extraction_coverage_notice %}<div class="notice" role="note" aria-label="Source extraction coverage">{{ extraction_coverage_notice }}</div>{% endif %}
   {% if results %}
   <section class="find-results" aria-labelledby="find-results-heading">
     <header class="find-results-heading"><div><h2 id="find-results-heading">{{ results.total }} source{{ '' if results.total == 1 else 's' }} found</h2>
-      <p>Searched {{ results.eligible }} source{{ '' if results.eligible == 1 else 's' }}{% if selected_collection or selected_source_set %} in your selection{% else %} in this matter{% endif %}.</p></div>
+      <p>Searched {{ results.eligible }} source{{ '' if results.eligible == 1 else 's' }}{% if collection or source_set %} in your selection{% else %} in this matter{% endif %}.</p></div>
       {% if results.pages > 1 %}<span>Page {{ results.page }} of {{ results.pages }}</span>{% endif %}
     </header>
     {% if results.exclusions %}<div class="find-coverage-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></svg><div>
@@ -77,13 +68,11 @@
     <article class="find-document">
       <div class="find-document-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/></svg></div>
       <div class="find-document-content">
-        <div class="find-document-title"><h3><a href="/matters/{{ matter.slug }}/sources/{{ item.source_token }}?entity_return_to={{ search_return|urlencode }}">{{ item.source_name }}</a></h3><a class="find-open-source" href="/matters/{{ matter.slug }}/sources/{{ item.source_token }}?entity_return_to={{ search_return|urlencode }}">Open source <span aria-hidden="true">↗</span></a></div>
+        <div class="find-document-title"><h3><a class="find-open-source" href="/matters/{{ matter.slug }}/sources/{{ item.source_token }}?entity_return_to={{ search_return|urlencode }}">{{ item.source_name }}</a></h3></div>
         {% if item.passages %}
-          {% set first = previews[item.document_id][0] %}
-          <a class="find-location" href="/matters/{{ matter.slug }}/sources/{{ item.source_token }}{% if first.start_ms is not none %}?entity_return_to={{ search_return|urlencode }}&amp;start_ms={{ first.start_ms }}&amp;unit={{ first.position }}#segment-{{ first.position }}{% else %}?unit={{ first.position }}&amp;entity_return_to={{ search_return|urlencode }}{% endif %}">{{ first.location }}</a>
-          <p class="find-excerpt">{% for text, highlighted in first.pieces %}{% if highlighted %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</p>
+          {{ preview(item, previews[item.document_id][0]) }}
           {% if item.matching_unit_count > 1 %}<details class="find-more-passages"><summary>More places in this source <span>{{ item.matching_unit_count }} matching {% if item.media_type.startswith("audio/") or item.media_type.startswith("video/") %}transcript passages{% else %}pages or sections{% endif %}</span></summary>
-            {% for unit in previews[item.document_id][1:] %}<div><a class="find-location" href="/matters/{{ matter.slug }}/sources/{{ item.source_token }}{% if unit.start_ms is not none %}?entity_return_to={{ search_return|urlencode }}&amp;start_ms={{ unit.start_ms }}&amp;unit={{ unit.position }}#segment-{{ unit.position }}{% else %}?unit={{ unit.position }}&amp;entity_return_to={{ search_return|urlencode }}{% endif %}">{{ unit.location }}</a><p class="find-excerpt">{% for text, highlighted in unit.pieces %}{% if highlighted %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</p></div>{% endfor %}
+            {% for unit in previews[item.document_id][1:] %}{{ preview(item, unit) }}{% endfor %}
             {% if item.matching_unit_count > 3 %}<p>Open the source to review every matching {% if item.media_type.startswith("audio/") or item.media_type.startswith("video/") %}transcript passage{% else %}page or section{% endif %}.</p>{% endif %}
           </details>{% endif %}
         {% else %}<p class="find-excerpt">This source matched because a word, phrase, or combination excluded by the search was absent.</p>{% endif %}
@@ -92,7 +81,7 @@
 {% endif %}
       </div>
     </article>
-    {% else %}<div class="find-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><h3>No sources found</h3><p>Try a shorter name or fewer words.{% if phrase or exclude or proximity_first or proximity_second or selected_source_set or selected_collection %} You can also clear your filters to look more broadly.{% endif %}</p>{% if phrase or exclude or proximity_first or proximity_second or selected_source_set or selected_collection %}<a class="button button-secondary" href="{{ clear_refinements_url }}">Search without filters</a>{% endif %}</div>{% endfor %}
+    {% else %}<div class="find-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><h3>No sources found</h3><p>Try a shorter name or fewer words.{% if filtered %} You can also clear your filters to look more broadly.{% endif %}</p>{% if filtered %}<a class="button button-secondary" href="{{ clear_refinements_url }}">Search without filters</a>{% endif %}</div>{% endfor %}
     {% if results.pages > 1 %}<nav class="find-pagination" aria-label="Source result pages">{% if links.previous %}<a class="button button-secondary" href="{{ links.previous }}">← Previous</a>{% endif %}<span>Page {{ results.page }} of {{ results.pages }}</span>{% if links.next %}<a class="button button-secondary" href="{{ links.next }}">Next →</a>{% endif %}</nav>{% endif %}
   </section>
   {% elif not error %}

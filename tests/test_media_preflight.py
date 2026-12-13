@@ -161,6 +161,7 @@ def wait_job(bench, matter, document, states=("cancelled",)):
     while time.monotonic() < deadline:
         job = bench.workspace.media_job(matter.matter_id, document.document_id, document.version_id)
         if job and job.state in states:
+            assert bench.artifact_inspection.cancel_matter(matter.matter_id)
             return job
         time.sleep(0.02)
     raise AssertionError(f"Media did not reach {states}: {job}")

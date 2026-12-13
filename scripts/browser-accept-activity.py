@@ -124,8 +124,8 @@ def main():
             active = lambda: driver.switch_to.active_element
             drawer, toggle = find('[data-activity-drawer]'), find('[data-activity-toggle]')
             close = find('[data-activity-close]')
-            rail_scrim = find('[data-rail-scrim]')
-            js('arguments[0].setAttribute("inert", "preserved-state")', rail_scrim)
+            matter_rail = find('[data-matter-rail]')
+            js('arguments[0].setAttribute("inert", "preserved-state")', matter_rail)
             toggle.click()
             wait.until(lambda _: js('return arguments[0].getBoundingClientRect().right <= innerWidth', close))
             wait.until(lambda _: active() == close)
@@ -160,8 +160,8 @@ def main():
             close.click()
             wait.until(lambda _: active() == toggle)
             assert js('return !document.querySelector(".topbar").inert && !document.querySelector("#main-content").inert')
-            assert rail_scrim.get_attribute('inert') is not None
-            assert js('return arguments[0].getAttribute("inert")', rail_scrim) == 'preserved-state'
+            assert matter_rail.get_attribute('inert') is not None
+            assert js('return arguments[0].getAttribute("inert")', matter_rail) == 'preserved-state'
             transport.gate.set()
             wait.until(lambda _: len(driver.find_elements(By.CSS_SELECTOR, '[data-activity-content]')) == 1)
             assert active() == toggle
