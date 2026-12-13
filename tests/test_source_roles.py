@@ -173,7 +173,7 @@ def test_migration_defaults_old_rows_and_reopens(case, tmp_path):
     # Reconstruct the exact old table by removing only the four new columns.
     with sqlite3.connect(path) as conn:
         for field in ('role_updated_at', 'role_updated_by', 'role_revision', 'source_role'):
-            # fixture-write: Reconstruct legacy source columns only after closing the fixture WorkspaceStore.
+            # Reconstruct legacy source columns only after closing the fixture WorkspaceStore.
             conn.execute(f'ALTER TABLE workbench_source_organization DROP COLUMN {field}')
     reopened = WorkspaceStore(path)
     assert SourceRoleService(reopened).read(matter.matter_id, ACTOR, TOKEN) == dict(

@@ -11,6 +11,17 @@ import pytest
 from tests.fixture_write import fixture_write
 
 
+
+def _consume(cursor, operation):
+    if operation == "next":
+        return next(cursor)
+    if operation == "fetchone":
+        return cursor.fetchone()
+    if operation == "fetchmany":
+        return cursor.fetchmany()
+    assert operation == "fetchall"
+    return cursor.fetchall()
+
 @pytest.fixture
 def store(tmp_path):
     raw = sqlite3.connect(tmp_path / 'synthetic-exit.sqlite')
@@ -49,9 +60,9 @@ def test_pep249_transition_cannot_leave_replacement_transaction_or_hide_next_fix
 
 @pytest.mark.parametrize('failure', [False, True])
 def test_existing_pep249_mode_preserves_caller_transaction(store, tmp_path, failure):
-    # fixture-write: Establish caller-owned PEP249 mode before testing savepoint ownership.
+    # Establish caller-owned PEP249 mode before testing savepoint ownership.
     store.connection.autocommit = False
-    # fixture-write: Seed caller data that the fixture must neither commit nor discard.
+    # Seed caller data that the fixture must neither commit nor discard.
     store.connection.execute("INSERT INTO synthetic_fixture VALUES ('caller')")
     try:
         with fixture_write(store) as connection:
@@ -75,15 +86,15 @@ def custom_factory(cursor, row):
 @pytest.mark.parametrize('factory', [None, sqlite3.Row, custom_factory])
 @pytest.mark.parametrize('operation', ['fetchone', 'fetchmany', 'fetchall', 'next'])
 def test_retained_raw_nonempty_cursor_rejects_fetch_after_boundary(store, factory, operation):
-    # fixture-write: Configure an isolated factory to exercise raw-cursor invalidation.
+    # Configure an isolated factory to exercise raw-cursor invalidation.
     store.connection.row_factory = factory
     with fixture_write(store):
-        # fixture-write: Deliberately retain a raw cursor to verify the runtime factory scope guard.
+        # Deliberately retain a raw cursor to verify the runtime factory scope guard.
         cursor = store.connection.execute("SELECT 'synthetic row' AS value")
     assert store.connection.row_factory is factory
     with pytest.raises(RuntimeError, match='owning boundary'):
-        # fixture-write: Deliberately fetch from an expired raw cursor and require rejection.
-        next(cursor) if operation == 'next' else getattr(cursor, operation)()
+        # Deliberately fetch from an expired raw cursor and require rejection.
+        _consume(cursor, operation)
 
 
 @pytest.mark.parametrize('factory', [None, sqlite3.Row, custom_factory])
@@ -93,13 +104,13 @@ def test_yielded_zero_row_cursor_rejects_fetch_without_needing_factory_callback(
         connection.row_factory = factory
         cursor = connection.execute('SELECT 1 WHERE 0')
     with pytest.raises(RuntimeError, match='owning boundary'):
-        # fixture-write: Deliberately fetch from an expired empty scoped cursor and require rejection.
-        next(cursor) if operation == 'next' else getattr(cursor, operation)()
+        # Deliberately fetch from an expired empty scoped cursor and require rejection.
+        _consume(cursor, operation)
 
 
 @pytest.mark.parametrize('factory', [None, sqlite3.Row, custom_factory])
 def test_scoped_factory_preserves_row_types_and_restores_factory(store, factory):
-    # fixture-write: Configure the isolated initial factory for compatibility verification.
+    # Configure the isolated initial factory for compatibility verification.
     store.connection.row_factory = factory
     with fixture_write(store) as connection:
         assert connection.row_factory is factory
@@ -144,13 +155,13 @@ def test_raw_nonempty_cursor_rejects_worker_thread_before_row_is_delivered(tmp_p
     delivered, errors = [], []
     def fetch():
         try:
-            # fixture-write: Deliberately fetch this raw fixture cursor from a non-owning worker thread.
+            # Deliberately fetch this raw fixture cursor from a non-owning worker thread.
             delivered.append(cursor.fetchone())
         except RuntimeError as error:
             errors.append(str(error))
     try:
         with fixture_write(workspace):
-            # fixture-write: Retain a raw nonempty cursor solely to prove the factory checks thread ownership.
+            # Retain a raw nonempty cursor solely to prove the factory checks thread ownership.
             cursor = workspace.connection.execute("SELECT 'synthetic worker row'")
             if active:
                 worker = Thread(target=fetch)
@@ -177,5 +188,5 @@ def test_exhausted_yielded_cursor_still_rechecks_lifetime(store, factory, operat
         assert len(cursor.fetchall()) == 1
         assert cursor.fetchall() == []
     with pytest.raises(RuntimeError, match='owning boundary'):
-        # fixture-write: Deliberately consume an expired exhausted scoped cursor and require rejection.
-        next(cursor) if operation == 'next' else getattr(cursor, operation)()
+        # Deliberately consume an expired exhausted scoped cursor and require rejection.
+        _consume(cursor, operation)

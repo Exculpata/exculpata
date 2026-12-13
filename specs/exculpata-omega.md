@@ -237,3 +237,35 @@ rules. One B905 remains at `tests/test_trial_gauntlet_ledger.py:50`.
 That file is byte-pinned by the proof-carrying baseline. Fixing the call would
 violate the freeze. Adding a lint exception would weaken the gate. Neither
 change is made. The lint gate therefore exits nonzero.
+
+### Fixture ownership and corpus (#356, #385)
+
+Against 0aa1ec4 all six new corpus mutations failed their denial assertions.
+The first twelve fixture review cases also failed, including the existing
+comment loophole. Some of those failures are missing new APIs. The final
+selection includes two further controls running the CI entry point and
+accounting for removed sources.
+
+The corpus check compares index and worktree against the CI commit and checks
+ignored additions, skip-worktree and assume-unchanged flags. The application
+bridge joins the test source inventory. The fixture checker gives comments
+no authority and refuses structural, wrong-owner SQL and deferred fixture
+mutations. The 151 exact review rows include 51 negative-control, 45 migration,
+21 contention, 17 observer, 13 restore and four fault diagnostics. One statement
+can have a separate connection-open and context diagnostic. No filename grants
+SQL permission. The AST checker is bounded, cannot prove arbitrary Python safe
+and retains the three existing hash-pinned fixed-input execution probes.
+The registry adapter uses the real owner transaction. It closes outstanding
+SQLite cursors on exit because an unfinished SELECT kept a reader lock even
+after connection close. The overlap regression now supplies an active report
+lease so that a read-only empty poll cannot short-circuit the tested claim.
+
+`make fixture-check` inspected 644 sources at the initial pass. Both CI
+application shards run this preflight as well as the existing per-file tests.
+`make test-postgres` passed 79 again after the owner changes in 150.47 s.
+The two-worker repeated fixture and corpus run passed 1,350/1,350 in 178.20 s
+with zero reruns, skips or failed cases.
+
+```sh
+python -m pytest -q --tb=short --count=50 --repeat-scope=session -n 2 --dist=load --max-worker-restart=0 tests/test_fixture_operation_reviews.py tests/test_corpus_write_guard.py::test_corpus_guard_rejects_hidden_changes_and_replacement_head tests/test_corpus_write_guard.py::test_guard_rejects_an_unresolvable_ci_revision tests/test_omega_gauntlet_core.py::test_prose_is_not_transaction_authority tests/test_omega_gauntlet_core.py::test_hidden_corpus_edits_fail_the_real_guard tests/test_omega_gauntlet_core.py::test_corpus_application_bridge_is_checked --junitxml="/workspace/scratch/omega/harden50.xml"
+```

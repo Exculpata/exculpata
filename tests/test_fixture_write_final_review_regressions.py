@@ -71,20 +71,20 @@ def test_same_source_really_closes_shared_connection_before_rejection(source):
 def test_same_source_really_mutates_active_database_before_rejection(tmp_path, monkeypatch, transport):
     monkeypatch.chdir(tmp_path)
     path = tmp_path / 'workbench.sqlite'
-    raw = sqlite3.connect(path)  # fixture-write: Isolated synthetic database deliberately uses the active database basename for a negative probe.
+    raw = sqlite3.connect(path)  # Isolated synthetic database deliberately uses the active database basename for a negative probe.
     bench = SimpleNamespace(workspace=SimpleNamespace(path=path, connection=raw))
     source = 'import sqlite3\n' + transport + OPEN
     try:
-        raw.execute('CREATE TABLE synthetic(value TEXT)')  # fixture-write: Initialize the isolated negative-probe database before executing the rejected source.
-        raw.execute("INSERT INTO synthetic VALUES ('retained')")  # fixture-write: Seed the isolated negative-probe database before executing the rejected source.
-        raw.commit()  # fixture-write: Publish the isolated negative-probe seed so its second connection can delete it.
+        raw.execute('CREATE TABLE synthetic(value TEXT)')  # Initialize the isolated negative-probe database before executing the rejected source.
+        raw.execute("INSERT INTO synthetic VALUES ('retained')")  # Seed the isolated negative-probe database before executing the rejected source.
+        raw.commit()  # Publish the isolated negative-probe seed so its second connection can delete it.
         error, _ = fixture_probe(source, bench=bench)
         if error is not None:
             raise error
         assert raw.execute('SELECT count(*) FROM synthetic').fetchone() == (0,)
         assert check_fixture_writes(source)
     finally:
-        raw.close()  # fixture-write: Close the isolated synthetic negative-probe database after checking the actual mutation.
+        raw.close()  # Close the isolated synthetic negative-probe database after checking the actual mutation.
 
 
 @pytest.mark.parametrize('source', [

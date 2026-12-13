@@ -182,11 +182,15 @@ def test_restore_export_purge_and_idempotent_migration(workbench, tmp_path):
         assert count == 0
     # Re-running every migration on the restored store changes nothing.
     database = restored / "workbench.sqlite"
-    # fixture-write: Stopped restored database schema is inspected before and after reopening.
-    before_schema = sqlite3.connect(database).execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall()
+    def restored_schema():
+        from contextlib import closing
+        # Inspect the stopped restore through an independent read-only connection.
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as restored_db:
+            return restored_db.execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall()
+
+    before_schema = restored_schema()
     WorkspaceStore(database).close()
-    # fixture-write: Stopped restored database schema is inspected before and after reopening.
-    after_schema = sqlite3.connect(database).execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall()
+    after_schema = restored_schema()
     assert before_schema == after_schema
 
 
@@ -626,8 +630,8 @@ def test_readiness_progress_never_scans_the_coverage_ledger(workbench):
                 if sql.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE", "REPLACE"))]
     assert "GROUP BY" not in " ".join(queries).upper()
     for sql in queries:
-        with bench.workspace._lock:
-            plan_cursor = connection.execute("EXPLAIN QUERY PLAN " + sql)  # fixture-write: Query-plan inspection uses only the SELECT-filtered trace above and holds the owning lock through cursor consumption.
+        with fixture_write(bench.workspace) as handle:
+            plan_cursor = handle.execute("EXPLAIN QUERY PLAN " + sql)  # Query-plan inspection uses only the SELECT-filtered trace above and holds the owning lock through cursor consumption.
             plan = " ".join(row[3] for row in plan_cursor)
         assert "SCAN a" not in plan and "SCAN workbench_entity_auto_discovery_unit" not in plan, (sql, plan)
 

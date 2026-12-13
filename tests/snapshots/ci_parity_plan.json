@@ -976,6 +976,11 @@
                   "run": "09342aee0463c050910b7676a5a8d6dd68de1136e16954d3434b05c349212f2d"
                 },
                 {
+                  "if": "${{ needs.change-scope.outputs.docs_only != 'true' }}",
+                  "name": "Verify fixture ownership",
+                  "run": "4301cc061ac2743df236219d4fbecf8dce374b1309f0b322bc7094d898cfa29a"
+                },
+                {
                   "if": "${{ needs.change-scope.outputs.docs_only != 'true' && matrix.shard == 0 }}",
                   "name": "Verify application shard collection",
                   "run": "1cf6ea5f6197a270368d597520ef0349a7466857bbf4729fe8d1e8ad780892da",
@@ -1728,6 +1733,11 @@
               {
                 "expected": null,
                 "name": "Enforce repository network contract",
+                "unavailable": null
+              },
+              {
+                "expected": null,
+                "name": "Verify fixture ownership",
                 "unavailable": null
               },
               {
@@ -2543,6 +2553,10 @@
             },
             {
               "state": "RUN",
+              "step": "Verify fixture ownership"
+            },
+            {
+              "state": "RUN",
               "step": "Verify application shard collection"
             },
             {
@@ -2631,6 +2645,10 @@
             {
               "state": "RUN",
               "step": "Enforce repository network contract"
+            },
+            {
+              "state": "RUN",
+              "step": "Verify fixture ownership"
             },
             {
               "state": "SKIP",
@@ -3193,6 +3211,10 @@
             },
             {
               "state": "RUN",
+              "step": "Verify fixture ownership"
+            },
+            {
+              "state": "RUN",
               "step": "Verify application shard collection"
             },
             {
@@ -3281,6 +3303,10 @@
             {
               "state": "RUN",
               "step": "Enforce repository network contract"
+            },
+            {
+              "state": "RUN",
+              "step": "Verify fixture ownership"
             },
             {
               "state": "SKIP",
@@ -3843,6 +3869,10 @@
             },
             {
               "state": "SKIP",
+              "step": "Verify fixture ownership"
+            },
+            {
+              "state": "SKIP",
               "step": "Verify application shard collection"
             },
             {
@@ -3931,6 +3961,10 @@
             {
               "state": "SKIP",
               "step": "Enforce repository network contract"
+            },
+            {
+              "state": "SKIP",
+              "step": "Verify fixture ownership"
             },
             {
               "state": "SKIP",

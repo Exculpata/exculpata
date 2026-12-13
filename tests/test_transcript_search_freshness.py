@@ -1,4 +1,5 @@
 """Synthetic HTTP edits, durable stores and restart reconciliation; no models."""
+from tests.fixture_write import source_fixture
 import hashlib
 import io
 import shutil
@@ -221,9 +222,9 @@ def test_old_registry_without_receipt_is_backfilled_once(tmp_path, projection):
         store = bench.source_store(matter)
         payload = store._document_payload(document)
         payload.pop("transcript_index_basis", None)
-        with store.mutation_guard(), store._registry:
-            # fixture-write: Source registry fixture mutation holds its dedicated source mutation guard.
-            store._registry.execute("UPDATE source_document SET payload=? WHERE document_id=?",
+        with source_fixture(store) as db:
+            # Source registry fixture mutation holds its dedicated source mutation guard.
+            db.execute("UPDATE source_document SET payload=? WHERE document_id=?",
                 (json.dumps(payload), document.document_id))
     before = projection.writes
     with TestClient(app(runtime, projection)) as client:

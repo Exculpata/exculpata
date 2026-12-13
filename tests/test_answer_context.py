@@ -465,9 +465,9 @@ def test_no_write_transaction_during_runtime_and_prepared_before_attempt(case, m
         row = store.connection.execute('SELECT state FROM workbench_answer_context_attempt ORDER BY ordinal DESC LIMIT 1').fetchone()
         assert row[0] == 'dispatch_attempted'
         # A different SQLite writer can enter while inference is in progress.
-        # fixture-write: Independent writer proves inference does not retain a write transaction.
+        # Independent writer proves inference does not retain a write transaction.
         with sqlite3.connect(store.path, timeout=.2) as second:
-            # fixture-write: Independent writer proves inference releases the SQLite write transaction.
+            # Independent writer proves inference releases the SQLite write transaction.
             second.execute('BEGIN IMMEDIATE')
         return original(url, payload, **kwargs)
     monkeypatch.setattr(generation, '_bounded_json_request', observed)

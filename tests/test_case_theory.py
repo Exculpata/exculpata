@@ -1,4 +1,5 @@
 """Synthetic repository acceptance against PostgreSQL 17 with pgvector."""
+from tests.fixture_write import postgres_execute
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from threading import Event
@@ -27,7 +28,7 @@ class ObservedCursor(psycopg.Cursor):
             ready, resume = pause
             ready.set()
             assert resume.wait(10), "reader was not released"
-        return super().execute(query, params, **kwargs)  # fixture-write: observe SQL on an isolated synthetic PostgreSQL connection without altering it.
+        return super().execute(query, params, **kwargs)  # observe SQL on an isolated synthetic PostgreSQL connection without altering it.
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def db(isolated_theory_dsn):
         assert connection.execute("SELECT extname FROM pg_extension WHERE extname='vector'").fetchone() == ("vector",)
         for matter, document in ((MATTER_A, "doc-1"), (MATTER_B, "doc-1"), (MATTER_B, "doc-2")):
             index(connection, matter=matter, document=document)
-        connection.execute("UPDATE review_document SET protective_order='restricted' WHERE matter_id=%s", (MATTER_A,))  # fixture-write: seed a synthetic matter-specific restriction.
+        postgres_execute(connection, "UPDATE review_document SET protective_order='restricted' WHERE matter_id=%s", (MATTER_A,))  # seed a synthetic matter-specific restriction.
         yield connection
         assert connection.execute("SELECT bool_and(state='ready') FROM review_processing_state").fetchone() == (True,)
 
@@ -61,8 +62,8 @@ def service(connection, **overrides):
 
 def assert_empty(connection):
     for table in ("version", "claim", "link", "link_audit", "assertion_owner"):
-        assert connection.execute(psycopg.sql.SQL("SELECT count(*) FROM {} WHERE matter_id=%s").format(
-            psycopg.sql.Identifier(f"review_case_theory_{table}")), (MATTER_A,)).fetchone() == (0,)  # fixture-write: identifier-quoted read of isolated synthetic rows after rollback.
+        assert postgres_execute(connection, psycopg.sql.SQL("SELECT count(*) FROM {} WHERE matter_id=%s").format(
+            psycopg.sql.Identifier(f"review_case_theory_{table}")), (MATTER_A,)).fetchone() == (0,)  # identifier-quoted read of isolated synthetic rows after rollback.
 
 
 def test_versioning_isolation_export_and_restrictions(db):
@@ -94,7 +95,7 @@ def test_versioning_isolation_export_and_restrictions(db):
     for operation in (lambda: api.version("m-c", 1), lambda: api.create_version("m-c", [claim()])):
         with pytest.raises(CaseTheoryError, match="denied"):
             operation()
-    db.execute("DELETE FROM review_chunk WHERE matter_id=%s AND chunk_id='chunk-1'", (MATTER_A,))  # fixture-write: lose one of two citations while preserving every synthetic human status.
+    postgres_execute(db, "DELETE FROM review_chunk WHERE matter_id=%s AND chunk_id='chunk-1'", (MATTER_A,))  # lose one of two citations while preserving every synthetic human status.
     changed = api.version(MATTER_A, 1)
     for saved, current in zip(first["claims"], changed["claims"], strict=True):
         assert current["status"] == saved["status"] and current["needs_review"] is True
@@ -209,14 +210,14 @@ def test_read_is_coherent_during_citation_loss(db, isolated_theory_dsn):
             try:
                 with db.transaction():
                     db.execute("SELECT 1 FROM review_case_theory_claim WHERE matter_id=%s FOR UPDATE NOWAIT", (MATTER_A,))
-                    db.execute("DELETE FROM review_chunk WHERE matter_id=%s AND chunk_id='chunk-1'", (MATTER_A,))  # fixture-write: lose the synthetic citation between the reader's metadata and audit queries.
+                    postgres_execute(db, "DELETE FROM review_chunk WHERE matter_id=%s AND chunk_id='chunk-1'", (MATTER_A,))  # lose the synthetic citation between the reader's metadata and audit queries.
             except psycopg.errors.LockNotAvailable:
                 blocked = True
             resume.set()
             snapshot = pending.result(timeout=10)
             if blocked:
                 assert snapshot == before
-                db.execute("DELETE FROM review_chunk WHERE matter_id=%s AND chunk_id='chunk-1'", (MATTER_A,))  # fixture-write: complete the synthetic loss after the protected reader releases its claim lock.
+                postgres_execute(db, "DELETE FROM review_chunk WHERE matter_id=%s AND chunk_id='chunk-1'", (MATTER_A,))  # complete the synthetic loss after the protected reader releases its claim lock.
             after = service(db).current(MATTER_A)
             if not blocked:
                 assert snapshot == after

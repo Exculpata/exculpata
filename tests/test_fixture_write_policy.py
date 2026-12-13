@@ -75,18 +75,19 @@ def test_guard_accepts_locked_writes_and_reads(source):
     assert check_fixture_writes(source) == []
 
 
-def test_statement_exemption_is_specific_and_does_not_cover_with_body():
+def test_comment_neither_covers_the_context_nor_its_body():
     source = dedent('''\
         # fixture-write: Exercise a deliberately independent writer for contention.
         with bench.workspace.connection:
             bench.workspace.connection.execute('DELETE FROM workbench_matter')
     ''')
     violations = check_fixture_writes(source)
-    assert [(item.line, item.rule) for item in violations] == [(3, "SQL fixture write outside fixture_write")]
+    assert [(item.line, item.rule) for item in violations] == [
+        (2, "naked connection context"), (3, "SQL fixture write outside fixture_write")]
 
 
-def test_statement_exemption_accepts_a_reason_but_not_bare_suppression():
-    assert not check_fixture_writes("bench.workspace.connection.execute('DELETE FROM workbench_matter')  # fixture-write: Offline migration intentionally constructs the previous schema.")
+def test_no_comment_or_string_can_authorize_a_statement():
+    assert check_fixture_writes("bench.workspace.connection.execute('DELETE FROM workbench_matter')  # fixture-write: Offline migration intentionally constructs the previous schema.")
     assert check_fixture_writes("bench.workspace.connection.execute('DELETE FROM workbench_matter')  # fixture-write: ignore")
     assert check_fixture_writes("note = '# fixture-write: Offline migration intentionally constructs the previous schema.'\nbench.workspace.connection.execute('DELETE FROM workbench_matter')")
 
@@ -96,7 +97,7 @@ def test_inline_with_exception_does_not_exempt_its_body():
         with bench.workspace.connection:  # fixture-write: Exercise an intentional raw connection rollback.
             bench.workspace.connection.execute('DELETE FROM workbench_matter')
     ''')
-    assert [item.line for item in check_fixture_writes(source)] == [2]
+    assert [item.line for item in check_fixture_writes(source)] == [1, 2]
 
 
 def test_exception_on_final_body_statement_does_not_exempt_outer_context():
@@ -104,12 +105,13 @@ def test_exception_on_final_body_statement_does_not_exempt_outer_context():
         with bench.workspace.connection:
             bench.workspace.connection.execute('DELETE FROM workbench_matter')  # fixture-write: Exercise an intentional raw connection rollback.
     ''')
-    assert [(item.line, item.rule) for item in check_fixture_writes(source)] == [(1, "naked connection context")]
+    assert [(item.line, item.rule) for item in check_fixture_writes(source)] == [
+        (1, "naked connection context"), (2, "SQL fixture write outside fixture_write")]
 
 
-def test_exception_applies_to_only_one_statement_on_a_semicolon_line():
+def test_each_statement_on_a_semicolon_line_requires_independent_review():
     source = "bench.workspace.connection.execute('DELETE FROM workbench_matter'); bench.workspace.connection.execute('DELETE FROM workbench_matter')  # fixture-write: Exercise an intentional raw connection rollback."
-    assert len(check_fixture_writes(source)) == 1
+    assert len(check_fixture_writes(source)) == 2
 
 
 def test_exception_cannot_license_deferred_lambda_write():

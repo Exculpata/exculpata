@@ -126,7 +126,7 @@ def seed_accounts(store, finder, count, monkeypatch):
                  attributed_to=f'Synthetic witness {index}',
                  excerpt=f'At {index // 60:02d}:{index % 60:02d} beside the north gate.')
             for index in range(count)]
-    # fixture-write: replace generated accounts with a bounded synthetic scan population.
+    # replace generated accounts with a bounded synthetic scan population.
     with fixture_write(store) as connection:
         connection.execute('DELETE FROM workbench_assertion_account')
         for row in rows:
@@ -147,7 +147,7 @@ def test_review_does_not_hold_writer_through_scan(review_case, tmp_path, monkeyp
         with sqlite3.connect(tmp_path / 'workspace.sqlite', timeout=0.2) as writer:
             while not stop.is_set():
                 try:
-                    # fixture-write: independent writer reservation probes the production scan lock.
+                    # independent writer reservation probes the production scan lock.
                     writer.execute('BEGIN IMMEDIATE')
                     writer.rollback()
                     successes += 1
@@ -195,7 +195,7 @@ def test_changed_account_between_scan_and_write_is_refused(review_case, monkeypa
     @contextmanager
     def change_before_write(matter_id, actor_id):
         assert scanned, 'The candidate scan must precede the write transaction'
-        # fixture-write: simulate a concurrent account revision after the read snapshot ends.
+        # simulate a concurrent account revision after the read snapshot ends.
         with fixture_write(store) as connection:
             connection.execute('UPDATE workbench_assertion_account SET attributed_to=? WHERE account_id=?',
                 ('Changed synthetic attribution', candidate.first.account_id))
@@ -212,7 +212,7 @@ def test_normalization_only_compares_accounts_on_same_event(review_case, monkeyp
     store, matter, finder, _ = review_case
     event = dict(store.connection.execute('SELECT * FROM workbench_assertion').fetchone())
     event['assertion_id'] = 'synthetic-separate-event'
-    # fixture-write: partition four synthetic accounts into two events of two accounts each.
+    # partition four synthetic accounts into two events of two accounts each.
     with fixture_write(store) as connection:
         connection.execute('INSERT INTO workbench_assertion (' + ','.join(event) + ') VALUES (' +
             ','.join('?' for _ in event) + ')', tuple(event.values()))
@@ -234,7 +234,7 @@ def test_event_and_nonblank_citation_guards(review_case, monkeypatch, guard):
     store, matter, finder, _ = review_case
     monkeypatch.setattr(finder.entities, 'validate_references', lambda rows: frozenset(range(len(rows))))
     assert finder.find(matter, ACTOR)
-    # fixture-write: retain valid support while corrupting only the field guarded by this test.
+    # retain valid support while corrupting only the field guarded by this test.
     with fixture_write(store) as connection:
         if guard == 'record_type':
             connection.execute("UPDATE workbench_assertion SET record_type='assertion'")

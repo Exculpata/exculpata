@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import re
 import sqlite3
 from threading import get_ident, local
+from weakref import WeakSet
 
 
 _active_scopes = local()
@@ -32,6 +33,99 @@ def _current_scopes():
     return getattr(_active_scopes, "stack", ())
 
 
+@contextmanager
+def _borrow_transaction(connection):
+    """Share a live owner's transaction without allowing premature termination."""
+    if not connection.in_transaction:
+        raise RuntimeError("fixture adapter requires an active transaction")
+    active = _current_scopes()
+    scope = _FixtureScope(connection, True, get_ident(), borrowed_cursors=WeakSet())
+    original_factory = connection.row_factory
+    handle = _FixtureConnection(scope)
+    connection.row_factory = _scoped_factory(handle, original_factory)
+    _active_scopes.stack = (*active, scope)
+    try:
+        yield handle
+    finally:
+        scope.active = False
+        _active_scopes.stack = active
+        connection.row_factory = original_factory
+        # Closing a connection with an outstanding SELECT leaves the SQLite
+        # statement and its read lock alive until the cursor is finalized.
+        for cursor in list(scope.borrowed_cursors):
+            cursor.close()
+
+
+@contextmanager
+def device_fixture(registry):
+    """Use the device owner's existing lock, commit, recovery and rollback."""
+    from case_intelligence.local_login_devices import LocalLoginDevices
+
+    if type(registry) is not LocalLoginDevices:
+        raise TypeError("device_fixture requires LocalLoginDevices")
+    if getattr(_active_scopes, "devices", False):
+        raise RuntimeError("device_fixture cannot nest registry transactions")
+    _active_scopes.devices = True
+    try:
+        with registry._transaction() as db, _borrow_transaction(db) as handle:
+            yield handle
+    finally:
+        _active_scopes.devices = False
+
+
+@contextmanager
+def inventory_fixture(store):
+    """The independent inventory store uses explicit BEGIN in autocommit mode."""
+    from case_intelligence.sqlite_store import SQLiteStore
+
+    if type(store) is not SQLiteStore:
+        raise TypeError("inventory_fixture requires SQLiteStore")
+    with store.transaction() as db, _borrow_transaction(db) as handle:
+        yield handle
+
+
+@contextmanager
+def source_fixture(store):
+    """Serialize a source-registry migration through its mutation guard."""
+    from case_intelligence.pilot_uploads import PilotStore
+
+    if type(store) is not PilotStore:
+        raise TypeError("source_fixture requires PilotStore")
+    with store.mutation_guard():
+        db = store._registry
+        if db.in_transaction:
+            raise RuntimeError("source_fixture cannot nest transactions")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            with _borrow_transaction(db) as handle:
+                yield handle
+
+
+def _postgres_connection(connection):
+    import psycopg
+
+    if not issubclass(type(connection), psycopg.Connection):
+        raise TypeError("expected a PostgreSQL connection")
+    return connection
+
+
+def postgres_execute(target, *args, **kwargs):
+    """Keep isolated PostgreSQL fixture SQL on its existing transaction."""
+    import psycopg
+
+    if not issubclass(type(target), psycopg.Cursor):
+        _postgres_connection(target)
+    return target.execute(*args, **kwargs)
+
+
+def postgres_commit(connection):
+    _postgres_connection(connection).commit()
+
+
+def postgres_cursor(connection):
+    return _postgres_connection(connection).cursor()
+
+
 def _check_transaction_mode(autocommit, isolation_level):
     if autocommit is True:
         raise RuntimeError("fixture_write does not support autocommit=True")
@@ -45,6 +139,7 @@ class _FixtureScope:
     nested: bool
     thread: int
     active: bool = True
+    borrowed_cursors: WeakSet | None = None
 
 
 @contextmanager
@@ -333,6 +428,8 @@ class _FixtureCursor:
     def __init__(self, connection, cursor, *, wrap_factory=True):
         self._connection = connection
         self._cursor = cursor
+        if connection._scope.borrowed_cursors is not None:
+            connection._scope.borrowed_cursors.add(cursor)
         if wrap_factory:
             cursor.row_factory = _scoped_factory(connection, cursor.row_factory)
 

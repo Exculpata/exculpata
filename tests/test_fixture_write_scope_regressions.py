@@ -60,7 +60,10 @@ def test_exempt_connect_does_not_exempt_later_workspace_mutations(path, operatio
     "import sqlite3\nconnection = sqlite3.connect(bench.workspace.path)  # fixture-write: Open the independent actor for a deliberate concurrency test.\nconnection.execute('DELETE FROM segment')  # fixture-write: Deliberately mutate through the independent actor to exercise contention.",
 ])
 def test_guard_preserves_class_local_defaults_and_independent_connections(source):
-    assert check_fixture_writes(source) == []
+    if "bench.workspace.path" in source:
+        assert [item.line for item in check_fixture_writes(source)] == [2, 3]
+    else:
+        assert check_fixture_writes(source) == []
 
 
 def test_exempt_workspace_connection_context_does_not_exempt_its_body():
@@ -70,7 +73,9 @@ def test_exempt_workspace_connection_context_does_not_exempt_its_body():
             connection.execute('DELETE FROM segment')
     ''')
     violations = check_fixture_writes(source)
-    assert [(v.line, v.rule) for v in violations] == [(3, 'SQL fixture write outside fixture_write')]
+    assert sorted((v.line, v.rule) for v in violations) == [
+        (2, 'direct SQLite connection to workspace database'), (2, 'naked connection context'),
+        (3, 'SQL fixture write outside fixture_write')]
 
 
 def test_logical_nesting_is_per_connection_and_resets_after_rollback(tmp_path):

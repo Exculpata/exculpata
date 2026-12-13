@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from tests.fixture_write import postgres_commit, postgres_cursor, postgres_execute
 import os
 import uuid
 from pathlib import Path
@@ -65,7 +66,7 @@ def test_enabling_embeddings_after_lexical_intake_requires_rebuild(
     if legacy:
         config = retrieval_endpoints.configured_endpoint("EMBEDDING")
         record = {"model": config.model, "revision": config.identity, "populated": True}
-        # fixture-write: The older synthetic receipt names the configured endpoint after lexical intake.
+        # The older synthetic receipt names the configured endpoint after lexical intake.
         embedding_index.embedding_index_path().write_text(json.dumps(record))
     with TestClient(_app(tmp_path)) as client:
         status = client.get("/health").json()["capabilities"]
@@ -471,13 +472,13 @@ def test_live_postgres_projection_removes_matters_absent_from_workspace():
             assert backend.lexical(stale_id, "STALE PROJECTION CANARY", 10) == ()
         finally:
             with connection.cursor() as cursor:
-                # fixture-write: Clean up the disposable PostgreSQL projection on its independent connection.
-                cursor.execute(
+                # Clean up the disposable PostgreSQL projection on its independent connection.
+                postgres_execute(cursor,
                     "DELETE FROM review_matter WHERE matter_id = ANY(%s)",
                     ([retained_id, stale_id],),
                 )
-            # fixture-write: Commit cleanup on the disposable PostgreSQL connection, not the shared SQLite workspace.
-            connection.commit()
+            # Commit cleanup on the disposable PostgreSQL connection, not the shared SQLite workspace.
+            postgres_commit(connection)
 
 
 def test_live_postgres_whole_matter_delete_cascades_without_touching_neighbor():
@@ -513,13 +514,13 @@ def test_live_postgres_whole_matter_delete_cascades_without_touching_neighbor():
                 assert cursor.fetchone() == (0,)
         finally:
             with connection.cursor() as cursor:
-                # fixture-write: Clean up the disposable PostgreSQL projection on its independent connection.
-                cursor.execute(
+                # Clean up the disposable PostgreSQL projection on its independent connection.
+                postgres_execute(cursor,
                     "DELETE FROM review_matter WHERE matter_id = ANY(%s)",
                     ([first_id, second_id],),
                 )
-            # fixture-write: Commit cleanup on the disposable PostgreSQL connection, not the shared SQLite workspace.
-            connection.commit()
+            # Commit cleanup on the disposable PostgreSQL connection, not the shared SQLite workspace.
+            postgres_commit(connection)
 
 
 def test_live_learned_dense_only_paraphrase_and_unsupported_abstention():
@@ -603,8 +604,8 @@ def test_load_file_empty_projection_postgres(tmp_path, load_file_projection_uplo
         )
 
     def assert_projection(connection, matter_id, identities):
-        # fixture-write: Read zero-unit counts and identities from the isolated PostgreSQL projection; no writes.
-        with connection.cursor() as cursor:
+        # Read zero-unit counts and identities from the isolated PostgreSQL projection; no writes.
+        with postgres_cursor(connection) as cursor:
             for name, raw in sources:
                 document_id, version_id = identities[name]
                 is_load_file = name != 'generated.txt'

@@ -31,7 +31,7 @@ def test_raw_cursor_factory_escape_is_inventoried(tmp_path, cursor_expression, b
             raise error
         # This raw SQLite path really escapes the boundary; the inventory must
         # reject its source rather than depend on the eventual consumer's name.
-        # fixture-write: Inspect the isolated raw escape probe namespace to prove the callback exposed its connection.
+        # Inspect the isolated raw escape probe namespace to prove the callback exposed its connection.
         assert leaked is workspace.connection
         assert [v.line for v in check_fixture_writes(source)] == (
             [2, 3] if boundary == 'with fixture_write(workspace):' else [3]
@@ -85,11 +85,12 @@ def test_yielded_cursor_factory_connection_expires_with_owning_boundary(tmp_path
                 leaked = cursor.execute('SELECT 1').fetchone()
                 assert leaked is outer
             if nested:
+                expired_inner = leaked
                 with pytest.raises(RuntimeError, match='owning boundary'):
-                    leaked.commit()  # fixture-write: Exercise an expired callback handle in an isolated lifetime regression.
+                    expired_inner.commit()  # The inner callback has expired even though its caller is live.
                 assert outer.execute('SELECT 1').fetchone()[0] == 1
         with pytest.raises(RuntimeError, match='owning boundary'):
-            leaked.commit()  # fixture-write: Exercise an expired callback handle in an isolated lifetime regression.
+            leaked.commit()  # Exercise an expired callback handle in an isolated lifetime regression.
         assert workspace.connection.row_factory is sqlite3.Row
         assert workspace.connection.execute('SELECT 1').fetchone()[0] == 1
     finally:

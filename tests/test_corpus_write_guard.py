@@ -34,6 +34,7 @@ def corpus_repository(tmp_path):
     tree = git("write-tree")
     revision = git("commit-tree", tree, input="Synthetic corpus baseline\n")
     git("update-ref", "HEAD", revision)
+    env["GITHUB_SHA"] = revision
     yield tmp_path, corpus, tracked, env
     # Restore directory permissions so temporary cleanup can remove its children.
     for path in corpus.rglob("*"):
@@ -74,6 +75,33 @@ def test_changed_corpus_fails(corpus_repository, mutation):
     checked = run_guard(corpus_repository, "check")
     assert checked.returncode == 1, checked.stdout + checked.stderr
     assert target.name in checked.stdout + checked.stderr
+
+
+@pytest.mark.parametrize("mutation", ["commit", "ignored", "assume-unchanged", "skip-worktree", "both"])
+def test_corpus_guard_rejects_hidden_changes_and_replacement_head(corpus_repository, mutation):
+    root, corpus, tracked, env = corpus_repository
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=root, env=env, check=True, timeout=15)
+
+    if mutation == "ignored":
+        (root / ".gitignore").write_text("*.ignored\n")
+        (corpus / "record.ignored").write_text("Synthetic addition")
+    elif mutation == "commit":
+        tracked.write_text("Synthetic replacement")
+        git("add", str(tracked))
+        git("commit", "-qm", "Synthetic replacement")
+    else:
+        for flag in ("assume-unchanged", "skip-worktree") if mutation == "both" else (mutation,):
+            git("update-index", "--" + flag, str(tracked))
+    checked = run_guard(corpus_repository, "check")
+    assert checked.returncode != 0
+    assert ("record.ignored" if mutation == "ignored" else tracked.name) in checked.stdout + checked.stderr
+
+
+def test_guard_rejects_an_unresolvable_ci_revision(corpus_repository):
+    corpus_repository[3]["GITHUB_SHA"] = "a" * 40
+    assert run_guard(corpus_repository, "check").returncode != 0
 
 
 @pytest.mark.parametrize("workflow,job,test_command", [

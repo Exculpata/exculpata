@@ -1,5 +1,6 @@
 """An applied migration from another branch must not define the test schema."""
 
+from tests.fixture_write import postgres_commit, postgres_execute
 import os
 import uuid
 
@@ -23,34 +24,34 @@ def postgres_base_dsn():
     dsn = os.environ["CASE_REVIEW_POSTGRES_TEST_DSN"]
     schema = f"stale_test_{uuid.uuid4().hex}"
     with psycopg.connect(dsn, autocommit=True) as admin:
-        # fixture-write: Create only this regression's synthetic stale schema.
-        admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        # Create only this regression's synthetic stale schema.
+        postgres_execute(admin, sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
         try:
             stale_dsn = make_conninfo(dsn, options=f"-csearch_path={schema},public")
             with psycopg.connect(stale_dsn, autocommit=True) as stale:
-                # fixture-write: Reproduce the real applied-version table in the owned stale schema.
-                stale.execute("CREATE TABLE review_schema_migration ("
+                # Reproduce the real applied-version table in the owned stale schema.
+                postgres_execute(stale, "CREATE TABLE review_schema_migration ("
                               "version integer PRIMARY KEY, "
                               "applied_at timestamptz NOT NULL DEFAULT now())")
-                # fixture-write: Mark the obsolete branch schema as already migrated through version 6.
-                stale.execute("INSERT INTO review_schema_migration(version) "
+                # Mark the obsolete branch schema as already migrated through version 6.
+                postgres_execute(stale, "INSERT INTO review_schema_migration(version) "
                               "SELECT generate_series(1, 6)")
-                # fixture-write: Reproduce the old audit shape with the absent source-version column.
-                stale.execute("CREATE TABLE review_case_theory_link_audit ("
+                # Reproduce the old audit shape with the absent source-version column.
+                postgres_execute(stale, "CREATE TABLE review_case_theory_link_audit ("
                               "matter_id text, claim_id uuid, link_ordinal integer, "
                               "assertion_id text, document_id text, chunk_id text, "
                               "sha256 text, removed_at timestamptz, reason text)")
             yield stale_dsn
         finally:
-            # fixture-write: Remove only the stale schema created by this regression, including on failure.
-            admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+            # Remove only the stale schema created by this regression, including on failure.
+            postgres_execute(admin, sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
 
 
 def test_applied_stale_schema_does_not_hide_current_columns(postgres_test_dsn, postgres_base_dsn):
     with psycopg.connect(postgres_test_dsn) as connection:
         schema = connection.execute("SELECT current_schema()").fetchone()[0]
-        # fixture-write: Identifier-quoted read of this test's independently owned PostgreSQL schema.
-        assert connection.execute(
+        # Identifier-quoted read of this test's independently owned PostgreSQL schema.
+        assert postgres_execute(connection,
             sql.SQL("SELECT source_version_id FROM {}.review_case_theory_link_audit").format(
                 sql.Identifier(schema)
             )
@@ -58,7 +59,7 @@ def test_applied_stale_schema_does_not_hide_current_columns(postgres_test_dsn, p
         assert connection.execute(
             "SELECT count(*) FROM review_schema_migration WHERE version=6"
         ).fetchone() == (1,)
-        # fixture-write: Reopening the already migrated synthetic schema must remain idempotent.
+        # Reopening the already migrated synthetic schema must remain idempotent.
         with connection.cursor() as cursor:
             assert apply_postgres_migrations(cursor) == (1, 2, 3, 4, 5, 6, 7)
     with psycopg.connect(postgres_base_dsn) as stale:
@@ -77,11 +78,11 @@ def test_simultaneous_schemas_are_distinct_and_removed(postgres_base_dsn):
                 first_schema = first.execute("SELECT current_schema()").fetchone()[0]
                 second_schema = second.execute("SELECT current_schema()").fetchone()[0]
                 assert first_schema != second_schema
-                # fixture-write: A synthetic row in one schema must be invisible in the other.
-                first.execute("INSERT INTO review_matter(matter_id, display_name) "
+                # A synthetic row in one schema must be invisible in the other.
+                postgres_execute(first, "INSERT INTO review_matter(matter_id, display_name) "
                               "VALUES ('schema-canary', 'Synthetic schema canary')")
-                # fixture-write: Publish the synthetic canary before checking the other schema's isolation.
-                first.commit()
+                # Publish the synthetic canary before checking the other schema's isolation.
+                postgres_commit(first)
                 assert second.execute("SELECT count(*) FROM review_matter").fetchone() == (0,)
     with psycopg.connect(postgres_base_dsn) as admin:
         for schema in (first_schema, second_schema):

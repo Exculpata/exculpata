@@ -224,7 +224,7 @@ def test_source_delimiters_remain_prose_and_compilation_basis_survives_restore(w
         with_store.close()
     # Startup is repeatable, and legacy text is never heuristically split.
     with sqlite3.connect(destination) as legacy:
-        # fixture-write: Reconstruct the isolated backup schema after closing its restored WorkspaceStore.
+        # Reconstruct the isolated backup schema after closing its restored WorkspaceStore.
         legacy.execute("ALTER TABLE workbench_report_section DROP COLUMN compilation_basis")
     legacy_store = WorkspaceStore(destination)
     try:

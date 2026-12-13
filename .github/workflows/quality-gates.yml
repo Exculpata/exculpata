@@ -246,6 +246,9 @@ jobs:
       - name: Enforce repository network contract
         if: ${{ needs.change-scope.outputs.docs_only != 'true' }}
         run: make network-contract
+      - name: Verify fixture ownership
+        if: ${{ needs.change-scope.outputs.docs_only != 'true' }}
+        run: make fixture-check
       - name: Verify application shard collection
         if: ${{ needs.change-scope.outputs.docs_only != 'true' && matrix.shard == 0 }}
         timeout-minutes: 10

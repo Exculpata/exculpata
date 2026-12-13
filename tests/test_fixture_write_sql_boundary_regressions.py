@@ -52,7 +52,7 @@ def test_failed_fixture_preserves_attachment_set(tmp_path, nested, action):
     store = WorkspaceStore(tmp_path / 'synthetic.sqlite')
     try:
         if action == 'DETACH':
-            store.connection.execute("ATTACH ':memory:' AS synthetic_external")  # fixture-write: Prepare an isolated raw attachment solely to test rejected detachment.
+            store.connection.execute("ATTACH ':memory:' AS synthetic_external")  # Prepare an isolated raw attachment solely to test rejected detachment.
         before = [tuple(row) for row in store.connection.execute('PRAGMA database_list')]
         try:
             with fixture_write(store) as outer:
@@ -207,7 +207,7 @@ def test_autocommit_true_is_rejected_before_fixture_mutation(tmp_path, configure
     store = WorkspaceStore(tmp_path / 'synthetic.sqlite')
     try:
         if configured_before:
-            store.connection.autocommit = True  # fixture-write: Deliberately configure an unsupported isolated connection to verify fail-closed entry.
+            store.connection.autocommit = True  # Deliberately configure an unsupported isolated connection to verify fail-closed entry.
         with pytest.raises(RuntimeError, match='fixture_write'):
             with fixture_write(store) as connection:
                 if not configured_before:

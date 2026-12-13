@@ -106,10 +106,7 @@ class SyntheticLedger:
 @pytest.fixture
 def ledger(request):
     value = SyntheticLedger()
-    def close_ledger():
-        value.connection.close()  # fixture-write: Close this test-owned in-memory ledger after its fixture finishes; it has no workspace workers.
-
-    request.addfinalizer(close_ledger)
+    request.addfinalizer(value.connection.close)
     return value
 
 

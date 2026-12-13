@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from tests.fixture_write import postgres_execute
 import asyncio
 import io
 import json
@@ -177,10 +178,10 @@ def test_lane_order_is_total_across_documents(postgres_schema, lane):
                     media_type="text/plain", units=(PilotUnit(1, text, 1, 1),),
                 )
             backend = PostgresHybridBackend(connection)
-            # fixture-write: Exercise tied synthetic rows in physical insertion order.
-            connection.execute("SET LOCAL enable_indexscan = off")
-            # fixture-write: Keep the synthetic lane probe on a sequential scan plan.
-            connection.execute("SET LOCAL enable_bitmapscan = off")
+            # Exercise tied synthetic rows in physical insertion order.
+            postgres_execute(connection, "SET LOCAL enable_indexscan = off")
+            # Keep the synthetic lane probe on a sequential scan plan.
+            postgres_execute(connection, "SET LOCAL enable_bitmapscan = off")
             rows = (backend.lexical(matter, text, 2) if lane == "lexical" else
                     backend.dense(matter, DeterministicEmbeddingAdapter().embed([text])[0], text, 2))
             assert rows[0].score == rows[1].score

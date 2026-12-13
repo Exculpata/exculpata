@@ -452,16 +452,16 @@ def test_postgres_retention_failure_does_not_skip_legacy_basis_repair(
     assert len(expected_basis) == 64
     original.close()
 
-    # fixture-write: Open migration fixture only after closing the original workbench and workers.
+    # Open migration fixture only after closing the original workbench and workers.
     database = sqlite3.connect(runtime / "workbench.sqlite")
     try:
-        # fixture-write: Remove the basis column while the original workbench remains closed.
+        # Remove the basis column while the original workbench remains closed.
         database.execute(
             "ALTER TABLE workbench_source_catalog DROP COLUMN content_basis_digest"
         )
-        database.commit()  # fixture-write: Commit the offline migration fixture while the original workbench is closed.
+        database.commit()  # Commit the offline migration fixture while the original workbench is closed.
     finally:
-        database.close()  # fixture-write: Close the offline migration connection while the original workbench and workers remain stopped.
+        database.close()  # Close the offline migration connection while the original workbench and workers remain stopped.
 
     postgres = _PostgresConnection(rollback_failure=rollback_failure)
     monkeypatch.setattr(
@@ -557,16 +557,16 @@ def test_postgres_projection_and_rollback_failure_keeps_repairing_catalogs(
     }
     original.close()
 
-    # fixture-write: Open migration fixture only after closing the original workbench and workers.
+    # Open migration fixture only after closing the original workbench and workers.
     database = sqlite3.connect(runtime / "workbench.sqlite")
     try:
-        # fixture-write: Remove the basis column while the original workbench remains closed.
+        # Remove the basis column while the original workbench remains closed.
         database.execute(
             "ALTER TABLE workbench_source_catalog DROP COLUMN content_basis_digest"
         )
-        database.commit()  # fixture-write: Commit the offline migration fixture while the original workbench is closed.
+        database.commit()  # Commit the offline migration fixture while the original workbench is closed.
     finally:
-        database.close()  # fixture-write: Close the offline migration connection while the original workbench and workers remain stopped.
+        database.close()  # Close the offline migration connection while the original workbench and workers remain stopped.
 
     postgres = _PostgresConnection(
         projection_failure=True,

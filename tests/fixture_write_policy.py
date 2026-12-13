@@ -14,18 +14,17 @@ Computed imports and arbitrary reflection
 are not interpreted. Supported pure dictionary operations retain dictionary type
 separately from exact literal entries; unknown keys never become an empty mapping.
 Keep fixture setup explicit so that this check and reviewers can
-recognize its write boundary. A deliberate raw concurrency, migration or restore
-operation may carry ``# fixture-write: <specific reason>`` on its own statement.
-That exception never exempts a surrounding function or the body of a ``with``.
+recognize its write boundary. Comments have no effect on the result. Only the
+inventory can account for individual reviewed operations. Unsupported syntax
+and deferred or wrong-owner writes cannot be reviewed away.
 """
 
 from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, replace
-import io
+import hashlib
 import re
-import tokenize
 
 
 _WRITE = re.compile(r"(?:^|;)\s*(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|REINDEX|VACUUM|ATTACH|DETACH)\b", re.I)
@@ -207,11 +206,14 @@ class Violation:
     line: int
     rule: str
     structural: bool = False
+    column: int = 0
+    scope: str = ""
+    digest: str = ""
 
     def __str__(self) -> str:
         if self.structural:
             return f"{self.filename}:{self.line}: {self.rule}; use explicit named handles with fixture_write(); comments cannot exempt unsupported syntax"
-        return f"{self.filename}:{self.line}: {self.rule}; use fixture_write(workspace) or document this exact intentional raw operation"
+        return f"{self.filename}:{self.line}: {self.rule}; use fixture_write(workspace) or device_fixture(registry). Deliberate raw operations require review in tests/fixture_operations.csv"
 
 
 @dataclass(frozen=True)
@@ -255,7 +257,7 @@ class _Value:
 
 
 class _Check(ast.NodeVisitor):
-    def __init__(self, source: str, filename: str, tree: ast.AST):
+    def __init__(self, filename: str, tree: ast.AST):
         self.filename = filename
         self.aliases: dict[str, _Value] = {}
         self.capture_references: dict[ast.AST, tuple[ast.AST, ...]] = {}
@@ -286,30 +288,8 @@ class _Check(ast.NodeVisitor):
             and any(alias.name == "annotations" for alias in node.names)
             for node in getattr(tree, "body", [])
         )
-        self.exempt: set[ast.AST] = set()
         self.parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
-        statements = [node for node in ast.walk(tree) if isinstance(node, ast.stmt)]
-        lines = source.splitlines()
-        for token in tokenize.generate_tokens(io.StringIO(source).readline):
-            if token.type != tokenize.COMMENT:
-                continue
-            reason = token.string.removeprefix("#").strip()
-            if not reason.startswith("fixture-write:"):
-                continue
-            reason = reason.partition(":")[2].strip()
-            if len(reason) < 20 or len(reason.split()) < 4:
-                continue
-            line = token.start[0]
-            if not lines[line - 1][:token.start[1]].strip():
-                candidates = [node for node in statements if node.lineno == line + 1 and node.col_offset == token.start[1]]
-            else:
-                candidates = [node for node in statements if
-                              (node.end_lineno == line and node.end_col_offset <= token.start[1]) or
-                              (isinstance(node, (ast.With, ast.AsyncWith)) and
-                               any(item.context_expr.end_lineno == line for item in node.items))]
-            if candidates:
-                # One comment exempts one statement, even on a semicolon line.
-                self.exempt.add(max(candidates, key=lambda node: (node.lineno, node.col_offset)))
+        self.boundaries: set[ast.AST] = set()
 
     def value(self, node: ast.AST | None) -> _Value:
         origin = self.value(node.value) if isinstance(node, ast.Attribute) else self.value(node.func) if isinstance(node, ast.Call) else None
@@ -568,15 +548,31 @@ class _Check(ast.NodeVisitor):
         return {value.symbol for value in self.aliases.values() if value.workspace}
 
     def flag(self, node: ast.AST, rule: str, *, structural: bool = False) -> None:
-        statement = node
-        while not isinstance(statement, ast.stmt) and statement in self.parents:
-            if isinstance(statement, (ast.Lambda, ast.GeneratorExp)):
-                break
-            statement = self.parents[statement]
-        if structural or statement not in self.exempt:
-            violation = Violation(self.filename, getattr(node, "lineno", getattr(statement, "lineno", 1)), rule, structural)
-            if violation not in self.violations:
-                self.violations.append(violation)
+        # Bind a review to one statement in one named lexical scope. With
+        # bodies have their own diagnostics and are never implicitly covered.
+        statement = None
+        names = []
+        deferred = False
+        current = node
+        while current in self.parents:
+            if statement is None and isinstance(current, ast.stmt):
+                statement = current
+            if isinstance(current, (ast.Lambda, ast.GeneratorExp)):
+                structural = True
+            if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.append(current.name)
+                deferred = deferred or not isinstance(current, ast.ClassDef)
+            if deferred and current in self.boundaries:
+                structural = True
+            current = self.parents[current]
+        digest = ""
+        if names and statement is not None and not structural:
+            normalized = ast.dump(statement, include_attributes=False)
+            digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        violation = Violation(self.filename, getattr(node, "lineno", 1), rule, structural,
+                              getattr(node, "col_offset", 0), ".".join(reversed(names)), digest)
+        if violation not in self.violations:
+            self.violations.append(violation)
 
     def bind(self, target: ast.AST, value: _Value, *, check_outer_write: bool = True) -> None:
         if self.unresolved_ownership(value) and hasattr(target, "lineno"):
@@ -1349,7 +1345,7 @@ class _Check(ast.NodeVisitor):
             if receiver.connection is not None and receiver.connection.startswith("sqlite@"):
                 return
             if receiver.connection not in self.protected:
-                self.flag(target, "transaction mode change outside fixture_write")
+                self.flag(target, "transaction mode change outside fixture_write", structural=bool(self.protected))
             elif not receiver.fixture_handle:
                 self.flag(target, "transaction control requires the yielded fixture_write handle")
 
@@ -1367,7 +1363,17 @@ class _Check(ast.NodeVisitor):
                 self.held_locks.add(value.lock_owner)
             workspace_argument = (expression.args[0] if expression.args else next(
                 (kw.value for kw in expression.keywords if kw.arg == "workspace"), None)) if is_helper else None
-            if is_helper and workspace_argument is not None:
+            if isinstance(expression, ast.Call) and self.value(expression.func).symbol in {
+                    "tests.fixture_write.device_fixture", "tests.fixture_write.inventory_fixture",
+                    "tests.fixture_write.source_fixture"}:
+                # An adapter protects only the scoped handle. A supplied object
+                # never gains protection for its raw .connection or another DB.
+                self.boundaries.add(node)
+                owner = f"adapter@{expression.lineno}:{expression.col_offset}"
+                self.protected.add(owner)
+                value = _Value(connection=owner, symbol=owner + ".connection", fixture_handle=True)
+            elif is_helper and workspace_argument is not None:
+                self.boundaries.add(node)
                 owner = self.value(workspace_argument).symbol
                 if not owner and isinstance(workspace_argument, ast.Name):
                     # A tuple-unpacked fixture can have unknown provenance; its
@@ -1387,7 +1393,7 @@ class _Check(ast.NodeVisitor):
                 value = _Value(connection=owner, symbol=owner + ".connection", fixture_handle=True)
             elif value.connection is not None and not value.connection.startswith("sqlite@"):
                 if value.connection not in self.protected:
-                    self.flag(expression, "naked connection context")
+                    self.flag(expression, "naked connection context", structural=bool(self.protected))
                 elif not value.fixture_handle:
                     self.flag(expression, "connection context requires the yielded fixture_write handle")
             if item.optional_vars is not None:
@@ -1581,7 +1587,7 @@ class _Check(ast.NodeVisitor):
             argument = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "database"), None)
             path = self.value(argument)
             if path.active_path or "workbench.sqlite" in path.text:
-                self.flag(node, "direct SQLite connection to workspace database")
+                self.flag(node, "direct SQLite connection to workspace database", structural=bool(self.protected))
         method = function.symbol.rsplit(".", 1)[-1]
         methods = function.methods | {method}
         receiver = function.receiver or (self.value(node.func.value) if isinstance(node.func, ast.Attribute) else function)
@@ -1603,14 +1609,14 @@ class _Check(ast.NodeVisitor):
             if "close" in methods and receiver.connection is not None and not receiver.sqlite_cursor:
                 self.flag(node, "shared connection close bypasses workspace lifetime")
             if methods & _CALLBACK_METHODS and (receiver.connection is not None or receiver.unannotated_parameter) and receiver.connection not in self.protected | self.held_locks:
-                self.flag(node, "connection callback change requires the owning lock or fixture_write")
+                self.flag(node, "connection callback change requires the owning lock or fixture_write", structural=bool(self.protected))
         if receiver.connection is not None and not independent_connection:
             if methods & _UNSUPPORTED_SQLITE_METHODS:
                 # Unsupported database/configuration APIs have no scoped
                 # equivalent; an owning lock does not license them.
                 self.flag(node, "shared non-SQL SQLite operation is unsupported by fixture_write")
             if methods & {"setlimit", "interrupt"} and receiver.connection not in self.protected | self.held_locks:
-                self.flag(node, "connection configuration/cancellation requires the owning lock or fixture_write")
+                self.flag(node, "connection configuration/cancellation requires the owning lock or fixture_write", structural=bool(self.protected))
         if "backup" in methods:
             destination = self.value(arguments[0] if arguments else next(
                 (keyword.value for keyword in node.keywords if keyword.arg == "target"), None))
@@ -1648,13 +1654,13 @@ class _Check(ast.NodeVisitor):
             # Callback parameters may receive a workspace connection even when
             # this module cannot prove its origin. Imported workflow functions
             # are checked at their definitions, not mistaken for SQL methods.
-            # Unknown SQL therefore needs an explicit boundary or a precise audit
-            # annotation; losing receiver provenance must not silently permit it.
+            # Unknown SQL therefore needs an explicit boundary or an exact reviewed
+            # exception; losing receiver provenance must not silently permit it.
             unknown_write = (not known_read and not writes) or "executescript" in methods
             # A literal DELETE/UPDATE is still a write when the callback's
             # parameter is unannotated or its table has no workbench_ prefix.
             if (unknown_write or (writes and (not independent_connection or _TABLE.search(sql)))) and receiver.connection not in self.protected:
-                self.flag(node, "SQL fixture write outside fixture_write")
+                self.flag(node, "SQL fixture write outside fixture_write", structural=bool(self.protected))
             nonimplicit_write = writes and not re.match(r"\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b", commands, re.I)
             needs_handle = nonimplicit_write or re.match(r"(?:CREATE|DROP|ALTER|REINDEX|ATTACH|DETACH|VACUUM)\b", commands.lstrip(";\ufeff \t\r\n\v\f"), re.I) or (pragma and writes)
             if (unknown_write or needs_handle or _TRANSACTION.search(commands.lstrip(";\ufeff \t\r\n\v\f")) or _ROLLBACK_CONFLICT.search(commands)) and receiver.connection in self.protected and not receiver.fixture_handle:
@@ -1674,14 +1680,15 @@ class _Check(ast.NodeVisitor):
             independent_connection = receiver.connection is not None and receiver.connection.startswith("sqlite@")
             if connection_call and not independent_connection:
                 if receiver.connection not in self.protected:
-                    self.flag(node, "transaction termination outside fixture_write")
+                    self.flag(node, "transaction termination outside fixture_write",
+                              structural=bool(self.protected) and receiver.connection is not None)
                 elif not receiver.fixture_handle:
                     self.flag(node, "transaction control requires the yielded fixture_write handle")
         if methods & _MEDIA_SEED and (receiver.live_workspace or receiver.symbol in self.protected):
             if receiver.symbol in self.nested_protected:
                 self.flag(node, "commit-capable media fixture seed inside nested fixture_write")
             elif receiver.symbol not in self.media_protected:
-                self.flag(node, "manual media fixture seed requires fixture_write(workspace, media=True)")
+                self.flag(node, "manual media fixture seed requires fixture_write(workspace, media=True)", structural=bool(self.protected))
         result = self.check_local_call(node, function)
         copied = self.copied_argument(actual_values, opaque_values, keyword_values) if "copy" in function.class_operations else _Value()
         constructed, ambiguous = self.first_positional_argument(node.args) if "construct" in function.class_operations else (_Value(), False)
@@ -2214,7 +2221,7 @@ def check_fixture_writes(source: str, filename: str = "<fixture>") -> list[Viola
         tree = ast.parse(source, filename=filename)
     except SyntaxError as error:
         return [Violation(filename, error.lineno or 1, "unsupported syntax; use fixture_write() and supported Python syntax", True)]
-    checker = _Check(source, filename, tree)
+    checker = _Check(filename, tree)
     for node in ast.walk(tree):
         fields = _AST_FIELDS.get(type(node))
         if fields is None or tuple(node._fields) != fields or getattr(node, "type_params", ()):

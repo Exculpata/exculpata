@@ -396,10 +396,10 @@ def test_external_change_and_short_receipt_page_refuse_partial_briefing(workbenc
     date_draft = service.date_draft
     def changed(*args, **kwargs):
         result = date_draft(*args, **kwargs)
-        # fixture-write: Independent writer deliberately changes the database during briefing reads.
+        # Independent writer deliberately changes the database during briefing reads.
         with sqlite3.connect(bench.workspace.path) as other:
-            other.create_function(f"{LEGACY_STEM}_case_content_cleanup", 1, lambda _matter_id: 0)  # fixture-write: Configure only this independent competing SQLite writer, never the shared workspace connection.
-            # fixture-write: Independent writer deliberately changes the database during briefing reads.
+            other.create_function(f"{LEGACY_STEM}_case_content_cleanup", 1, lambda _matter_id: 0)  # Configure only this independent competing SQLite writer, never the shared workspace connection.
+            # Independent writer deliberately changes the database during briefing reads.
             other.execute("UPDATE workbench_matter SET descriptor='Synthetic concurrent edit' WHERE matter_id=?", (matter.matter_id,))
         return result
     monkeypatch.setattr(service, 'date_draft', changed)
