@@ -820,3 +820,22 @@ uploads, player, static assets, CLI, identity, composition, authority and
 transaction selection passed 247 checks, four optional skips, in 228.08 s.
 The graph remained a strict DAG. Seven retired literal entries were removed
 from the egress inventory without adding exceptions.
+
+### Act 1 · consistent notebook projections
+
+A second SQLite connection revoked the reader immediately after entry
+and again, in separate runs, during materialization. On the baseline,
+eight reads still returned the item, its references, a notebook page or an
+export list. A concurrent insert could also give a page with two items
+and a total of one. `tests/test_omega_notebook_reads.py` produced 9 failures
+and 4 passes in 29.72 s on the baseline. It also checks that all four
+nested reads preserve an actual edit's rollback.
+
+All four paths share the same row projection and grant boundary. An
+independent read opens a short WAL snapshot on the existing connection,
+materializes counts, items and references, releases only its own snapshot
+and checks the grant again before returning. A caller-owned transaction
+retains its publication checks, commit and rollback. A first nested test
+design tried an application method inside a raw fixture transaction. The
+fixture gate rejected it. The final test intercepts a real pending edit
+and observes its rollback with no synthetic SQL.

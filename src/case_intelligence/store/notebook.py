@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Mapping, Sequence
 
@@ -23,6 +24,19 @@ from ..store_records import (
     NotebookReferenceRecord,
     WorkspaceProblem,
 )
+
+
+_NOTEBOOK_ROWS = (
+    "SELECT item.*,created.display_name AS created_by_name,"
+    "updated.display_name AS updated_by_name,"
+    "(SELECT COUNT(*) FROM workbench_notebook_reference reference "
+    "WHERE reference.item_id=item.item_id) AS reference_count "
+    "FROM workbench_notebook_item item "
+    "JOIN workbench_principal created ON created.principal_id=item.created_by "
+    "JOIN workbench_principal updated ON updated.principal_id=item.updated_by "
+    "WHERE "
+)
+_NOTEBOOK_ORDER = " ORDER BY item.is_pinned DESC,item.updated_at DESC,item.item_id DESC"
 
 
 class NotebookStoreMixin:
@@ -236,19 +250,32 @@ class NotebookStoreMixin:
         self, matter_id: str, item_id: str
     ) -> NotebookItemRecord:
         row = self.connection.execute(
-            "SELECT item.*,created.display_name AS created_by_name,"
-            "updated.display_name AS updated_by_name,"
-            "(SELECT COUNT(*) FROM workbench_notebook_reference reference "
-            "WHERE reference.item_id=item.item_id) AS reference_count "
-            "FROM workbench_notebook_item item "
-            "JOIN workbench_principal created ON created.principal_id=item.created_by "
-            "JOIN workbench_principal updated ON updated.principal_id=item.updated_by "
-            "WHERE item.matter_id=? AND item.item_id=?",
+            _NOTEBOOK_ROWS + "item.matter_id=? AND item.item_id=?",
             (matter_id, item_id),
         ).fetchone()
         if row is None:
             raise KeyError(item_id)
         return self._notebook_item(row)
+
+    @contextmanager
+    def _notebook_read(self, matter_id, actor_id, administrator_override, *, item_id=None):
+        """Pin counts, rows and references together. Recheck the grant outside our snapshot."""
+        with self._lock:
+            db = self.connection
+            owned = not db.in_transaction
+            if owned:
+                db.execute("BEGIN")
+            try:
+                self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
+                if item_id is not None and not _NOTEBOOK_ITEM.fullmatch(item_id):
+                    raise KeyError(item_id)
+                yield
+            finally:
+                # A caller's transaction keeps its own membership and publication fences.
+                if owned:
+                    db.rollback()
+            if owned:
+                self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
 
     def notebook_item(
         self,
@@ -258,14 +285,7 @@ class NotebookStoreMixin:
         *,
         administrator_override: bool = False,
     ) -> NotebookItemRecord:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
-        if not _NOTEBOOK_ITEM.fullmatch(item_id):
-            raise KeyError(item_id)
-        with self._lock:
+        with self._notebook_read(matter_id, actor_id, administrator_override, item_id=item_id):
             return self._notebook_item_by_id_locked(matter_id, item_id)
 
     def notebook_references(
@@ -276,14 +296,7 @@ class NotebookStoreMixin:
         *,
         administrator_override: bool = False,
     ) -> tuple[NotebookReferenceRecord, ...]:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
-        if not _NOTEBOOK_ITEM.fullmatch(item_id):
-            raise KeyError(item_id)
-        with self._lock:
+        with self._notebook_read(matter_id, actor_id, administrator_override, item_id=item_id):
             item = self.connection.execute(
                 "SELECT 1 FROM workbench_notebook_item WHERE matter_id=? AND item_id=?",
                 (matter_id, item_id),
@@ -298,7 +311,7 @@ class NotebookStoreMixin:
                 "ORDER BY ordinal",
                 (matter_id, item_id),
             )
-        return tuple(self._notebook_reference(row) for row in rows)
+            return tuple(self._notebook_reference(row) for row in rows)
 
     @staticmethod
     def _notebook_like(value: str) -> str:
@@ -316,47 +329,42 @@ class NotebookStoreMixin:
         page: int = 1,
         page_size: int = 24,
     ) -> NotebookPageRecord:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
-        query_value = " ".join(
-            self._safe_text(
-                query, label="Notebook search", maximum=200, required=False
-            ).split()
-        )
-        kind = (item_type or "").strip().casefold()
-        state = (status or "").strip().casefold()
-        if kind and kind not in NOTEBOOK_TYPES:
-            raise WorkspaceProblem("Choose a valid notebook type.")
-        if state and state not in (*NOTEBOOK_STATUSES, "all"):
-            raise WorkspaceProblem("Choose a valid notebook status.")
-        try:
-            page_value = max(int(page), 1)
-            page_size_value = min(max(int(page_size), 10), 100)
-        except (TypeError, ValueError) as exc:
-            raise WorkspaceProblem("The notebook page is invalid.") from exc
-        clauses = ["item.matter_id=?"]
-        parameters: list[object] = [matter_id]
-        if query_value:
-            clauses.append(
-                "(item.title LIKE ? ESCAPE '\\' COLLATE NOCASE OR "
-                "item.body LIKE ? ESCAPE '\\' COLLATE NOCASE OR "
-                "item.date_label LIKE ? ESCAPE '\\' COLLATE NOCASE)"
+        with self._notebook_read(matter_id, actor_id, administrator_override):
+            query_value = " ".join(
+                self._safe_text(
+                    query, label="Notebook search", maximum=200, required=False
+                ).split()
             )
-            pattern = self._notebook_like(query_value)
-            parameters.extend((pattern, pattern, pattern))
-        if kind:
-            clauses.append("item.item_type=?")
-            parameters.append(kind)
-        if state and state != "all":
-            clauses.append("item.status=?")
-            parameters.append(state)
-        elif not state:
-            clauses.append("item.status<>'dismissed'")
-        where = " AND ".join(clauses)
-        with self._lock:
+            kind = (item_type or "").strip().casefold()
+            state = (status or "").strip().casefold()
+            if kind and kind not in NOTEBOOK_TYPES:
+                raise WorkspaceProblem("Choose a valid notebook type.")
+            if state and state not in (*NOTEBOOK_STATUSES, "all"):
+                raise WorkspaceProblem("Choose a valid notebook status.")
+            try:
+                page_value = max(int(page), 1)
+                page_size_value = min(max(int(page_size), 10), 100)
+            except (TypeError, ValueError) as exc:
+                raise WorkspaceProblem("The notebook page is invalid.") from exc
+            clauses = ["item.matter_id=?"]
+            parameters: list[object] = [matter_id]
+            if query_value:
+                clauses.append(
+                    "(item.title LIKE ? ESCAPE '\\' COLLATE NOCASE OR "
+                    "item.body LIKE ? ESCAPE '\\' COLLATE NOCASE OR "
+                    "item.date_label LIKE ? ESCAPE '\\' COLLATE NOCASE)"
+                )
+                pattern = self._notebook_like(query_value)
+                parameters.extend((pattern, pattern, pattern))
+            if kind:
+                clauses.append("item.item_type=?")
+                parameters.append(kind)
+            if state and state != "all":
+                clauses.append("item.status=?")
+                parameters.append(state)
+            elif not state:
+                clauses.append("item.status<>'dismissed'")
+            where = " AND ".join(clauses)
             total = int(
                 self.connection.execute(
                     "SELECT COUNT(*) FROM workbench_notebook_item item WHERE " + where,
@@ -367,15 +375,7 @@ class NotebookStoreMixin:
             page_value = min(page_value, total_pages)
             offset = (page_value - 1) * page_size_value
             rows = self._rows(
-                "SELECT item.*,created.display_name AS created_by_name,"
-                "updated.display_name AS updated_by_name,"
-                "(SELECT COUNT(*) FROM workbench_notebook_reference reference "
-                "WHERE reference.item_id=item.item_id) AS reference_count "
-                "FROM workbench_notebook_item item "
-                "JOIN workbench_principal created ON created.principal_id=item.created_by "
-                "JOIN workbench_principal updated ON updated.principal_id=item.updated_by "
-                "WHERE " + where + " ORDER BY item.is_pinned DESC,item.updated_at DESC,"
-                "item.item_id DESC LIMIT ? OFFSET ?",
+                _NOTEBOOK_ROWS + where + _NOTEBOOK_ORDER + " LIMIT ? OFFSET ?",
                 (*parameters, page_size_value, offset),
             )
             status_rows = self._rows(
@@ -394,23 +394,23 @@ class NotebookStoreMixin:
                     (matter_id,),
                 ).fetchone()[0]
             )
-        counts = {value: 0 for value in NOTEBOOK_STATUSES}
-        counts.update({row["status"]: int(row["count"]) for row in status_rows})
-        counts["all"] = overall
-        type_counts = {value: 0 for value in NOTEBOOK_TYPES}
-        type_counts.update({row["item_type"]: int(row["count"]) for row in type_rows})
-        return NotebookPageRecord(
-            tuple(self._notebook_item(row) for row in rows),
-            page_value,
-            page_size_value,
-            total,
-            total_pages,
-            counts,
-            type_counts,
-            query_value,
-            kind,
-            state,
-        )
+            counts = {value: 0 for value in NOTEBOOK_STATUSES}
+            counts.update({row["status"]: int(row["count"]) for row in status_rows})
+            counts["all"] = overall
+            type_counts = {value: 0 for value in NOTEBOOK_TYPES}
+            type_counts.update({row["item_type"]: int(row["count"]) for row in type_rows})
+            return NotebookPageRecord(
+                tuple(self._notebook_item(row) for row in rows),
+                page_value,
+                page_size_value,
+                total,
+                total_pages,
+                counts,
+                type_counts,
+                query_value,
+                kind,
+                state,
+            )
 
     def all_notebook_items(
         self,
@@ -423,41 +423,29 @@ class NotebookStoreMixin:
         item_types: Sequence[str] | None = None,
         include_dated: bool = False,
     ) -> tuple[NotebookItemRecord, ...]:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
-        limit_value = min(max(int(limit), 1), 10_000)
-        clauses = ["item.matter_id=?"]
-        params: list[object] = [matter_id]
-        if not include_dismissed:
-            clauses.append("item.status<>'dismissed'")
-        if item_types:
-            valid_types = tuple(self._notebook_choice(t, NOTEBOOK_TYPES, "type") for t in item_types)
-            placeholders = ",".join("?" for _ in valid_types)
-            if include_dated:
-                clauses.append(f"(item.item_type IN ({placeholders}) OR TRIM(item.date_label)<>'')")
-            else:
-                clauses.append(f"item.item_type IN ({placeholders})")
-            params.extend(valid_types)
-        elif include_dated:
-            clauses.append("TRIM(item.date_label)<>''")
-        params.append(limit_value)
-        with self._lock:
+        with self._notebook_read(matter_id, actor_id, administrator_override):
+            limit_value = min(max(int(limit), 1), 10_000)
+            clauses = ["item.matter_id=?"]
+            params: list[object] = [matter_id]
+            if not include_dismissed:
+                clauses.append("item.status<>'dismissed'")
+            if item_types:
+                valid_types = tuple(self._notebook_choice(t, NOTEBOOK_TYPES, "type") for t in item_types)
+                placeholders = ",".join("?" for _ in valid_types)
+                if include_dated:
+                    clauses.append(f"(item.item_type IN ({placeholders}) OR TRIM(item.date_label)<>'')")
+                else:
+                    clauses.append(f"item.item_type IN ({placeholders})")
+                params.extend(valid_types)
+            elif include_dated:
+                clauses.append("TRIM(item.date_label)<>''")
+            params.append(limit_value)
             rows = self._rows(
-                "SELECT item.*,created.display_name AS created_by_name,"
-                "updated.display_name AS updated_by_name,"
-                "(SELECT COUNT(*) FROM workbench_notebook_reference reference "
-                "WHERE reference.item_id=item.item_id) AS reference_count "
-                "FROM workbench_notebook_item item "
-                "JOIN workbench_principal created ON created.principal_id=item.created_by "
-                "JOIN workbench_principal updated ON updated.principal_id=item.updated_by "
-                "WHERE " + " AND ".join(clauses)
-                + " ORDER BY item.is_pinned DESC,item.updated_at DESC,item.item_id DESC LIMIT ?",
+                _NOTEBOOK_ROWS + " AND ".join(clauses)
+                + _NOTEBOOK_ORDER + " LIMIT ?",
                 tuple(params),
             )
-        return tuple(self._notebook_item(row) for row in rows)
+            return tuple(self._notebook_item(row) for row in rows)
 
     def _notebook_item_for_edit_locked(
         self, matter_id: str, actor_id: str, item_id: str, expected_updated_at: str,
