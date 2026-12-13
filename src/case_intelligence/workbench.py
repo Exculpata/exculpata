@@ -38,13 +38,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import anyio
 import uvicorn
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request
-from fastapi.responses import (
-    FileResponse,
-    JSONResponse,
-    PlainTextResponse,
-    RedirectResponse,
-    Response,
-)
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -6689,7 +6683,9 @@ def create_workbench_app(
             try:
                 current = refresh_context_authority(request, matter.slug, context, override,
                                                     closure=closure)
-                return current.matter_id == matter.matter_id
+                if current.matter_id != matter.matter_id:
+                    raise _MatterAuthorityDenied(context)
+                return True
             except (_MatterAuthorityDenied, KeyError, WorkspaceProblem):
                 audit(request, _MatterAuthorityDenied.audit_action, "denied", context=context)
                 return False

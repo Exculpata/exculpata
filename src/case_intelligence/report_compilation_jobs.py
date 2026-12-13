@@ -194,8 +194,17 @@ class ReportCompilationJobs:
             self._recover(connection, self.clock())
 
     def claim(self, worker_id: str) -> CompilationJobRecord | None:
-        now = self.clock()
+        # A negative poll is a read. Both authorization and recovery are
+        # repeated under the writer reservation for every possible claim.
+        with self.workspace._lock:
+            pending = self.workspace.connection.execute(
+                "SELECT 1 FROM workbench_report_compilation_job "
+                "WHERE state IN ('queued','running') LIMIT 1"
+            ).fetchone()
+        if pending is None:
+            return None
         with self._transaction() as connection:
+            now = self.clock()
             self._recover(connection, now)
             row = connection.execute("SELECT * FROM workbench_report_compilation_job WHERE state='queued' AND matter_id IN (SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active') ORDER BY created_at,job_id LIMIT 1").fetchone()
             if row is None:

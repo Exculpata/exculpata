@@ -20,6 +20,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 import zipfile
@@ -247,13 +248,42 @@ def terminate_group(process: subprocess.Popen) -> None:
 
 
 def run_process(command: list[str], log: Path, environment: dict[str, str], timeout: float) -> int:
-    with log.open('xb') as output:
-        process = subprocess.Popen(command, cwd=ROOT, env=environment,
-            stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
-        try:
-            return process.wait(timeout=timeout)
-        finally:
-            terminate_group(process)
+    # Throwing from a signal handler can interrupt Popen before its return
+    # value is assigned or interrupt a waitpid while its lock is held.
+    pending = None
+    installed = []
+
+    def defer(signum, _frame):
+        nonlocal pending
+        pending = signum
+
+    try:
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                if signal.getsignal(sig) is interrupted:
+                    signal.signal(sig, defer)
+                    installed.append(sig)
+        with log.open('xb') as output:
+            process = subprocess.Popen(command, cwd=ROOT, env=environment,
+                stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                deadline = time.monotonic() + timeout
+                while pending is None and process.poll() is None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    time.sleep(min(remaining, 0.05))
+                status = process.returncode
+            finally:
+                terminate_group(process)
+    finally:
+        for sig in installed:
+            signal.signal(sig, interrupted)
+    if pending is not None:
+        interrupted(pending, None)
+    if status is None:
+        raise subprocess.TimeoutExpired(command, timeout)
+    return status
 
 
 def check_receipt(path: Path, minimum_checks: int) -> None:

@@ -14,6 +14,14 @@ _active_scopes = local()
 _LEGACY_TRANSACTION_CONTROL = getattr(sqlite3, "LEGACY_TRANSACTION_CONTROL", -1)
 
 
+def fail_fast_on_contention(workspace):
+    """Configure an independent test writer before a deliberately conflicting call."""
+    with workspace._lock:
+        if workspace.connection.in_transaction:
+            raise RuntimeError("Configure the contention writer before beginning the test transaction")
+        workspace.connection.execute("PRAGMA busy_timeout=0")
+
+
 def fixture_script(workspace, sql_script):
     """Hold the workspace lock while running a synthetic fixture script."""
     with workspace._lock:
