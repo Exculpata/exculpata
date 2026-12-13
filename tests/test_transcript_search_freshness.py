@@ -38,9 +38,9 @@ class SearchProjection:
         assert sql.startswith("SELECT document_id,current_source_version_id")
         self.matter_id = params[0]
 
-    def fetchall(self):
-        return [(key[1], value["source_version_id"]) for key, value in self.documents.items()
-                if key[0] == self.matter_id]
+    def __iter__(self):
+        return ((key[1], value["source_version_id"]) for key, value in self.documents.items()
+                if key[0] == self.matter_id)
 
     def commit(self):
         pass

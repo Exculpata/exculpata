@@ -403,10 +403,10 @@ class _PostgresCursor:
     def execute(self, *_args, **_kwargs) -> None:
         return None
 
-    def fetchall(self):
+    def __iter__(self):
         if self.projection_failure:
             raise RuntimeError("synthetic PostgreSQL projection outage")
-        return []
+        return iter(())
 
 
 class _PostgresConnection:

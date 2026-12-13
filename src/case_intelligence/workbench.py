@@ -1948,7 +1948,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                             "WHERE matter_id=%s",
                             (matter.matter_id,),
                         )
-                        indexed = {row[0]: row[1] for row in cursor.fetchall()}
+                        indexed = {row[0]: row[1] for row in cursor}
                     ready = {item.document_id: item for item in store.ready_documents()}
                     for document_id in indexed.keys() - ready.keys():
                         delete_postgres_document(

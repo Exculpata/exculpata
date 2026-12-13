@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .sqlite_store import read_rows
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -56,9 +57,9 @@ class JobService:
         def recover() -> int:
             now = _utc(self.clock)
             with self.store.transaction(immediate=True) as db:
-                jobs = db.execute(
+                jobs = read_rows(db,
                     "SELECT job_id FROM job WHERE matter_id=? AND state='running'", (matter_id,)
-                ).fetchall()
+                )
                 for row in jobs:
                     db.execute(
                         "UPDATE job_attempt SET state='failed',failure_category='interrupted',completed_at=? WHERE job_id=? AND state='running'",

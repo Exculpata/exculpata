@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .sqlite_store import read_rows
 import argparse
 import hashlib
 import json
@@ -513,13 +514,13 @@ class ReviewBench:
                 for item in self.pilot.documents.values()
             )
         matter_id = self.matter(slug)["matter_id"]
-        rows = self.store.connection.execute(
+        rows = read_rows(self.store.connection,
             "SELECT sf.display_name,sf.media_type,sf.availability,j.state "
             "FROM source_file sf LEFT JOIN job j "
             "ON j.source_version_id=sf.current_source_version_id "
             "WHERE sf.matter_id=? ORDER BY sf.display_name",
             (matter_id,),
-        ).fetchall()
+        )
         projected: list[StaffSource] = []
         for row in rows:
             name = row["display_name"]

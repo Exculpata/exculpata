@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .sqlite_store import read_rows
 import hashlib
 import sqlite3
 from dataclasses import dataclass
@@ -226,10 +227,10 @@ class InventoryService:
                         )
                         if self._test_hook:
                             self._test_hook("after_observation")
-                    prior = db.execute(
+                    prior = read_rows(db,
                         "SELECT source_file_id,relative_path,availability FROM source_file WHERE matter_id=? AND source_location_id=?",
                         (snapshot.matter_id, snapshot.source_location_id),
-                    ).fetchall()
+                    )
                     for row in prior:
                         if row["relative_path"] not in seen and row["availability"] != "missing":
                             db.execute("UPDATE source_file SET availability='missing' WHERE source_file_id=?", (row["source_file_id"],))

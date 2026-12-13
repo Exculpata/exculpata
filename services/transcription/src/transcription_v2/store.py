@@ -125,6 +125,12 @@ def _validate_relative_path(value: str) -> str:
     return path.as_posix()
 
 
+def read_rows(connection: sqlite3.Connection, sql: str, parameters=()) -> list[sqlite3.Row]:
+    """Finish the query on the job store's borrowed connection, even on error."""
+    with closing(connection.execute(sql, parameters)) as cursor:
+        return list(cursor)
+
+
 class SQLiteJobStore:
     """Durable SQLite repository and atomic work queue."""
 
@@ -449,10 +455,10 @@ class SQLiteJobStore:
         options = cls._row_options(row)
         if not include_batch or options.batch_id is None:
             return [row]
-        candidates = connection.execute(
+        candidates = read_rows(connection,
             "SELECT * FROM jobs WHERE owner_key = ? ORDER BY created_at, id",
             (row["owner_key"],),
-        ).fetchall()
+        )
         members = [
             candidate
             for candidate in candidates
@@ -521,26 +527,26 @@ class SQLiteJobStore:
             ):
                 digest.update(str(value).encode("utf-8"))
                 digest.update(b"\0")
-            segments = connection.execute(
+            segments = read_rows(connection,
                 """
                 SELECT id, revision, updated_at FROM segments
                 WHERE job_id = ? ORDER BY id
                 """,
                 (member["id"],),
-            ).fetchall()
+            )
             for segment in segments:
                 digest.update(
                     f"segment\0{segment['id']}\0{segment['revision']}\0{segment['updated_at']}\0".encode(
                         "utf-8"
                     )
                 )
-            speakers = connection.execute(
+            speakers = read_rows(connection,
                 """
                 SELECT speaker_key, revision, updated_at FROM speaker_mappings
                 WHERE job_id = ? ORDER BY speaker_key
                 """,
                 (member["id"],),
-            ).fetchall()
+            )
             for speaker in speakers:
                 digest.update(
                     f"speaker\0{speaker['speaker_key']}\0{speaker['revision']}\0{speaker['updated_at']}\0".encode(
@@ -553,9 +559,9 @@ class SQLiteJobStore:
         """Repair batch deadlines after a process restart or interrupted upgrade."""
 
         with self._connect() as connection, self._transaction(connection, immediate=True):
-            rows = connection.execute(
+            rows = read_rows(connection,
                 "SELECT * FROM jobs ORDER BY owner_key, created_at, id"
-            ).fetchall()
+            )
             reconciled: set[tuple[str, str]] = set()
             for row in rows:
                 options = self._row_options(row)
@@ -620,10 +626,10 @@ class SQLiteJobStore:
 
         placeholders = ",".join("?" for _ in identifiers)
         with self._connect() as connection, self._transaction(connection, immediate=True):
-            rows = connection.execute(
+            rows = read_rows(connection,
                 f"SELECT * FROM jobs WHERE id IN ({placeholders})",
                 tuple(identifiers),
-            ).fetchall()
+            )
             if not rows:
                 return []
             for row in rows:
@@ -846,10 +852,10 @@ class SQLiteJobStore:
             parameters.extend(normalized)
         parameters.append(limit)
         with self._connect() as connection:
-            rows = connection.execute(
+            rows = read_rows(connection,
                 f"SELECT * FROM jobs WHERE {where} ORDER BY created_at DESC, id LIMIT ?",
                 parameters,
-            ).fetchall()
+            )
             return [self._job_from_row(row) for row in rows]
 
     def retained_usage(self, owner_key: str | None = None) -> tuple[int, int]:
@@ -951,10 +957,10 @@ class SQLiteJobStore:
         with self._connect() as connection:
             job_row = self._require_job(connection, job_id)
             self._require_owner(job_row, owner_key)
-            rows = connection.execute(
+            rows = read_rows(connection,
                 "SELECT * FROM job_files WHERE job_id = ? ORDER BY created_at, id",
                 (job_id,),
-            ).fetchall()
+            )
             return [self._file_from_row(row) for row in rows]
 
     def find_files_by_sha256(self, sha256: str, owner_key: str) -> list[JobFile]:
@@ -963,7 +969,7 @@ class SQLiteJobStore:
             raise ValueError("sha256 must be 64 lowercase hexadecimal characters")
         owner_key = _validate_owner_key(owner_key)
         with self._connect() as connection:
-            rows = connection.execute(
+            rows = read_rows(connection,
                 """
                 SELECT f.* FROM job_files AS f
                 JOIN jobs AS j ON j.id = f.job_id
@@ -971,7 +977,7 @@ class SQLiteJobStore:
                 ORDER BY f.created_at, f.id
                 """,
                 (sha256, owner_key),
-            ).fetchall()
+            )
             return [self._file_from_row(row) for row in rows]
 
     def enqueue_job(self, job_id: str, owner_key: str) -> Job:
@@ -1467,7 +1473,7 @@ class SQLiteJobStore:
         now = _timestamp()
         counts = {"requeued": 0, "canceled": 0, "failed": 0}
         with self._connect() as connection, self._transaction(connection, immediate=True):
-            rows = connection.execute(
+            rows = read_rows(connection,
                 """
                 SELECT * FROM jobs
                 WHERE status IN (?, ?)
@@ -1479,7 +1485,7 @@ class SQLiteJobStore:
                     JobStatus.CANCEL_REQUESTED.value,
                     cutoff,
                 ),
-            ).fetchall()
+            )
             for row in rows:
                 status = JobStatus(row["status"])
                 if status is JobStatus.CANCEL_REQUESTED:
@@ -1552,10 +1558,10 @@ class SQLiteJobStore:
         with self._connect() as connection:
             job_row = self._require_job(connection, job_id)
             self._require_owner(job_row, owner_key)
-            rows = connection.execute(
+            rows = read_rows(connection,
                 "SELECT * FROM job_events WHERE job_id = ? ORDER BY sequence",
                 (job_id,),
-            ).fetchall()
+            )
             return [self._event_from_row(row) for row in rows]
 
     def list_expired_job_ids(
@@ -1576,7 +1582,7 @@ class SQLiteJobStore:
             JobStatus.FAILED.value,
         )
         with self._connect() as connection:
-            rows = connection.execute(
+            rows = read_rows(connection,
                 f"""
                 SELECT id FROM jobs
                 WHERE expires_at IS NOT NULL AND expires_at <= ?
@@ -1584,7 +1590,7 @@ class SQLiteJobStore:
                 ORDER BY expires_at, id LIMIT ?
                 """,
                 (now_value, *purgeable, limit),
-            ).fetchall()
+            )
             return [row["id"] for row in rows]
 
     def delete_job(
@@ -1736,14 +1742,14 @@ class SQLiteJobStore:
         cutoff = _timestamp(stale_before)
         candidates_status = (JobStatus.CREATED.value, JobStatus.QUEUED.value)
         with self._connect() as connection:
-            rows = connection.execute(
+            rows = read_rows(connection,
                 """
                 SELECT id FROM jobs
                 WHERE created_at <= ? AND status IN (?, ?)
                 ORDER BY created_at, id LIMIT ?
                 """,
                 (cutoff, *candidates_status, limit),
-            ).fetchall()
+            )
         deleted_ids: list[str] = []
         processed: set[str] = set()
         now = _timestamp()
@@ -1900,10 +1906,10 @@ class SQLiteJobStore:
                 created_at=now,
             )
             placeholders = ",".join("?" for _ in identifiers)
-            rows = connection.execute(
+            rows = read_rows(connection,
                 f"SELECT * FROM segments WHERE id IN ({placeholders}) ORDER BY ordinal",
                 identifiers,
-            ).fetchall()
+            )
             return [self._segment_from_row(row) for row in rows]
 
     def add_segment(
@@ -2008,10 +2014,10 @@ class SQLiteJobStore:
             if not identifiers:
                 return []
             placeholders = ",".join("?" for _ in identifiers)
-            rows = connection.execute(
+            rows = read_rows(connection,
                 f"SELECT * FROM segments WHERE id IN ({placeholders}) ORDER BY ordinal",
                 identifiers,
-            ).fetchall()
+            )
             return [self._segment_from_row(row) for row in rows]
 
     def list_segments(
@@ -2031,10 +2037,10 @@ class SQLiteJobStore:
         with self._connect() as connection:
             job_row = self._require_job(connection, job_id)
             self._require_owner(job_row, owner_key)
-            rows = connection.execute(
+            rows = read_rows(connection,
                 f"SELECT * FROM segments WHERE {where} ORDER BY file_id, ordinal",
                 parameters,
-            ).fetchall()
+            )
             return [self._segment_from_row(row) for row in rows]
 
     def update_segment(
@@ -2232,11 +2238,11 @@ class SQLiteJobStore:
         with self._connect() as connection:
             job_row = self._require_job(connection, job_id)
             self._require_owner(job_row, owner_key)
-            rows = connection.execute(
+            rows = read_rows(connection,
                 """
                 SELECT * FROM speaker_mappings
                 WHERE job_id = ? ORDER BY speaker_key
                 """,
                 (job_id,),
-            ).fetchall()
+            )
             return [self._speaker_from_row(row) for row in rows]

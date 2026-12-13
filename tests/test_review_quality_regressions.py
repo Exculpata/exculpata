@@ -170,7 +170,7 @@ def test_postgres_label_lookup_releases_connection_lock(lane):
     connection = MagicMock()
     row = ("matter-quality", "document", "chunk-1", "Record.txt", 1,
            "Synthetic event", 0.5, None, None, "version-1", "digest")
-    connection.cursor.return_value.__enter__.return_value.fetchall.return_value = [row]
+    connection.cursor.return_value.__enter__.return_value.__iter__.return_value = [row]
     requests = []
 
     def source_store():

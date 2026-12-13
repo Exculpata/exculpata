@@ -170,14 +170,14 @@ class ReportsStoreMixin:
             administrator_override=administrator_override,
         )
         with self._lock:
-            rows = self.connection.execute(
+            rows = self._rows(
                 "SELECT report.*,COUNT(section.section_id) AS section_count "
                 "FROM workbench_report report LEFT JOIN workbench_report_section section "
                 "ON section.matter_id=report.matter_id AND section.report_id=report.report_id "
                 "WHERE report.matter_id=? GROUP BY report.report_id "
                 "ORDER BY report.updated_at DESC,report.report_id DESC",
                 (matter_id,),
-            ).fetchall()
+            )
         return tuple(self._report(row) for row in rows)
 
     def reports_for_final_bundle(
@@ -510,11 +510,11 @@ class ReportsStoreMixin:
     ) -> tuple[ReportSectionRecord, ...]:
         self.report(matter_id, report_id)
         with self._lock:
-            rows = self.connection.execute(
+            rows = self._rows(
                 "SELECT * FROM workbench_report_section WHERE matter_id=? AND report_id=? "
                 "ORDER BY ordinal",
                 (matter_id, report_id),
-            ).fetchall()
+            )
         return tuple(self._report_section(row) for row in rows)
 
     def report_citations(
@@ -523,11 +523,11 @@ class ReportsStoreMixin:
         if not _REPORT_SECTION.fullmatch(section_id or ""):
             raise KeyError(section_id)
         with self._lock:
-            rows = self.connection.execute(
+            rows = self._rows(
                 "SELECT * FROM workbench_report_citation WHERE matter_id=? "
                 "AND report_id=? AND section_id=? ORDER BY ordinal",
                 (matter_id, report_id, section_id),
-            ).fetchall()
+            )
         return tuple(self._report_citation(row) for row in rows)
 
     def update_report_section(
@@ -667,11 +667,11 @@ class ReportsStoreMixin:
                 "AND report_id=? AND section_id=?",
                 (matter_id, report_id, section_id),
             )
-            later = self.connection.execute(
+            later = self._rows(
                 "SELECT section_id,ordinal FROM workbench_report_section "
                 "WHERE matter_id=? AND report_id=? AND ordinal>? ORDER BY ordinal",
                 (matter_id, report_id, int(current["ordinal"])),
-            ).fetchall()
+            )
             for row in later:
                 self.connection.execute(
                     "UPDATE workbench_report_section SET ordinal=? WHERE section_id=?",

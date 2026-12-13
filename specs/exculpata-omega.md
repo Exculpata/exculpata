@@ -148,3 +148,63 @@ e0f9cc8033207129ce839d353f9a1858c5ac4ffb13cac831b88f328b03f1d86c  tests/test_ome
 182d0e191494fdaca25baec61b1498012d13ac00f8c7d3d8969c4bf747ac3868  tests/test_omega_gauntlet_transport.py
 87e8e16147951fc9d967ca30c93503727655186bb16fc9b2a40995237be93482  tests/test_omega_gauntlet_verification.py
 ```
+
+## Core work log
+
+### Worker interleavings and audit receipts
+
+The six cases in `tests/test_omega_worker_boundaries.py` were run by copying
+the new test into an archive of the unchanged revision and putting that
+archive's `src` first on `PYTHONPATH`. Five failed on the baseline. The sixth
+exposed the historical missing denial on `07968c797fca71dd1db83f5d8630274bd4fa1052`
+by starting an unrelated writer after demotion. The observed count was zero.
+That version checked shared connection state without owning the transaction
+lock and could therefore suppress a different request's audit. Upstream
+`dafce68a89d06e4d2538e56faceddd64e32b308a` moved the write past rollback.
+The baseline already passed that schedule. Two additional tests showed
+a changed matter binding was denied without a receipt during response
+delivery on the baseline. Preserve the original actor for both surfaces.
+
+An empty report queue began an immediate write and issued two updates per
+poll. A competing zero-wait checkpoint can then fail before recovery starts.
+Read first on an idle queue and repeat every positive check under reservation.
+The restart test's old snapshot callback no longer matched the SQL or cursor
+API. Observe the actual repository read, assert the observed job and active
+transaction, and keep unrelated coordinators off the first connection for the
+controlled two-connection schedule. A checkpoint committed first must survive.
+A writer arriving after the recovery snapshot must see contention.
+
+Delivering SIGTERM during process creation or group termination left an
+unreaped child in both synthetic schedules. Defer runner interrupts across
+spawn, polling and cleanup. Re-raise only after group termination and wait.
+The historical timeout alone cannot identify its exact signal instruction.
+
+The fixes are in `8b48834f296528aec99488619b770406c588b0ce`. The isolated
+repeat run used the same changes before a formatting-only import edit.
+With pytest-repeat 0.9.4, four workers, no rerun plugin and the same synthetic
+environment, 250 passed, zero failed or skipped in 265.31 s. JUnit contained
+50 of each restart timing, 50 local demotions, 50 process interruptions
+and 50 offline identity manifest comparisons. The focused worker, group
+cleanup, restart and compilation job selection also passed 50/50.
+
+```sh
+python -m pytest -q --tb=short tests/test_omega_worker_boundaries.py
+python -m pytest -q -n 4 --dist=load --max-worker-restart=0 --tb=short --count=50 --repeat-scope=session --junitxml="/workspace/scratch/omega/flake-receipt.xml" tests/test_full_text_synthesis_fences.py::test_restart_recovery_preserves_a_concurrent_charged_checkpoint tests/test_matter_knowledge_workflow.py::test_notebook_rechecks_live_local_authority_after_render tests/test_browser_acceptance_runner.py::test_sigterm_interrupt_cleans_active_child_and_returns_failure tests/test_oidc_offline_policy.py::test_offline_source_manifest_and_transport_dependency_agree -k 'not test_notebook_rechecks or False-demote-context'
+```
+
+### Database read ownership
+
+The prior snapshot allowed 63 calls, with one stale upload allowance.
+The AST found 46 application calls and 16 transcription calls. Both trees
+now have zero. SQLite helpers drain and close a statement on the borrowed
+connection and do not own a commit. PostgreSQL repositories consume their
+cursor under its existing guard, materializing headers before reusing a cursor
+and releasing the connection lock before reading source labels.
+
+`python -m pytest -q tests/test_db_access_ratchet.py` passed 17 cases.
+A combined application selection including transaction boundaries, import
+boundaries, retrieval and report recovery passed 163 with four database
+skips. `make test-transcription` exited successfully. On a private Unix socket
+with PostgreSQL 17, vector and pg_trgm, `make test-postgres` passed all 79
+required cases in 112.84 s. Its existing target deselects the live learned
+model case. That result cannot be used to infer learned retrieval quality.

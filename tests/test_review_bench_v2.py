@@ -431,9 +431,8 @@ def test_postgres_source_scope_is_applied_inside_both_candidate_queries():
         def execute(self, sql, parameters):
             self.calls.append((sql, parameters))
 
-        @staticmethod
-        def fetchall():
-            return [
+        def __iter__(self):
+            yield from [
                 (
                     "matter-alpha",
                     "allowed-document",

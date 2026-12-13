@@ -290,14 +290,14 @@ class NotebookStoreMixin:
             ).fetchone()
             if item is None:
                 raise KeyError(item_id)
-            rows = self.connection.execute(
+            rows = self._rows(
                 "SELECT reference_id,item_id,matter_id,ordinal,document_id,"
                 "source_version_id,source_name,location,unit_number,chunk_id,"
                 "excerpt_digest,excerpt,support_token,created_at "
                 "FROM workbench_notebook_reference WHERE matter_id=? AND item_id=? "
                 "ORDER BY ordinal",
                 (matter_id, item_id),
-            ).fetchall()
+            )
         return tuple(self._notebook_reference(row) for row in rows)
 
     @staticmethod
@@ -366,7 +366,7 @@ class NotebookStoreMixin:
             total_pages = max((total + page_size_value - 1) // page_size_value, 1)
             page_value = min(page_value, total_pages)
             offset = (page_value - 1) * page_size_value
-            rows = self.connection.execute(
+            rows = self._rows(
                 "SELECT item.*,created.display_name AS created_by_name,"
                 "updated.display_name AS updated_by_name,"
                 "(SELECT COUNT(*) FROM workbench_notebook_reference reference "
@@ -377,17 +377,17 @@ class NotebookStoreMixin:
                 "WHERE " + where + " ORDER BY item.is_pinned DESC,item.updated_at DESC,"
                 "item.item_id DESC LIMIT ? OFFSET ?",
                 (*parameters, page_size_value, offset),
-            ).fetchall()
-            status_rows = self.connection.execute(
+            )
+            status_rows = self._rows(
                 "SELECT status,COUNT(*) AS count FROM workbench_notebook_item "
                 "WHERE matter_id=? GROUP BY status",
                 (matter_id,),
-            ).fetchall()
-            type_rows = self.connection.execute(
+            )
+            type_rows = self._rows(
                 "SELECT item_type,COUNT(*) AS count FROM workbench_notebook_item "
                 "WHERE matter_id=? AND status<>'dismissed' GROUP BY item_type",
                 (matter_id,),
-            ).fetchall()
+            )
             overall = int(
                 self.connection.execute(
                     "SELECT COUNT(*) FROM workbench_notebook_item WHERE matter_id=?",
@@ -445,7 +445,7 @@ class NotebookStoreMixin:
             clauses.append("TRIM(item.date_label)<>''")
         params.append(limit_value)
         with self._lock:
-            rows = self.connection.execute(
+            rows = self._rows(
                 "SELECT item.*,created.display_name AS created_by_name,"
                 "updated.display_name AS updated_by_name,"
                 "(SELECT COUNT(*) FROM workbench_notebook_reference reference "
@@ -456,7 +456,7 @@ class NotebookStoreMixin:
                 "WHERE " + " AND ".join(clauses)
                 + " ORDER BY item.is_pinned DESC,item.updated_at DESC,item.item_id DESC LIMIT ?",
                 tuple(params),
-            ).fetchall()
+            )
         return tuple(self._notebook_item(row) for row in rows)
 
     def _notebook_item_for_edit_locked(
@@ -589,12 +589,12 @@ class NotebookStoreMixin:
             ).fetchone()
             if scope is None:
                 return None, ()
-            rows = self.connection.execute(
+            rows = self._rows(
                 "SELECT notebook_item_id,item_type,status,title,body,date_label,content_digest "
                 "FROM workbench_answer_notebook_scope_item "
                 "WHERE matter_id=? AND job_id=? ORDER BY ordinal",
                 (matter_id, job_id),
-            ).fetchall()
+            )
         return scope["mode"], tuple(
             AnswerNotebookContextRecord(**dict(row)) for row in rows
         )

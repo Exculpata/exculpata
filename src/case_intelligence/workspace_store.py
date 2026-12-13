@@ -20,6 +20,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
+from .sqlite_store import read_rows
 from .matter_authority import check_transaction_connection
 from .review_decision_repository import ReviewDecisionRepository
 from .derived_text import presentation_text
@@ -419,12 +420,7 @@ class WorkspaceStore(
     ) -> list[sqlite3.Row]:
         """Take the complete result on this connection before releasing the caller's lock."""
         connection = _snapshot if _snapshot is not None else self.connection
-        check_transaction_connection(connection)
-        cursor = connection.execute(statement, parameters)
-        try:
-            return list(cursor)
-        finally:
-            cursor.close()
+        return read_rows(connection, statement, parameters)
 
     def _now(self) -> str:
         value = self._clock()

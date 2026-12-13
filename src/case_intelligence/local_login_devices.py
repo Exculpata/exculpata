@@ -1,5 +1,6 @@
 """Persistent browser throttling signals, separate from authentication sessions."""
 
+from .sqlite_store import read_rows
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -277,8 +278,8 @@ class LocalLoginDevices:
         return result
 
     def _prune(self, db, now: datetime, *, make_room: bool = False) -> None:
-        rows = db.execute("SELECT device_digest, last_used, state, pending FROM devices "
-                          "ORDER BY (state = 'active'), last_used, created").fetchall()
+        rows = read_rows(db, "SELECT device_digest, last_used, state, pending FROM devices "
+                          "ORDER BY (state = 'active'), last_used, created")
         remaining = len(rows)
         present = {row["device_digest"] for row in rows}
         for key in list(self.windows):
@@ -330,12 +331,12 @@ class LocalLoginDevices:
                        "(SELECT device_digest FROM devices WHERE parent_digest = ? AND admitted = 0 "
                        "ORDER BY created DESC, rowid DESC LIMIT -1 OFFSET ?)",
                        (attempt.predecessor, self.per_parent_unadmitted_limit - 1))
-        excess = db.execute(
+        excess = read_rows(db,
             "SELECT chain_id FROM (SELECT chain_id, last_used, created, rowid AS ordinal, "
             "ROW_NUMBER() OVER (PARTITION BY chain_id ORDER BY last_used DESC, created DESC, rowid DESC) "
             "AS position FROM devices WHERE username_digest = ? AND state = 'active') "
             "WHERE position = 1 ORDER BY last_used DESC, created DESC, ordinal DESC LIMIT -1 OFFSET ?",
-            (username, self.per_user_active_limit - 1)).fetchall()
+            (username, self.per_user_active_limit - 1))
         for row in excess:
             db.execute("UPDATE devices SET state = 'revoked' WHERE chain_id = ?",
                        (row["chain_id"],))

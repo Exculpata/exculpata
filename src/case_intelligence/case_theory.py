@@ -81,7 +81,7 @@ class CaseTheoryRepository:
         )
         claims = {claim_id: dict(claim_id=str(claim_id), text=text, status=status,
                                 needs_review=needs_review, links=[], removed_citations=[])
-                  for claim_id, text, status, needs_review in cursor.fetchall()}
+                  for claim_id, text, status, needs_review in cursor}
         cursor.execute(
             "SELECT l.claim_id,l.ordinal,l.kind,l.assertion_id,l.document_id,l.chunk_id,"
             "l.source_version_id,l.sha256,d.protective_order,NULL::text,NULL::timestamptz "
@@ -94,7 +94,7 @@ class CaseTheoryRepository:
             "WHERE c.matter_id=%s AND c.version=%s ORDER BY 11 NULLS FIRST,2",
             (matter_id, version, matter_id, version),
         )
-        for claim_id, ordinal, kind, assertion, document, chunk, source_version, digest, restriction, reason, timestamp in cursor.fetchall():
+        for claim_id, ordinal, kind, assertion, document, chunk, source_version, digest, restriction, reason, timestamp in cursor:
             claim = claims[claim_id]
             if kind is not None:
                 link = {"kind": kind}
@@ -137,7 +137,7 @@ class CaseTheoryRepository:
                 "JOIN review_matter m USING(matter_id) WHERE v.matter_id=%s ORDER BY v.version FOR SHARE OF m",
                 (matter_id,),
             )
-            headers = cursor.fetchall()
+            headers = tuple(cursor)
             return dict(format="case-theory-v1", matter_id=matter_id,
                         versions=[self._snapshot(cursor, matter_id, header) for header in headers])
 

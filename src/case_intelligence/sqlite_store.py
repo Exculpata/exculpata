@@ -2,8 +2,18 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from contextlib import closing
 from importlib import resources
 from pathlib import Path
+
+from .matter_authority import check_transaction_connection
+
+
+def read_rows(connection: sqlite3.Connection, sql: str, parameters=()) -> list[sqlite3.Row]:
+    """Drain and close one statement, including RETURNING, inside the caller's lock."""
+    check_transaction_connection(connection)
+    with closing(connection.execute(sql, parameters)) as cursor:
+        return list(cursor)
 
 
 class SQLiteStore:

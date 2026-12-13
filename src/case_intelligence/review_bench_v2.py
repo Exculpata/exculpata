@@ -633,7 +633,7 @@ class PostgresHybridBackend:
         with self._connection_guard():
             with self.connection.cursor() as cursor:
                 cursor.execute(sql, tuple(parameters))
-                rows = cursor.fetchall()
+                rows = tuple(cursor)
         unit_cache = _search_extraction_units.get()
         if unit_cache is None:
             unit_cache = {}
@@ -664,7 +664,7 @@ class PostgresHybridBackend:
         with self._connection_guard():
             with self.connection.cursor() as cursor:
                 cursor.execute(sql, tuple(parameters))
-                rows = cursor.fetchall()
+                rows = tuple(cursor)
         unit_cache = _search_extraction_units.get()
         if unit_cache is None:
             unit_cache = {}
@@ -847,7 +847,7 @@ def apply_postgres_migrations(cursor) -> tuple[int, ...]:
         applied: set[int] = set()
     else:
         cursor.execute("SELECT version FROM review_schema_migration")
-        applied = {int(row[0]) for row in cursor.fetchall()}
+        applied = {int(row[0]) for row in cursor}
     for migration in _packaged_postgres_migrations():
         version = int(migration.name[:4])
         if version in applied:

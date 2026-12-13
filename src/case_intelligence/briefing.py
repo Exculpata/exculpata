@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .sqlite_store import read_rows
 from case_intelligence.legacy_names import (
     LEGACY_PRODUCT,
 )
@@ -265,9 +266,9 @@ def _suggestions(base, matter_id, actor_id, service, maximum, coverage):
         with service.repository.reading(matter_id, actor_id) as repo:
             groups = repo.connection.execute("SELECT COUNT(*) FROM (SELECT e.display_name " + query + "GROUP BY e.display_name)", params).fetchone()[0]
             _bounded(groups)
-            rows = repo.connection.execute(
+            rows = read_rows(repo.connection,
                 "SELECT e.display_name,COUNT(*) AS mentions,COUNT(DISTINCT m.document_id) AS sources "
-                + query + "GROUP BY e.display_name ORDER BY mentions DESC,e.display_name LIMIT ?", (*params, maximum)).fetchall()
+                + query + "GROUP BY e.display_name ORDER BY mentions DESC,e.display_name LIMIT ?", (*params, maximum))
             samples = [(dict(row), *_automatic_reference(repo, query, params, row["display_name"], service)) for row in rows]
         total += groups
         for row, mention, available in samples:
