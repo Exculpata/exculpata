@@ -17,46 +17,53 @@
   <link rel="stylesheet" href="{{ asset_url('lifecycle-notices.css') }}">
   <script src="{{ asset_url('case-intelligence.js') }}" defer></script>
   <script src="{{ asset_url('lifecycle-times.js') }}" defer></script>
-  {% if one_box_enabled %}<link rel="stylesheet" href="{{ asset_url('one-box.css') }}"><script src="{{ asset_url('one-box.js') }}" defer></script>{% endif %}
+  {% if active_matter %}<script src="{{ asset_url('one-box.js') }}" defer></script>{% endif %}
   {% if deeper_investigation_enabled %}<link rel="stylesheet" href="{{ asset_url('deeper-investigation.css') }}">{% endif %}
   {% if briefing_enabled %}<link rel="stylesheet" href="{{ asset_url('briefing.css') }}"><script src="{{ asset_url('briefing.js') }}" defer></script>{% endif %}
   {% block extra_head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}{% if active_matter %} matter-page{% endif %}{% if show_assistant_dock %} assistant-available{% endif %}{% if storage_reserve_notice %} evaluation-storage{% endif %}" data-csrf-token="{{ csrf_token }}" data-assistant-default="{{ 'collapsed' if source_sequence is defined else assistant_default|default('open') }}">
+<body class="{% block body_class %}{% endblock %}{% if active_matter %} matter-page{% endif %}{% if show_assistant_dock %} assistant-available{% endif %}{% if storage_reserve_notice %} evaluation-storage{% endif %}" data-csrf-token="{{ csrf_token }}" data-assistant-default="collapsed">
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="topbar">
     <div class="brand-zone">
-      <button class="icon-button menu-button" type="button" aria-label="Hide matters" aria-controls="matter-rail" aria-expanded="true" data-rail-toggle>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-      </button>
       <a class="brand" href="/" aria-label="{{ product_name }} home">
-        <img class="brand-mark" src="{{ asset_url('favicon.svg') }}" alt="">
-        <span>{{ product_name }}</span>
+        {% include "exculpata_mark.html" %}<span>{{ product_name }}</span>
       </a>
-    </div>
-    <div class="context-zone">
-      {% if active_matter %}
-      <button class="matter-switcher" type="button" aria-label="Choose another matter" aria-controls="matter-rail" aria-expanded="true" data-rail-switcher>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6V4.8A1.8 1.8 0 0 1 10.8 3h2.4A1.8 1.8 0 0 1 15 4.8V6M4 8.5h16v10.2A2.3 2.3 0 0 1 17.7 21H6.3A2.3 2.3 0 0 1 4 18.7V8.5Zm0 4.5c4.8 2.3 11.2 2.3 16 0"/></svg>
-        <span>{{ active_matter.display_name }}</span>
-        <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg>
+      <button type="button" class="matter-switcher" popovertarget="matter-rail" data-rail-toggle aria-label="Choose another matter">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/></svg>
+        <span>{{ active_matter.display_name if active_matter and not request.url.path.endswith('/home') else 'Matters' }}</span>
+        <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
       </button>
-      {% else %}
-      <button class="matter-switcher quiet" type="button" aria-label="Show matters" aria-controls="matter-rail" aria-expanded="true" data-rail-switcher>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6V4.8A1.8 1.8 0 0 1 10.8 3h2.4A1.8 1.8 0 0 1 15 4.8V6M4 8.5h16v10.2A2.3 2.3 0 0 1 17.7 21H6.3A2.3 2.3 0 0 1 4 18.7V8.5Z"/></svg>
-        <span>No matter selected</span>
-      </button>
-      {% endif %}
     </div>
+    {% if active_matter and matter_navigation_available %}
+    {% set root = '/matters/' ~ active_matter.slug %}
+    {% set nav_section = request.url.path.removeprefix(root).strip('/').split('/')[0] %}
+    {% set tab = 'discovery' if nav_section in ('setup','sources','intake','full-review','uploads') else 'workspace' if nav_section in ('','home','one-box','ask','research','assistant','answers','exact-search','conversations') else 'settings' if nav_section in ('settings','close','check-in','purpose') else 'case' %}
+    <nav class="matter-section-tabs" aria-label="Matter workspace sections">
+      {% for key, label, path, icon in (
+        ('workspace', 'Workspace', '/home', 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'),
+        ('discovery', 'Discovery', '/setup?view=list&page_size=100#source-library', 'M3 7v12a2 2 0 0 0 2 2h12M7 3h9l5 5v9H7zM15 3v6h6'),
+        ('case', 'Case File', '/work-product', 'M8 7V4h8v3M3 7h18v13H3zM3 12h18M11 12v2h2v-2'),
+        ('settings', 'Settings', '/settings', 'M4 7h9m4 0h3M4 17h3m4 0h9M13 4h4v6h-4zM7 14h4v6H7z')) %}
+      <a href="{{ root }}{{ path }}"{% if tab == key %} aria-current="page"{% endif %} title="{{ label }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg><span>{{ label }}</span>
+      </a>
+      {% endfor %}
+    </nav>
+    {% endif %}
     <div class="user-zone">
-      {% if auth_mode == 'preview' %}<span class="development-label">LOCAL</span>{% endif %}
+      {% if auth_mode == 'preview' %}<span class="development-label">Local preview</span>{% endif %}
       {% if administrator_view %}<span class="administrator-view-label" title="Read-only until you join this case team">Administrator view · read-only</span>{% endif %}
       <button class="activity-button" type="button" aria-label="Open background activity" aria-controls="workspace-activity-drawer" aria-expanded="false" data-activity-toggle>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v3l-2 3h18l-2-3v-3a7 7 0 0 0-7-7Zm-2 16h4"/></svg>
-        <span>Activity</span>
+
         <strong data-activity-badge {% if not activity_initial_count %}hidden{% endif %}>{{ activity_initial_count }}</strong>
       </button>
-      <form class="theme-picker" method="post" action="/preferences/theme" data-theme-form>
+      <form class="theme-picker" method="post" action="/preferences/theme" data-theme-form title="Appearance">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          {% if theme == 'dark' %}<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+          {% else %}<path d="M21 14A9.5 9.5 0 0 1 10 3 9.5 9.5 0 1 0 21 14Z"/>{% endif %}
+        </svg>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="next" value="{{ current_path }}">
         <label class="visually-hidden" for="appearance-theme">Appearance</label>
@@ -66,36 +73,13 @@
         </select>
         <noscript><button type="submit">Save appearance</button></noscript>
       </form>
-      <form class="theme-picker" method="post" action="/preferences/accent" data-accent-form>
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="next" value="{{ current_path }}">
-        <label class="visually-hidden" for="appearance-accent">Accent</label>
-        <select id="appearance-accent" name="accent" aria-label="Appearance accent" data-accent-picker>
-          <option value="cyan" {% if accent == 'cyan' %}selected{% endif %}>Cyan</option>
-          <option value="green" {% if accent == 'green' %}selected{% endif %}>Green</option>
-          <option value="amber" {% if accent == 'amber' %}selected{% endif %}>Amber</option>
-        </select>
-        <noscript><button type="submit">Save accent</button></noscript>
-      </form>
       <details class="account-menu">
         <summary aria-label="Open account menu">
           <span class="identity-avatar compact" aria-hidden="true">{{ actor_initials }}</span>
-          <span class="user-name">{{ actor_name }}</span>
-          <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg>
         </summary>
         <div class="account-menu-panel">
           <strong>{{ actor_name }}</strong>
           <span>{{ 'Windows domain account' if auth_mode == 'kerberos' else 'Organization account' if auth_mode == 'oidc' else 'Local account' if auth_mode == 'local' else 'Local preview identity' }}</span>
-          <form class="account-theme-form" method="post" action="/preferences/theme" data-theme-form>
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <input type="hidden" name="next" value="{{ current_path }}">
-            <label for="account-appearance-theme">Appearance</label>
-            <select id="account-appearance-theme" name="theme" data-theme-picker>
-              <option value="dark" {% if theme == 'dark' %}selected{% endif %}>Dark</option>
-              <option value="light" {% if theme == 'light' %}selected{% endif %}>Light</option>
-            </select>
-            <noscript><button type="submit">Save appearance</button></noscript>
-          </form>
           <form class="account-theme-form" method="post" action="/preferences/accent" data-accent-form>
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="next" value="{{ current_path }}">
@@ -107,7 +91,6 @@
             </select>
             <noscript><button type="submit">Save accent</button></noscript>
           </form>
-          <a href="/matters/manage">Manage matters</a>
           {% if is_administrator %}<a href="/admin/setup">Team setup</a><a href="/admin/people">People</a><a href="/admin/groups">Team groups</a><a href="/admin">Administrator</a>{% endif %}
           <form class="logout-form" method="post" action="/auth/logout">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -120,23 +103,14 @@
 
   <div class="app-frame{% if closure_notices %} has-closure-notices{% endif %}">
     {% if storage_reserve_notice %}<p class="evaluation-node-banner" role="status">{{ storage_reserve_notice }}</p>{% endif %}
-    <aside class="matter-rail" id="matter-rail" data-matter-rail>
+    <aside class="matter-rail" id="matter-rail" popover data-matter-rail>
       <div class="rail-content">
         <div class="rail-heading"><p class="rail-label">Matters</p><span>{{ matter_navigation|length }}</span></div>
         <a class="new-matter-button" href="/matters/new">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           <span>New matter</span>
         </a>
-        <a class="rail-manage-link" href="/matters/manage">
-          <span aria-hidden="true">⚙</span>
-          <span>Manage matters</span>
-        </a>
-        {% if is_administrator %}
-        <a class="rail-administrator-link" href="/admin">
-          <span aria-hidden="true">⚙</span>
-          <span>Administration</span>
-        </a>
-        {% endif %}
+        <a class="rail-manage-link" href="/matters/manage">Manage matters</a>
         <label class="matter-filter" for="matter-filter">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
           <span class="visually-hidden">Find a matter</span>
@@ -156,13 +130,7 @@
           <p class="rail-empty" data-matter-filter-empty hidden>No matters match that search.</p>
         </nav>
       </div>
-      <button class="rail-collapse" type="button" aria-label="Collapse matter navigation" aria-controls="matter-rail" data-rail-collapse>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
-        <span>Collapse</span>
-      </button>
     </aside>
-    <button class="rail-scrim" type="button" aria-label="Close matters" data-rail-scrim></button>
-
     {% include "workbench_closure_notices.html" %}
     {% block content %}{% endblock %}
     {% if show_assistant_dock %}{% include "workbench_assistant.html" %}{% endif %}
@@ -187,5 +155,6 @@
       </div>
     </aside>
   </div>
+  {% if active_matter and matter_navigation_available %}{% include "evidence_drawer.html" %}{% endif %}
 </body>
 </html>

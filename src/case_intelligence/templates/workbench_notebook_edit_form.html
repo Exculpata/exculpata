@@ -8,6 +8,6 @@
           <label>Title<input name="title" value="{{ edit_item.title }}" maxlength="160" required></label>
           <label>Date or time <span>(optional)</span><input name="date_label" value="{{ edit_item.date_label }}" maxlength="100"></label>
           <label>Details<textarea name="body" maxlength="20000" rows="6">{{ edit_item.body }}</textarea></label>
-          <label class="notebook-check"><input type="checkbox" name="pinned" value="yes" {% if edit_item.is_pinned %}checked{% endif %}> Pin near the top</label>
+          <label class="notebook-check"><input type="checkbox" name="pinned" value="yes" {% if edit_item.is_pinned %}checked{% endif %}> {{ 'Include in Courtroom Binder' if edit_item.origin == 'citation' else 'Pin near the top' }}</label>
           {% if can_save|default(true) %}<button class="button button-primary" type="submit">Save changes</button>{% else %}<p>Copy your unsaved text before leaving this page.</p>{% endif %}
         </form>

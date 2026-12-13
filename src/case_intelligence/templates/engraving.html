@@ -1,0 +1,17 @@
+<svg class="engraving" viewBox="0 0 600 200" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="ink"><stop stop-color="currentColor" stop-opacity="0"/><stop offset=".57" stop-color="currentColor"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient>
+    <path id="ridge" d="M0 134C84 118 109 160 189 99S273 55 337 101 470 152 599 59"/>
+    <path id="crest" d="M0 80C142 18 211 183 316 95S415 31 476 86 555 107 600 102"/>
+  </defs>
+  <g stroke="url(#ink)" stroke-width=".72">
+    {% for i in range(33) %}
+    <use href="#ridge" transform="translate(0 {{ i * 2.1 }}) scale(1 {{ 1 - i * 0.009 }})" opacity=".5"/>
+    <use href="#crest" transform="translate(0 {{ i * 3.5 }}) scale(1 {{ 1 - i * 0.021 }})" opacity=".82"/>
+    {% endfor %}
+  </g>
+  <g stroke="currentColor" stroke-width=".75" opacity=".6">
+    <path d="M331 15v165M192 43v112M452 11v146" stroke-dasharray="2 5"/>
+    <path d="M325 25h12m-6-6v12M187 43h10m-5-5v10M447 22h10m-5-5v10"/>
+  </g>
+</svg>

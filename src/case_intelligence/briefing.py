@@ -14,7 +14,7 @@ from typing import Callable, Iterable
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .ask_router import classify
-from .store_records import MatterRecord
+from .store_records import IngestJobRecord, MatterRecord
 from .workspace_store import AUTOMATIC_DISCOVERY_PRINCIPAL, WorkspaceProblem
 
 # Bound reads explicitly: crossing a bound refuses a partial briefing.
@@ -180,7 +180,7 @@ def _jobs(workspace, matter_id, sources):
     # Read each job inventory once, restricted to the current source catalog.
     # Preserve the store's decoding and media preflight display semantics.
     for table, field, decode, version in (
-        ("workbench_ingest_job", "ingest", workspace._job, ""),
+        ("workbench_ingest_job", "ingest", lambda row: IngestJobRecord(**row), ""),
         ("workbench_media_job", "media", workspace._media_job, " AND j.source_version_id=c.version_id"),
     ):
         cursor = workspace.connection.execute(

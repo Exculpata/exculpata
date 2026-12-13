@@ -7,6 +7,7 @@
 <main id="main-content" tabindex="-1" class="single-page-main">
   <section class="matter-form-region" aria-labelledby="new-matter-heading">
     <header class="form-heading">
+      {% include "engraving.html" %}
       <h1 id="new-matter-heading">Create a matter</h1>
       <p>Give this workspace the name your team already uses. You can add records next.</p>
     </header>
@@ -21,10 +22,10 @@
     <form class="matter-form" method="post" action="/matters">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label for="matter-name">Matter name</label>
-      <input id="matter-name" name="name" type="text" maxlength="140" required autofocus placeholder="Synthetic Matter AURORA-17">
+      <input id="matter-name" name="name" type="text" maxlength="140" required autofocus placeholder="e.g. State v. Harper">
 
       <label for="matter-descriptor">Description <span>(optional)</span></label>
-      <input id="matter-descriptor" name="descriptor" type="text" maxlength="240" placeholder="Training dataset · Review exercise">
+      <input id="matter-descriptor" name="descriptor" type="text" maxlength="240" placeholder="Case number or a short description">
 
       <p class="field-help"><strong>Ongoing until explicitly closed.</strong> The owner will see a check-in after 90 days. An overdue check-in never deletes the matter.</p>
 

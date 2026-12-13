@@ -1,8 +1,10 @@
 {% if matter_readiness %}
-<div data-matter-readiness data-status-url="{{ matter_readiness.status_url }}" data-state="{{ matter_readiness.state }}" data-can-query="{{ 'true' if matter_readiness.can_query else 'false' }}" data-poll-after-ms="{{ matter_readiness.poll_after_ms }}">
-  <p><strong data-readiness-headline>{{ matter_readiness.headline }}</strong><br><span data-readiness-summary>{{ matter_readiness.summary }}</span></p>
-  <p data-readiness-guidance>{{ matter_readiness.guidance }}</p>
-  <a href="{{ matter_readiness.sources_url }}">Inspect source preparation and coverage</a>
+{% set status = matter_readiness %}
+<div data-matter-readiness data-status-url="{{ status.status_url }}" data-state="{{ status.state }}" data-can-query="{{ 'true' if status.can_query else 'false' }}">
+  <strong data-readiness-headline>{{ status.headline }}</strong>
+  <p data-readiness-count aria-live="polite">{{ status.badge }}</p>
+  {% if not source_coverage_notice %}<p data-readiness-guidance>{{ status.guidance }}</p>{% endif %}
+  <p><a data-readiness-action href="{{ status.action_url or status.sources_url }}">{{ status.action_label or 'Open Source Library' }}</a></p>
   <small data-readiness-updated></small>
 </div>
 {% endif %}

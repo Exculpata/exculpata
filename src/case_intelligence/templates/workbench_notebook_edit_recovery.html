@@ -20,7 +20,7 @@
       <p class="notebook-body">{{ current_item.body }}</p>
       {% if references %}<div class="notebook-provenance"><strong>Source support</strong>
         {% for reference in references %}
-        {% if reference.support_token in available_support_tokens %}<a href="/matters/{{ matter.slug }}?support={{ reference.support_token }}#support-pane"><span>{{ reference.source_name }}</span><small>{{ reference.location }}</small></a>{% else %}<span>{{ reference.source_name }} · {{ reference.location }} · source unavailable</span>{% endif %}
+        {% if current_digests.get(reference.support_token) == reference.excerpt_digest %}<a data-excerpt-digest="{{ reference.excerpt_digest }}" href="/matters/{{ matter.slug }}?support={{ reference.support_token }}&amp;digest={{ reference.excerpt_digest }}#support-pane"><span>{{ reference.source_name }}</span><small>{{ reference.location }}</small></a>{% else %}<span>{{ reference.source_name }} · {{ reference.location }} · source unavailable or changed</span>{% endif %}
         {% endfor %}
       </div>{% endif %}
     </section>

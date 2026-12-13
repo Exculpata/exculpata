@@ -45,7 +45,7 @@
         <article>
           <span class="analysis-marker"></span>
           <div><small>{{ item.date_label or item.item_type|title }} · {{ item.status|replace('_', ' ')|title }}</small><h3>{{ item.title }}</h3>{% if item.body %}<p>{{ item.body }}</p>{% endif %}
-            {% for reference in notebook_references[item.item_id][:2] %}{% if reference.support_token in available_support_tokens %}<a href="/matters/{{ matter.slug }}?support={{ reference.support_token }}#support-pane">{{ reference.source_name }} · {{ reference.location }}</a>{% endif %}{% endfor %}
+            {% for reference in notebook_references[item.item_id][:2] %}{% if current_digests.get(reference.support_token) == reference.excerpt_digest %}<a data-excerpt-digest="{{ reference.excerpt_digest }}" href="/matters/{{ matter.slug }}?support={{ reference.support_token }}&amp;digest={{ reference.excerpt_digest }}#support-pane">{{ reference.source_name }} · {{ reference.location }}</a>{% endif %}{% endfor %}
           </div>
         </article>
         {% else %}<div class="analysis-empty"><strong>No chronology candidates yet</strong><span>Refresh after sources become searchable, or add a dated case note.</span></div>{% endfor %}
@@ -57,7 +57,7 @@
       <div class="entity-chip-grid">
         {% for item in entities[:150] %}
         <article><span>{{ item.item_type|title }}</span><h3>{{ item.title }}</h3><small>{{ item.status|replace('_', ' ')|title }} · {{ item.reference_count }} source reference{% if item.reference_count != 1 %}s{% endif %}</small>
-          {% for reference in notebook_references[item.item_id][:1] %}{% if reference.support_token in available_support_tokens %}<a href="/matters/{{ matter.slug }}?support={{ reference.support_token }}#support-pane">Open cited passage</a>{% endif %}{% endfor %}
+          {% for reference in notebook_references[item.item_id][:1] %}{% if current_digests.get(reference.support_token) == reference.excerpt_digest %}<a data-excerpt-digest="{{ reference.excerpt_digest }}" href="/matters/{{ matter.slug }}?support={{ reference.support_token }}&amp;digest={{ reference.excerpt_digest }}#support-pane">Open cited passage</a>{% endif %}{% endfor %}
         </article>
         {% else %}<div class="analysis-empty"><strong>No reference candidates yet</strong><span>The bounded scan looks for recognizable titles, names, places, and dates.</span></div>{% endfor %}
       </div>
@@ -73,7 +73,7 @@
         <p>{{ finding.summary }}</p>
         <div class="finding-sources">
           {% for reference in finding_references[finding.finding_id] %}
-          {% if reference.support_token in available_support_tokens %}<a href="/matters/{{ matter.slug }}?support={{ reference.support_token }}#support-pane"><strong>{{ reference.source_name }}</strong><span>{{ reference.location }}</span><q>{{ reference.excerpt[:260] }}{% if reference.excerpt|length > 260 %}…{% endif %}</q></a>{% else %}<span class="notebook-stale-reference">Source passage no longer available</span>{% endif %}
+          {% if current_digests.get(reference.support_token) == reference.excerpt_digest %}<a data-excerpt-digest="{{ reference.excerpt_digest }}" href="/matters/{{ matter.slug }}?support={{ reference.support_token }}&amp;digest={{ reference.excerpt_digest }}#support-pane"><strong>{{ reference.source_name }}</strong><span>{{ reference.location }}</span><q>{{ reference.excerpt[:260] }}{% if reference.excerpt|length > 260 %}…{% endif %}</q></a>{% else %}<span class="notebook-stale-reference">Source passage no longer available</span>{% endif %}
           {% endfor %}
         </div>
         <footer>

@@ -1,0 +1,78 @@
+{% macro passage(s) %}
+{% set base = '/matters/' ~ matter.slug %}
+{% set origin = source_review_return_href(matter.slug, request.query_params.get('entity_return_to', '')) %}
+<article class="evidence-pane" data-token="{{ s.support_token }}" tabindex="-1">
+  <header>
+    <small>{{ s.kind }} · {{ s.position_label }}</small>
+    <h2>{{ s.source_name }}</h2>
+    {% if s.previous_href or s.next_href %}
+    <nav aria-label="Adjacent passages">
+      {% if s.previous_href %}<a href="{{ entity_context_href(s.previous_href, origin) }}" aria-label="Previous section">← Previous</a>{% endif %}
+      {% if s.next_href %}<a href="{{ entity_context_href(s.next_href, origin) }}" aria-label="Next section">Next →</a>{% endif %}
+    </nav>
+    {% endif %}
+  </header>
+  <div class="evidence-content">
+    {% if s.evidence_kind == 'transcript' %}
+    <section data-support-media data-start-ms="{{ s.start_ms }}" data-end-ms="{{ s.end_ms }}" data-autoplay="{{ 'true' if s.autoplay else 'false' }}">
+      <{{ s.player_kind }} controls preload="metadata" src="{{ s.playback_href }}#t={{ s.start_ms / 1000 }}"></{{ s.player_kind }}>
+      <button type="button" class="button button-secondary" data-support-play>Play cited moment · {{ s.location }}</button>
+      <p hidden role="status">Playback unavailable. Open the recording to check its status.</p>
+    </section>
+    {% elif image %}
+    <div class="evidence-page">
+      <img src="data:image/png;base64,{{ image }}" alt="{{ s.source_name }}, {{ s.position_label }}">
+      {% for left, top, width, height in boxes %}<mark aria-hidden="true" style="left:{{ left }}%;top:{{ top }}%;width:{{ width }}%;height:{{ height }}%"></mark>{% endfor %}
+    </div>
+    {% if not boxes %}<p>Exact placement unavailable. Check the page against the extracted text.</p>{% endif %}
+    {% elif s.kind == 'PDF' and fragment %}<p>Page preview unavailable. Open the full PDF to verify placement.</p>
+    {% endif %}
+    {% if image %}<details><summary>Extracted text</summary>{% endif %}
+    {% if not s.has_readable_highlight %}<p>This section has little readable text. Check the original for scanning errors.</p>{% endif %}
+    <div class="support-excerpt">{% if focus %}{{ focus[0] }}<mark>{{ focus[1] }}</mark>{{ focus[2] }}{% else %}
+      {% for line in s.highlighted_lines %}<p>{% for text, marked in line %}{% if marked %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</p>{% endfor %}
+    {% endif %}</div>
+    {% if image %}</details>{% endif %}
+    <details class="evidence-receipt">
+      <summary>Source details</summary>
+      <p>{{ s.extraction }}</p>
+      {% if s.evidence_kind == 'transcript' %}<p>Current transcript text. Check the voice and words against the original recording.</p>{% endif %}
+      {% if boxes %}<p>Measured word positions on the original PDF. Highlighting shows {{ 'the selected text' if focus else 'the searchable page' }}.</p>{% endif %}
+      <dl><dt>Source version</dt><dd>{{ s.version }}</dd>
+          <dt>Original SHA-256</dt><dd>{{ s.source_digest or 'Not recorded' }}</dd>
+          <dt>Passage SHA-256</dt><dd>{{ s.excerpt_digest or 'Not recorded' }}</dd></dl>
+      {% if not administrator_view %}
+      {% set return_to = (origin or (base ~ '?support=' ~ s.support_token ~ '#support-pane'))|urlencode %}
+      <a href="{{ base }}/entities?support={{ s.support_token }}&amp;return_to={{ return_to }}">Attach to entity</a>
+      <a href="{{ base }}/chronology?support={{ s.support_token }}&amp;return_to={{ return_to }}">Use in event or assertion</a>
+      {% endif %}
+      {% if origin %}<a href="{{ origin }}">Return to review context</a>{% endif %}
+    </details>
+  </div>
+  <footer>
+    <a class="support-header-open" href="{{ entity_context_href(s.source_review_href, origin) }}">{{ 'Open full recording and transcript' if s.evidence_kind == 'transcript' else 'Open full PDF' if s.kind == 'PDF' else 'Read full document' }}</a>
+    {% if not administrator_view and s.excerpt_digest %}
+    <form data-pin method="post" action="{{ base }}/notebook/from-support/{{ s.support_token }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="document_id" value="{{ s.document_id }}">
+      <input type="hidden" name="excerpt_digest" value="{{ s.excerpt_digest }}">
+      <button class="button button-primary" type="submit">Pin to Case File</button>
+    </form>
+    {% endif %}
+  </footer>
+</article>
+{% endmacro %}
+{% if fragment|default(false) %}{{ passage(support) }}{% else %}
+{% set opened = support is defined and support and support.support_token and support.source_review_href %}
+<aside class="evidence-drawer" data-evidence-root="/matters/{{ active_matter.slug }}/" aria-label="Source viewer" tabindex="-1" {% if opened %}id="support-pane"{% else %}hidden{% endif %}>
+  <header>
+    <strong data-evidence-title role="status">{{ 'Supporting source' if opened else 'Source' }}</strong>
+    <button class="button button-secondary" type="button" data-compare aria-pressed="false" hidden>Compare</button>
+    <a class="icon-button" data-close-evidence aria-label="Close supporting source" href="/matters/{{ active_matter.slug }}{% if conversation %}?conversation={{ conversation.conversation_id }}{% endif %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </a>
+  </header>
+  <div class="evidence-panes">{% if opened %}{{ passage(support) }}{% endif %}</div>
+</aside>
+<script src="{{ asset_url('evidence-drawer.js') }}" defer></script>
+{% endif %}

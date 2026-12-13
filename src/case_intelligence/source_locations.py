@@ -297,20 +297,30 @@ class SourceLocationRegistry:
     def stage(self, source_location_id: str, item: SourceScanItem, destination: Path) -> StagedSource:
         """Copy exactly one preflighted file without modifying its source."""
 
+        stage_root = Path(destination)
+        if stage_root.is_symlink() or not stage_root.is_dir():
+            raise RuntimeError("source staging directory is unsafe")
+        stage_path = stage_root / f".source-{uuid.uuid4().hex}.part"
+        digest = self._read(source_location_id, item, stage_path)
+        return StagedSource(stage_path, digest, item.byte_size)
+
+    def verify(self, document) -> None:
+        item = SourceScanItem(document.relative_path, document.display_name, document.media_type,
+            document.size, document.stable_device, document.stable_inode, document.stable_mtime_ns)
+        if self._read(document.source_location_id, item) != document.digest:
+            raise SourceLocationProblem("A registered source changed after review.")
+
+    def _read(self, source_location_id, item, stage_path=None):
         location = self._location(source_location_id)
         try:
             validate_relative_path(item.relative_path)
         except ValueError as exc:
             raise SourceLocationProblem("The queued source path is invalid.") from exc
-        stage_root = Path(destination)
-        if stage_root.is_symlink() or not stage_root.is_dir():
-            raise RuntimeError("source staging directory is unsafe")
         try:
             _, root_fd = _open_directory_path(location.root, label="registered source root")
         except (OSError, ValueError) as exc:
             raise SourceLocationProblem("That registered source location is unavailable.") from exc
         source_fd = -1
-        stage_path = stage_root / f".source-{uuid.uuid4().hex}.part"
         output_fd = -1
         try:
             try:
@@ -327,11 +337,11 @@ class SourceLocationRegistry:
             observed = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
             if not stat.S_ISREG(before.st_mode) or observed != expected:
                 raise SourceLocationProblem("A queued source changed after review; review the folder again.")
-            output_fd = os.open(
-                stage_path,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW,
-                0o600,
-            )
+            if stage_path is not None:
+                output_fd = os.open(
+                    stage_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW,
+                    0o600,
+                )
             digest = hashlib.sha256()
             copied = 0
             while chunk := os.read(source_fd, CHUNK_BYTES):
@@ -339,20 +349,24 @@ class SourceLocationRegistry:
                 if copied > self.limits.max_file_bytes:
                     raise SourceLocationProblem("A queued source exceeds the import size limit.")
                 digest.update(chunk)
+                if output_fd < 0:
+                    continue
                 view = memoryview(chunk)
                 while view:
                     written = os.write(output_fd, view)
                     if written <= 0:
                         raise SourceLocationProblem("A queued source could not be staged safely.")
                     view = view[written:]
-            os.fsync(output_fd)
+            if output_fd >= 0:
+                os.fsync(output_fd)
             after = os.fstat(source_fd)
             final_identity = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
             if final_identity != expected or copied != item.byte_size:
                 raise SourceLocationProblem("A queued source changed while it was being copied.")
-            return StagedSource(stage_path, digest.hexdigest(), copied)
+            return digest.hexdigest()
         except BaseException:
-            stage_path.unlink(missing_ok=True)
+            if output_fd >= 0:
+                stage_path.unlink(missing_ok=True)
             raise
         finally:
             if output_fd >= 0:

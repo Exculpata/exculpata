@@ -1,48 +1,34 @@
 {% extends "workbench_base.html" %}
-
-{% block title %}Case file · {{ matter.display_name }} · {{ product_name }}{% endblock %}
+{% block title %}Case File · {{ matter.display_name }} · {{ product_name }}{% endblock %}
 {% block body_class %}work-product-page{% endblock %}
-
 {% block content %}
+{% set root = '/matters/' ~ matter.slug %}
 <main id="main-content" tabindex="-1" class="work-product-shell">
   <header class="work-product-heading">
-    <div><p class="eyebrow">Matter work product</p><h1>Turn review into something useful</h1><p>Capture cited observations, orient the record, assemble a report, and export at every stage.</p></div>
-    <div class="report-export-actions"><a class="button button-secondary" href="/matters/{{ matter.slug }}/export-readiness">Check export</a><a class="button button-secondary" href="/matters/{{ matter.slug }}/export">Export matter bundle</a></div>
+    <div><p class="eyebrow">{{ matter.display_name }}</p><h1>Case File</h1></div>
+    <div class="report-export-actions"><a href="{{ root }}/export-readiness">Check export</a><a class="button button-secondary" href="{{ root }}/export">Export matter bundle</a></div>
   </header>
   {% with active='work_product' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
   {% if notice %}<div class="notice notice-success" role="status">{{ notice }}</div>{% endif %}
   {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
-
-  <section class="work-product-intro" aria-labelledby="work-product-heading">
-    <p class="eyebrow">Three connected tools</p>
-    <h2 id="work-product-heading">Build as you review. Take it with you.</h2>
-    <p>These are working materials, not permanent storage. Each tool keeps citations close and provides its own portable exports.</p>
+  <section class="binder-card">
+    <header>
+      <h2>Courtroom Binder</h2>
+      {% if pins %}<a class="button button-primary" data-download href="{{ root }}/notebook/export?format=binder">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download binder</a>{% endif %}
+    </header>
+    <p>{% if not pins %}Pin a passage from a citation to include it here. {% elif pins|length > 5 %}Showing the first five pins. {% endif %}The offline ZIP includes every pinned passage in full, with source locations, hashes and a verifier. Originals stay in the matter.</p>
+    <div data-download-status role="status" hidden></div>
+    {% for pin in pins[:5] %}
+      <a class="binder-pin" data-excerpt-digest="{{ pin.excerpt_digest }}" href="{{ root }}?support={{ pin.support_token }}&amp;digest={{ pin.excerpt_digest }}#support-pane">
+        <strong>{{ pin.source_name }} · {{ pin.location }}</strong>
+        <span>{{ pin.excerpt }}</span>
+        <small>{{ pin.status|replace('_',' ')|capitalize }} · {{ pin.excerpt_digest[:12] }}</small>
+      </a>
+    {% endfor %}
+    {% if pins %}<a href="{{ root }}/notebook#notebook-library-heading">Manage pinned notes →</a>{% endif %}
+    {% if pins %}<details><summary>Verify offline</summary><p>Keep a separate trusted copy of the verifier and the ZIP’s SHA-256 digest. Run <code>python3 -I verify.py courtroom-binder.zip --sha256 HEX</code> with that digest. A match checks file integrity. It cannot establish the truth of a statement.</p></details>{% endif %}
   </section>
 
-  <nav class="work-product-list" aria-label="Case file tools">
-    <a href="/matters/{{ matter.slug }}/notebook">
-      <span class="work-product-index">01</span>
-      <span class="work-product-copy"><strong>Case notes</strong><small>Working observations, questions, names, places, dates, and cited passages.</small></span>
-      <span class="work-product-count"><strong>{{ notebook.total }}</strong><small>item{% if notebook.total != 1 %}s{% endif %}</small></span>
-      <span class="work-product-open">Open <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
-    </a>
-    <a href="/matters/{{ matter.slug }}/analysis">
-      <span class="work-product-index">02</span>
-      <span class="work-product-copy"><strong>Review map</strong><small>Candidate people, places, chronology, comparisons, and wording conflicts.</small></span>
-      <span class="work-product-count"><strong>{{ findings|length }}</strong><small>finding{% if findings|length != 1 %}s{% endif %}</small></span>
-      <span class="work-product-open">Open <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
-    </a>
-    <a href="/matters/{{ matter.slug }}/reports">
-      <span class="work-product-index">03</span>
-      <span class="work-product-copy"><strong>Reports</strong><small>Editable, citation-backed sections ready for Word or Markdown export.</small></span>
-      <span class="work-product-count"><strong>{{ reports|length }}</strong><small>report{% if reports|length != 1 %}s{% endif %}</small></span>
-      <span class="work-product-open">Open <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
-    </a>
-  </nav>
-
-  <footer class="work-product-footer">
-    <div><strong>Nothing here changes the source record.</strong><span>Notes, findings, and reports remain attributed working layers until you export or close the matter.</span></div>
-    <a href="/matters/{{ matter.slug }}/home">Back to Matter Home</a>
-  </footer>
 </main>
 {% endblock %}

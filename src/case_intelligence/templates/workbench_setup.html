@@ -6,102 +6,34 @@
 {% block content %}
 <main id="main-content" tabindex="-1" class="setup-main">
   <section class="setup-workspace">
-    <header class="setup-heading source-library-heading">
-      <div>
-        <p class="eyebrow">{{ matter.display_name }}</p>
-        <h1>Review</h1>
-        <p>Open documents, watch recordings, and add records without losing your place.</p>
-      </div>
-    </header>
     {% with active='sources' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
 
     {% if notice %}<div class="notice notice-success" role="status">{{ notice }}</div>{% endif %}
     {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
-
-    {% if source_library.view != 'list' %}
-    <section class="matter-storage-card" aria-label="Matter storage usage">
-      <div class="matter-storage-copy">
-        <span><strong>{{ matter_storage.used_label }}</strong> stored{% if matter_storage.reserved_bytes %} · {{ matter_storage.reserved_label }} reserved by uploads{% endif %}</span>
-        <small>{{ matter_storage.remaining_label }} available in this temporary matter</small>
-      </div>
-      <div class="matter-storage-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ matter_storage.percent }}" aria-label="{{ matter_storage.percent }} percent of matter storage allocated"><span style="width: {{ matter_storage.percent }}%"></span></div>
-      <span class="matter-storage-quota">{{ matter_storage.quota_label }} matter allowance</span>
+    {% set filtered = source_library.query or source_library.status or source_library.kind or source_library.review or source_library.collection_id or source_library.source_set_id or source_library.folder or source_library.same_content or source_library.matching_only %}
+    {% set list_view = source_library.view == 'list' or filtered %}
+    {% set stats = source_library.stats %}
+    <header class="source-library-title-row">
+      <h1>Sources</h1>
+      {% if source_library.view == 'list' and not administrator_view %}<a class="button button-primary" href="/matters/{{ matter.slug }}/setup#source-intake">Upload sources</a>{% endif %}
+    </header>
+    {% if source_library.view != "list" %}
+    <section id="source-intake" aria-label="Add sources">
+      {% include "workbench_upload.html" %}
+      <small class="matter-storage-copy">{{ matter_storage.used_label }} stored{% if matter_storage.reserved_bytes %} · {{ matter_storage.reserved_label }} reserved by uploads{% endif %} · {{ matter_storage.remaining_label }} available · {{ matter_storage.quota_label }} matter allowance</small>
     </section>
-
-    <div class="source-intake-heading" id="source-intake"><div><p class="eyebrow">Bring in records</p><h2>Add sources</h2></div><a href="#source-library">Skip to review</a></div>
-    {% if capabilities.malware_scan == 'not required' %}
-    <div class="notice notice-neutral" role="status"><strong>Security scanning is disabled.</strong> Files are not scanned for malware before they enter this matter.</div>
-    {% elif capabilities.malware_scan == 'ready' %}
-    <div class="intake-security-ready" role="status"><span aria-hidden="true">&#10003;</span><span><strong>Private security checks are active.</strong> Images, email, and spreadsheets are scanned before they enter the matter.</span></div>
-    {% else %}
-    <div class="notice notice-neutral" role="status"><strong>Security scanning needs setup.</strong> Files that require a malware scan cannot enter the matter until the private security scanner and signatures are available.</div>
-    {% endif %}
-    <form class="upload-zone scalable-upload" method="post" action="/matters/{{ matter.slug }}/uploads" enctype="multipart/form-data" data-upload-form data-preflight-url="/matters/{{ matter.slug }}/upload-preflight" data-session-url="/matters/{{ matter.slug }}/upload-sessions" data-intake-url="/matters/{{ matter.slug }}/intake-receipts" data-matter-slug="{{ matter.slug }}" data-max-upload-items="{{ upload_limits['items'] }}" data-max-upload-batch-items="{{ upload_limits.batch_items }}" data-max-preflight-request-bytes="{{ upload_limits.preflight_request_bytes }}" data-max-document-bytes="{{ upload_limits.document_bytes }}" data-max-media-bytes="{{ upload_limits.media_bytes }}" data-max-collection-bytes="{{ upload_limits.collection_bytes }}" data-document-limit-label="{{ upload_limits.document_label }}" data-media-limit-label="{{ upload_limits.media_label }}" data-collection-limit-label="{{ upload_limits.collection_label }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <div class="upload-collection-name">
-        <label for="upload-collection-name">Collection name</label>
-        <input id="upload-collection-name" name="collection_name" type="text" maxlength="160" required pattern=".*\S.*" aria-describedby="upload-collection-help" autocomplete="off" data-upload-collection-name>
-        <span id="upload-collection-help">Name this group of uploads so your team can find and review it together.</span>
-      </div>
-      <input id="source-files" class="visually-hidden" name="files" type="file" multiple required accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,.tif,.tiff,.eml,.csv,.tsv,.xlsx,.wav,.mp3,.m4a,.ogg,.opus,.mp4,.mov,.webm,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,message/rfc822,text/plain,text/csv,text/tab-separated-values,image/*,audio/*,video/*" data-file-input>
-      <input id="source-folder" class="visually-hidden" type="file" multiple hidden disabled tabindex="-1" webkitdirectory directory accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,.tif,.tiff,.eml,.csv,.tsv,.xlsx,.wav,.mp3,.m4a,.ogg,.opus,.mp4,.mov,.webm,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,message/rfc822,text/plain,text/csv,text/tab-separated-values,image/*,audio/*,video/*" data-folder-input>
-      <div class="upload-drop" data-upload-drop>
-        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 22V6m0 0-6 6m6-6 6 6M7 19v5.5A2.5 2.5 0 0 0 9.5 27h13a2.5 2.5 0 0 0 2.5-2.5V19"/></svg>
-        <strong>Drop files here</strong>
-        <span>Documents, images, email, spreadsheets, audio, and video · up to {{ upload_limits.item_label }} selected records, saved in resumable {{ upload_limits.batch_item_label }}-item batches</span>
-        <div class="upload-picker-actions"><button type="button" class="button button-primary" data-file-chooser hidden>Choose files</button><button type="button" class="button button-primary" data-folder-chooser hidden>Choose a folder</button></div>
-        <noscript><label for="source-files" class="button button-primary">Choose files</label></noscript>
-        <small data-file-summary>Only records you deliberately select are copied into this temporary matter.</small>
-      </div>
-      <section class="upload-preflight" data-upload-preflight hidden aria-labelledby="upload-preflight-title">
-        <div class="upload-preflight-heading">
-          <div>
-            <p class="eyebrow">Before any file is copied</p>
-            <h3 id="upload-preflight-title">Review selected files</h3>
-          </div>
-          <span class="upload-preflight-state" data-upload-preflight-state>Waiting for a selection</span>
-        </div>
-        <p class="upload-preflight-status" data-upload-preflight-status role="status" aria-live="polite">Choose files to see what can proceed.</p>
-        <div class="upload-preflight-counts" data-upload-preflight-counts aria-label="Selection review totals"></div>
-        <ol class="upload-preflight-items" data-upload-preflight-items></ol>
-        <p class="upload-preflight-boundary">Type is expected from the filename only. Readability, source version, content duplicates, and any required security scan are checked after transfer.</p>
-        <div class="upload-preflight-actions">
-          <button class="button button-primary" type="button" data-upload-preflight-confirm disabled>Upload 0 ready files</button>
-          <button class="button button-secondary" type="button" data-upload-preflight-retry hidden>Retry selection review</button>
-          <button class="button button-secondary" type="button" data-upload-preflight-cancel>Cancel selection</button>
-        </div>
-      </section>
-      <p data-intake-receipt-link hidden><a class="button button-secondary" data-intake-receipt-open>View selected-file receipt</a></p>
-      <noscript><p class="upload-noscript">Without JavaScript, the retained direct upload is limited to 1–10 files per request. Turn on JavaScript to review up to 10,000 selected records in resumable batches. <button class="button button-primary" type="submit">Upload selected files</button></p></noscript>
-      <div class="upload-progress-panel" data-upload-progress hidden aria-live="polite">
-        <div class="upload-progress-heading">
-          <div><strong data-upload-title>Preparing upload collection</strong><span data-upload-status>Your selected records are being checked.</span></div>
-          <button type="button" class="quiet-action" data-upload-cancel>Cancel upload</button>
-        </div>
-        <div class="upload-progress-track"><span data-upload-progress-bar></span></div>
-        <div class="upload-progress-counts"><span data-upload-count>0 of 0 queued</span><span data-upload-bytes>0 B of 0 B</span></div>
-        <ol class="upload-progress-errors" data-upload-errors hidden></ol>
-        <a class="button button-secondary" href="/matters/{{ matter.slug }}/setup?view=list" data-upload-review hidden>Review uploaded sources</a>
-      </div>
-    </form>
-
     {% if intake_receipts or receipt_page > 1 %}
-    <section class="intake-recent" aria-labelledby="intake-recent-heading">
-      <h2 id="intake-recent-heading">Selected-file receipts</h2>
+    <details class="intake-recent"{% if receipt_page > 1 %} open{% endif %}>
+      <summary id="intake-recent-heading">Selected-file receipts</summary>
       <p>Selections saved by your case team, including files that were not uploaded.</p>
       <ul>{% for receipt in intake_receipts[:10] %}<li><a href="/matters/{{ matter.slug }}/intake/{{ receipt.receipt_id }}">{{ receipt.collection_name }}</a><span>{{ receipt.selected_count }} selected · {{ receipt.counts.received }} received · {{ receipt.counts.skipped }} not uploaded{% if receipt.counts.unrecorded %} · {{ receipt.counts.unrecorded }} not yet recorded{% endif %}</span></li>{% endfor %}</ul>
       <nav aria-label="Selection receipt pages">{% if receipt_page > 1 %}<a href="{{ request.url.include_query_params(receipt_page=receipt_page - 1) }}#intake-recent-heading">Newer receipts</a>{% endif %}{% if intake_receipts|length > 10 %}<a href="{{ request.url.include_query_params(receipt_page=receipt_page + 1) }}#intake-recent-heading">Older receipts</a>{% endif %}</nav>
-    </section>
+    </details>
     {% endif %}
+    {% if (registered_locations or ingest_plan) and not administrator_view %}
     <details class="registered-source-card registered-source-disclosure" {% if ingest_plan %}open{% endif %}>
       <summary>Administrator-registered folder intake</summary>
-      <section aria-labelledby="registered-source-heading">
-      <div>
-        <p class="eyebrow">Compatibility intake</p>
-        <h2 id="registered-source-heading">Add a discovery folder</h2>
-        <p>Review an approved read-only location, then confirm the exact PDF, Word, and text sources to queue. Ordinary case folders are not registered here.</p>
-      </div>
-      {% if registered_locations %}
+      <p>Confirm which PDFs, Word files and text records to queue from a read-only location.</p>
       <form class="registered-source-form" method="post" action="/matters/{{ matter.slug }}/registered-sources/preflight">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="source-location">Location</label>
@@ -114,9 +46,6 @@
         <input id="relative-folder" name="relative_folder" type="text" maxlength="2048" placeholder="Sample collection/Synthetic Batch 01" autocomplete="off">
         <button class="button button-secondary" type="submit">Review folder</button>
       </form>
-      {% else %}
-      <p class="registered-source-empty">No source locations are registered yet. An administrator can add approved read-only locations without exposing server paths here.</p>
-      {% endif %}
 
       {% if ingest_plan and ingest_plan.state == 'review' %}
       <div class="preflight-review" role="region" aria-labelledby="preflight-heading">
@@ -136,69 +65,43 @@
         </div>
       </div>
       {% endif %}
-      </section>
     </details>
     {% endif %}
+    {% endif %}
 
-    <section class="source-library" id="source-library" aria-labelledby="setup-source-title" {% if source_library.stats.processing %}data-ingestion-active{% endif %}>
-      <div class="source-library-title-row">
-        <div>
-          <h2 id="setup-source-title">Sources</h2>
-        </div>
-        <div class="source-library-heading-actions"><span>{{ source_library.stats.total }} total</span>{% if source_library.view == 'list' %}<a class="button button-secondary" href="/matters/{{ matter.slug }}/setup#source-intake">Upload sources</a>{% endif %}</div>
-      </div>
+    <section class="source-library" id="source-library" aria-label="Source library" data-intake-refresh>
+      <nav class="source-status-overview" aria-label="Source status summary">
+        {% for key, label in [('', 'All sources'), ('ready', 'Searchable'), ('processing', 'Processing'), ('attention', 'Needs attention')] %}
+        <a class="source-stat-card {{ key }}" href="{{ library_url(1, view='list', status=key) }}"{% if source_library.status == key %} aria-current="page"{% endif %}>{{ label }} <strong>{{ stats[key or 'total'] }}</strong></a>
+        {% endfor %}
+      </nav>
 
-      <div class="source-status-overview" aria-label="Source status summary">
-        <a class="source-stat-card {% if not source_library.status %}selected{% endif %}" href="{{ library_url(1, view='list', status='') }}"><strong>{{ source_library.stats.total }}</strong><span>All sources</span></a>
-        <a class="source-stat-card ready {% if source_library.status == 'ready' %}selected{% endif %}" href="{{ library_url(1, view='list', status='ready') }}"><strong>{{ source_library.stats.ready }}</strong><span>Searchable</span></a>
-        <a class="source-stat-card processing {% if source_library.status == 'processing' %}selected{% endif %}" href="{{ library_url(1, view='list', status='processing') }}"><strong>{{ source_library.stats.processing }}</strong><span>Processing</span></a>
-        <a class="source-stat-card attention {% if source_library.status == 'attention' %}selected{% endif %}" href="{{ library_url(1, view='list', status='attention') }}"><strong>{{ source_library.stats.attention }}</strong><span>Needs attention</span></a>
-      </div>
-
-      {% if source_library.stats.total and source_library.view != 'list' %}
-      <section class="source-family-section" aria-labelledby="document-family-heading">
-        <div class="source-subheading"><h3 id="document-family-heading">Documents</h3><small>Open PDFs or review extracted Word and text content</small></div>
-        <div class="source-family-grid" aria-label="Document types">
-          <a href="{{ library_url(1, view='list', kind='PDF') }}" class="source-family-card"><span class="file-mark file-pdf">PDF</span><span><strong>PDF documents</strong><small>{{ source_library.type_counts.PDF }} source{% if source_library.type_counts.PDF != 1 %}s{% endif %}</small></span></a>
-          <a href="{{ library_url(1, view='list', kind='DOCX') }}" class="source-family-card"><span class="file-mark file-docx">DOCX</span><span><strong>Word documents</strong><small>{{ source_library.type_counts.DOCX }} source{% if source_library.type_counts.DOCX != 1 %}s{% endif %}</small></span></a>
-          <a href="{{ library_url(1, view='list', kind='TXT') }}" class="source-family-card"><span class="file-mark">TXT</span><span><strong>Text records</strong><small>{{ source_library.type_counts.TXT }} source{% if source_library.type_counts.TXT != 1 %}s{% endif %}</small></span></a>
-          <a href="{{ library_url(1, view='list', kind='IMAGE') }}" class="source-family-card"><span class="file-mark file-image">IMAGE</span><span><strong>Images and scans</strong><small>{{ source_library.type_counts.IMAGE }} source{% if source_library.type_counts.IMAGE != 1 %}s{% endif %}</small></span></a>
-          <a href="{{ library_url(1, view='list', kind='EMAIL') }}" class="source-family-card"><span class="file-mark file-email">EMAIL</span><span><strong>Email records</strong><small>{{ source_library.type_counts.EMAIL }} source{% if source_library.type_counts.EMAIL != 1 %}s{% endif %}</small></span></a>
-          <a href="{{ library_url(1, view='list', kind='SPREADSHEET') }}" class="source-family-card"><span class="file-mark file-spreadsheet">SHEET</span><span><strong>Spreadsheets</strong><small>{{ source_library.type_counts.SPREADSHEET }} source{% if source_library.type_counts.SPREADSHEET != 1 %}s{% endif %}</small></span></a>
-        </div>
-      </section>
-      {% if source_library.type_counts.AUDIO or source_library.type_counts.VIDEO %}
-      <section class="source-family-section" aria-labelledby="media-family-heading">
-        <div class="source-subheading"><h3 id="media-family-heading">Recordings</h3><small>Play media, review speakers and synchronized transcripts, then search or ask with timestamp support</small></div>
-        <div class="source-family-grid" aria-label="Media types">
-          <a href="{{ library_url(1, view='list', kind='AUDIO') }}" class="source-family-card"><span class="file-mark file-audio">AUDIO</span><span><strong>Audio recordings</strong><small>{{ source_library.type_counts.AUDIO }} source{% if source_library.type_counts.AUDIO != 1 %}s{% endif %}</small></span></a>
-          <a href="{{ library_url(1, view='list', kind='VIDEO') }}" class="source-family-card"><span class="file-mark file-video">VIDEO</span><span><strong>Video recordings</strong><small>{{ source_library.type_counts.VIDEO }} source{% if source_library.type_counts.VIDEO != 1 %}s{% endif %}</small></span></a>
-        </div>
-      </section>
-      {% endif %}
-
-      <div class="source-organizer-grid">
-        <section aria-labelledby="collections-heading">
-          <div class="source-subheading"><h3 id="collections-heading">Collections</h3><small>Upload and intake batches</small></div>
-          <div class="source-chip-list">
-            {% for collection in source_collections[:8] %}
-            <a class="source-chip {% if source_library.collection_id == collection.collection_id %}selected{% endif %}" href="{{ library_url(1, view='list', collection=collection.collection_id, source_set='') }}"><span>{{ collection.name }}</span><small>{{ collection.source_count }}</small></a>
-            {% endfor %}
-            {% if source_collections|length > 8 %}<a class="source-chip" href="{{ library_url(1, view='list') }}"><span>Browse all collections</span><small>{{ source_collections|length }}</small></a>{% endif %}
-          </div>
-        </section>
-        <section aria-labelledby="source-sets-heading">
-          <div class="source-subheading"><h3 id="source-sets-heading">Source sets</h3><small>Focused groups for questions</small></div>
-          <div class="source-chip-list">
-            {% for set in source_sets[:8] %}
-            <a class="source-chip {% if source_library.source_set_id == set.source_set_id %}selected{% endif %}" href="{{ library_url(1, view='list', source_set=set.source_set_id, collection='') }}"><span>{{ set.name }}</span><small>{{ set.source_count }}</small></a>
-            {% else %}
-            <p class="source-chip-empty">Select sources below to create a focused set for RAG.</p>
-            {% endfor %}
-          </div>
-        </section>
-      </div>
-      {% if active_source_collection %}
+      {% macro field(name, label, options) %}
+      <label><span>{{ label }}</span><select name="{{ name }}">
+        {% for value, title in options %}<option value="{{ value|string|lower if value is boolean else value }}"{% if source_library[name] == value %} selected{% endif %}>{{ title }}</option>{% endfor %}
+      </select></label>
+      {% endmacro %}
+      <details class="source-filter-panel"{% if filtered or folder_page > 1 %} open{% endif %}>
+      <summary>Filters{% if source_folders.total or source_library.folder %} &amp; folders{% endif %}</summary>
+      <form class="source-library-filters" method="get" action="/matters/{{ matter.slug }}/setup">
+        <input type="hidden" name="view" value="list">
+        <input type="hidden" name="page_size" value="100">
+        <input type="hidden" name="same_content" value="{{ source_library.same_content }}">
+        <input type="hidden" name="folder" value="{{ source_library.folder }}">
+        {% if source_sets %}
+        <label><span>Source set</span><select name="source_set"><option value="">All sources</option>{% for set in source_sets %}<option value="{{ set.source_set_id }}"{% if source_library.source_set_id == set.source_set_id %} selected{% endif %}>{{ set.name }} ({{ set.source_count }})</option>{% endfor %}</select></label>
+        {% endif %}
+        <input type="hidden" name="status" value="{{ source_library.status }}">
+        <label><span>Filter filenames or folders</span><input type="search" name="q" value="{{ source_library.query }}" maxlength="240" placeholder="Filename or folder…"></label>
+        <label><span>Collection</span><select name="collection"><option value="">All collections</option>{% for collection in source_collections %}<option value="{{ collection.collection_id }}" {% if source_library.collection_id == collection.collection_id %}selected{% endif %}>{{ collection.name }} ({{ collection.source_count }})</option>{% endfor %}</select></label>
+        {{ field("kind", "Type", [("", "All types"), ("PDF", "PDF"), ("DOCX", "Word"), ("TXT", "Text"), ("IMAGE", "Image"), ("EMAIL", "Email"), ("SPREADSHEET", "Spreadsheet"), ("AUDIO", "Audio"), ("VIDEO", "Video")]) }}
+        {{ field("review", "Review", [("", "Any review state"), ("unreviewed", "Unreviewed"), ("reviewed", "Reviewed"), ("flagged", "Flagged")]) }}
+        {{ field("matching_only", "Identical bytes", [(false, "All files"), (true, "Has copies")]) }}
+        {{ field("sort", "Sort", [("newest", "Newest added"), ("oldest", "Oldest added"), ("name", "Name A–Z"), ("name_desc", "Name Z–A"), ("status", "Needs attention first")]) }}
+        <button class="button button-secondary" type="submit">Apply</button>
+        {% if filtered %}<a href="/matters/{{ matter.slug }}/setup?view=list&amp;page_size=100">Clear</a>{% endif %}
+      </form>
+      {% if active_source_collection and not administrator_view %}
       <form class="source-collection-rename" method="post" action="/matters/{{ matter.slug }}/collections/{{ active_source_collection.collection_id }}/rename">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="active-collection-name">Rename this collection</label>
@@ -206,11 +109,8 @@
         <button class="button button-secondary" type="submit">Save name</button>
       </form>
       {% endif %}
-      {% endif %}
-
       {% if source_folders.total or source_library.folder or source_library.same_content or source_library.matching_only %}
       <nav class="source-folder-nav" data-source-folder-nav aria-label="Source folders">
-        <div class="source-subheading"><h3>Browse collections and folders</h3><small>Open a folder to narrow the source list</small></div>
         {% if source_library.folder %}
         <p class="source-folder-current"><a href="{{ library_url(1, view='list', folder='') }}">All folders</a><span aria-hidden="true"> / </span><strong>{{ source_library.folder }}</strong></p>
         <a class="source-folder-parent" href="{{ library_url(1, view='list', folder=folder_parent) }}">Up one folder</a>
@@ -232,37 +132,21 @@
       <p data-source-byte-comparison>{% if source_library.comparison_available %}Files with identical bytes to the selected source. Each source keeps its own collection and source references.{% else %}This comparison is unavailable. The source may have been removed or changed.{% endif %} <a href="{{ library_url(1, same_content='') }}">Leave comparison</a></p>
       {% endif %}
       <nav class="source-library-tools" aria-label="Search and screening">
-        <p><a href="/matters/{{ matter.slug }}/exact-search?collection={{ source_library.collection_id|urlencode }}&amp;source_set={{ source_library.source_set_id|urlencode }}">Search document contents</a> across this selection. The filter below matches filenames and folders.</p>
-        <a class="button button-secondary" href="/matters/{{ matter.slug }}/full-review#review-controls" title="Apply one saved rule to every searchable source, with progress and resume controls">Find records matching a rule</a>
+        <a href="/matters/{{ matter.slug }}/exact-search?collection={{ source_library.collection_id|urlencode }}&amp;source_set={{ source_library.source_set_id|urlencode }}">Search document contents</a>
+        <a href="/matters/{{ matter.slug }}/full-review#review-controls">Find records matching a rule</a>
       </nav>
-      <form class="source-library-filters" method="get" action="/matters/{{ matter.slug }}/setup">
-        <input type="hidden" name="view" value="list">
-        <input type="hidden" name="page_size" value="100">
-        <input type="hidden" name="same_content" value="{{ source_library.same_content }}">
-        <input type="hidden" name="folder" value="{{ source_library.folder }}">
-        <input type="hidden" name="source_set" value="{{ source_library.source_set_id }}">
-        <input type="hidden" name="status" value="{{ source_library.status }}">
-        <label><span>Filter filenames or folders</span><input type="search" name="q" value="{{ source_library.query }}" maxlength="240" placeholder="Filename or folder…"></label>
-        <label><span>Collection</span><select name="collection"><option value="">All collections</option>{% for collection in source_collections %}<option value="{{ collection.collection_id }}" {% if source_library.collection_id == collection.collection_id %}selected{% endif %}>{{ collection.name }} ({{ collection.source_count }})</option>{% endfor %}</select></label>
-        <label><span>Type</span><select name="kind"><option value="">All types</option>{% for value, label in [('PDF', 'PDF'), ('DOCX', 'Word'), ('TXT', 'Text'), ('IMAGE', 'Image'), ('EMAIL', 'Email'), ('SPREADSHEET', 'Spreadsheet'), ('AUDIO', 'Audio'), ('VIDEO', 'Video')] %}<option value="{{ value }}" {% if source_library.kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-        <label><span>Review</span><select name="review"><option value="">Any review state</option><option value="unreviewed" {% if source_library.review == 'unreviewed' %}selected{% endif %}>Unreviewed</option><option value="reviewed" {% if source_library.review == 'reviewed' %}selected{% endif %}>Reviewed</option><option value="flagged" {% if source_library.review == 'flagged' %}selected{% endif %}>Flagged</option></select></label>
-        <label><span>Identical bytes</span><select name="matching_only"><option value="false">All files</option><option value="true" {% if source_library.matching_only %}selected{% endif %}>Has copies</option></select></label>
-        <label><span>Sort</span><select name="sort"><option value="newest" {% if source_library.sort == 'newest' %}selected{% endif %}>Newest added</option><option value="oldest" {% if source_library.sort == 'oldest' %}selected{% endif %}>Oldest added</option><option value="name" {% if source_library.sort == 'name' %}selected{% endif %}>Name A–Z</option><option value="name_desc" {% if source_library.sort == 'name_desc' %}selected{% endif %}>Name Z–A</option><option value="status" {% if source_library.sort == 'status' %}selected{% endif %}>Needs attention first</option></select></label>
-        <button class="button button-secondary" type="submit">Apply</button>
-        {% if source_library.query or source_library.status or source_library.kind or source_library.review or source_library.collection_id or source_library.source_set_id or source_library.folder or source_library.same_content or source_library.matching_only %}<a href="/matters/{{ matter.slug }}/setup?view=list&amp;page_size=100">Clear</a>{% endif %}
-      </form>
+      </details>
 
-      {% set filtered_view = source_library.view == 'list' or source_library.query or source_library.status or source_library.kind or source_library.review or source_library.collection_id or source_library.source_set_id or source_library.folder or source_library.same_content or source_library.matching_only %}
       <div class="source-results-heading">
-        <div><h3>{{ 'Matching sources' if filtered_view else 'Recently added' }}</h3><span>{% if filtered_view %}{{ source_library.first_item }}–{{ source_library.last_item }} of {{ source_library.total }}{% else %}A short working view, not the complete receipt{% endif %}</span></div>
-        {% if not filtered_view and source_library.stats.total > source_library.items|length %}<a href="/matters/{{ matter.slug }}/setup?view=list&amp;page_size=100">Browse all {{ source_library.stats.total }}</a>{% endif %}
+        <div><h3>{{ 'Matching sources' if list_view else 'Recently added' }}</h3><span>{% if list_view %}{{ source_library.first_item }}–{{ source_library.last_item }} of {{ source_library.total }}{% else %}Showing the {{ source_library.items|length }} most recent sources{% endif %}</span></div>
+        {% if not list_view and source_library.stats.total > source_library.items|length %}<a href="/matters/{{ matter.slug }}/setup?view=list&amp;page_size=100">Browse all {{ source_library.stats.total }}</a>{% endif %}
       </div>
 
       <form id="source-bulk-form" method="post" action="/matters/{{ matter.slug }}/sources/bulk" class="source-bulk-toolbar" data-source-bulk-form>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="return_query" value="{{ source_return_query }}">
         <div class="source-selection-summary">
-          <label class="source-select-page"><input type="checkbox" aria-label="Select all sources on this page" data-source-select-all><span>Select page</span></label>
+          <label class="source-select-page"><input type="checkbox" aria-label="Select all sources on this page" data-source-select-all{% if administrator_view %} disabled{% endif %}><span>Select page</span></label>
           <strong><span data-source-selected-count>0</span> selected</strong>
         </div>
         <label class="source-bulk-field" for="source-bulk-action"><span>Bulk action</span><select id="source-bulk-action" name="action" required data-source-bulk-action>
@@ -283,25 +167,22 @@
       <div class="source-table source-library-table" role="table" aria-label="Matter sources" aria-colcount="6">
         <div class="source-table-head" role="row">
           <span role="columnheader"><span class="visually-hidden">Select source</span></span>
-          <span role="columnheader">Source</span>
-          <span role="columnheader">Collection</span>
-          <span role="columnheader">Review and status</span>
-          <span role="columnheader">Length</span>
-          <span role="columnheader">Actions</span>
+          {% for header in ("Source", "Collection", "Review and status", "Length", "Actions") %}<span role="columnheader">{{ header }}</span>{% endfor %}
         </div>
         {% for source in sources %}
+        {% set href = '/matters/' ~ matter.slug ~ '/sources/' ~ source.action_token ~ '?browse=' ~ (source_return_query|urlencode) %}
         <div class="source-table-row" role="row">
-          <div class="source-select-cell" role="cell"><label class="source-select-target"><input type="checkbox" name="selected" value="{{ source.action_token }}" form="source-bulk-form" aria-label="Select {{ source.name }}" data-source-select></label></div>
-          <div class="source-name-cell" role="cell"><span class="file-mark file-{{ source.kind|lower }}">{{ source.kind }}</span><a href="/matters/{{ matter.slug }}/sources/{{ source.action_token }}?browse={{ source_return_query|urlencode }}"><strong id="source-name-{{ loop.index }}">{{ source.name }}</strong>{% if '/' in source.relative_path %}<small>{{ source.relative_path.rsplit('/', 1)[0] }}</small>{% endif %}</a></div>
-          <div class="source-collection-cell" role="cell"><span class="source-cell-label" aria-hidden="true">Collection</span><a href="{{ library_url(1, view='list', collection=source.collection_id, source_set='') }}">{{ source.collection_name }}</a><small>{{ source.kind }}{% if source.source_role == 'background' %} · Background document{% endif %}</small>{% if source.byte_match_count > 1 %}<a href="/matters/{{ matter.slug }}/setup?view=list&amp;same_content={{ source.action_token }}" data-source-byte-matches>{{ source.byte_match_count }} files with identical bytes</a>{% endif %}</div>
+          <div class="source-select-cell" role="cell"><label class="source-select-target"><input type="checkbox" name="selected" value="{{ source.action_token }}" form="source-bulk-form" aria-label="Select {{ source.name }}" data-source-select{% if administrator_view %} disabled{% endif %}></label></div>
+          <div class="source-name-cell" role="cell"><span class="file-mark file-{{ source.kind|lower }}">{{ source.kind }}</span><a href="{{ href }}"><strong id="source-name-{{ loop.index }}">{{ source.name }}</strong>{% if '/' in source.relative_path and '/' not in source.name %}<small>{{ source.relative_path.rsplit('/', 1)[0] }}</small>{% endif %}</a></div>
+          <div class="source-collection-cell" role="cell"><span class="source-cell-label" aria-hidden="true">Collection</span><a href="{{ library_url(1, view='list', collection=source.collection_id, source_set='') }}">{{ source.collection_name }}</a>{% if source.source_role == 'background' %}<small>Background document</small>{% endif %}{% if source.byte_match_count > 1 %}<a href="/matters/{{ matter.slug }}/setup?view=list&amp;same_content={{ source.action_token }}" data-source-byte-matches>{{ source.byte_match_count }} files with identical bytes</a>{% endif %}</div>
           <div class="source-review-cell" role="cell"><span class="source-cell-label" aria-hidden="true">Review and status</span><span class="review-badge review-{{ source.review_state }}">{{ source.review_state|replace('_', ' ')|title }}</span><span class="source-state state-{{ source.tone }}"><i aria-hidden="true"></i>{{ source.state }}</span></div>
           <div class="source-count" role="cell"><span class="source-cell-label" aria-hidden="true">Length</span><span>{{ source.count_label }}</span></div>
           <div class="row-actions" role="cell">
-            <a class="source-open-action" href="/matters/{{ matter.slug }}/sources/{{ source.action_token }}?browse={{ source_return_query|urlencode }}" aria-describedby="source-name-{{ loop.index }}">{% if source.kind == 'VIDEO' %}Play video{% elif source.kind == 'AUDIO' %}Play audio{% elif source.kind == 'PDF' %}Open PDF{% elif source.kind == 'IMAGE' %}View image{% else %}Read document{% endif %}</a>
-            {% if source.retryable %}
+            <a class="source-open-action" href="{{ href }}" aria-describedby="source-name-{{ loop.index }}">{% if source.kind == 'VIDEO' %}Play video{% elif source.kind == 'AUDIO' %}Play audio{% elif source.kind == 'PDF' %}Open PDF{% elif source.kind == 'IMAGE' %}View image{% else %}Read document{% endif %}</a>
+            {% if source.retryable and not administrator_view %}
             <form method="post" action="/matters/{{ matter.slug }}/sources/{{ source.action_token }}/retry"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" aria-describedby="source-name-{{ loop.index }}">Try again</button></form>
             {% endif %}
-            {% if source.removable %}
+            {% if source.removable and not administrator_view %}
             <form method="post" action="/matters/{{ matter.slug }}/sources/{{ source.action_token }}/remove"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="remove-action" type="submit" aria-describedby="source-name-{{ loop.index }}">Remove</button></form>
             {% endif %}
           </div>
@@ -320,14 +201,9 @@
       {% endif %}
     </section>
 
-    <section class="case-team-card" aria-labelledby="case-team-heading">
-      <div class="section-heading-row">
-        <div>
-          <p class="eyebrow">Matter access</p>
-          <h2 id="case-team-heading">Case team</h2>
-        </div>
-        <span>{{ members|length }} member{% if members|length != 1 %}s{% endif %}</span>
-      </div>
+    <details class="case-team-card">
+      <summary>Case team · {{ members|length }}</summary>
+      <h2 id="case-team-heading">Matter access</h2>
       <p>Access comes from ownership, a direct grant, or a named group. Removing one grant preserves any other valid grants.</p>
       {% if is_administrator %}<p><a href="/admin/groups">Manage reusable team groups</a></p>{% endif %}
       <h3>Group grants</h3>
@@ -378,26 +254,7 @@
       {% elif not can_manage_members %}
       <p class="case-team-note">Only the matter owner can change the case team.</p>
       {% endif %}
-    </section>
-
-    <div class="setup-actions">
-      {% if source_library.stats.ready %}
-      <a class="button button-primary" href="/matters/{{ matter.slug }}">Open matter</a>
-      {% else %}
-      <span class="button button-primary disabled" aria-disabled="true">Open matter</span>
-      {% endif %}
-      <a class="button button-secondary" href="/matters/{{ matter.slug }}">Add more later</a>
-      {% if can_close_matter %}<a class="button close-matter-link" href="/matters/{{ matter.slug }}/close">Close matter</a>{% endif %}
-    </div>
+    </details>
   </section>
-
-  <aside class="next-steps" aria-labelledby="next-steps-heading">
-    <h2 id="next-steps-heading">What happens next</h2>
-    <ol>
-      <li><b>1</b><span>We read each source</span></li>
-      <li><b>2</b><span>Search becomes available source by source</span></li>
-      <li><b>3</b><span>You can retry anything that needs attention</span></li>
-    </ol>
-  </aside>
 </main>
 {% endblock %}

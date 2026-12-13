@@ -1,0 +1,68 @@
+{% if not administrator_view %}
+{% set root = "/matters/" ~ matter.slug %}
+{% set resumable = capabilities.ingestion == 'background queue' %}
+<form class="upload-zone" method="post" action="{{ root }}/uploads" enctype="multipart/form-data"
+      data-upload-form {% if resumable %}data-preflight-url="{{ root }}/upload-preflight" data-session-url="{{ root }}/upload-sessions"
+      data-intake-url="{{ root }}/intake-receipts" data-matter-slug="{{ matter.slug }}"
+      data-max-upload-items="{{ upload_limits['items'] }}" data-max-upload-batch-items="{{ upload_limits.batch_items }}"
+      data-max-preflight-request-bytes="{{ upload_limits.preflight_request_bytes }}"
+      {% for kind in ('document', 'media', 'collection') %}data-max-{{ kind }}-bytes="{{ upload_limits[kind ~ '_bytes'] }}" data-{{ kind }}-limit-label="{{ upload_limits[kind ~ '_label'] }}" {% endfor %}
+      {% else %}data-max-upload-items="{{ upload_limits.direct }}"{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% for picker in (('files', 'folder') if resumable else ('files',)) %}
+  <input id="source-{{ picker }}" class="visually-hidden" type="file" multiple
+         {% if picker == 'files' %}name="files" required data-file-input aria-label="Choose files"{% else %}hidden disabled tabindex="-1" webkitdirectory directory data-folder-input aria-label="Choose a folder"{% endif %}
+         accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,.tif,.tiff,.eml,.csv,.tsv,.xlsx,.wav,.mp3,.m4a,.ogg,.opus,.mp4,.mov,.webm,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,message/rfc822,text/plain,text/csv,text/tab-separated-values,image/*,audio/*,video/*">
+  {% endfor %}
+  <div class="upload-drop" data-upload-drop>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0-5 5m5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
+    <strong>{{ 'Drop discovery here' if home_upload else 'Drop files here' }}</strong>
+    <div class="upload-picker-actions">
+      <button type="button" class="button button-primary" data-file-chooser hidden>Choose files</button>
+      {% if resumable %}<button type="button" class="button button-primary" data-folder-chooser hidden>Choose a folder</button>{% endif %}
+      <noscript><label for="source-files" class="button button-primary">Choose files</label></noscript>
+    </div>
+    <small data-file-summary role="status"></small>
+  </div>
+  <details class="upload-trust">
+    {% if capabilities.malware_scan == 'not required' %}
+    <summary>Security scanning is disabled.</summary><p>Files are not scanned for malware before they enter this matter.</p>
+    {% elif capabilities.malware_scan == 'ready' %}
+    <summary>Private security checks are active.</summary><p class="intake-security-ready" role="status">Images, email, and spreadsheets are scanned before they enter the matter.</p>
+    {% else %}
+    <summary>Security scanning needs setup.</summary><p>Files that require a malware scan cannot enter the matter until the private security scanner and signatures are available.</p>
+    {% endif %}
+    <p>Documents, images, email, spreadsheets, audio and video · {{ upload_limits.document_label }} per document · {{ upload_limits.media_label }} per recording{% if resumable %} · up to {{ upload_limits.item_label }} selected records in resumable {{ upload_limits.batch_item_label }}-item batches{% endif %}.</p>
+  </details>
+  <label class="upload-collection-name"{% if home_upload %} data-name-on-selection{% endif %} for="upload-collection-name">Collection name
+    <input id="upload-collection-name" name="collection_name" type="text" maxlength="160" required pattern=".*\S.*" placeholder="e.g. First production" autocomplete="off" data-upload-collection-name>
+  </label>
+  {% if resumable %}
+  <section class="upload-preflight" data-upload-preflight hidden aria-labelledby="upload-preflight-title">
+    <header class="upload-preflight-heading"><h3 id="upload-preflight-title">Review selected files</h3><span data-upload-preflight-state></span></header>
+    <p data-upload-preflight-status role="status"></p>
+    <div class="upload-preflight-counts" data-upload-preflight-counts aria-label="Selection review totals"></div>
+    <ol class="upload-preflight-items" data-upload-preflight-items></ol>
+    <small>Type is estimated from the filename. Readability, source version, duplicates and any required scan are checked after transfer.</small>
+    <div class="upload-preflight-actions">
+      <button class="button button-primary" type="button" data-upload-preflight-confirm disabled>Upload 0 ready files</button>
+      <button type="button" data-upload-preflight-retry hidden>Retry selection review</button>
+      <button type="button" data-upload-preflight-cancel>Cancel selection</button>
+    </div>
+  </section>
+  <noscript><p>Without JavaScript, the retained direct upload is limited to 1–10 files per request. Turn on JavaScript to review up to {{ upload_limits.item_label }} selected records in resumable batches.</p><button type="submit">Upload selected files</button></noscript>
+  <div class="upload-progress-panel" data-upload-progress hidden aria-live="polite">
+    <header class="upload-progress-heading"><strong data-upload-title>Preparing upload</strong><button type="button" data-upload-cancel>Cancel upload</button></header>
+    <p data-upload-status></p>
+    <div class="upload-progress-track"><span data-upload-progress-bar></span></div>
+    <div class="upload-progress-counts"><span data-upload-count></span><span data-upload-bytes></span></div>
+    <ol data-upload-errors hidden></ol>
+    <a href="{{ root }}/setup?view=list" data-upload-review hidden>Review uploaded sources</a>
+  </div>
+  <p data-intake-receipt-link hidden><a data-intake-receipt-open>View selected-file receipt</a></p>
+  {% else %}
+  <small>Direct upload · 1–{{ upload_limits.direct }} files. Folder intake, resumable transfers and selection receipts require background processing.</small>
+  <button type="submit" class="button button-primary">Upload selected files</button>
+  {% endif %}
+</form>
+{% endif %}

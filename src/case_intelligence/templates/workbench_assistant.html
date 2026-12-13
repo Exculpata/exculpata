@@ -1,4 +1,3 @@
-{% from "workbench_cited_context_macros.html" import cited_context %}
 {% macro suggestion_group(suffix='') %}<div class="assistant-suggestions" role="group" aria-labelledby="assistant-suggestions-heading{{ suffix }}">
           <p id="assistant-suggestions-heading{{ suffix }}" class="assistant-suggestions-heading">{{ assistant.suggestions.heading }}</p>
           {% for label, question in assistant.suggestions.questions %}<button type="button" data-assistant-suggestion="{{ question }}"{% if assistant.suggestions.scope %} data-assistant-suggestion-scope="{{ assistant.suggestions.scope }}"{% endif %} aria-describedby="assistant-suggestions-hint{{ suffix }}">{{ label }}</button>
@@ -51,136 +50,8 @@
       <article class="assistant-message assistant-exculpata-message">
         <span class="assistant-message-avatar assistant-brand-mark" aria-hidden="true">{% include "exculpata_mark.html" %}</span>
         <div>
-          <strong>Saved answer · Exculpata</strong><small class="assistant-answer-provenance">Historical answer; the scope below applies only to your next question. Inspect this answer’s citations for its sources.</small>
-          {% if message.payload.source_coverage and message.payload.source_coverage.mode == 'partial' %}
-          <small class="assistant-answer-coverage">Source coverage when created · {{ message.payload.source_coverage.notice }}</small>
-          {% endif %}
-          {% if message.payload.evidence_windows and message.payload.evidence_windows.notice %}<p class="workflow-caution" role="note">{{ message.payload.evidence_windows.notice }}</p>{% endif %}
-          {% if message.payload.review_scope %}
-          <small class="assistant-answer-basis{% if message.payload.review_scope.collection_wide_request or message.payload.review_scope.broad_summary_request %} collection-wide{% endif %}" title="{{ message.payload.review_scope.notice }}">
-            <strong>{{ 'Completeness caution' if message.payload.review_scope.collection_wide_request else (('Broader orientation' if message.payload.review_scope.mode == 'broader_orientation' else 'Focused result') if message.payload.review_scope.broad_summary_request else 'Focused answer') }}</strong>
-            <span>{{ message.payload.review_scope.cited_source_count }} cited source{% if message.payload.review_scope.cited_source_count != 1 %}s{% endif %} · {{ message.payload.review_scope.searchable_source_count }} searchable</span>
-            {% if message.payload.review_scope.collection_wide_request or message.payload.review_scope.broad_summary_request %}<span>{{ message.payload.review_scope.notice }}</span>{% endif %}
-          </small>
-          {% endif %}
-          {% if message.payload.modality_coverage %}<small class="assistant-answer-coverage">Requested source coverage · {{ modality_coverage_notice(message.payload.modality_coverage.notice) }}</small>{% endif %}
-          {% if message.payload.recorded_context_job %}<p><a href="/matters/{{ matter.slug }}/answer-jobs/{{ message.payload.recorded_context_job }}/context">Context supplied for this answer</a> · As submitted; inspect current changes and dispatch attempts. This is not proof of model attention.</p>{% endif %}
-            {% if message.payload.model_notice %}<p class="assistant-evidence-note" role="note">{{ message.payload.model_notice }}</p>{% endif %}
-            {% if message.payload.schema_enforcement == 'not enforced / validated locally' %}<p class="assistant-evidence-note" role="note">Schema enforcement: not enforced / validated locally.</p>{% endif %}
-            {% if message.payload.schema_enforcement == 'verified' %}<p class="assistant-evidence-note" role="note">Schema enforcement: verified.</p>{% endif %}
-          {% if message.payload.kind == 'generated' %}
-            <p>{{ answer_introduction(message.payload.introduction) }}</p>
-            <p class="assistant-evidence-note" role="note">{{ generated_review_notice }}</p>
-            {% if message.payload.evidence_notice %}<small class="assistant-evidence-note">Machine transcript · verify wording and speaker identity against the recording.</small>{% endif %}
-            <ol class="assistant-claims">
-              {% for claim in message.payload.claims %}
-              {% set claim_index = loop.index0 %}
-              <li>{{ claim.text }}
-                <form class="save-claim-form" method="post" action="/matters/{{ matter.slug }}/conversations/{{ assistant.conversation.conversation_id }}/messages/{{ message.message_id }}/notebook/claims/{{ claim_index }}" data-assistant-save-passage>
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                  <input type="hidden" name="return_to" value="{{ source_review_return_href(matter.slug, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) if not request.url.path.endswith('/assistant') else assistant.open_url }}">
-                  <button type="submit">Save passage to case notes</button>
-                  <span data-save-passage-status role="status" aria-live="polite" aria-atomic="true"></span>
-                </form>
-                <form class="save-claim-form" method="post" action="/matters/{{ matter.slug }}/conversations/{{ assistant.conversation.conversation_id }}/messages/{{ message.message_id }}/suggestions/claims/{{ claim_index }}/preview" data-assistant-suggest-passage>
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                  <input type="hidden" name="return_to" value="{{ source_review_return_href(matter.slug, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) if not request.url.path.endswith('/assistant') else assistant.open_url }}">
-                  <button type="submit">Suggest people, things and dates from this passage</button>
-                  <span data-suggest-passage-status role="status" aria-live="polite" aria-atomic="true"></span>
-                  <a href="/matters/{{ matter.slug }}/entities#suggestions" data-suggest-inbox hidden>Review suggestions</a>
-                  <a href="/matters/{{ matter.slug }}/chronology#found-dates-heading" data-suggest-timeline hidden>See dates in the timeline draft</a>
-                </form>
-                <div class="suggestion-preview-card" data-suggest-preview-card hidden></div>
-                {% if claim.citations %}
-                <div class="assistant-citations cited-context-list">
-                  {% for citation in claim.citations %}
-                  <div class="cited-context-item">
-                    <a href="{{ citation_href(citation, matter.slug, assistant.conversation.conversation_id, entity_return_to=source_review_return_href(matter.slug, request.query_params.get('entity_return_to', ''))) }}">{{ citation.source_name }} · {{ citation.location }}</a>
-                    {{ cited_context(matter.slug, assistant.conversation.conversation_id, message.message_id, 'claim-' ~ claim_index, loop.index0, citation) }}
-                  </div>
-                  {% endfor %}
-                </div>
-                {% endif %}
-              </li>
-              {% endfor %}
-            </ol>
-            {% set statement_sources = namespace(seen=[]) %}
-            {% for claim in message.payload.claims %}{% for citation in claim.citations %}{% set source_key = citation.document_id ~ ':' ~ citation.source_version_id %}{% if source_key not in statement_sources.seen %}{% set statement_sources.seen = statement_sources.seen + [source_key] %}{% endif %}{% endfor %}{% endfor %}
-            {% if statement_sources.seen %}
-            <div class="assistant-sources-summary">
-              <strong>Sources cited in this answer</strong>
-              <ol>
-                {% set rendered_sources = namespace(seen=[]) %}
-                {% for first_claim in message.payload.claims %}
-                  {% for first_citation in first_claim.citations %}
-                    {% set source_key = first_citation.document_id ~ ':' ~ first_citation.source_version_id %}
-                    {% if source_key not in rendered_sources.seen %}
-                    {% set rendered_sources.seen = rendered_sources.seen + [source_key] %}
-                    <li>{{ first_citation.source_name }}
-                      {% set locations = namespace(seen=[]) %}
-                      {% for claim in message.payload.claims %}{% for citation in claim.citations %}
-                        {% set candidate_key = citation.document_id ~ ':' ~ citation.source_version_id %}
-                        {% if candidate_key == source_key and citation.location not in locations.seen %}{% set locations.seen = locations.seen + [citation.location] %}<a href="{{ citation_href(citation, matter.slug, assistant.conversation.conversation_id, entity_return_to=source_review_return_href(matter.slug, request.query_params.get('entity_return_to', ''))) }}">{{ citation.location }}</a>{% endif %}
-                      {% endfor %}{% endfor %}
-                      <span>Cited in statement{% set cited_claims = namespace(numbers=[]) %}{% for claim in message.payload.claims %}{% set claim_number = loop.index %}{% set cites_source = namespace(value=false) %}{% for citation in claim.citations %}{% set candidate_key = citation.document_id ~ ':' ~ citation.source_version_id %}{% if candidate_key == source_key %}{% set cites_source.value = true %}{% endif %}{% endfor %}{% if cites_source.value %}{% set cited_claims.numbers = cited_claims.numbers + [claim_number] %}{% endif %}{% endfor %}{% if cited_claims.numbers|length != 1 %}s{% endif %} {{ cited_claims.numbers|join(', ') }}</span>
-                    </li>
-                    {% endif %}
-                  {% endfor %}
-                {% endfor %}
-              </ol>
-            </div>
-            {% endif %}
-            {% if message.payload.limitation %}
-            <div class="assistant-limitation">
-              <p><strong>Limitation:</strong> {{ answer_limitation(message.payload) }}</p>
-              {% if message.payload.limitation.citations %}
-              <div class="assistant-citations cited-context-list">
-                {% for citation in message.payload.limitation.citations %}
-                <div class="cited-context-item">
-                  <a href="{{ citation_href(citation, matter.slug, assistant.conversation.conversation_id, entity_return_to=source_review_return_href(matter.slug, request.query_params.get('entity_return_to', ''))) }}">{{ citation.source_name }} · {{ citation.location }}</a>
-                  {{ cited_context(matter.slug, assistant.conversation.conversation_id, message.message_id, 'limitation', loop.index0, citation) }}
-                </div>
-                {% endfor %}
-              </div>
-              {% endif %}
-              {% if message.payload.limitation.citations %}
-              <div class="assistant-sources-summary">
-                <strong>Cited in the limitation</strong>
-                <ul>
-                  {% set limitation_sources = namespace(seen=[]) %}
-                  {% for first_citation in message.payload.limitation.citations %}
-                    {% set source_key = first_citation.document_id ~ ':' ~ first_citation.source_version_id %}
-                    {% if source_key not in limitation_sources.seen %}
-                    {% set limitation_sources.seen = limitation_sources.seen + [source_key] %}
-                    <li>{{ first_citation.source_name }}
-                      {% set locations = namespace(seen=[]) %}
-                      {% for citation in message.payload.limitation.citations %}{% set candidate_key = citation.document_id ~ ':' ~ citation.source_version_id %}{% if candidate_key == source_key and citation.location not in locations.seen %}{% set locations.seen = locations.seen + [citation.location] %}<a href="{{ citation_href(citation, matter.slug, assistant.conversation.conversation_id, entity_return_to=source_review_return_href(matter.slug, request.query_params.get('entity_return_to', ''))) }}">{{ citation.location }}</a>{% endif %}{% endfor %}
-                    </li>
-                    {% endif %}
-                  {% endfor %}
-                </ul>
-              </div>
-              {% endif %}
-            </div>
-            {% endif %}
-            {% if message.payload.claims %}
-            <form class="question-draft-form" method="post" action="/matters/{{ matter.slug }}/conversations/{{ assistant.conversation.conversation_id }}/messages/{{ message.message_id }}/questions" data-assistant-draft-questions role="group" aria-labelledby="dock-question-draft-{{ message.message_id }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <input type="hidden" name="return_to" value="{{ source_review_return_href(matter.slug, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) if not request.url.path.endswith('/assistant') else assistant.open_url }}">
-              <span id="dock-question-draft-{{ message.message_id }}" class="question-draft-label">Draft from this answer's passages:</span>
-              <button type="submit" name="purpose" value="witness">Questions for a witness</button>
-              <button type="submit" name="purpose" value="discovery">Discovery requests</button>
-              <span data-question-draft-status role="status" aria-live="polite" aria-atomic="true"></span>
-            </form>
-            <div class="question-draft-card" data-question-draft-card hidden></div>
-            {% endif %}
-          {% elif message.payload.kind == 'not-supported' %}
-            <p>{{ rejected_answer_notice(message.payload.missing_information or message.content) }}</p>
-            {% if message.payload.source_matches %}<span class="assistant-citations">{% for citation in message.payload.source_matches[:3] %}<a href="{{ citation_href(citation, matter.slug, assistant.conversation.conversation_id, entity_return_to=source_review_return_href(matter.slug, request.query_params.get('entity_return_to', ''))) }}">Review {{ citation.source_name }} · {{ citation.location }}</a>{% endfor %}</span>{% endif %}
-          {% else %}
-            <p>{{ message.content }}</p>
-          {% endif %}
-          {% include "workbench_deeper_investigation.html" %}
+          <strong>Saved answer · Exculpata</strong>
+          {% with dock=true, conversation=assistant.conversation, review_return=source_review_return_href(matter.slug, request.query_params.get('entity_return_to', '')) %}{% include "workbench_answer.html" %}{% endwith %}
         </div>
       </article>
       {% endif %}
@@ -188,7 +59,6 @@
       <div class="assistant-empty">
         <span class="assistant-brand-mark" aria-hidden="true">{% include "exculpata_mark.html" %}</span>
         <h2>Ask while you review</h2>
-        <p>I’ll answer from this matter’s searchable sources and keep citations attached.</p>
         {% if assistant.matter_ready %}{{ suggestion_group() }}{% endif %}
       </div>
       {% endfor %}

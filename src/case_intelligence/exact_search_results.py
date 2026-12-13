@@ -255,7 +255,9 @@ def passage_preview(unit: PilotUnit, query: ParsedQuery, limit: int = 600, *, me
             location += "–" + format_timestamp(end_ms)
     elif media_type == DOCX_MEDIA_TYPE and not unit.location_label and unit.line_start is None:
         location = f"Section {unit.number}"
-    return {"number": unit.number, "location": location, "start_ms": start_ms, "pieces": tuple(pieces)}
+    start, end = hits[0] if hits else (0, 0)
+    return {"number": unit.number, "location": location, "start_ms": start_ms, "pieces": tuple(pieces),
+            "start": start, "end": end, "digest": unit.excerpt_digest}
 
 
 def search_documents(

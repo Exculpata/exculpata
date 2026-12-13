@@ -14,6 +14,7 @@ from .investigation_planner import PLANNER_VERSION, initial_query, propose_searc
 from time import monotonic
 
 import argparse
+import base64
 import hashlib
 import hmac
 import ipaddress
@@ -32,7 +33,7 @@ from contextlib import asynccontextmanager, closing
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterable, Iterator, Mapping, Sequence
+from typing import Callable, Iterable, Iterator, Literal, Mapping, Sequence
 from urllib.parse import parse_qs, quote_plus, urlencode, urlparse
 
 import anyio
@@ -54,13 +55,15 @@ from starlette.concurrency import run_in_threadpool
 
 from .compat_env import env, header, header_conflicts, kerberos_headers, response_headers
 from .header_policy import header_family_allowed
+from .courtroom_binder import export_binder, save_passage
 from .static_assets import asset_url, static_cache_control
 from .source_cache import SourceCacheLock, source_cache_guard
+from .review_navigation import post_redirect, query_url as _query_url, with_query
 from .source_find import MAX_FIND_CHARS, find_in_source, highlight_find
-from .citation_highlight import has_readable_highlight, highlight_segments
+from .evidence_drawer import SupportView, install_evidence_drawer, support_view
 from .answer_jobs import AnswerCoordinator, AnswerJobFailure, AnswerResult
 from .answer_queries import MAX_SEARCH_CHARS, append_notebook_query, contextual_query, query_windows, search_windows
-from .answer_presentation import GENERATED_REVIEW_NOTICE, answer_content, answer_introduction, answer_limitation, answer_failure_notice, modality_coverage_notice, research_content, rejected_answer_content, rejected_answer_notice, review_rejection_notice, REJECTED_ANSWER_NOTICE
+from .answer_presentation import GENERATED_REVIEW_NOTICE, answer_passages, answer_content, answer_introduction, answer_limitation, answer_failure_notice, modality_coverage_notice, research_content, rejected_answer_content, rejected_answer_notice, review_rejection_notice, REJECTED_ANSWER_NOTICE
 from .branding import PRODUCT_DESCRIPTION, PRODUCT_NAME, PRODUCT_TAGLINE
 from .pdf_coverage import PDF_SAVED_RESULT_NOTICE
 from .exact_search import QuerySyntaxError, parse_query
@@ -106,7 +109,6 @@ from .answer_question_drafts import AnswerQuestionDrafts, register_answer_questi
 from .ingestion import IngestionCoordinator
 from .report_review_basis import research_sections, review_sections
 from .local_account_admin import register_local_account_routes
-from .report_compilation import CompilationProblem
 from .report_compilation_flow import ReportCompilationFlow
 from .media_evidence import (
     MediaCoordinator,
@@ -213,7 +215,6 @@ from .workspace_store import (
     TranscriptSegmentRecord,
     UploadItemRecord,
     WorkspaceProblem,
-    ReportEditConflict,
     ReviewDecisionConflict,
     NotebookEditConflict,
     WorkspaceStore,
@@ -755,35 +756,6 @@ class WorkbenchCitation:
             "support_token": self.support_token,
             "evidence_kind": self.evidence_kind,
         }
-
-
-@dataclass(frozen=True)
-class SupportView:
-    source_name: str
-    kind: str
-    location: str
-    position_label: str
-    lines: tuple[str, ...]
-    previous_href: str
-    next_href: str
-    support_token: str
-    evidence_kind: str
-    source_review_href: str
-    playback_href: str
-    playback_media_type: str
-    player_kind: str
-    start_ms: int
-    end_ms: int
-    autoplay: bool
-
-    @property
-    def highlighted_lines(self) -> tuple[tuple[tuple[str, bool], ...], ...]:
-        # Mark readable cited text only; OCR symbol noise stays visible unmarked.
-        return highlight_segments(self.lines)
-
-    @property
-    def has_readable_highlight(self) -> bool:
-        return has_readable_highlight(self.highlighted_lines)
 
 
 class MatterMaintenanceCoordinator:
@@ -1938,7 +1910,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts):
             try:
                 retain_postgres_workbench_matters(
                     self.postgres_connection,
-                    matter_ids=tuple(row[0] for row in self.workspace.connection.execute(
+                    matter_ids=tuple(row[0] for row in self.workspace._rows(
                         "SELECT matter_id FROM workbench_matter_lifecycle WHERE state<>'deleted'")),
                 )
             except Exception:
@@ -1996,29 +1968,14 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts):
             return "VIDEO" if document.has_video else "AUDIO"
         return "TXT"
 
-    @staticmethod
-    def _count_label(document: PilotDocument) -> str:
-        if document.media_type == "application/pdf":
-            count = document.page_count
-            return f"{count} page{'s' if count != 1 else ''}" if count else "—"
-        if document.media_type == DOCX_MEDIA_TYPE:
-            count = document.page_count
-            return f"{count} section{'s' if count != 1 else ''}" if count else "—"
-        if document.media_type in IMAGE_MEDIA_TYPES:
-            count = document.page_count
-            return f"{count} frame{'s' if count != 1 else ''}" if count else "—"
-        if document.media_type in EMAIL_MEDIA_TYPES:
-            count = document.page_count
-            return f"{count} section{'s' if count != 1 else ''}" if count else "—"
-        if document.media_type in SPREADSHEET_MEDIA_TYPES:
-            count = document.page_count
-            return f"{count} section{'s' if count != 1 else ''}" if count else "—"
-        if is_media_type(document.media_type):
-            if not document.duration_ms:
-                return "—"
-            return format_timestamp(document.duration_ms)
+    @classmethod
+    def _count_label(cls, document: PilotDocument) -> str:
+        kind = cls._kind(document)
+        if kind in {"AUDIO", "VIDEO"}:
+            return format_timestamp(document.duration_ms) if document.duration_ms else "—"
+        unit = {"PDF": "page", "IMAGE": "frame", "TXT": "line"}.get(kind, "section")
         count = document.page_count
-        return f"{count} line{'s' if count != 1 else ''}" if count else "—"
+        return f"{count} {unit}{'s' if count != 1 else ''}" if count else "—"
 
     def _ensure_source_organizations(self, matter: MatterRecord, store: PilotStore) -> None:
         self.workspace.reconcile_source_organizations(
@@ -2928,102 +2885,10 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts):
         *,
         conversation_id: str = "",
         autoplay: bool = False,
+        digest: str | None = None,
     ) -> SupportView:
-        document, units, index = self._find_support(matter, token)
-        unit = units[index]
-        evidence_kind = "document"
-        source_review_href = ""
-        playback_href = ""
-        playback_media_type = ""
-        player_kind = ""
-        start_ms = 0
-        end_ms = 0
-        action_token = self.source_store(matter).action_token(document)
-        if is_media_type(document.media_type):
-            evidence_kind = "transcript"
-            candidate = self._candidate(matter, document, unit, index + 1)
-            location = candidate.citation
-            position = f"Transcript passage {index + 1} of {len(units)}"
-            segments = self.workspace.transcript_segments(
-                matter.matter_id, document.document_id, document.version_id
-            )
-            if index < len(segments) and (
-                segments[index].current_revision
-                or segments[index].speaker_identity_state == "confirmed"
-            ):
-                position += " · current reviewed text"
-            start_ms = max(int(unit.start_ms or unit.line_start or 0), 0)
-            end_ms = max(int(unit.end_ms or unit.line_end or start_ms), start_ms)
-            source_review_href = (
-                _query_url(
-                    f"/matters/{matter.slug}/sources/{action_token}",
-                    start_ms=str(start_ms),
-                )
-                + f"#segment-{index + 1}"
-            )
-            playback_href = (
-                f"/matters/{matter.slug}/sources/{action_token}/content"
-            )
-            if self.playback is not None and document.has_video:
-                document = self.playback.ensure(matter, document)
-            playback_media_type = (
-                document.playback_media_type
-                if document.playback_state in {"original", "ready"}
-                and document.playback_media_type
-                else document.media_type
-            )
-            player_kind = "video" if document.has_video else "audio"
-        elif unit.line_start is not None:
-            location = unit.location
-            position = location
-            source_review_href = _query_url(
-                f"/matters/{matter.slug}/sources/{action_token}",
-                unit=str(index + 1),
-            )
-        elif document.media_type == DOCX_MEDIA_TYPE:
-            location = f"Section {unit.number}"
-            position = f"Section {unit.number} of {len(units)}"
-            source_review_href = _query_url(
-                f"/matters/{matter.slug}/sources/{action_token}",
-                unit=str(index + 1),
-            )
-        else:
-            location = f"Page {unit.number}"
-            position = f"Page {unit.number} of {document.page_count or len(units)}"
-            source_review_href = _query_url(
-                f"/matters/{matter.slug}/sources/{action_token}",
-                unit=str(index + 1),
-            )
-
-        def adjacent(target_index: int) -> str:
-            if target_index < 0 or target_index >= len(units):
-                return ""
-            target = self._candidate(matter, document, units[target_index], target_index + 1)
-            return _query_url(
-                f"/matters/{matter.slug}",
-                support=self._support_token(target),
-                conversation=conversation_id,
-                play="1" if evidence_kind == "transcript" else "",
-            ) + "#support-pane"
-
-        return SupportView(
-            document.display_name,
-            self._kind(document),
-            location,
-            position,
-            tuple(unit.text.splitlines()) or (unit.text,),
-            adjacent(index - 1),
-            adjacent(index + 1),
-            token,
-            evidence_kind,
-            source_review_href,
-            playback_href,
-            playback_media_type,
-            player_kind,
-            start_ms,
-            end_ms,
-            bool(autoplay),
-        )
+        return support_view(self, matter, token, *self._find_support(matter, token),
+                            conversation_id=conversation_id, autoplay=autoplay, digest=digest)
 
     def entity_service(self, matter, *, automatic=False, store=None):
         from .entity_service import EntityService, current_reference_indexes, current_source_indexes
@@ -3239,11 +3104,15 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts):
         matter: MatterRecord,
         references: Sequence[NotebookReferenceRecord],
     ) -> frozenset[str]:
+        return frozenset(self._current_notebook_digests(matter, references))
+
+    def _current_notebook_digests(self, matter, references) -> dict[str, str]:
+        """Corrected transcripts share the original token. Match each saved revision."""
         store = self.source_store(matter)
         by_document: dict[str, list[NotebookReferenceRecord]] = {}
         for reference in references:
             by_document.setdefault(reference.document_id, []).append(reference)
-        available: set[str] = set()
+        available = {}
         for document_id, expected in by_document.items():
             try:
                 document = store.get(document_id)
@@ -3267,8 +3136,8 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts):
                     and unit.excerpt_digest == reference.excerpt_digest
                     and reference.support_token in self._support_tokens(candidate)
                 ):
-                    available.add(reference.support_token)
-        return frozenset(available)
+                    available[reference.support_token] = unit.excerpt_digest
+        return available
 
     @staticmethod
     def _citation_support_token(value: object) -> str:
@@ -3558,23 +3427,8 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts):
                     raise WorkspaceProblem("This draft was already saved with different text or source support. Start a new note to save these changes.")
             return item, created
 
-    def save_support_to_notebook(
-        self, matter: MatterRecord, actor_id: str, token: str
-    ) -> tuple[NotebookItemRecord, bool]:
-        reference = self.notebook_reference_from_support(matter, token)
-        return self.workspace.create_notebook_item(
-            matter.matter_id,
-            actor_id,
-            item_type="note",
-            status="needs_review",
-            title=self._notebook_title(
-                f"{reference['source_name']} · {reference['location']}"
-            ),
-            body=str(reference["excerpt"]),
-            origin="citation",
-            dedupe_key=f"support:{token}",
-            references=(reference,),
-        )
+    def save_support_to_notebook(self, matter, actor_id, token, **options):
+        return save_passage(self, matter, actor_id, token, **options)
 
     @staticmethod
     def _suggestion_context(text: str, start: int, end: int) -> str:
@@ -6277,38 +6131,16 @@ _READER_STATE_KEYS = frozenset(
     {"unit", "start_ms", "segment", "q", "speaker", "speaker_review", "flag", "page"})
 
 
-def _query_url(path: str, **values: str) -> str:
-    filtered = {key: value for key, value in values.items() if value}
-    return path + (("?" + urlencode(filtered)) if filtered else "")
-
-
 def _source_browse_href(href: str, browse: str) -> str:
-    if not href:
-        return href
-    parsed = urlparse(href)
-    query = parse_qs(parsed.query, keep_blank_values=True)
-    query["browse"] = [browse]
-    return parsed._replace(query=urlencode(query, doseq=True)).geturl()
+    return with_query(href, browse=browse) if href else href
 
 
 def _source_find_href(href: str, find_query: str = "") -> str:
-    """Keep find-in-this-file active across section navigation."""
-    if not href or not find_query:
-        return href
-    parsed = urlparse(href)
-    query = parse_qs(parsed.query, keep_blank_values=True)
-    query["q"] = [find_query]
-    return parsed._replace(query=urlencode(query, doseq=True)).geturl()
+    return with_query(href, q=find_query) if href and find_query else href
 
 
 def _entity_context_href(href: str, origin: str = "") -> str:
-    """Carry source-review origin through existing document/section links."""
-    if not origin:
-        return href
-    parsed = urlparse(href)
-    query = parse_qs(parsed.query, keep_blank_values=True)
-    query["entity_return_to"] = [origin]
-    return parsed._replace(query=urlencode(query, doseq=True)).geturl()
+    return with_query(href, entity_return_to=origin) if origin else href
 
 
 def _source_review_return_href(slug: str, origin: str = "") -> str:
@@ -6568,6 +6400,7 @@ def create_workbench_app(
     templates.env.finalize = present_value
     templates.env.globals.update(
         answer_introduction=answer_introduction,
+        answer_passages=answer_passages,
         research_content=research_content,
         rejected_answer_notice=rejected_answer_notice,
         review_rejection_notice=review_rejection_notice,
@@ -6613,6 +6446,15 @@ def create_workbench_app(
             object_type=object_type,
             object_id=object_id,
             details=details,
+        )
+
+    def audit_success(
+        request: Request, matter: MatterRecord, action: str, object_type: str,
+        object_id: str | None, **details: object,
+    ) -> None:
+        audit(
+            request, action, "success", matter=matter, object_type=object_type,
+            object_id=object_id, details=details,
         )
 
     @app.middleware("http")
@@ -6776,6 +6618,10 @@ def create_workbench_app(
         request.state.administrator_matter_override = matter.matter_id
         return matter
 
+    def is_administrator_view(request: Request, matter: MatterRecord) -> bool:
+        """Only a recorded override for this exact matter enables read-only oversight."""
+        return getattr(request.state, "administrator_matter_override", None) == matter.matter_id
+
     def _matter_response_dependency(
         request: Request,
         matter: MatterRecord,
@@ -6894,6 +6740,16 @@ def create_workbench_app(
         *, store: PilotStore | None = None,
     ) -> dict[str, object]:
         readiness = record or bench.workspace.matter_readiness(matter.matter_id)
+        pending = readiness.attention_count - readiness.playback_only_count
+        badge = [f"{readiness.searchable_count} of {readiness.total_count} searchable"]
+        if readiness.processing_count:
+            badge.append(f"{readiness.processing_count} processing")
+        if readiness.playback_only_count:
+            badge.append(f"{readiness.playback_only_count} playback only")
+        if pending:
+            badge.append(f"{pending} need attention")
+        elif readiness.partial_query and not readiness.playback_only_count:
+            badge.append("Extraction limits")
         recording_hold_only = (
             readiness.state == "attention" and readiness.attention_count > 0 and
             readiness.playback_only_count + readiness.recording_review_count == readiness.attention_count
@@ -6910,8 +6766,8 @@ def create_workbench_app(
                 f"{readiness.searchable_count:,} of {readiness.total_count:,} sources "
                 f"searchable · {readiness.processing_count:,} still processing"
             )
-            if readiness.attention_count:
-                summary += f" · {readiness.attention_count:,} need attention"
+            if pending:
+                summary += f" · {pending:,} need attention"
             guidance = (
                 "Wait until preparation is complete before asking questions "
                 "across the full record."
@@ -6940,16 +6796,14 @@ def create_workbench_app(
                 headline = "Preparation needs attention"
                 summary = (
                     f"0 of {readiness.total_count:,} sources searchable · "
-                    f"{readiness.attention_count:,} need attention"
+                    f"{pending:,} need attention"
                 )
                 guidance = (
                     "No source is searchable yet. Retry or remove an affected "
                     "source to begin search and conversation."
                 )
             action_label = "Review issues"
-            action_url = _query_url(
-                f"/matters/{matter.slug}/setup", view="list", status="attention"
-            ) + "#source-library"
+            action_url = f"/matters/{matter.slug}/setup?view=list&status=attention#source-library"
         else:
             headline = "Ready for questions"
             summary = f"All {readiness.total_count:,} sources are searchable."
@@ -6965,30 +6819,14 @@ def create_workbench_app(
             guidance = str(_source_coverage(readiness)["notice"])
 
         active_work = tuple(
-            item
-            for item in (
-                {
-                    "key": "uploading",
-                    "label": "Uploading",
-                    "count": readiness.uploading_count,
-                },
-                {
-                    "key": "extracting",
-                    "label": "Reading & OCR",
-                    "count": readiness.extracting_count,
-                },
-                {
-                    "key": "transcribing",
-                    "label": "Transcribing",
-                    "count": readiness.transcribing_count,
-                },
-                {
-                    "key": "indexing",
-                    "label": "Preparing source search",
-                    "count": readiness.indexing_count,
-                },
+            {"key": key, "label": label, "count": count}
+            for key, label, count in (
+                ("uploading", "Uploading", readiness.uploading_count),
+                ("extracting", "Reading & OCR", readiness.extracting_count),
+                ("transcribing", "Transcribing", readiness.transcribing_count),
+                ("indexing", "Preparing source search", readiness.indexing_count),
             )
-            if int(item["count"])
+            if count
         )
 
         def stage(
@@ -7120,6 +6958,7 @@ def create_workbench_app(
                 }
         return {
             "discovery": discovery,
+            "badge": " · ".join(badge),
             "state": "review" if recording_hold_only else readiness.state,
             "recording_review_count": readiness.recording_review_count,
             "playback_only_count": readiness.playback_only_count,
@@ -7239,7 +7078,7 @@ def create_workbench_app(
             context.principal_id,
         )
         projected_job = (
-            answer_projection(request, matter, latest_job)
+            answer_projection(request, matter, latest_job.job_id)
             if latest_job is not None and latest_job.state != "succeeded"
             else None
         )
@@ -7582,9 +7421,6 @@ def create_workbench_app(
                 active_lifecycle is not None and active_lifecycle.state == "active"
             ),
             "assistant": assistant,
-            "assistant_default": (
-                str(assistant["default_state"]) if assistant else "open"
-            ),
             "matter_readiness": active_readiness,
             "show_assistant_dock": bool(
                 assistant is not None
@@ -7613,16 +7449,17 @@ def create_workbench_app(
             "capabilities": bench.capabilities(),
         }
 
-    def download_response(request: Request, artifact: ExportArtifact) -> Response:
+    def download_response(request: Request, artifact: ExportArtifact, *, through_send=False) -> Response:
         response = Response(
             content=artifact.body,
             media_type=artifact.media_type,
             headers={
                 "Content-Disposition": f'attachment; filename="{artifact.filename}"',
                 **response_headers("Export", "work-product"),
+                "Cache-Control": "no-store",
             },
         )
-        return transfer_matter_response_lease(request, response)
+        return transfer_matter_response_lease(request, response, through_send=through_send)
 
     from .source_roles import export_source_inventory
 
@@ -8265,13 +8102,9 @@ def create_workbench_app(
                 projected.append(item)
         return tuple(projected)
 
-    def answer_projection(
-        request: Request, matter: MatterRecord, job: AnswerJobRecord
-    ) -> dict[str, object]:
+    def answer_projection(request: Request, matter: MatterRecord, job_id: str) -> dict[str, object]:
         context = auth_context(request)
-        job = bench.workspace.get_answer_job(
-            matter.matter_id, context.principal_id, job.job_id
-        )
+        job = bench.workspace.get_answer_job(matter.matter_id, context.principal_id, job_id)
         stage_label = ANSWER_STAGE_LABELS[job.stage]
         if job.state == "running" and job.stage == "queued":
             stage_label = "Starting your answer"
@@ -8326,9 +8159,10 @@ def create_workbench_app(
             ],
         }
 
-        with bench.workspace._lock:
-            has_context = bench.workspace.connection.execute('SELECT 1 FROM workbench_answer_context WHERE job_id=? AND matter_id=?',
-                                                             (job.job_id, matter.matter_id)).fetchone()
+        has_context = bench.workspace._one(
+            "SELECT 1 FROM workbench_answer_context WHERE job_id=? AND matter_id=?",
+            (job_id, matter.matter_id),
+        )
         projected['context_url'] = f'/matters/{matter.slug}/answer-jobs/{job.job_id}/context' if has_context else None
 
         origin = _source_review_return_href(matter.slug, request.query_params.get("entity_return_to", ""))
@@ -9092,7 +8926,7 @@ def create_workbench_app(
             object_id=matter.matter_id,
             details={"role": "owner", "state": "active"},
         )
-        return RedirectResponse(f"/matters/{matter.slug}/setup", status_code=303)
+        return RedirectResponse(f"/matters/{matter.slug}/home", status_code=303)
 
     @app.post(
         "/matters/{slug}/retention",
@@ -9250,6 +9084,25 @@ def create_workbench_app(
             )
         return RedirectResponse(f"/matters/{slug}/settings?renamed=true", status_code=303)
 
+    upload_limits = {
+        "direct": MAX_FILES,
+        "items": MAX_UPLOAD_INTAKE_ITEMS,
+        "item_label": f"{MAX_UPLOAD_INTAKE_ITEMS:,}",
+        "batch_items": MAX_UPLOAD_SESSION_ITEMS,
+        "batch_item_label": f"{MAX_UPLOAD_SESSION_ITEMS:,}",
+        "preflight_request_bytes": MAX_UPLOAD_PREFLIGHT_REQUEST_BYTES,
+        "document_bytes": bench.storage_policy.document_file_bytes,
+        "media_bytes": bench.storage_policy.media_file_bytes,
+        "collection_bytes": bench.storage_policy.upload_session_bytes,
+        "document_label": format_bytes(
+            bench.storage_policy.document_file_bytes
+        ),
+        "media_label": format_bytes(bench.storage_policy.media_file_bytes),
+        "collection_label": format_bytes(
+            bench.storage_policy.upload_session_bytes
+        ),
+    }
+
     @app.get("/matters/{slug}/home", response_class=HTMLResponse)
     def matter_home(
         request: Request,
@@ -9261,10 +9114,6 @@ def create_workbench_app(
         try:
             matter = authorized_matter(request, slug)
             readiness = matter_readiness_projection(matter)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
             queue = bench.source_library(
                 matter,
                 view="list",
@@ -9282,19 +9131,6 @@ def create_workbench_app(
             )
             media_activity = media_activity_projection(matter)
             resumes = matter_resume_projection(matter, context)
-            notebook = bench.workspace.notebook_page(
-                matter.matter_id,
-                context.principal_id,
-                administrator_override=administrator_override,
-                status="all",
-                page_size=10,
-            )
-            reports = bench.workspace.reports(
-                matter.matter_id,
-                context.principal_id,
-                administrator_override=administrator_override,
-            )
-            findings = bench.workspace.review_findings(matter.matter_id)
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
 
@@ -9312,25 +9148,11 @@ def create_workbench_app(
             )
             for row in attention.items[:3]
         )
-        continue_item = resumes[0] if resumes else (
-            queue_items[0] if queue_items else None
-        )
-        continue_url = (
-            str(continue_item["href"])
-            if continue_item is not None
-            else f"/matters/{matter.slug}"
-        )
         stats = dict(catalog.stats)
         total = stats["total"]
         reviewed = stats["reviewed"]
         progress_percent = round((reviewed / total) * 100) if total else 0
         stats["attention"] = max(0, stats["attention"] - int(readiness["playback_only_count"]))
-        status_parts = [
-            f"{stats['ready']} searchable",
-            f"{readiness['playback_only_count']} playback only" if readiness["playback_only_count"] else "",
-            f"{stats['processing']} processing" if stats["processing"] else "",
-            f"{stats['attention']} need attention" if stats["attention"] else "",
-        ]
         audit(
             request,
             "matter.home",
@@ -9345,23 +9167,16 @@ def create_workbench_app(
             request=request,
             name="workbench_matter_home.html",
             context={
-                **base_context(request, matter, readiness=readiness),
+                **base_context(request, matter, readiness=readiness, include_assistant=False),
                 "matter": matter,
-                "continue_item": continue_item,
-                "continue_url": continue_url,
-                "recent_work": resumes[:3],
+                "upload_limits": upload_limits,
+                "recent_work": resumes[:4],
                 "queue_items": queue_items,
                 "queue_total": queue.total,
                 "attention_items": attention_items,
                 "stats": stats,
                 "progress_percent": progress_percent,
-                "status_line": " · ".join(part for part in status_parts if part),
                 "media_activity": media_activity,
-                "work_product_counts": {
-                    "notes": notebook.total,
-                    "findings": len(findings),
-                    "reports": len(reports),
-                },
                 "notice": notice,
                 "error": error,
             },
@@ -9378,18 +9193,11 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+            administrator_override = is_administrator_view(request, matter)
+            pins = bench.workspace.binder_references(
+                matter.matter_id, context.principal_id,
+                administrator_override=administrator_override, limit=5,
             )
-            read_actor_id = (
-                matter.owner_id if administrator_override else context.principal_id
-            )
-            notebook = bench.workspace.notebook_page(
-                matter.matter_id, read_actor_id, status="all", page_size=10
-            )
-            findings = bench.workspace.review_findings(matter.matter_id)
-            reports = bench.workspace.reports(matter.matter_id, read_actor_id)
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
         audit(
@@ -9398,7 +9206,7 @@ def create_workbench_app(
             "success",
             context=context,
             matter=matter,
-            details={"count": notebook.total + len(findings) + len(reports)},
+            details={"count": min(len(pins), 5)},
         )
         return templates.TemplateResponse(
             request=request,
@@ -9406,9 +9214,7 @@ def create_workbench_app(
             context={
                 **base_context(request, matter),
                 "matter": matter,
-                "notebook": notebook,
-                "findings": findings,
-                "reports": reports,
+                "pins": pins,
                 "notice": notice,
                 "error": error,
             },
@@ -9538,23 +9344,7 @@ def create_workbench_app(
                 "source_sets": source_sets,
                 "matter_storage": bench.matter_storage_projection(matter),
                 "storage_policy": bench.storage_policy,
-                "upload_limits": {
-                    "items": MAX_UPLOAD_INTAKE_ITEMS,
-                    "item_label": f"{MAX_UPLOAD_INTAKE_ITEMS:,}",
-                    "batch_items": MAX_UPLOAD_SESSION_ITEMS,
-                    "batch_item_label": f"{MAX_UPLOAD_SESSION_ITEMS:,}",
-                    "preflight_request_bytes": MAX_UPLOAD_PREFLIGHT_REQUEST_BYTES,
-                    "document_bytes": bench.storage_policy.document_file_bytes,
-                    "media_bytes": bench.storage_policy.media_file_bytes,
-                    "collection_bytes": bench.storage_policy.upload_session_bytes,
-                    "document_label": format_bytes(
-                        bench.storage_policy.document_file_bytes
-                    ),
-                    "media_label": format_bytes(bench.storage_policy.media_file_bytes),
-                    "collection_label": format_bytes(
-                        bench.storage_policy.upload_session_bytes
-                    ),
-                },
+                "upload_limits": upload_limits,
                 "library_url": library_url,
                 "source_return_query": urlparse(library_url(library.page, view="list", folder_page=str(folder_page))).query,
                 "source_folders": folders,
@@ -9569,10 +9359,7 @@ def create_workbench_app(
                     context.principal_id,
                     limit=11,
                     offset=(receipt_page - 1) * 10,
-                    administrator_override=(
-                        getattr(request.state, "administrator_matter_override", None)
-                        == matter.matter_id
-                    ),
+                    administrator_override=is_administrator_view(request, matter),
                 ),
                 "receipt_page": receipt_page,
                 "registered_locations": bench.source_registry.staff_locations(),
@@ -9707,22 +9494,12 @@ def create_workbench_app(
                 object_id=principal_id,
             )
             raise HTTPException(403, str(exc)) from exc
-        audit(
-            request,
-            "membership.add",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="principal",
-            object_id=membership.principal_id,
-            details={"role": membership.role},
+        audit_success(
+            request, matter, "membership.add", "principal", membership.principal_id,
+            role=membership.role,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/setup",
-                notice=f"{membership.display_name} added to the case team",
-            ),
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}/setup", notice=f"{membership.display_name} added to the case team",
         )
 
     @app.post(
@@ -9757,22 +9534,10 @@ def create_workbench_app(
                 object_id=principal_id,
             )
             raise HTTPException(403, str(exc)) from exc
-        audit(
-            request,
-            "membership.revoke",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="principal",
-            object_id=principal_id,
-            details={"role": "member"},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/setup",
-                notice=f"Direct grant removed for {target.display_name}; any group grants still apply",
-            ),
-            status_code=303,
+        audit_success(request, matter, "membership.revoke", "principal", principal_id, role="member")
+        return post_redirect(
+            f"/matters/{slug}/setup",
+            notice=f"Direct grant removed for {target.display_name}; any group grants still apply",
         )
 
     @app.post(
@@ -9798,21 +9563,12 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
         except SourceLocationProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/setup", error=str(exc)), status_code=303
-            )
-        audit(
-            request,
-            "source.preflight",
-            "success",
-            matter=matter,
-            object_type="ingest_plan",
-            object_id=plan.plan_id,
-            details={"count": plan.supported_count, "state": plan.state},
+            return post_redirect(f"/matters/{slug}/setup", error=str(exc))
+        audit_success(
+            request, matter, "source.preflight", "ingest_plan", plan.plan_id,
+            count=plan.supported_count, state=plan.state,
         )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/setup", plan=plan.plan_id), status_code=303
-        )
+        return post_redirect(f"/matters/{slug}/setup", plan=plan.plan_id)
 
     @app.post(
         "/matters/{slug}/registered-sources/{plan_id}/confirm",
@@ -9853,9 +9609,7 @@ def create_workbench_app(
         except UploadProblem as exc:
             for document_id in created:
                 store.remove(document_id)
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/setup", error=str(exc)), status_code=303
-            )
+            return post_redirect(f"/matters/{slug}/setup", error=str(exc))
         except Exception:
             for document_id in created:
                 store.remove(document_id)
@@ -9864,21 +9618,12 @@ def create_workbench_app(
                 status_code=503,
             )
         bench.ingestion.notify()
-        audit(
-            request,
-            "source.import_confirm",
-            "success",
-            matter=matter,
-            object_type="ingest_plan",
-            object_id=plan_id,
-            details={"count": len(created), "state": "queued"},
+        audit_success(
+            request, matter, "source.import_confirm", "ingest_plan", plan_id,
+            count=len(created), state="queued",
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/setup",
-                notice=f"{len(created)} registered source(s) queued",
-            ),
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}/setup", notice=f"{len(created)} registered source(s) queued",
         )
 
     @app.post(
@@ -9891,15 +9636,7 @@ def create_workbench_app(
             bench.workspace.cancel_ingest_plan(matter.matter_id, plan_id)
         except KeyError as exc:
             raise HTTPException(404, "Matter or import plan not found") from exc
-        audit(
-            request,
-            "source.import_cancel",
-            "success",
-            matter=matter,
-            object_type="ingest_plan",
-            object_id=plan_id,
-            details={"state": "cancelled"},
-        )
+        audit_success(request, matter, "source.import_cancel", "ingest_plan", plan_id, state="cancelled")
         return RedirectResponse(f"/matters/{slug}/setup", status_code=303)
 
     def workflow_eta_projection(
@@ -10002,10 +9739,7 @@ def create_workbench_app(
         try:
             matter = authorized_matter(request, slug)
             readiness = matter_readiness_projection(matter)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             read_actor = matter.owner_id if administrator_override else context.principal_id
             jobs = bench.workspace.research_jobs(matter.matter_id, read_actor)
             active = (
@@ -10021,10 +9755,7 @@ def create_workbench_app(
                 "analysis",
                 active.job_id if active else matter.matter_id,
             )
-        audit(
-            request, "research.open", "success", context=context, matter=matter,
-            object_type="research_job", object_id=active.job_id if active else None,
-        )
+        audit_success(request, matter, "research.open", "research_job", active.job_id if active else None)
         research_stale = False
         rebuild_options = []
         full_text_synthesis = bool(active and is_full_text_synthesis(active.plan, active.result))
@@ -10144,24 +9875,16 @@ def create_workbench_app(
                 conversation_id=active_conversation.conversation_id,
             )
         except (WorkspaceProblem, KeyError) as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/research", error=str(exc), entity_return_to=origin), status_code=303
-            )
+            return post_redirect(f"/matters/{slug}/research", error=str(exc), entity_return_to=origin)
         if bench.research is not None:
             bench.research.notify()
-        audit(
-            request, "research.create", "success", context=context, matter=matter,
-            object_type="research_job", object_id=research.job_id,
-            details={"created": created, "state": research.state},
+        audit_success(
+            request, matter, "research.create", "research_job", research.job_id,
+            created=created, state=research.state,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}",
-                conversation=active_conversation.conversation_id,
-                notice="Broader investigation saved in this conversation",
-                entity_return_to=origin,
-            ),
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}", conversation=active_conversation.conversation_id,
+            notice="Broader investigation saved in this conversation", entity_return_to=origin,
         )
 
     @app.get("/matters/{slug}/research/{job_id}/status")
@@ -10169,10 +9892,7 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             actor = context.principal_id
             job = bench.workspace.research_job(
                 matter.matter_id,
@@ -10202,18 +9922,11 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Research run not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/research", job=job_id, error=str(exc), entity_return_to=origin),
-                status_code=303,
+            return post_redirect(
+                f"/matters/{slug}/research", job=job_id, error=str(exc), entity_return_to=origin,
             )
-        audit(
-            request, "research.cancel", "success", context=context, matter=matter,
-            object_type="research_job", object_id=job.job_id,
-            details={"state": job.state},
-        )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/research", job=job.job_id, entity_return_to=origin), status_code=303
-        )
+        audit_success(request, matter, "research.cancel", "research_job", job.job_id, state=job.state)
+        return post_redirect(f"/matters/{slug}/research", job=job.job_id, entity_return_to=origin)
 
     @app.post(
         "/matters/{slug}/research/{job_id}/retry",
@@ -10248,20 +9961,16 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Research run not found") from exc
         except (WorkspaceProblem, WorkflowFailure, ValueError) as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/research", job=job_id, error=str(exc), entity_return_to=origin),
-                status_code=303,
+            return post_redirect(
+                f"/matters/{slug}/research", job=job_id, error=str(exc), entity_return_to=origin,
             )
         if bench.research is not None:
             bench.research.notify()
-        audit(
-            request, "research.retry", "success", context=context, matter=matter,
-            object_type="research_job", object_id=job.job_id,
-            details={"state": job.state, "count": additional_passes},
+        audit_success(
+            request, matter, "research.retry", "research_job", job.job_id,
+            state=job.state, count=additional_passes,
         )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/research", job=job.job_id, entity_return_to=origin), status_code=303
-        )
+        return post_redirect(f"/matters/{slug}/research", job=job.job_id, entity_return_to=origin)
 
     @app.get(
         "/matters/{slug}/research/{job_id}/export",
@@ -10276,10 +9985,7 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = response_lease_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             actor = context.principal_id
             job = bench.workspace.research_job(
                 matter.matter_id,
@@ -10301,11 +10007,7 @@ def create_workbench_app(
             raise HTTPException(404, "Research run not found") from exc
         except (WorkspaceProblem, ExportProblem, WorkflowFailure, ValueError) as exc:
             raise HTTPException(409, str(exc)) from exc
-        audit(
-            request, "research.export", "success", context=context, matter=matter,
-            object_type="research_job", object_id=job.job_id,
-            details={"format": format_name},
-        )
+        audit_success(request, matter, "research.export", "research_job", job.job_id, format=format_name)
         return download_response(request, artifact)
 
     @app.post(
@@ -10334,20 +10036,11 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Research run not found") from exc
         except (WorkspaceProblem, ExportProblem) as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/research", job=job_id, error=str(exc)),
-                status_code=303,
-            )
-        audit(
-            request, "research.report", "success", context=context, matter=matter,
-            object_type="report", object_id=report.report_id,
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/reports", report=report.report_id,
-                notice="Research brief saved to a new report",
-            ),
-            status_code=303,
+            return post_redirect(f"/matters/{slug}/research", job=job_id, error=str(exc))
+        audit_success(request, matter, "research.report", "report", report.report_id)
+        return post_redirect(
+            f"/matters/{slug}/reports", report=report.report_id,
+            notice="Research brief saved to a new report",
         )
 
     def review_status_projection(
@@ -10446,10 +10139,7 @@ def create_workbench_app(
         try:
             matter = authorized_matter(request, slug)
             readiness = matter_readiness_projection(matter)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             read_actor = matter.owner_id if administrator_override else context.principal_id
             criteria = bench.workspace.review_criteria(matter.matter_id, read_actor)
             active_criterion = (
@@ -10506,9 +10196,8 @@ def create_workbench_app(
                     active_criterion.criterion_id if active_criterion else matter.matter_id
                 ),
             )
-        audit(
-            request, "full_review.open", "success", context=context, matter=matter,
-            object_type="review_run", object_id=active_run.run_id if active_run else None,
+        audit_success(
+            request, matter, "full_review.open", "review_run", active_run.run_id if active_run else None,
         )
         synthesis_snapshot, synthesis_unavailable = "", ""
         if (active_run and not administrator_override
@@ -10564,13 +10253,14 @@ def create_workbench_app(
             job, created = bench.queue_full_text_synthesis(matter, context.principal_id,
                 run_id, request_key, expected_snapshot=expected_snapshot)
         except (WorkspaceProblem, WorkflowFailure, ValueError, KeyError) as exc:
-            return RedirectResponse(_query_url(f"/matters/{slug}/full-review",
-                run=run_id, error=str(exc)), status_code=303)
+            return post_redirect(f"/matters/{slug}/full-review", run=run_id, error=str(exc))
         if bench.research is not None:
             bench.research.notify()
-        audit(request, "full_text.synthesis.create", "success", context=context, matter=matter,
-            object_type="research_job", object_id=job.job_id, details={"created": created})
-        return RedirectResponse(_query_url(f"/matters/{slug}/research", job=job.job_id), status_code=303)
+        audit_success(
+            request, matter, "full_text.synthesis.create", "research_job", job.job_id,
+            created=created,
+        )
+        return post_redirect(f"/matters/{slug}/research", job=job.job_id)
 
     @app.post(
         "/matters/{slug}/full-review/criteria",
@@ -10596,19 +10286,13 @@ def create_workbench_app(
                 exclude_guidance=exclude_guidance,
             )
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/full-review", error=str(exc)), status_code=303
-            )
-        audit(
-            request, "full_review.criterion_create", "success", context=context,
-            matter=matter, object_type="review_criterion", object_id=criterion.criterion_id,
-            details={"count": version.version_number},
+            return post_redirect(f"/matters/{slug}/full-review", error=str(exc))
+        audit_success(
+            request, matter, "full_review.criterion_create", "review_criterion", criterion.criterion_id,
+            count=version.version_number,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/full-review", criterion=criterion.criterion_id,
-                notice="Criterion v1 saved",
-            ), status_code=303
+        return post_redirect(
+            f"/matters/{slug}/full-review", criterion=criterion.criterion_id, notice="Criterion v1 saved",
         )
 
     @app.post(
@@ -10639,21 +10323,14 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Criterion not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}/full-review", criterion=criterion_id, error=str(exc)
-                ), status_code=303
-            )
-        audit(
-            request, "full_review.criterion_version", "success", context=context,
-            matter=matter, object_type="review_criterion", object_id=criterion_id,
-            details={"count": version.version_number},
+            return post_redirect(f"/matters/{slug}/full-review", criterion=criterion_id, error=str(exc))
+        audit_success(
+            request, matter, "full_review.criterion_version", "review_criterion", criterion_id,
+            count=version.version_number,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/full-review", criterion=criterion_id,
-                notice=f"Criterion v{version.version_number} saved",
-            ), status_code=303
+        return post_redirect(
+            f"/matters/{slug}/full-review", criterion=criterion_id,
+            notice=f"Criterion v{version.version_number} saved",
         )
 
     @app.post(
@@ -10688,33 +10365,21 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Criterion version not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/full-review", error=str(exc)), status_code=303
-            )
+            return post_redirect(f"/matters/{slug}/full-review", error=str(exc))
         if bench.full_review is not None:
             bench.full_review.notify()
-        audit(
-            request, "full_review.create", "success", context=context, matter=matter,
-            object_type="review_run", object_id=run.run_id,
-            details={"state": run.state, "count": run.snapshot_count},
+        audit_success(
+            request, matter, "full_review.create", "review_run", run.run_id,
+            state=run.state, count=run.snapshot_count,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/full-review",
-                criterion=run.criterion_id,
-                run=run.run_id,
-            ), status_code=303
-        )
+        return post_redirect(f"/matters/{slug}/full-review", criterion=run.criterion_id, run=run.run_id)
 
     @app.get("/matters/{slug}/full-review/{run_id}/status")
     def full_review_status(request: Request, slug: str, run_id: str):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             actor = context.principal_id
             run = bench.workspace.review_run(
                 matter.matter_id,
@@ -10736,7 +10401,7 @@ def create_workbench_app(
         try:
             matter = authorized_matter(request, slug)
             actor = context.principal_id
-            override = getattr(request.state, "administrator_matter_override", None) == matter.matter_id
+            override = is_administrator_view(request, matter)
             run = bench.workspace.review_run(matter.matter_id, actor, run_id, administrator_override=override)
             ledger = FullTextReviewLedger(bench.workspace)
             coverage = ledger.coverage(matter.matter_id, actor, run_id, administrator_override=override)
@@ -10753,8 +10418,7 @@ def create_workbench_app(
             sources = ledger.extraction_rows(matter.matter_id, actor, run_id, administrator_override=override)
         except KeyError as exc:
             raise HTTPException(404, "Text review not found") from exc
-        audit(request, "full_review.text_open", "success", context=context, matter=matter,
-            object_type="review_run", object_id=run.run_id)
+        audit_success(request, matter, "full_review.text_open", "review_run", run.run_id)
         return templates.TemplateResponse(request=request, name="workbench_text_review.html", context={
             **base_context(request, matter), "matter": matter, "run": run, "coverage": coverage,
             "rows": rows, "sources": sources, "after": after,
@@ -10772,24 +10436,25 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Text review not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(_query_url(f"/matters/{slug}/full-review", run=run_id, error=str(exc)), status_code=303)
-        audit(request, "full_review.text_delete", "success", context=context, matter=matter,
-            object_type="review_run", object_id=run_id)
-        return RedirectResponse(_query_url(f"/matters/{slug}/full-review", criterion=run.criterion_id), status_code=303)
+            return post_redirect(f"/matters/{slug}/full-review", run=run_id, error=str(exc))
+        audit_success(request, matter, "full_review.text_delete", "review_run", run_id)
+        return post_redirect(f"/matters/{slug}/full-review", criterion=run.criterion_id)
 
     @app.get("/matters/{slug}/full-review/{run_id}/text/export", dependencies=[Depends(require_matter_response_lease)])
     def export_full_text_ledger(request: Request, slug: str, run_id: str, format_name: str = Query("json", alias="format", pattern="^(json|csv)$")):
         context = auth_context(request)
         try:
             matter = response_lease_matter(request, slug)
-            override = getattr(request.state, "administrator_matter_override", None) == matter.matter_id
+            override = is_administrator_view(request, matter)
             stream = iter_text_export(bench.workspace, matter.matter_id, context.principal_id, run_id,
                 format_name, administrator_override=override)
         except KeyError as exc:
             raise HTTPException(404, "Text review not found") from exc
         try:
-            audit(request, "full_review.text_export", "success", context=context, matter=matter,
-                object_type="review_run", object_id=run_id, details={"format": format_name})
+            audit_success(
+                request, matter, "full_review.text_export", "review_run", run_id,
+                format=format_name,
+            )
             response = TextLedgerStreamingResponse(stream,
                 media_type="application/json" if format_name == "json" else "text/csv",
                 release_lease=lambda: bench.finish_matter_response(matter.matter_id, request.state.matter_response_lease["lease_id"]),
@@ -10798,66 +10463,6 @@ def create_workbench_app(
         except BaseException:
             stream.close()
             raise
-
-    @app.post(
-        "/matters/{slug}/full-review/{run_id}/cancel",
-        dependencies=[Depends(require_csrf)],
-    )
-    def cancel_full_review(request: Request, slug: str, run_id: str):
-        context = auth_context(request)
-        try:
-            matter = authorized_matter(request, slug)
-            run = bench.workspace.cancel_review_run(
-                matter.matter_id, context.principal_id, run_id
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Review run not found") from exc
-        except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/full-review", run=run_id, error=str(exc)),
-                status_code=303,
-            )
-        audit(
-            request, "full_review.cancel", "success", context=context, matter=matter,
-            object_type="review_run", object_id=run.run_id,
-            details={"state": run.state},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/full-review", criterion=run.criterion_id, run=run.run_id
-            ), status_code=303
-        )
-
-    @app.post(
-        "/matters/{slug}/full-review/{run_id}/retry",
-        dependencies=[Depends(require_csrf)],
-    )
-    def retry_full_review(request: Request, slug: str, run_id: str):
-        context = auth_context(request)
-        try:
-            matter = authorized_matter(request, slug)
-            run = bench.workspace.retry_review_run(
-                matter.matter_id, context.principal_id, run_id
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Review run not found") from exc
-        except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/full-review", run=run_id, error=str(exc)),
-                status_code=303,
-            )
-        if bench.full_review is not None:
-            bench.full_review.notify()
-        audit(
-            request, "full_review.retry", "success", context=context, matter=matter,
-            object_type="review_run", object_id=run.run_id,
-            details={"state": run.state},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/full-review", criterion=run.criterion_id, run=run.run_id
-            ), status_code=303
-        )
 
     @app.post(
         "/matters/{slug}/full-review/{run_id}/decisions/{document_id}",
@@ -10895,19 +10500,13 @@ def create_workbench_app(
             return review_decision_recovery(request, slug, run_id, document_id,
                 error=str(exc), draft=draft,
                 status_code=409 if isinstance(exc, ReviewDecisionConflict) else 400)
-        audit(
-            request, "full_review.adjudicate", "success", context=context, matter=matter,
-            object_type="review_decision", object_id=decision.document_id,
-            details={"state": "reviewed"},
+        audit_success(
+            request, matter, "full_review.adjudicate", "review_decision", decision.document_id,
+            state="reviewed",
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/full-review",
-                criterion=run.criterion_id,
-                run=run.run_id,
-                source=decision.document_id,
-                notice="Human validation saved",
-            ), status_code=303
+        return post_redirect(
+            f"/matters/{slug}/full-review", criterion=run.criterion_id, run=run.run_id,
+            source=decision.document_id, notice="Human validation saved",
         )
 
     @app.get(
@@ -10925,10 +10524,7 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = response_lease_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             actor = context.principal_id
             run = bench.workspace.review_run(
                 matter.matter_id,
@@ -10961,10 +10557,9 @@ def create_workbench_app(
             raise HTTPException(404, "Review run not found") from exc
         except ExportProblem as exc:
             raise HTTPException(409, str(exc)) from exc
-        audit(
-            request, "full_review.export", "success", context=context, matter=matter,
-            object_type="review_run", object_id=run.run_id,
-            details={"format": format_name, "count": len(decisions)},
+        audit_success(
+            request, matter, "full_review.export", "review_run", run.run_id,
+            format=format_name, count=len(decisions),
         )
         return download_response(request, artifact)
 
@@ -11026,20 +10621,30 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Review run not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/full-review", criterion=criterion_id, run=run_id, error=str(exc)),
-                status_code=303,
+            return post_redirect(
+                f"/matters/{slug}/full-review", criterion=criterion_id, run=run_id, error=str(exc),
             )
-        audit(
-            request, "full_review.report", "success", context=context, matter=matter,
-            object_type="report", object_id=report.report_id,
+        audit_success(request, matter, "full_review.report", "report", report.report_id)
+        return post_redirect(
+            f"/matters/{slug}/reports", report=report.report_id,
+            notice="Every-source check summary saved to a new report",
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/reports", report=report.report_id,
-                notice="Every-source check summary saved to a new report",
-            ), status_code=303
-        )
+
+    @app.post("/matters/{slug}/full-review/{run_id}/{action}", dependencies=[Depends(require_csrf)])
+    def change_full_review(request: Request, slug: str, run_id: str, action: Literal["cancel", "retry"]):
+        matter = authorized_matter(request, slug)
+        actor = auth_context(request).principal_id
+        change = bench.workspace.retry_review_run if action == "retry" else bench.workspace.cancel_review_run
+        try:
+            run = change(matter.matter_id, actor, run_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Review run not found") from exc
+        except WorkspaceProblem as exc:
+            return post_redirect(f"/matters/{slug}/full-review", run=run_id, error=str(exc))
+        if action == "retry" and bench.full_review is not None:
+            bench.full_review.notify()
+        audit_success(request, matter, f"full_review.{action}", "review_run", run.run_id, state=run.state)
+        return post_redirect(f"/matters/{slug}/full-review", criterion=run.criterion_id, run=run.run_id)
 
     exact_search_active: set[str] = set()
     exact_search_admission_lock = threading.Lock()
@@ -11082,9 +10687,12 @@ def create_workbench_app(
             if page_size not in {25, 50, 100}:
                 raise ValueError("Choose a positive page and a page size of 25, 50, or 100.")
             if search or any(value.strip() for value in (q, words, phrase, exclude, proximity_first, proximity_second)):
-                query = q if using_expression else build_search_query(words, phrase, exclude,
-                    proximity_first=proximity_first, proximity_second=proximity_second,
-                    proximity_gap=proximity_gap, proximity_order=proximity_order)
+                query = q if using_expression else ""
+                if not query.strip() or any(value.strip() for value in (phrase, exclude, proximity_first, proximity_second)):
+                    refinements = build_search_query("" if using_expression else words, phrase, exclude,
+                        proximity_first=proximity_first, proximity_second=proximity_second,
+                        proximity_gap=proximity_gap, proximity_order=proximity_order)
+                    query = f"({query}) AND {refinements}" if query.strip() else refinements
                 parse_query(query)
                 effective_query = query
         except KeyError as exc:
@@ -11116,25 +10724,17 @@ def create_workbench_app(
     @app.get("/matters/{slug}/exact-search", response_class=HTMLResponse)
     def exact_search_page(request: Request, slug: str, prepared=Depends(exact_search_admission)):
         matter, form, effective_query, using_expression, action_error, status = prepared
-        q = form["q"]
-        words = form["words"]
-        phrase = form["phrase"]
-        exclude = form["exclude"]
-        proximity_first = form["proximity_first"]
-        proximity_second = form["proximity_second"]
-        proximity_gap = form["proximity_gap"]
-        proximity_order = form["proximity_order"]
-        source_set = form["source_set"]
-        collection = form["collection"]
-        page = form["page"]
-        page_size = form["page_size"]
-        fingerprint = form["fingerprint"]
+        search_path = f"/matters/{slug}/exact-search"
+        field = "q" if using_expression else "words"
+        query = {field: form[field]}
+        filters = {key: form[key] for key in ("phrase", "exclude", "proximity_first", "proximity_second",
+                                               "proximity_gap", "proximity_order", "source_set", "collection")}
         results = None
         try:
             if effective_query is not None:
-                results = bench.exact_search(matter, effective_query, source_set_id=source_set,
-                    collection_id=collection, page=page, page_size=page_size,
-                    expected_fingerprint=fingerprint)
+                results = bench.exact_search(matter, effective_query, source_set_id=form["source_set"],
+                    collection_id=form["collection"], page=form["page"], page_size=form["page_size"],
+                    expected_fingerprint=form["fingerprint"])
         except KeyError as exc:
             raise HTTPException(404, "Search scope not found") from exc
         except ExactSearchChanged:
@@ -11147,39 +10747,31 @@ def create_workbench_app(
         if results:
             for label, number in (("current", results.page), ("previous", results.page - 1), ("next", results.page + 1)):
                 if 1 <= number <= results.pages:
-                    links[label] = _query_url(f"/matters/{slug}/exact-search", q=q if using_expression else "",
-                        words=words, phrase=phrase, exclude=exclude,
-                        proximity_first=proximity_first, proximity_second=proximity_second,
-                        proximity_gap=proximity_gap, proximity_order=proximity_order,
-                        source_set=source_set, collection=collection, page=number,
-                        page_size=page_size, fingerprint=results.fingerprint)
+                    links[label] = _query_url(search_path, **query, **filters, page=number,
+                        page_size=form["page_size"], fingerprint=results.fingerprint)
         audit(request, "search.exact", "failure" if action_error else "success",
               context=auth_context(request), matter=matter,
               details={"result_count": results.total} if results else {})
         return templates.TemplateResponse(request=request, name="workbench_exact_search.html",
             status_code=status, context={
-                **base_context(request, matter), "matter": matter, "query": q if using_expression else "",
-                "words": words, "phrase": phrase, "exclude": exclude,
-                "proximity_first": proximity_first, "proximity_second": proximity_second,
-                "proximity_gap": proximity_gap, "proximity_order": proximity_order,
-                "show_assistant_dock": False,
-                "clear_refinements_url": _query_url(f"/matters/{slug}/exact-search", words=words,
-                    q=q if using_expression else ""),
+                **base_context(request, matter), **filters, "matter": matter, "query": form[field],
+                "show_assistant_dock": False, "clear_refinements_url": _query_url(search_path, **query),
                 "source_sets": bench.workspace.source_sets(matter.matter_id),
                 "collections": bench.workspace.source_collections(matter.matter_id),
-                "selected_source_set": source_set, "selected_collection": collection,
                 "results": results, "links": links, "error": action_error,
                 "extraction_coverage_notice": str(_source_coverage(
                     bench.workspace.matter_readiness(matter.matter_id))["notice"]),
                 "previews": {item.document_id: item.previews for item in results.items} if results else {},
             })
 
+    def audit_support(request, matter):
+        audit(request, "support.open", "success", context=auth_context(request), matter=matter)
+
     @app.get("/matters/{slug}", response_class=HTMLResponse)
     def workspace(
         request: Request,
         slug: str,
         q: str = Query("", max_length=MAX_SEARCH_CHARS),
-        mode: str = Query("ask", pattern="^(ask|search|sources)$"),
         support: str = Query("", max_length=64),
         play: bool = Query(False),
         conversation: str = Query("", max_length=80),
@@ -11191,10 +10783,7 @@ def create_workbench_app(
         try:
             matter = authorized_matter(request, slug)
             readiness = matter_readiness_projection(matter)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             active_conversation = bench.workspace.get_conversation(
                 matter.matter_id, conversation or None
             )
@@ -11253,7 +10842,6 @@ def create_workbench_app(
         search_results: tuple[WorkbenchCitation, ...] = ()
         if q.strip():
             if not readiness["can_query"]:
-                mode = "search"
                 action_error = (
                     f"{readiness['headline']}. {readiness['guidance']}"
                 )
@@ -11268,7 +10856,6 @@ def create_workbench_app(
             else:
                 try:
                     search_results = bench.search(matter, q)
-                    mode = "search"
                     audit(
                         request,
                         "search.execute",
@@ -11294,14 +10881,9 @@ def create_workbench_app(
                     support,
                     conversation_id=active_conversation.conversation_id,
                     autoplay=play,
+                    digest=request.query_params.get("digest"),
                 )
-                audit(
-                    request,
-                    "support.open",
-                    "success",
-                    context=context,
-                    matter=matter,
-                )
+                audit_support(request, matter)
             except KeyError as exc:
                 raise HTTPException(404, "Source support is unavailable") from exc
         audit(
@@ -11313,7 +10895,6 @@ def create_workbench_app(
             object_type="matter",
             object_id=matter.matter_id,
         )
-        source_overview = bench.source_library(matter, view="overview")
         media_activity = media_activity_projection(matter)
         from .matter_context import MatterContextService
         saved_context, _ = MatterContextService(bench.assertion_service(matter)).inspect(
@@ -11328,11 +10909,8 @@ def create_workbench_app(
             request=request,
             name="workbench_workspace.html",
             context={
-                **base_context(request, matter, readiness=readiness),
+                **base_context(request, matter, readiness=readiness, include_assistant=False),
                 "matter": matter,
-                "review_mode": "quick",
-                "sources": source_overview.items[:4],
-                "source_total": source_overview.stats["total"],
                 "searchable_source_count": int(readiness["searchable_count"]),
                 "readiness": readiness,
                 "media_activity": media_activity,
@@ -11359,14 +10937,13 @@ def create_workbench_app(
                     matter.matter_id, active_conversation.conversation_id
                 ),
                 "active_answer": (
-                    answer_projection(request, matter, active_answer)
+                    answer_projection(request, matter, active_answer.job_id)
                     if active_answer is not None
                     else None
                 ),
                 "active_research": conversation_research,
                 "answer_request_key": f"answer-request-{uuid.uuid4().hex}",
                 "query": q,
-                "mode": mode,
                 "search_results": search_results,
                 "support": support_view,
                 "saved_context": saved_context,
@@ -11425,8 +11002,10 @@ def create_workbench_app(
         except (WorkspaceProblem, TypeError) as exc:
             return JSONResponse({"message": str(exc) if isinstance(exc, WorkspaceProblem) else "The selection receipt is invalid."},
                 status_code=409, headers={"Cache-Control": "no-store"})
-        audit(request, "source.intake_receipt_create", "success", context=context, matter=matter,
-            object_type="matter", object_id=matter.matter_id, details={"count": receipt["selected_count"]})
+        audit_success(
+            request, matter, "source.intake_receipt_create", "matter", matter.matter_id,
+            count=receipt["selected_count"],
+        )
         return intake_response(matter, receipt, status_code=201)
 
     @app.post("/matters/{slug}/intake-receipts/{receipt_id}/items", dependencies=[Depends(require_csrf_header)])
@@ -11465,9 +11044,7 @@ def create_workbench_app(
         try:
             receipt = IntakeReceipts(bench.workspace).get(
                 matter.matter_id, context.principal_id, receipt_id,
-                administrator_override=(
-                    getattr(request.state, "administrator_matter_override", None) == matter.matter_id
-                ),
+                administrator_override=is_administrator_view(request, matter),
             )
         except KeyError as exc:
             raise HTTPException(404, "Selection receipt not found") from exc
@@ -11482,9 +11059,7 @@ def create_workbench_app(
         try:
             receipt = receipts.snapshot(
                 matter.matter_id, context.principal_id, receipt_id, offset=(page - 1) * 100, limit=100,
-                administrator_override=(
-                    getattr(request.state, "administrator_matter_override", None) == matter.matter_id
-                ),
+                administrator_override=is_administrator_view(request, matter),
             )
             rows = receipt.pop("items")
             store = bench.source_store(matter)
@@ -11523,8 +11098,10 @@ def create_workbench_app(
             raise HTTPException(404, 'Selection receipt not found') from exc
         except (WorkspaceProblem, UploadProblem) as exc:
             return RedirectResponse(f'/matters/{slug}/intake/{receipt_id}?error=' + quote_plus(str(exc)), status_code=303)
-        audit(request, 'source.intake_receipt_discard', 'success', context=context, matter=matter,
-            object_type='matter', object_id=matter.matter_id, details={'kind': 'intake_receipt', 'count': 1})
+        audit_success(
+            request, matter, 'source.intake_receipt_discard', 'matter', matter.matter_id,
+            kind='intake_receipt', count=1,
+        )
         return RedirectResponse(f'/matters/{slug}/setup?notice=' + quote_plus('Receipt discarded.'), status_code=303)
 
     @app.get("/matters/{slug}/intake/{receipt_id}/export", dependencies=[Depends(require_matter_response_lease)])
@@ -11536,9 +11113,7 @@ def create_workbench_app(
         try:
             receipt = receipts.snapshot(
                 matter.matter_id, context.principal_id, receipt_id,
-                administrator_override=(
-                    getattr(request.state, "administrator_matter_override", None) == matter.matter_id
-                ),
+                administrator_override=is_administrator_view(request, matter),
             )
             artifact = export_intake_receipt(
                 receipt, format_name,
@@ -11548,8 +11123,10 @@ def create_workbench_app(
             raise HTTPException(404, "Selection receipt not found") from exc
         except (WorkspaceProblem, ExportProblem) as exc:
             return PlainTextResponse(str(exc), status_code=409)
-        audit(request, "work_product.export", "success", context=context, matter=matter,
-            object_type="matter", object_id=matter.matter_id, details={"kind": "intake_receipt", "format": format_name})
+        audit_success(
+            request, matter, "work_product.export", "matter", matter.matter_id,
+            kind="intake_receipt", format=format_name,
+        )
         return download_response(request, artifact)
 
     @app.post(
@@ -11862,15 +11439,9 @@ def create_workbench_app(
             session, existing_items = reconcile_upload_session(
                 matter, context.principal_id, resume_session_id
             )
-            audit(
-                request,
-                "source.upload_resume",
-                "success",
-                context=context,
-                matter=matter,
-                object_type="upload_session",
-                object_id=session.upload_session_id,
-                details={"count": session.item_count, "state": session.state},
+            audit_success(
+                request, matter, "source.upload_resume", "upload_session", session.upload_session_id,
+                count=session.item_count, state=session.state,
             )
             return JSONResponse(
                 upload_projection(matter, session, existing_items), status_code=200
@@ -11891,15 +11462,9 @@ def create_workbench_app(
             return JSONResponse({"message": str(exc)}, status_code=exc.status_code)
         except (WorkspaceProblem, KeyError) as exc:
             return JSONResponse({"message": str(exc)}, status_code=400)
-        audit(
-            request,
-            "source.upload_session_create",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="upload_session",
-            object_id=session.upload_session_id,
-            details={"count": session.item_count, "state": session.state},
+        audit_success(
+            request, matter, "source.upload_session_create", "upload_session", session.upload_session_id,
+            count=session.item_count, state=session.state,
         )
         return JSONResponse(upload_projection(matter, session, items), status_code=201)
 
@@ -12117,15 +11682,9 @@ def create_workbench_app(
             return JSONResponse({"message": str(exc)}, status_code=exc.status_code)
         except WorkspaceProblem as exc:
             return JSONResponse({"message": str(exc)}, status_code=409)
-        audit(
-            request,
-            "source.upload_item_queue",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="upload_session",
-            object_id=session_id,
-            details={"count": 1, "state": "queued"},
+        audit_success(
+            request, matter, "source.upload_item_queue", "upload_session", session_id,
+            count=1, state="queued",
         )
         return upload_delta_projection(matter, session, item)
 
@@ -12150,15 +11709,9 @@ def create_workbench_app(
             raise HTTPException(404, "Upload collection not found") from exc
         except WorkspaceProblem as exc:
             return JSONResponse({"message": str(exc)}, status_code=409)
-        audit(
-            request,
-            "source.upload_session_cancel",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="upload_session",
-            object_id=session_id,
-            details={"count": len(cancelled), "state": "cancelled"},
+        audit_success(
+            request, matter, "source.upload_session_cancel", "upload_session", session_id,
+            count=len(cancelled), state="cancelled",
         )
         return upload_projection(matter, session, items)
 
@@ -12436,12 +11989,7 @@ def create_workbench_app(
             "success",
             matter=matter,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/setup", view="list", notice="Source removed"
-            ),
-            status_code=303,
-        )
+        return post_redirect(f"/matters/{slug}/setup", view="list", notice="Source removed")
 
     @app.post(
         "/matters/{slug}/sources/bulk",
@@ -12515,10 +12063,7 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Source or source group not found") from exc
         except (WorkspaceProblem, UploadProblem) as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/setup", view="list", **return_filters, error=str(exc)),
-                status_code=303,
-            )
+            return post_redirect(f"/matters/{slug}/setup", view="list", **return_filters, error=str(exc))
         audit(
             request,
             "source.bulk_organize",
@@ -12527,10 +12072,7 @@ def create_workbench_app(
             matter=matter,
             details={"count": changed, "state": audit_state},
         )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/setup", view="list", **return_filters, notice=notice),
-            status_code=303,
-        )
+        return post_redirect(f"/matters/{slug}/setup", view="list", **return_filters, notice=notice)
 
     @app.post(
         "/matters/{slug}/collections/{collection_id}/rename",
@@ -12551,27 +12093,14 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Source collection not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/setup", error=str(exc)), status_code=303
-            )
-        audit(
-            request,
-            "source.collection_rename",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source_collection",
-            object_id=collection.collection_id,
-            details={"count": collection.source_count},
+            return post_redirect(f"/matters/{slug}/setup", error=str(exc))
+        audit_success(
+            request, matter, "source.collection_rename", "source_collection", collection.collection_id,
+            count=collection.source_count,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/setup",
-                collection=collection.collection_id,
-                view="list",
-                notice="Collection renamed",
-            ),
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}/setup", collection=collection.collection_id, view="list",
+            notice="Collection renamed",
         )
 
     @app.get("/matters/{slug}/sources/{token}", response_class=HTMLResponse)
@@ -12594,10 +12123,7 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             document = bench.source_store(matter).get_by_action_token(token)
             source_sequence = source_browser_projection(
                 matter, document.document_id, browse,
@@ -12675,14 +12201,7 @@ def create_workbench_app(
                         document.document_id,
                         locator=media.start_ms,
                     )
-                audit(
-                    request,
-                    "source.media_review_open",
-                    "success",
-                    matter=matter,
-                    object_type="source",
-                    object_id=document.document_id,
-                )
+                audit_success(request, matter, "source.media_review_open", "source", document.document_id)
                 return templates.TemplateResponse(
                     request=request,
                     name="workbench_media_review.html",
@@ -12817,9 +12336,10 @@ def create_workbench_app(
                 notice="", error=str(exc))
             response.status_code = 409
             return finish(response)
-        audit(request, "notebook.item_create", "success", context=context, matter=matter,
-              object_type="notebook_item", object_id=item.item_id,
-              details={"created": created, "state": item.status})
+        audit_success(
+            request, matter, "notebook.item_create", "notebook_item", item.item_id,
+            created=created, state=item.status,
+        )
         notice = "Your note was saved to case notes for review." if created else "This note was already saved to case notes."
         if wants_json:
             return finish(JSONResponse({"message": notice, "created": created,
@@ -12911,7 +12431,6 @@ def create_workbench_app(
         dependencies=[Depends(require_csrf)],
     )
     def retry_browser_playback(request: Request, slug: str, token: str):
-        context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             document = bench.source_store(matter).get_by_action_token(token)
@@ -12920,22 +12439,12 @@ def create_workbench_app(
             document = bench.playback.ensure(matter, document, retry=True)
         except KeyError as exc:
             raise HTTPException(404, "Video source not found") from exc
-        audit(
-            request,
-            "source.playback_retry",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source",
-            object_id=document.document_id,
-            details={"state": document.playback_state},
+        audit_success(
+            request, matter, "source.playback_retry", "source", document.document_id,
+            state=document.playback_state,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/sources/{token}",
-                notice="Browser playback preparation queued",
-            ),
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}/sources/{token}", notice="Browser playback preparation queued",
         )
 
     @app.post(
@@ -12959,27 +12468,12 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Media transcript not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/sources/{token}", error=str(exc)),
-                status_code=303,
-            )
-        audit(
-            request,
-            "transcript.summary_request",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="transcript_summary",
-            object_id=summary.transcript_id,
-            details={"state": summary.state},
+            return post_redirect(f"/matters/{slug}/sources/{token}", error=str(exc))
+        audit_success(
+            request, matter, "transcript.summary_request", "transcript_summary", summary.transcript_id,
+            state=summary.state,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/sources/{token}",
-                notice="Transcript overview queued",
-            ),
-            status_code=303,
-        )
+        return post_redirect(f"/matters/{slug}/sources/{token}", notice="Transcript overview queued")
 
     @app.post("/matters/{slug}/sources/{token}/search-refresh", dependencies=[Depends(require_csrf)])
     def refresh_transcript_search(request: Request, slug: str, token: str):
@@ -12995,8 +12489,10 @@ def create_workbench_app(
             raise HTTPException(404, "Media transcript not found") from exc
         audit(request, "transcript.search_refresh", "success" if refreshed else "failure",
               matter=matter, object_type="source", object_id=document.document_id)
-        return RedirectResponse(_query_url(f"/matters/{slug}/sources/{token}",
-            notice="Transcript search refreshed" if refreshed else transcript_search.PENDING_NOTICE), status_code=303)
+        return post_redirect(
+            f"/matters/{slug}/sources/{token}",
+            notice="Transcript search refreshed" if refreshed else transcript_search.PENDING_NOTICE,
+        )
 
     @app.post(
         "/matters/{slug}/sources/{token}/segments/{segment_id}",
@@ -13033,32 +12529,15 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Transcript passage not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}/sources/{token}",
-                    error=str(exc),
-                ),
-                status_code=303,
-            )
-        audit(
-            request,
-            "transcript.segment_edit",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="transcript_segment",
-            object_id=segment.segment_id,
-            details={"state": "reviewed"},
+            return post_redirect(f"/matters/{slug}/sources/{token}", error=str(exc))
+        audit_success(
+            request, matter, "transcript.segment_edit", "transcript_segment", segment.segment_id,
+            state="reviewed",
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/sources/{token}",
-                start_ms=str(segment.start_ms),
-                segment=segment.segment_id,
-                notice=transcript_search.saved_notice("Transcript correction", search_refreshed),
-            )
-            + f"#segment-{segment.ordinal}",
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}/sources/{token}", start_ms=str(segment.start_ms), segment=segment.segment_id,
+            notice=transcript_search.saved_notice("Transcript correction", search_refreshed),
+            fragment=f"#segment-{segment.ordinal}",
         )
 
     @app.post(
@@ -13110,30 +12589,14 @@ def create_workbench_app(
         except WorkspaceProblem as exc:
             if wants_json:
                 return JSONResponse({"message": str(exc)}, status_code=409)
-            return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}/sources/{token}",
-                    start_ms=str(return_start_ms),
-                    page=str(return_page),
-                    q=return_q,
-                    speaker=return_speaker,
-                    speaker_review=speaker_cluster,
-                    flag=return_flag,
-                    segment=return_segment,
-                    error=str(exc),
-                )
-                + "#speaker-review",
-                status_code=303,
+            return post_redirect(
+                f"/matters/{slug}/sources/{token}", start_ms=str(return_start_ms), page=str(return_page),
+                q=return_q, speaker=return_speaker, speaker_review=speaker_cluster, flag=return_flag,
+                segment=return_segment, error=str(exc), fragment="#speaker-review",
             )
-        audit(
-            request,
-            "transcript.speaker_review",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="speaker_mapping",
-            object_id=mapping.speaker_cluster,
-            details={"state": "confirmed" if identity_state == "confirmed" else "review"},
+        audit_success(
+            request, matter, "transcript.speaker_review", "speaker_mapping", mapping.speaker_cluster,
+            state="confirmed" if identity_state == "confirmed" else "review",
         )
         if wants_json:
             return JSONResponse(
@@ -13151,143 +12614,65 @@ def create_workbench_app(
                     ),
                 }
             )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/sources/{token}",
-                start_ms=str(return_start_ms),
-                page=str(return_page),
-                q=return_q,
-                speaker=return_speaker,
-                speaker_review=mapping.speaker_cluster,
-                flag=return_flag,
-                segment=return_segment,
-                notice=transcript_search.saved_notice("Speaker label", search_refreshed),
-            )
-            + "#speaker-review",
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}/sources/{token}", start_ms=str(return_start_ms), page=str(return_page),
+            q=return_q, speaker=return_speaker, speaker_review=mapping.speaker_cluster, flag=return_flag,
+            segment=return_segment, notice=transcript_search.saved_notice("Speaker label", search_refreshed),
+            fragment="#speaker-review",
         )
 
-    @app.get(
-        "/matters/{slug}/sources/{token}/summary-export",
-        dependencies=[Depends(require_matter_response_lease)],
-    )
+    def transcript_download(request, slug, token, format_name, *, overview):
+        auth_context(request)
+        label = "Transcript overview" if overview else "Transcript"
+        try:
+            matter = response_lease_matter(request, slug)
+            document = bench.source_store(matter).get_by_action_token(token)
+            if not is_media_type(document.media_type):
+                raise KeyError(token)
+            source = matter.matter_id, document.document_id, document.version_id
+            if overview:
+                summary = bench.workspace.media_summary(*source)
+                if summary is None:
+                    raise KeyError(token)
+                artifact = export_media_summary(
+                    document.display_name, summary, bench.workspace.transcript_segments(*source), format_name
+                )
+                action, kind, identifier = "work_product.export", "transcript_summary", summary.transcript_id
+            else:
+                segments = bench.workspace.transcript_segments(*source)
+                transcript = bench.workspace.media_transcript(*source)
+                artifact = export_transcript(
+                    document.display_name, segments, format_name,
+                    notices=transcript_processing_notices(transcript),
+                )
+                action, kind, identifier = "transcript.export", "transcript", document.document_id
+        except KeyError as exc:
+            raise HTTPException(404, f"{label} not found") from exc
+        except ValueError as exc:
+            raise HTTPException(409, f"{label} is not ready for export") from exc
+        suffix = "transcript-overview" if overview else "transcript"
+        filename = safe_file_stem(f"{document.display_name}-{suffix}", suffix) + artifact.suffix
+        details = {"format": format_name}
+        if overview:
+            details["kind"] = kind
+        audit_success(request, matter, action, kind, identifier, **details)
+        return download_response(request, ExportArtifact(artifact.body, artifact.media_type, filename))
+
+    @app.get("/matters/{slug}/sources/{token}/summary-export",
+             dependencies=[Depends(require_matter_response_lease)])
     def download_media_summary(
-        request: Request,
-        slug: str,
-        token: str,
+        request: Request, slug: str, token: str,
         format_name: str = Query("docx", alias="format", pattern="^(docx|markdown)$"),
     ):
-        context = auth_context(request)
-        try:
-            matter = response_lease_matter(request, slug)
-            document = bench.source_store(matter).get_by_action_token(token)
-            if not is_media_type(document.media_type):
-                raise KeyError(token)
-            summary = bench.workspace.media_summary(
-                matter.matter_id, document.document_id, document.version_id
-            )
-            if summary is None:
-                raise KeyError(token)
-            segments = bench.workspace.transcript_segments(
-                matter.matter_id, document.document_id, document.version_id
-            )
-            artifact = export_media_summary(
-                document.display_name, summary, segments, format_name
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Transcript overview not found") from exc
-        except ValueError as exc:
-            raise HTTPException(
-                409, "Transcript overview is not ready for export"
-            ) from exc
-        filename = (
-            safe_file_stem(
-                f"{document.display_name}-transcript-overview",
-                "transcript-overview",
-            )
-            + artifact.suffix
-        )
-        audit(
-            request,
-            "work_product.export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="transcript_summary",
-            object_id=summary.transcript_id,
-            details={"kind": "transcript_summary", "format": format_name},
-        )
-        return transfer_matter_response_lease(
-            request,
-            Response(
-                content=artifact.body,
-                media_type=artifact.media_type,
-                headers={
-                    "Content-Disposition": f'attachment; filename="{filename}"',
-                    **response_headers("Export", "work-product"),
-                    "Cache-Control": "no-store",
-                },
-            ),
-        )
+        return transcript_download(request, slug, token, format_name, overview=True)
 
-    @app.get(
-        "/matters/{slug}/sources/{token}/transcript-export",
-        dependencies=[Depends(require_matter_response_lease)],
-    )
+    @app.get("/matters/{slug}/sources/{token}/transcript-export",
+             dependencies=[Depends(require_matter_response_lease)])
     def download_media_transcript(
-        request: Request,
-        slug: str,
-        token: str,
+        request: Request, slug: str, token: str,
         format_name: str = Query("docx", alias="format", pattern="^(docx|txt|markdown|srt|vtt|csv|json)$"),
     ):
-        context = auth_context(request)
-        try:
-            matter = response_lease_matter(request, slug)
-            document = bench.source_store(matter).get_by_action_token(token)
-            if not is_media_type(document.media_type):
-                raise KeyError(token)
-            segments = bench.workspace.transcript_segments(
-                matter.matter_id, document.document_id, document.version_id
-            )
-            transcript = bench.workspace.media_transcript(
-                matter.matter_id, document.document_id, document.version_id
-            )
-            artifact = export_transcript(
-                document.display_name, segments, format_name,
-                notices=transcript_processing_notices(transcript),
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Transcript not found") from exc
-        except ValueError as exc:
-            raise HTTPException(409, "Transcript is not ready for export") from exc
-        filename = (
-            safe_file_stem(
-                f"{document.display_name}-transcript", "transcript"
-            )
-            + artifact.suffix
-        )
-        audit(
-            request,
-            "transcript.export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="transcript",
-            object_id=document.document_id,
-            details={"format": format_name},
-        )
-        return transfer_matter_response_lease(
-            request,
-            Response(
-                content=artifact.body,
-                media_type=artifact.media_type,
-                headers={
-                    "Content-Disposition": f'attachment; filename="{filename}"',
-                    **response_headers("Export", "work-product"),
-                    "Cache-Control": "no-store",
-                },
-            ),
-        )
+        return transcript_download(request, slug, token, format_name, overview=False)
 
     @app.post(
         "/matters/{slug}/sources/{token}/clips",
@@ -13319,28 +12704,11 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Media source not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/sources/{token}", error=str(exc)),
-                status_code=303,
-            )
-        audit(
-            request,
-            "media.clip_create",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="media_clip",
-            object_id=clip.clip_id,
-            details={"created": True},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/sources/{token}",
-                start_ms=str(start_ms),
-                notice="Clip saved as exportable work product",
-            )
-            + "#media-clips",
-            status_code=303,
+            return post_redirect(f"/matters/{slug}/sources/{token}", error=str(exc))
+        audit_success(request, matter, "media.clip_create", "media_clip", clip.clip_id, created=True)
+        return post_redirect(
+            f"/matters/{slug}/sources/{token}", start_ms=str(start_ms),
+            notice="Clip saved as exportable work product", fragment="#media-clips",
         )
 
     @app.post(
@@ -13362,22 +12730,9 @@ def create_workbench_app(
             )
         except KeyError as exc:
             raise HTTPException(404, "Media clip not found") from exc
-        audit(
-            request,
-            "media.clip_delete",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="media_clip",
-            object_id=clip_id,
-            details={"state": "deleted"},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/sources/{token}", notice="Clip deleted"
-            )
-            + "#media-clips",
-            status_code=303,
+        audit_success(request, matter, "media.clip_delete", "media_clip", clip_id, state="deleted")
+        return post_redirect(
+            f"/matters/{slug}/sources/{token}", notice="Clip deleted", fragment="#media-clips",
         )
 
     @app.get("/matters/{slug}/sources/{token}/clips/{clip_id}/download")
@@ -13387,9 +12742,7 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             directory = bench.begin_media_clip_export(matter)
             request.state.media_clip_response_lease = (matter.matter_id, directory)
             store = bench.source_store(matter)
@@ -13426,133 +12779,63 @@ def create_workbench_app(
         # the last practical boundary before returning the admitted download.
         with bench.workspace._lock:
             refresh_context_authority(request, slug, context, administrator_override)
-            audit(
-                request,
-                "media.clip_export",
-                "success",
-                context=context,
-                matter=matter,
-                object_type="media_clip",
-                object_id=clip.clip_id,
-                details={"format": "mp4" if document.has_video else "wav"},
+            audit_success(
+                request, matter, "media.clip_export", "media_clip", clip.clip_id,
+                format="mp4" if document.has_video else "wav",
             )
             return response
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/review-state",
-        dependencies=[Depends(require_csrf)],
-    )
-    def update_source_review_state(
-        request: Request,
-        slug: str,
-        token: str,
-        state: str = Form(..., max_length=20),
-        browse: str = Query("", max_length=8192),
-    ):
+    def mark_source(request, slug, token, state, browse, *, advance):
+        matter = authorized_matter(request, slug)
+        actor = auth_context(request).principal_id
         origin = _source_review_return_href(slug, request.query_params.get("entity_return_to", ""))
-        context = auth_context(request)
+        source_url = f"/matters/{slug}/sources/{token}"
+        browser = None
         try:
-            matter = authorized_matter(request, slug)
             document = bench.source_store(matter).get_by_action_token(token)
-            bench.workspace.update_source_review_state(
-                matter.matter_id,
-                (document.document_id,),
-                state,
-                context.principal_id,
-            )
+            if advance and browse:
+                # Resolve the next item before a review-state filter removes this one.
+                browser = source_browser_projection(matter, document.document_id, browse, origin)
+            bench.workspace.update_source_review_state(matter.matter_id, (document.document_id,), state, actor)
+            if advance and browser is None:
+                remaining = bench.workspace.source_catalog_page(
+                    matter.matter_id, tone="ready", review_state="unreviewed", sort="oldest", limit=1,
+                )
         except KeyError as exc:
             raise HTTPException(404, "Source not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}/sources/{token}", error=str(exc), browse=browse,
-                    entity_return_to=origin
-                ),
-                status_code=303,
-            )
+            return post_redirect(source_url, error=str(exc), browse=browse, entity_return_to=origin)
         audit(
-            request,
-            "source.review_state",
-            "success",
-            context=context,
-            matter=matter,
-            details={"count": 1, "state": state},
+            request, "source.review_continue" if advance else "source.review_state", "success",
+            matter=matter, object_type="source" if advance else None,
+            object_id=document.document_id if advance else None, details={"count": 1, "state": state},
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/sources/{token}",
-                notice=f"Source marked {state}", browse=browse,
-                entity_return_to=origin,
-            ),
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/sources/{token}/review-next",
-        dependencies=[Depends(require_csrf)],
-    )
-    def review_source_and_continue(request: Request, slug: str, token: str,
-                                   browse: str = Query("", max_length=8192)):
-        context = auth_context(request)
-        origin = _source_review_return_href(slug, request.query_params.get("entity_return_to", ""))
-        try:
-            matter = authorized_matter(request, slug)
-            document = bench.source_store(matter).get_by_action_token(token)
-            browser = source_browser_projection(matter, document.document_id, browse,
-                _source_review_return_href(slug, request.query_params.get("entity_return_to", ""))) if browse else None
-            bench.workspace.update_source_review_state(
-                matter.matter_id,
-                (document.document_id,),
-                "reviewed",
-                context.principal_id,
-            )
-            remaining = bench.workspace.source_catalog_page(
-                matter.matter_id,
-                tone="ready",
-                review_state="unreviewed",
-                sort="oldest",
-                limit=1,
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Source not found") from exc
-        except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/sources/{token}", error=str(exc), browse=browse, entity_return_to=origin),
-                status_code=303,
-            )
-        audit(
-            request,
-            "source.review_continue",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source",
-            object_id=document.document_id,
-            details={"count": 1, "state": "reviewed"},
-        )
+        if not advance:
+            return post_redirect(source_url, notice=f"Source marked {state}", browse=browse, entity_return_to=origin)
         if browser is not None:
-            return RedirectResponse(
-                browser["next"]["href"] if browser["next"] else (origin or browser["library_href"]),
-                status_code=303,
-            )
+            destination = browser["next"]["href"] if browser["next"] else (origin or browser["library_href"])
+            return RedirectResponse(destination, status_code=303)
         if remaining.items:
-            following = remaining.items[0]
-            return RedirectResponse(
-                _query_url(
-                    source_catalog_href(matter, following),
-                    notice="Source reviewed · next item opened", entity_return_to=origin,
-                ),
-                status_code=303,
+            return post_redirect(
+                source_catalog_href(matter, remaining.items[0]),
+                notice="Source reviewed · next item opened", entity_return_to=origin,
             )
         if origin:
             return RedirectResponse(origin, status_code=303)
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{matter.slug}/home",
-                notice="Review queue complete",
-            ),
-            status_code=303,
-        )
+        return post_redirect(f"/matters/{matter.slug}/home", notice="Review queue complete")
+
+    @app.post("/matters/{slug}/sources/{token}/review-state", dependencies=[Depends(require_csrf)])
+    def update_source_review_state(
+        request: Request, slug: str, token: str, state: str = Form(..., max_length=20),
+        browse: str = Query("", max_length=8192),
+    ):
+        return mark_source(request, slug, token, state, browse, advance=False)
+
+    @app.post("/matters/{slug}/sources/{token}/review-next", dependencies=[Depends(require_csrf)])
+    def review_source_and_continue(
+        request: Request, slug: str, token: str, browse: str = Query("", max_length=8192),
+    ):
+        return mark_source(request, slug, token, "reviewed", browse, advance=True)
 
     @app.post(
         "/matters/{slug}/sources/{token}/ask",
@@ -13582,32 +12865,16 @@ def create_workbench_app(
         except WorkspaceProblem as exc:
             if wants_json:
                 return JSONResponse({"message": str(exc)}, status_code=409, headers={"Cache-Control": "no-store"})
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/sources/{token}", error=str(exc)),
-                status_code=303,
-            )
-        audit(
-            request,
-            "source.ask_scope",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source_set",
-            object_id=source_set.source_set_id,
-            details={"count": 1},
-        )
+            return post_redirect(f"/matters/{slug}/sources/{token}", error=str(exc))
+        audit_success(request, matter, "source.ask_scope", "source_set", source_set.source_set_id, count=1)
         if wants_json:
             return JSONResponse({"source_set_id": source_set.source_set_id, "name": label[:160]},
                                 headers={"Cache-Control": "no-store"})
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}",
-                source_set=source_set.source_set_id,
-                notice="Answer scope limited to this source",
-                entity_return_to=_source_review_return_href(slug, request.query_params.get("entity_return_to", "")),
-            )
-            + "#matter-question",
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}", source_set=source_set.source_set_id,
+            notice="Answer scope limited to this source",
+            entity_return_to=_source_review_return_href(slug, request.query_params.get("entity_return_to", "")),
+            fragment="#matter-question",
         )
 
     @app.get(
@@ -13752,14 +13019,7 @@ def create_workbench_app(
             )
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
-        audit(
-            request,
-            "conversation.create",
-            "success",
-            matter=matter,
-            object_type="conversation",
-            object_id=conversation.conversation_id,
-        )
+        audit_success(request, matter, "conversation.create", "conversation", conversation.conversation_id)
         if "application/json" in request.headers.get("accept", ""):
             return JSONResponse(
                 {
@@ -13777,10 +13037,7 @@ def create_workbench_app(
                 },
                 status_code=201,
             )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}", conversation=conversation.conversation_id),
-            status_code=303,
-        )
+        return post_redirect(f"/matters/{slug}", conversation=conversation.conversation_id)
 
     @app.post(
         "/matters/{slug}/conversations/{conversation_id}/rename",
@@ -13800,176 +13057,10 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Matter or conversation not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}",
-                    conversation=conversation_id,
-                    error=str(exc),
-                ),
-                status_code=303,
-            )
-        audit(
-            request,
-            "conversation.rename",
-            "success",
-            matter=matter,
-            object_type="conversation",
-            object_id=conversation.conversation_id,
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}",
-                conversation=conversation.conversation_id,
-                notice="Conversation renamed",
-            ),
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/conversations/{conversation_id}/pin",
-        dependencies=[Depends(require_csrf)],
-    )
-    def pin_conversation(request: Request, slug: str, conversation_id: str):
-        context = auth_context(request)
-        try:
-            matter = authorized_matter(request, slug)
-            conversation = bench.workspace.set_conversation_pinned(
-                matter.matter_id,
-                conversation_id,
-                context.principal_id,
-                True,
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Matter or conversation not found") from exc
-        audit(
-            request,
-            "conversation.pin",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="conversation",
-            object_id=conversation.conversation_id,
-            details={"state": "active"},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}",
-                conversation=conversation.conversation_id,
-                notice="Conversation pinned",
-            ),
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/conversations/{conversation_id}/unpin",
-        dependencies=[Depends(require_csrf)],
-    )
-    def unpin_conversation(request: Request, slug: str, conversation_id: str):
-        context = auth_context(request)
-        try:
-            matter = authorized_matter(request, slug)
-            conversation = bench.workspace.set_conversation_pinned(
-                matter.matter_id,
-                conversation_id,
-                context.principal_id,
-                False,
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Matter or conversation not found") from exc
-        audit(
-            request,
-            "conversation.unpin",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="conversation",
-            object_id=conversation.conversation_id,
-            details={"state": "active"},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}",
-                conversation=conversation.conversation_id,
-                notice="Conversation unpinned",
-            ),
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/conversations/{conversation_id}/archive",
-        dependencies=[Depends(require_csrf)],
-    )
-    def archive_conversation(request: Request, slug: str, conversation_id: str):
-        context = auth_context(request)
-        try:
-            matter = authorized_matter(request, slug)
-            next_conversation = bench.workspace.archive_conversation(
-                matter.matter_id,
-                conversation_id,
-                context.principal_id,
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Matter or conversation not found") from exc
-        except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}",
-                    conversation=conversation_id,
-                    error=str(exc),
-                ),
-                status_code=303,
-            )
-        audit(
-            request,
-            "conversation.archive",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="conversation",
-            object_id=conversation_id,
-            details={"state": "archived"},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}",
-                conversation=next_conversation.conversation_id,
-                notice="Conversation archived",
-            ),
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/conversations/{conversation_id}/restore",
-        dependencies=[Depends(require_csrf)],
-    )
-    def restore_conversation(request: Request, slug: str, conversation_id: str):
-        context = auth_context(request)
-        try:
-            matter = authorized_matter(request, slug)
-            conversation = bench.workspace.restore_conversation(
-                matter.matter_id,
-                conversation_id,
-                context.principal_id,
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Matter or conversation not found") from exc
-        audit(
-            request,
-            "conversation.restore",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="conversation",
-            object_id=conversation_id,
-            details={"state": "active"},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}",
-                conversation=conversation.conversation_id,
-                notice="Conversation restored",
-            ),
-            status_code=303,
+            return post_redirect(f"/matters/{slug}", conversation=conversation_id, error=str(exc))
+        audit_success(request, matter, "conversation.rename", "conversation", conversation.conversation_id)
+        return post_redirect(
+            f"/matters/{slug}", conversation=conversation.conversation_id, notice="Conversation renamed",
         )
 
     def owner_conversation(
@@ -14062,31 +13153,45 @@ def create_workbench_app(
                 object_id=conversation_id,
                 details={"state": "active"},
             )
-            return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}/conversations/{conversation_id}/delete",
-                    error=str(exc),
-                ),
-                status_code=303,
-            )
-        audit(
-            request,
-            "conversation.delete",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="conversation",
-            object_id=conversation_id,
-            details={"state": "deleted", "count": result.message_count},
+            return post_redirect(f"/matters/{slug}/conversations/{conversation_id}/delete", error=str(exc))
+        audit_success(
+            request, matter, "conversation.delete", "conversation", conversation_id,
+            state="deleted", count=result.message_count,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}",
-                conversation=result.next_conversation_id,
-                notice="Conversation permanently deleted",
-            ),
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}", conversation=result.next_conversation_id,
+            notice="Conversation permanently deleted",
         )
+
+    @app.post("/matters/{slug}/conversations/{conversation_id}/{action}",
+              dependencies=[Depends(require_csrf)])
+    def organize_conversation(
+        request: Request, slug: str, conversation_id: str,
+        action: Literal["pin", "unpin", "archive", "restore"],
+    ):
+        matter = authorized_matter(request, slug)
+        actor = auth_context(request).principal_id
+        try:
+            if action in ("pin", "unpin"):
+                selected = bench.workspace.set_conversation_pinned(
+                    matter.matter_id, conversation_id, actor, action == "pin"
+                )
+                notice = "Conversation pinned" if action == "pin" else "Conversation unpinned"
+            elif action == "archive":
+                selected = bench.workspace.archive_conversation(matter.matter_id, conversation_id, actor)
+                notice = "Conversation archived"
+            else:
+                selected = bench.workspace.restore_conversation(matter.matter_id, conversation_id, actor)
+                notice = "Conversation restored"
+        except KeyError as exc:
+            raise HTTPException(404, "Matter or conversation not found") from exc
+        except WorkspaceProblem as exc:
+            return post_redirect(f"/matters/{slug}", conversation=conversation_id, error=str(exc))
+        audit_success(
+            request, matter, f"conversation.{action}", "conversation", conversation_id,
+            state="archived" if action == "archive" else "active",
+        )
+        return post_redirect(f"/matters/{slug}", conversation=selected.conversation_id, notice=notice)
 
     from .entity_routes import install_entity_routes
     install_entity_routes(app, service_for=bench.entity_service, discovery_for=bench.entity_discovery,
@@ -14162,10 +13267,7 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             read_actor_id = (
                 matter.owner_id if administrator_override else context.principal_id
             )
@@ -14192,7 +13294,7 @@ def create_workbench_app(
                 )
                 for item in notebook_page.items
             }
-            available_support_tokens = bench.available_notebook_support_tokens(
+            current_digests = bench._current_notebook_digests(
                 matter,
                 tuple(
                     reference
@@ -14218,15 +13320,9 @@ def create_workbench_app(
                 "notebook",
                 "notebook",
             )
-        audit(
-            request,
-            "notebook.open",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook",
-            object_id=matter.matter_id,
-            details={"result_count": notebook_page.total},
+        audit_success(
+            request, matter, "notebook.open", "notebook", matter.matter_id,
+            result_count=notebook_page.total,
         )
         def knowledge_url(*, notes=notebook_page.page,
                           identities=knowledge['entities']['page'],
@@ -14248,8 +13344,8 @@ def create_workbench_app(
             path = f'/matters/{slug}/{kind}' + ('/' + identifier if identifier else '')
             return _query_url(path, return_to=current_knowledge_url)
 
-        def knowledge_source_url(token):
-            return _query_url(f'/matters/{slug}', support=token,
+        def knowledge_source_url(token, digest=""):
+            return _query_url(f'/matters/{slug}', support=token, digest=digest,
                               entity_return_to=current_knowledge_url) + '#support-pane'
 
         response = templates.TemplateResponse(
@@ -14260,7 +13356,7 @@ def create_workbench_app(
                 "matter": matter,
                 "notebook": notebook_page,
                 "references": references,
-                "available_support_tokens": available_support_tokens,
+                "current_digests": current_digests,
                 "edit_item": edit_item,
                 "notebook_types": NOTEBOOK_TYPES,
                 "notebook_statuses": NOTEBOOK_STATUSES,
@@ -14311,10 +13407,7 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             read_actor_id = (
                 matter.owner_id if administrator_override else context.principal_id
             )
@@ -14363,7 +13456,7 @@ def create_workbench_app(
                 )
                 for reference in references
             )
-            available_support_tokens = bench.available_notebook_support_tokens(
+            current_digests = bench._current_notebook_digests(
                 matter, all_references
             )
             latest_run = bench.workspace.latest_analysis_run(matter.matter_id)
@@ -14377,16 +13470,7 @@ def create_workbench_app(
                 "analysis",
                 "review-map",
             )
-        audit(
-            request,
-            "analysis.open",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="analysis",
-            object_id=matter.matter_id,
-            details={"count": len(findings)},
-        )
+        audit_success(request, matter, "analysis.open", "analysis", matter.matter_id, count=len(findings))
         return templates.TemplateResponse(
             request=request,
             name="workbench_analysis.html",
@@ -14399,7 +13483,7 @@ def create_workbench_app(
                 "findings": findings,
                 "notebook_references": notebook_references,
                 "finding_references": finding_references,
-                "available_support_tokens": available_support_tokens,
+                "current_digests": current_digests,
                 "source_stats": source_overview.stats,
                 "notice": notice,
                 "error": error,
@@ -14419,43 +13503,18 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/analysis", error=str(exc)),
-                status_code=303,
-            )
+            return post_redirect(f"/matters/{slug}/analysis", error=str(exc))
         except Exception:
-            return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}/analysis",
-                    error="The review map could not be refreshed. Existing review decisions are unchanged.",
-                ),
-                status_code=303,
-            )
-        audit(
-            request,
-            "analysis.refresh",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="analysis",
-            object_id=run.analysis_id,
-            details={
-                "count": run.finding_count,
-                "source_count": run.source_count,
-                "capped": bool(run.capped),
-            },
-        )
-        return RedirectResponse(
-            _query_url(
+            return post_redirect(
                 f"/matters/{slug}/analysis",
-                notice=(
-                    "Review map refreshed within bounded scan limits"
-                    if run.capped
-                    else "Review map refreshed"
-                ),
-            ),
-            status_code=303,
+                error="The review map could not be refreshed. Existing review decisions are unchanged.",
+            )
+        audit_success(
+            request, matter, "analysis.refresh", "analysis", run.analysis_id,
+            count=run.finding_count, source_count=run.source_count, capped=bool(run.capped),
         )
+        notice = "Review map refreshed within bounded scan limits" if run.capped else "Review map refreshed"
+        return post_redirect(f"/matters/{slug}/analysis", notice=notice)
 
     @app.post(
         "/matters/{slug}/analysis/findings/{finding_id}/status",
@@ -14479,24 +13538,13 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Review finding not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/analysis", error=str(exc)),
-                status_code=303,
-            )
-        audit(
-            request,
-            "analysis.finding_status",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="review_finding",
-            object_id=finding.finding_id,
-            details={"state": finding.status},
+            return post_redirect(f"/matters/{slug}/analysis", error=str(exc))
+        audit_success(
+            request, matter, "analysis.finding_status", "review_finding", finding.finding_id,
+            state=finding.status,
         )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/analysis", notice="Review decision saved")
-            + f"#{finding.finding_id}",
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}/analysis", notice="Review decision saved", fragment=f"#{finding.finding_id}",
         )
 
     def report_citation_hrefs(matter: MatterRecord, citations) -> dict[str, str]:
@@ -14517,9 +13565,10 @@ def create_workbench_app(
                 except KeyError:
                     pass
             elif citation.support_token:
-                hrefs[citation.citation_id] = (
-                    f"/matters/{matter.slug}?support={citation.support_token}#support-pane"
-                )
+                hrefs[citation.citation_id] = _query_url(
+                    f"/matters/{matter.slug}", support=citation.support_token,
+                    digest=citation.excerpt_digest if citation.kind == "transcript" else "",
+                ) + "#support-pane"
         return hrefs
 
     def report_edit_recovery(
@@ -14568,13 +13617,12 @@ def create_workbench_app(
             choices.append({"value": f"research:{item.job_id}", "title": item.title, "description": "AI investigation · saved findings and gaps"})
             if index == 0:
                 defaults.append(f"research:{item.job_id}")
-        for conversation in bench.workspace.conversations(matter.matter_id, include_archived=False)[:15]:
-            with bench.workspace._lock:
-                found = bench.workspace.connection.execute("SELECT 1 FROM workbench_message WHERE conversation_id=? AND role='assistant' LIMIT 1", (conversation.conversation_id,)).fetchone()
-            if found:
-                choices.append({"value": f"conversation:{conversation.conversation_id}", "title": conversation.title, "description": "AI conversation · saved answers and team context"})
-                if not any(value.startswith("conversation:") for value in defaults):
-                    defaults.append(f"conversation:{conversation.conversation_id}")
+        for index, conversation in enumerate(bench.workspace._recent_answer_threads(matter.matter_id, limit=15)):
+            value = f"conversation:{conversation.conversation_id}"
+            choices.append({"value": value, "title": conversation.title,
+                            "description": "AI conversation · saved answers and team context"})
+            if index == 0:
+                defaults.append(value)
         for run in bench.workspace.review_runs(matter.matter_id, actor, limit=15):
             if run.state == "succeeded":
                 criterion = bench.workspace.review_criterion(matter.matter_id, run.criterion_id)
@@ -14615,668 +13663,35 @@ def create_workbench_app(
                      "request_key": "report-request-" + uuid.uuid4().hex},
             status_code=status_code, headers={"Cache-Control": "no-store"})
 
-    @app.get("/matters/{slug}/reports/new", response_class=HTMLResponse)
-    def new_compiled_report(request: Request, slug: str,
-                            selected_from: str = Query("", alias="from", max_length=160),
-                            job: str = Query("", max_length=100),
-                            error: str = Query("", max_length=240)):
-        matter = app_context.authorized_matter(request, slug)
-        if getattr(request.state, "administrator_matter_override", None) == matter.matter_id:
-            raise HTTPException(403, "Report creation requires membership in this matter's review team.")
-        actor = app_context.auth_context(request).principal_id
-        try:
-            active = app_context.bench.report_compilation.jobs.get(matter.matter_id, actor, job) if job else None
-            if active and active.state == "succeeded" and active.report_id:
-                return RedirectResponse(_query_url(f"/matters/{slug}/reports", report=active.report_id, notice="Your draft is ready to read and refine."), status_code=303)
-            return app_context.render_report_compilation(request, matter, job=active, selected_from=selected_from, error=error)
-        except KeyError as exc:
-            raise HTTPException(404, "Saved review work not found") from exc
-        except WorkspaceProblem as exc:
-            return app_context.render_report_compilation(request, matter, error=str(exc), status_code=409)
-
-    @app.post("/matters/{slug}/reports/compile", dependencies=[Depends(require_csrf)])
-    def compile_matter_report(request: Request, slug: str,
-                              kind: str = Form(..., max_length=24), topic: str = Form("", max_length=500),
-                              selection: list[str] = Form([]), request_key: str = Form(..., max_length=120)):
-        matter = app_context.authorized_matter(request, slug)
-        actor = app_context.auth_context(request).principal_id
-        try:
-            if not 1 <= len(selection) <= 20:
-                raise CompilationProblem("Choose between 1 and 20 items of saved work for this draft.")
-            job, created = app_context.bench.report_compilation.jobs.queue(matter.matter_id, actor, kind, topic, selection, request_key)
-        except (WorkspaceProblem, CompilationProblem) as exc:
-            return app_context.render_report_compilation(request, matter, kind=kind, topic=topic, selected=selection, error=str(exc), status_code=409)
-        except KeyError as exc:
-            raise HTTPException(404, "Matter not found") from exc
-        app_context.bench.report_compilation.notify()
-        app_context.audit(request, "report.compile", "success", context=app_context.auth_context(request), matter=matter,
-              object_type="report_compilation", object_id=job.job_id, details={"state": job.state, "count": len(selection)})
-        return RedirectResponse(_query_url(f"/matters/{slug}/reports/new", job=job.job_id), status_code=303)
-
-    @app.get("/matters/{slug}/reports/compile/{job_id}/status")
-    def compiled_report_status(request: Request, slug: str, job_id: str):
-        matter = app_context.authorized_matter(request, slug)
-        try:
-            job = app_context.bench.report_compilation.jobs.get(matter.matter_id, app_context.auth_context(request).principal_id, job_id)
-        except KeyError as exc:
-            raise HTTPException(404, "Report preparation not found") from exc
-        target = _query_url(f"/matters/{slug}/reports", report=job.report_id) if job.state == "succeeded" and job.report_id else _query_url(f"/matters/{slug}/reports/new", job=job.job_id)
-        message = "This draft was deleted. Retry to create another draft." if job.state == "succeeded" and not job.report_id else job.message
-        return JSONResponse({"state": job.state, "message": message,
-            "terminal": job.state in {"succeeded", "failed", "cancelled"}, "result_url": target}, headers={"Cache-Control": "no-store"})
-
-    @app.post("/matters/{slug}/reports/compile/{job_id}/cancel", dependencies=[Depends(require_csrf)])
-    def cancel_compiled_report(request: Request, slug: str, job_id: str):
-        matter = app_context.authorized_matter(request, slug)
-        try:
-            job = app_context.bench.report_compilation.jobs.cancel(matter.matter_id, app_context.auth_context(request).principal_id, job_id)
-        except KeyError as exc:
-            raise HTTPException(404, "Report preparation not found") from exc
-        app_context.audit(request, "report.cancel", "success", context=app_context.auth_context(request), matter=matter,
-              object_type="report_compilation", object_id=job.job_id, details={"state": job.state})
-        return RedirectResponse(_query_url(f"/matters/{slug}/reports/new", job=job_id), status_code=303)
-
-    @app.post("/matters/{slug}/reports/compile/{job_id}/retry", dependencies=[Depends(require_csrf)])
-    def retry_compiled_report(request: Request, slug: str, job_id: str):
-        matter = app_context.authorized_matter(request, slug)
-        try:
-            job = app_context.bench.report_compilation.jobs.retry(matter.matter_id, app_context.auth_context(request).principal_id, job_id)
-        except KeyError as exc:
-            raise HTTPException(404, "Report preparation not found") from exc
-        except CompilationProblem as exc:
-            return app_context.render_report_compilation(request, matter, error=str(exc), status_code=409)
-        app_context.audit(request, "report.retry", "success", context=app_context.auth_context(request), matter=matter,
-              object_type="report_compilation", object_id=job.job_id, details={"state": job.state})
-        app_context.bench.report_compilation.notify()
-        return RedirectResponse(_query_url(f"/matters/{slug}/reports/new", job=job_id), status_code=303)
-
-    @app.get("/matters/{slug}/reports", response_class=HTMLResponse)
-    def matter_reports(
-        request: Request,
-        slug: str,
-        report: str = Query("", max_length=80),
-        edit: bool = Query(False),
-        notice: str = Query("", max_length=240),
-        error: str = Query("", max_length=240),
-    ):
-        context = app_context.auth_context(request)
-        try:
-            matter = app_context.authorized_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
-            read_actor_id = (
-                matter.owner_id if administrator_override else context.principal_id
-            )
-            reports = app_context.bench.workspace.reports(matter.matter_id, read_actor_id)
-            active_report = (
-                app_context.bench.workspace.report(matter.matter_id, report)
-                if report
-                else (reports[0] if reports else None)
-            )
-            sections = (
-                app_context.bench.workspace.report_sections(
-                    matter.matter_id, active_report.report_id
-                )
-                if active_report is not None
-                else ()
-            )
-            citations = {
-                section.section_id: app_context.bench.workspace.report_citations(
-                    matter.matter_id,
-                    active_report.report_id,
-                    section.section_id,
-                )
-                for section in sections
-            }
-            citation_hrefs = app_context.report_citation_hrefs(
-                matter, (citation for values in citations.values() for citation in values)
-            )
-            store = app_context.bench.source_store(matter)
-            notebook_items = app_context.bench.workspace.all_notebook_items(
-                matter.matter_id,
-                read_actor_id,
-                include_dismissed=False,
-                limit=250,
-            )
-            findings = tuple(
-                item
-                for item in app_context.bench.workspace.review_findings(matter.matter_id)
-                if item.status != "dismissed"
-            )
-            clips: list[dict[str, object]] = []
-            for document in store.documents.values():
-                if not is_media_type(document.media_type):
-                    continue
-                for clip in app_context.bench.workspace.media_clips(
-                    matter.matter_id, document.document_id, document.version_id
-                ):
-                    clips.append(
-                        {
-                            "clip": clip,
-                            "source_name": document.display_name,
-                            "location": (
-                                f"{format_timestamp(clip.start_ms)}–"
-                                f"{format_timestamp(clip.end_ms)}"
-                            ),
-                        }
-                    )
-            clips.sort(
-                key=lambda item: (
-                    str(item["source_name"]).casefold(),
-                    item["clip"].start_ms,
-                )
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Matter report not found") from exc
-        if not administrator_override:
-            app_context.bench.workspace.record_matter_activity(
-                matter.matter_id,
-                context.principal_id,
-                "report",
-                active_report.report_id if active_report is not None else "reports",
-            )
-        app_context.audit(
-            request,
-            "report.open",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report",
-            object_id=active_report.report_id if active_report is not None else None,
-            details={"count": len(reports)},
-        )
-        return app_context.templates.TemplateResponse(
-            request=request,
-            name="workbench_reports.html",
-            context={
-                **app_context.base_context(request, matter),
-                "matter": matter,
-                "reports": reports,
-                "report": active_report,
-                "sections": sections,
-                "citations": citations,
-                "citation_hrefs": citation_hrefs,
-                "notebook_items": notebook_items,
-                "findings": findings,
-                "clips": tuple(clips[:250]),
-                "notice": notice,
-                "error": error,
-                "report_edit": edit and not administrator_override,
-                "report_can_write": not administrator_override,
-                "show_assistant_dock": False,
-                "report_labels": app_context.report_labels,
-                "compilation_jobs": app_context.bench.report_compilation.jobs.list(matter.matter_id, context.principal_id, actionable_only=True) if not administrator_override else (),
-            },
-        )
-
-    @app.post("/matters/{slug}/reports", dependencies=[Depends(require_csrf)])
-    def create_matter_report(
-        request: Request,
-        slug: str,
-        title: str = Form(..., max_length=200),
-        purpose: str = Form("", max_length=2_000),
-    ):
-        context = app_context.auth_context(request)
-        try:
-            matter = app_context.authorized_matter(request, slug)
-            created = app_context.bench.workspace.create_report(
-                matter.matter_id, context.principal_id, title, purpose
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Matter not found") from exc
-        except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/reports", error=str(exc)),
-                status_code=303,
-            )
-        app_context.audit(
-            request,
-            "report.create",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report",
-            object_id=created.report_id,
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/reports",
-                report=created.report_id,
-                notice="Report draft created",
-            ),
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/reports/{report_id}",
-        dependencies=[Depends(require_csrf)],
+    app_context = AppContext(
+        bench=bench, identity=identity, templates=templates,
+        auth_context=auth_context, authorized_matter=authorized_matter,
+        require_csrf=require_csrf, require_csrf_header=require_csrf_header,
+        audit=audit, requested_path=requested_path, base_context=base_context,
+        present_value=present_value, download_response=download_response,
+        require_matter_response_lease=require_matter_response_lease,
+        require_matter_bundle_response_lease=require_matter_bundle_response_lease,
+        response_lease_matter=response_lease_matter, transfer_matter_response_lease=transfer_matter_response_lease,
+        recording_decision_limit=recording_decision_limit, recording_decision_capacity=recording_decision_capacity,
+        recording_decisions_pending=recording_decisions_pending,
+        report_labels=report_labels, report_citation_hrefs=report_citation_hrefs,
+        report_edit_recovery=report_edit_recovery, report_work_choices=report_work_choices,
+        render_report_compilation=render_report_compilation,
     )
-    def update_matter_report(
-        request: Request,
-        slug: str,
-        report_id: str,
-        title: str = Form(..., max_length=200),
-        purpose: str = Form("", max_length=2_000),
-        status: str = Form("draft", max_length=16),
-        expected_updated_at: str = Form("", max_length=64),
-    ):
-        context = app_context.auth_context(request)
-        matter = app_context.authorized_matter(request, slug)
-        draft = dict(title=title, purpose=purpose, status=status)
-        try:
-            updated = app_context.bench.workspace.update_report(
-                matter.matter_id,
-                report_id,
-                context.principal_id,
-                expected_updated_at=expected_updated_at,
-                title=title,
-                purpose=purpose,
-                status=status,
-            )
-        except KeyError:
-            return app_context.report_edit_recovery(request, slug, report_id, error="Report unavailable.", mode="header", draft=draft)
-        except WorkspaceProblem as exc:
-            return app_context.report_edit_recovery(request, slug, report_id, error=str(exc), mode="header", draft=draft,
-                                        status_code=409 if isinstance(exc, ReportEditConflict) else 400)
-        app_context.audit(
-            request,
-            "report.update",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report",
-            object_id=updated.report_id,
-            details={"state": updated.status},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/reports",
-                report=report_id,
-                notice="Report details saved",
-            ),
-            status_code=303,
-        )
+    app.state.app_context = app_context
+    from .report_routes import install_report_routes
+    install_report_routes(app, app_context)
 
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/sections",
-        dependencies=[Depends(require_csrf)],
-    )
-    def add_manual_report_section(
-        request: Request,
-        slug: str,
-        report_id: str,
-        heading: str = Form(..., max_length=200),
-        body: str = Form("", max_length=50_000),
-        expected_status: str = Form("", max_length=16),
-    ):
-        context = app_context.auth_context(request)
-        matter = app_context.authorized_matter(request, slug)
-        draft = dict(heading=heading, body=body)
-        try:
-            section = app_context.bench.workspace.add_report_section(
-                matter.matter_id,
-                report_id,
-                context.principal_id,
-                expected_status=expected_status,
-                heading=heading,
-                body=body,
-            )
-        except KeyError:
-            return app_context.report_edit_recovery(request, slug, report_id, error="Report unavailable.", mode="append", draft=draft)
-        except WorkspaceProblem as exc:
-            return app_context.report_edit_recovery(request, slug, report_id, error=str(exc), mode="append", draft=draft,
-                                        status_code=409 if isinstance(exc, ReportEditConflict) else 400)
-        app_context.audit(
-            request,
-            "report.section_add",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report_section",
-            object_id=section.section_id,
+    def notebook_saved(request, matter, item, action, notice):
+        deleted = action == "notebook.item_delete"
+        audit_success(
+            request, matter, action, "notebook_item", item.item_id,
+            state="deleted" if deleted else item.status,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/reports",
-                report=report_id,
-                notice="Section added",
-            )
-            + f"#{section.section_id}",
-            status_code=303,
+        return post_redirect(
+            f"/matters/{matter.slug}/notebook", notice=notice,
+            fragment="" if deleted else f"#{item.item_id}",
         )
-
-    def add_report_material(
-        request: Request,
-        slug: str,
-        report_id: str,
-        origin: str,
-        origin_id: str,
-        expected_status: str,
-    ):
-        context = auth_context(request)
-        try:
-            matter = authorized_matter(request, slug)
-            if origin == "notebook":
-                section = bench.add_notebook_item_to_report(
-                    matter, context.principal_id, report_id, origin_id, expected_status=expected_status
-                )
-            elif origin == "finding":
-                section = bench.add_finding_to_report(
-                    matter, context.principal_id, report_id, origin_id, expected_status=expected_status
-                )
-            elif origin == "media_clip":
-                section = bench.add_media_clip_to_report(
-                    matter, context.principal_id, report_id, origin_id, expected_status=expected_status
-                )
-            else:
-                raise KeyError(origin_id)
-        except KeyError as exc:
-            raise HTTPException(404, "Report material not found") from exc
-        except WorkspaceProblem as exc:
-            return report_edit_recovery(request, slug, report_id, error=str(exc),
-                                        status_code=409 if isinstance(exc, ReportEditConflict) else 400)
-        audit(
-            request,
-            "report.material_add",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report_section",
-            object_id=section.section_id,
-            details={"type": origin},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/reports",
-                report=report_id,
-                notice="Cited material added to report",
-            )
-            + f"#{section.section_id}",
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/from-notebook/{item_id}",
-        dependencies=[Depends(require_csrf)],
-    )
-    def add_notebook_report_material(
-        request: Request, slug: str, report_id: str, item_id: str,
-        expected_status: str = Form("", max_length=16),
-    ):
-        return app_context.add_report_material(request, slug, report_id, "notebook", item_id, expected_status)
-
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/from-finding/{finding_id}",
-        dependencies=[Depends(require_csrf)],
-    )
-    def add_finding_report_material(
-        request: Request, slug: str, report_id: str, finding_id: str,
-        expected_status: str = Form("", max_length=16),
-    ):
-        return app_context.add_report_material(request, slug, report_id, "finding", finding_id, expected_status)
-
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/from-clip/{clip_id}",
-        dependencies=[Depends(require_csrf)],
-    )
-    def add_clip_report_material(
-        request: Request, slug: str, report_id: str, clip_id: str,
-        expected_status: str = Form("", max_length=16),
-    ):
-        return app_context.add_report_material(request, slug, report_id, "media_clip", clip_id, expected_status)
-
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/from-answer/{conversation_id}/{message_id}",
-        dependencies=[Depends(require_csrf)],
-    )
-    def add_answer_report_material(
-        request: Request,
-        slug: str,
-        report_id: str,
-        conversation_id: str,
-        message_id: str,
-        expected_status: str = Form("", max_length=16),
-    ):
-        context = app_context.auth_context(request)
-        try:
-            matter = app_context.authorized_matter(request, slug)
-            section = app_context.bench.add_answer_to_report(
-                matter,
-                context.principal_id,
-                report_id,
-                conversation_id,
-                message_id,
-                expected_status=expected_status,
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Answer or report not found") from exc
-        except WorkspaceProblem as exc:
-            return app_context.report_edit_recovery(request, slug, report_id, error=str(exc),
-                                        status_code=409 if isinstance(exc, ReportEditConflict) else 400)
-        app_context.audit(
-            request,
-            "report.answer_add",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report_section",
-            object_id=section.section_id,
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/reports",
-                report=report_id,
-                notice="Answer and its current citations added to report",
-            )
-            + f"#{section.section_id}",
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/sections/{section_id}",
-        dependencies=[Depends(require_csrf)],
-    )
-    def update_matter_report_section(
-        request: Request,
-        slug: str,
-        report_id: str,
-        section_id: str,
-        heading: str = Form(..., max_length=200),
-        body: str = Form("", max_length=50_000),
-        expected_updated_at: str = Form("", max_length=64),
-        expected_status: str = Form("", max_length=16),
-    ):
-        context = app_context.auth_context(request)
-        matter = app_context.authorized_matter(request, slug)
-        draft = dict(heading=heading, body=body)
-        try:
-            section = app_context.bench.workspace.update_report_section(
-                matter.matter_id,
-                report_id,
-                section_id,
-                context.principal_id,
-                expected_updated_at=expected_updated_at,
-                expected_status=expected_status,
-                heading=heading,
-                body=body,
-            )
-        except KeyError:
-            return app_context.report_edit_recovery(request, slug, report_id, error="Report unavailable.", mode="section", draft=draft, section_id=section_id)
-        except WorkspaceProblem as exc:
-            return app_context.report_edit_recovery(request, slug, report_id, error=str(exc), mode="section", draft=draft, section_id=section_id,
-                                        status_code=409 if isinstance(exc, ReportEditConflict) else 400)
-        app_context.audit(
-            request,
-            "report.section_update",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report_section",
-            object_id=section.section_id,
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/reports", report=report_id, notice="Section saved"
-            )
-            + f"#{section.section_id}",
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/sections/{section_id}/move",
-        dependencies=[Depends(require_csrf)],
-    )
-    def move_matter_report_section(
-        request: Request,
-        slug: str,
-        report_id: str,
-        section_id: str,
-        direction: str = Form(..., max_length=8),
-        expected_updated_at: str = Form("", max_length=64),
-    ):
-        context = app_context.auth_context(request)
-        try:
-            matter = app_context.authorized_matter(request, slug)
-            app_context.bench.workspace.move_report_section(
-                matter.matter_id,
-                report_id,
-                section_id,
-                context.principal_id,
-                direction,
-                expected_updated_at=expected_updated_at,
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Report section not found") from exc
-        except WorkspaceProblem as exc:
-            return app_context.report_edit_recovery(request, slug, report_id, error=str(exc),
-                                        status_code=409 if isinstance(exc, ReportEditConflict) else 400)
-
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/reports", report=report_id)
-            + f"#{section_id}",
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/sections/{section_id}/delete",
-        dependencies=[Depends(require_csrf)],
-    )
-    def delete_matter_report_section(
-        request: Request, slug: str, report_id: str, section_id: str,
-        expected_updated_at: str = Form("", max_length=64),
-        expected_status: str = Form("", max_length=16),
-    ):
-        context = app_context.auth_context(request)
-        try:
-            matter = app_context.authorized_matter(request, slug)
-            app_context.bench.workspace.delete_report_section(
-                matter.matter_id,
-                report_id,
-                section_id,
-                context.principal_id,
-                expected_updated_at=expected_updated_at,
-                expected_status=expected_status,
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Report section not found") from exc
-        except WorkspaceProblem as exc:
-            return app_context.report_edit_recovery(request, slug, report_id, error=str(exc))
-        app_context.audit(
-            request,
-            "report.section_delete",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report_section",
-            object_id=section_id,
-            details={"state": "deleted"},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/reports",
-                report=report_id,
-                notice="Section removed",
-            ),
-            status_code=303,
-        )
-
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/delete",
-        dependencies=[Depends(require_csrf)],
-    )
-    def delete_matter_report(
-        request: Request, slug: str, report_id: str,
-        expected_updated_at: str = Form("", max_length=64),
-    ):
-        context = app_context.auth_context(request)
-        try:
-            matter = app_context.authorized_matter(request, slug)
-            deleted = app_context.bench.workspace.delete_report(
-                matter.matter_id, report_id, context.principal_id, expected_updated_at=expected_updated_at
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Report not found") from exc
-        except WorkspaceProblem as exc:
-            return app_context.report_edit_recovery(request, slug, report_id, error=str(exc))
-        app_context.audit(
-            request,
-            "report.delete",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report",
-            object_id=deleted.report_id,
-            details={"state": "deleted"},
-        )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/reports", notice="Report deleted"),
-            status_code=303,
-        )
-
-    @app.get(
-        "/matters/{slug}/reports/{report_id}/export",
-        dependencies=[Depends(require_matter_response_lease)],
-    )
-    def export_matter_report(
-        request: Request,
-        slug: str,
-        report_id: str,
-        format_name: str = Query("docx", alias="format", pattern="^(docx|markdown)$"),
-    ):
-        context = app_context.auth_context(request)
-        try:
-            matter = app_context.response_lease_matter(request, slug)
-            report = app_context.bench.workspace.report(matter.matter_id, report_id)
-            sections = app_context.bench.workspace.report_sections(matter.matter_id, report_id)
-            entries = tuple(
-                (
-                    section,
-                    app_context.bench.workspace.report_citations(
-                        matter.matter_id, report_id, section.section_id
-                    ),
-                )
-                for section in sections
-            )
-            artifact = app_context.bench.export_report_work_product(
-                matter, report, entries, format_name
-            )
-        except KeyError as exc:
-            raise HTTPException(404, "Report not found") from exc
-        except ExportProblem as exc:
-            return PlainTextResponse(str(exc), status_code=400)
-        app_context.audit(
-            request,
-            "report.export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report",
-            object_id=report.report_id,
-            details={"format": format_name, "count": len(entries)},
-        )
-        return app_context.download_response(request, artifact)
 
     @app.post(
         "/matters/{slug}/notebook/items",
@@ -15308,25 +13723,8 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/notebook", error=str(exc)),
-                status_code=303,
-            )
-        audit(
-            request,
-            "notebook.item_create",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
-            object_id=item.item_id,
-            details={"state": item.status},
-        )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/notebook", notice="Notebook item saved")
-            + f"#{item.item_id}",
-            status_code=303,
-        )
+            return post_redirect(f"/matters/{slug}/notebook", error=str(exc))
+        return notebook_saved(request, matter, item, "notebook.item_create", "Notebook item saved")
 
     def notebook_edit_recovery(
         request: Request, slug: str, item_id: str, *, error: str,
@@ -15352,7 +13750,7 @@ def create_workbench_app(
                 "can_save": current is not None, "error": error,
                 "notebook_types": NOTEBOOK_TYPES, "notebook_statuses": NOTEBOOK_STATUSES,
                 "references": references,
-                "available_support_tokens": bench.available_notebook_support_tokens(matter, references),
+                "current_digests": bench._current_notebook_digests(matter, references),
             },
             status_code=status_code, headers={"Cache-Control": "no-store"},
         )
@@ -15375,20 +13773,12 @@ def create_workbench_app(
     ):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
-        draft = dict(item_id=item_id, item_type=item_type, status=status, title=title,
-                     body=body, date_label=date_label, is_pinned=pinned == "yes")
+        fields = dict(item_type=item_type, status=status, title=title, body=body, date_label=date_label)
+        draft = dict(item_id=item_id, **fields, is_pinned=pinned == "yes")
         try:
             item = bench.workspace.update_notebook_item(
-                matter.matter_id,
-                context.principal_id,
-                item_id,
-                item_type=item_type,
-                status=status,
-                title=title,
-                body=body,
-                date_label=date_label,
-                pinned=pinned == "yes",
-                expected_updated_at=expected_updated_at,
+                matter.matter_id, context.principal_id, item_id, **fields,
+                pinned=pinned == "yes", expected_updated_at=expected_updated_at,
             )
         except KeyError:
             return notebook_edit_recovery(request, slug, item_id, error="Case note unavailable.", draft=draft)
@@ -15397,21 +13787,7 @@ def create_workbench_app(
                 request, slug, item_id, error=str(exc), draft=draft,
                 status_code=409 if isinstance(exc, NotebookEditConflict) else 400,
             )
-        audit(
-            request,
-            "notebook.item_update",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
-            object_id=item.item_id,
-            details={"state": item.status},
-        )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/notebook", notice="Notebook item updated")
-            + f"#{item.item_id}",
-            status_code=303,
-        )
+        return notebook_saved(request, matter, item, "notebook.item_update", "Notebook item updated")
 
     @app.post(
         "/matters/{slug}/notebook/items/{item_id}/status",
@@ -15438,21 +13814,7 @@ def create_workbench_app(
                 request, slug, item_id, error=str(exc),
                 status_code=409 if isinstance(exc, NotebookEditConflict) else 400,
             )
-        audit(
-            request,
-            "notebook.item_review",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
-            object_id=item.item_id,
-            details={"state": item.status},
-        )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/notebook", notice="Review status updated")
-            + f"#{item.item_id}",
-            status_code=303,
-        )
+        return notebook_saved(request, matter, item, "notebook.item_review", "Review status updated")
 
     @app.post(
         "/matters/{slug}/notebook/items/{item_id}/delete",
@@ -15473,22 +13835,7 @@ def create_workbench_app(
             raise HTTPException(404, "Matter notebook item not found") from exc
         except WorkspaceProblem as exc:
             return notebook_edit_recovery(request, slug, item_id, error=str(exc))
-        audit(
-            request,
-            "notebook.item_delete",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
-            object_id=item.item_id,
-            details={"state": "deleted"},
-        )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/notebook", notice="Notebook item permanently deleted"
-            ),
-            status_code=303,
-        )
+        return notebook_saved(request, matter, item, "notebook.item_delete", "Notebook item permanently deleted")
 
     @app.post(
         "/matters/{slug}/notebook/suggestions",
@@ -15510,19 +13857,10 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Matter or source set not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/notebook", error=str(exc)),
-                status_code=303,
-            )
-        audit(
-            request,
-            "notebook.suggest",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook",
-            object_id=matter.matter_id,
-            details={"count": int(result["created"]), "state": "suggested"},
+            return post_redirect(f"/matters/{slug}/notebook", error=str(exc))
+        audit_success(
+            request, matter, "notebook.suggest", "notebook", matter.matter_id,
+            count=int(result["created"]), state="suggested",
         )
         notice_value = (
             f"Added {result['created']} new review suggestion(s) from "
@@ -15530,27 +13868,28 @@ def create_workbench_app(
         )
         if result["capped"]:
             notice_value += "; this bounded pass can be run again after review"
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/notebook", status="suggested", notice=notice_value
-            ),
-            status_code=303,
-        )
+        return post_redirect(f"/matters/{slug}/notebook", status="suggested", notice=notice_value)
 
     @app.post(
         "/matters/{slug}/notebook/from-support/{token}",
         dependencies=[Depends(require_csrf)],
     )
-    def save_support_notebook(request: Request, slug: str, token: str):
+    def save_support_notebook(request: Request, slug: str, token: str, pin: bool = False,
+                              excerpt_digest: str = Form("", max_length=64),
+                              document_id: str = Form("", max_length=100)):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             item, created = bench.save_support_to_notebook(
-                matter, context.principal_id, token
+                matter, context.principal_id, token, pin=pin or bool(excerpt_digest),
+                digest=excerpt_digest, document_id=document_id,
+                authorize=lambda: refresh_context_authority(request, slug, context, False),
             )
         except KeyError as exc:
             raise HTTPException(404, "Supporting source is unavailable") from exc
         except WorkspaceProblem as exc:
+            if pin:
+                raise HTTPException(409, str(exc)) from exc
             return RedirectResponse(
                 _query_url(f"/matters/{slug}", support=token,
                            error=f"{exc} The source remains available; review it before trying another save."),
@@ -15566,6 +13905,8 @@ def create_workbench_app(
             object_id=item.item_id,
             details={"created": created, "state": item.status},
         )
+        if pin:
+            return {"item_id": item.item_id, "created": created, "pinned": True}
         return RedirectResponse(
             _query_url(
                 f"/matters/{slug}/notebook",
@@ -15586,7 +13927,7 @@ def create_workbench_app(
 
         context = auth_context(request)
         matter = response_lease_matter(request, slug)
-        administrator_override = getattr(request.state, "administrator_matter_override", None) == matter.matter_id
+        administrator_override = is_administrator_view(request, matter)
         with bench.source_store(matter).mutation_guard(), bench.workspace._lock:
             refresh_context_authority(request, slug, context, administrator_override)
             try:
@@ -15626,16 +13967,6 @@ def create_workbench_app(
         wants_json = "application/json" in request.headers.get("accept", "")
         return_path = _source_review_return_href(slug, return_to)
 
-        def return_with_feedback(message: str, *, error: bool = False):
-            fallback = _query_url(f"/matters/{slug}", conversation=conversation_id)
-            if not error:
-                fallback += "#latest"
-            parsed = urlparse(return_path or fallback)
-            query = parse_qs(parsed.query, keep_blank_values=True)
-            query.pop("error", None)
-            query.pop("notice", None)
-            query["error" if error else "notice"] = [message]
-            return RedirectResponse(parsed._replace(query=urlencode(query, doseq=True)).geturl(), status_code=303)
         try:
             matter = authorized_matter(request, slug)
             item, created = bench.save_answer_to_notebook(
@@ -15651,16 +13982,10 @@ def create_workbench_app(
             if wants_json:
                 return JSONResponse({"message": str(exc)}, status_code=409,
                                     headers={"Cache-Control": "no-store"})
-            return return_with_feedback(str(exc), error=True)
-        audit(
-            request,
-            "notebook.capture_answer",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
-            object_id=item.item_id,
-            details={"created": created, "state": item.status},
+            return _answer_feedback(slug, conversation_id, return_path, str(exc), error=True)
+        audit_success(
+            request, matter, "notebook.capture_answer", "notebook_item", item.item_id,
+            created=created, state=item.status,
         )
         notice = ("Passage saved to case notes for review." if created
                   else "That passage was already saved to case notes.")
@@ -15668,7 +13993,7 @@ def create_workbench_app(
             return JSONResponse({"message": notice, "created": created,
                                  "item_id": item.item_id, "status": item.status},
                                 headers={"Cache-Control": "no-store"})
-        return return_with_feedback(notice)
+        return _answer_feedback(slug, conversation_id, return_path, notice)
 
     def _answer_feedback(slug: str, conversation_id: str, return_path: str | None, message: str, *, error: bool = False):
         fallback = _query_url(f"/matters/{slug}", conversation=conversation_id)
@@ -15826,30 +14151,15 @@ def create_workbench_app(
         except KeyError as exc:
             raise HTTPException(404, "Saved answer citation not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}", conversation=conversation_id, error=str(exc)
-                ),
-                status_code=303,
-            )
-        audit(
-            request,
-            "notebook.capture_citation",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
-            object_id=item.item_id,
-            details={"created": created, "state": item.status},
+            return post_redirect(f"/matters/{slug}", conversation=conversation_id, error=str(exc))
+        audit_success(
+            request, matter, "notebook.capture_citation", "notebook_item", item.item_id,
+            created=created, state=item.status,
         )
-        return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}",
-                conversation=conversation_id,
-                notice="Citation saved to the notebook" if created else "That citation was already saved",
-            )
-            + "#latest",
-            status_code=303,
+        return post_redirect(
+            f"/matters/{slug}", conversation=conversation_id,
+            notice="Citation saved to the notebook" if created else "That citation was already saved",
+            fragment="#latest",
         )
 
     @app.get(
@@ -15859,24 +14169,22 @@ def create_workbench_app(
     def download_notebook(
         request: Request,
         slug: str,
-        format_name: str = Query("docx", alias="format", pattern="^(docx|markdown|csv)$"),
+        format_name: str = Query("docx", alias="format", pattern="^(docx|markdown|csv|binder)$"),
     ):
         context = auth_context(request)
         try:
             matter = response_lease_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
-            entries = notebook_export_entries(
-                matter,
-                context.principal_id,
-                administrator_override=administrator_override,
-            )
-            artifact = export_notebook(matter, entries, format_name)
+            administrator_override = is_administrator_view(request, matter)
+            if format_name == "binder":
+                artifact = export_binder(bench, matter, context.principal_id, administrator_override)
+                refresh_context_authority(request, slug, context, administrator_override)
+            else:
+                entries = notebook_export_entries(matter, context.principal_id,
+                    administrator_override=administrator_override)
+                artifact = export_notebook(matter, entries, format_name)
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
-        except ExportProblem as exc:
+        except (ExportProblem, WorkspaceProblem) as exc:
             return PlainTextResponse(str(exc), status_code=409)
         audit(
             request,
@@ -15886,9 +14194,13 @@ def create_workbench_app(
             matter=matter,
             object_type="notebook",
             object_id=matter.matter_id,
-            details={"kind": "notebook", "format": format_name},
+            details={"kind": "notebook", "format": "zip" if format_name == "binder" else format_name},
         )
-        return download_response(request, artifact)
+        response = download_response(request, artifact, through_send=format_name == "binder")
+        if format_name == "binder":
+            digest = base64.b64encode(hashlib.sha256(artifact.body).digest()).decode("ascii")
+            response.headers["Content-Digest"] = f"sha-256=:{digest}:"
+        return response
 
     @app.get(
         "/matters/{slug}/notebook/items/{item_id}/export",
@@ -15903,10 +14215,7 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = response_lease_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             entries = notebook_export_entries(
                 matter,
                 context.principal_id,
@@ -15924,15 +14233,9 @@ def create_workbench_app(
             raise HTTPException(404, "Matter notebook item not found") from exc
         except ExportProblem as exc:
             return PlainTextResponse(str(exc), status_code=409)
-        audit(
-            request,
-            "work_product.export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
-            object_id=item_id,
-            details={"kind": "notebook_item", "format": format_name},
+        audit_success(
+            request, matter, "work_product.export", "notebook_item", item_id,
+            kind="notebook_item", format=format_name,
         )
         return download_response(request, artifact)
 
@@ -15959,14 +14262,9 @@ def create_workbench_app(
             raise HTTPException(404, "Matter or conversation not found") from exc
         except ExportProblem as exc:
             return PlainTextResponse(str(exc), status_code=409)
-        audit(
-            request,
-            "work_product.export",
-            "success",
-            matter=matter,
-            object_type="conversation",
-            object_id=conversation.conversation_id,
-            details={"kind": "conversation", "format": format_name},
+        audit_success(
+            request, matter, "work_product.export", "conversation", conversation.conversation_id,
+            kind="conversation", format=format_name,
         )
         return download_response(request, artifact)
 
@@ -16008,14 +14306,9 @@ def create_workbench_app(
             raise HTTPException(404, "Saved answer not found") from exc
         except ExportProblem as exc:
             return PlainTextResponse(str(exc), status_code=409)
-        audit(
-            request,
-            "work_product.export",
-            "success",
-            matter=matter,
-            object_type="message",
-            object_id=answer.message_id,
-            details={"kind": "answer", "format": format_name},
+        audit_success(
+            request, matter, "work_product.export", "message", answer.message_id,
+            kind="answer", format=format_name,
         )
         return download_response(request, artifact)
 
@@ -16025,10 +14318,7 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = response_lease_matter(request, slug)
-            administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
-            )
+            administrator_override = is_administrator_view(request, matter)
             read_actor_id = context.principal_id
             source_catalog = bench.workspace.source_catalog_for_export(
                 matter.matter_id,
@@ -16289,9 +14579,7 @@ def create_workbench_app(
         try:
             bench.workspace._authorize_export_read(
                 matter.matter_id, context.principal_id,
-                administrator_override=(
-                    getattr(request.state, "administrator_matter_override", None) == matter.matter_id
-                ),
+                administrator_override=is_administrator_view(request, matter),
             )
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
@@ -16324,9 +14612,7 @@ def create_workbench_app(
     def download_matter_work_product(request: Request, slug: str):
         context = auth_context(request)
         matter = response_lease_matter(request, slug)
-        administrator_override = (
-            getattr(request.state, "administrator_matter_override", None) == matter.matter_id
-        )
+        administrator_override = is_administrator_view(request, matter)
         try:
             artifact = prepare_matter_work_product(request, slug)
         except (ExportProblem, WorkspaceProblem) as exc:
@@ -16354,12 +14640,13 @@ def create_workbench_app(
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            administrator_override = getattr(request.state, 'administrator_matter_override', None) == matter.matter_id
+            administrator_override = is_administrator_view(request, matter)
             read_actor = matter.owner_id if administrator_override else context.principal_id
             with bench.source_store(matter).mutation_guard(), bench.workspace._lock:
-                job_row = bench.workspace.connection.execute(
-                    'SELECT conversation_id FROM workbench_answer_job WHERE job_id=? AND matter_id=?',
-                    (job_id, matter.matter_id)).fetchone()
+                job_row = bench.workspace._one(
+                    "SELECT conversation_id FROM workbench_answer_job WHERE job_id=? AND matter_id=?",
+                    (job_id, matter.matter_id),
+                )
                 if job_row is None:
                     raise KeyError(job_id)
                 bench.workspace.get_conversation_any(matter.matter_id, job_row[0])
@@ -16400,13 +14687,25 @@ def create_workbench_app(
         notebook_item: list[str] = Form(default=[]),
         use_saved_context: bool = Form(False),
         expected_selection_revision: int | None = Form(None),
-        review_task: str = Form("answer", pattern="^(answer|research)$"),
+        review_task: str = Form("answer", pattern="^(auto|answer|research)$"),
     ):
         wants_json = "application/json" in request.headers.get("accept", "")
         context = auth_context(request)
         origin = _source_review_return_href(slug, request.query_params.get("entity_return_to", ""))
         try:
             matter = authorized_matter(request, slug)
+            if review_task == "auto":
+                from .ask_router import classify
+                review_task = "answer"
+                if not (source_set or use_saved_context or notebook_mode or notebook_item):
+                    intent = classify(question).kind
+                    if intent != "question":
+                        response = one_box(request, slug, question=question, route=intent, request_key=request_key)
+                        if not wants_json:
+                            return response
+                        if response.status_code != 303:
+                            raise WorkspaceProblem("Shorten this search and try again. Your draft is unchanged.")
+                        return JSONResponse({"destination": response.headers["location"]}, headers={"Cache-Control": "no-store"})
             if use_saved_context and (notebook_mode or notebook_item or review_task != 'answer'):
                 raise WorkspaceProblem('Saved context is available only for focused answers and cannot be combined with another context mode.')
             if notebook_item and notebook_mode not in ('', 'selected'):
@@ -16522,7 +14821,7 @@ def create_workbench_app(
                 expected_selection_revision=expected_selection_revision,
                 check_authority=lambda: refresh_context_authority(request, slug, context, False),
             )
-            projected = answer_projection(request, matter, job)
+            projected = answer_projection(request, matter, job.job_id)
             if active is None and created:
                 audit(
                     request,
@@ -16563,143 +14862,62 @@ def create_workbench_app(
 
     @app.get("/matters/{slug}/answer-jobs/{job_id}")
     def answer_job_status(request: Request, slug: str, job_id: str):
-        context = auth_context(request)
         try:
-            matter = authorized_matter(request, slug)
-            job = bench.workspace.get_answer_job(
-                matter.matter_id, context.principal_id, job_id
-            )
+            return answer_projection(request, authorized_matter(request, slug), job_id)
         except KeyError as exc:
             raise HTTPException(404, "Answer request not found") from exc
-        return answer_projection(request, matter, job)
 
     @app.get("/matters/{slug}/answer-jobs/{job_id}/result")
     def answer_job_result(request: Request, slug: str, job_id: str):
-        context = auth_context(request)
-        try:
-            matter = authorized_matter(request, slug)
-            job = bench.workspace.get_answer_job(
-                matter.matter_id, context.principal_id, job_id
-            )
-            projected = answer_projection(request, matter, job)
-        except KeyError as exc:
-            raise HTTPException(404, "Answer request not found") from exc
-        if job.state != "succeeded":
-            return JSONResponse(
-                {
-                    "message": "This answer is not ready yet.",
-                    "state": job.state,
-                    "status_url": projected["status_url"],
-                },
-                status_code=409,
-                headers={"Cache-Control": "no-store"},
-            )
-        return RedirectResponse(
-            projected["workspace_url"],
-            status_code=303,
-            headers={"Cache-Control": "no-store"},
-        )
+        projected = answer_job_status(request, slug, job_id)
+        if projected["state"] != "succeeded":
+            return JSONResponse({
+                "message": "This answer is not ready yet.",
+                "state": projected["state"],
+                "status_url": projected["status_url"],
+            }, status_code=409, headers={"Cache-Control": "no-store"})
+        return RedirectResponse(projected["workspace_url"], status_code=303, headers={"Cache-Control": "no-store"})
 
-    @app.post(
-        "/matters/{slug}/answer-jobs/{job_id}/cancel",
-        dependencies=[Depends(require_csrf)],
-    )
-    def cancel_answer_job(request: Request, slug: str, job_id: str):
+    @app.post("/matters/{slug}/answer-jobs/{job_id}/{action}", dependencies=[Depends(require_csrf)])
+    def change_answer_job(
+        request: Request, slug: str, job_id: str, action: Literal["cancel", "retry"],
+    ):
         wants_json = "application/json" in request.headers.get("accept", "")
-        context = auth_context(request)
+        actor = auth_context(request).principal_id
+        matter = authorized_matter(request, slug)
         try:
-            matter = authorized_matter(request, slug)
-            job = bench.workspace.cancel_answer_job(
-                matter.matter_id, context.principal_id, job_id
-            )
-            projected = answer_projection(request, matter, job)
-        except KeyError as exc:
-            raise HTTPException(404, "Answer request not found") from exc
-        except WorkspaceProblem as exc:
-            if wants_json:
-                return JSONResponse({"message": str(exc)}, status_code=409)
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}", error=str(exc)), status_code=303
-            )
-        audit(
-            request,
-            "answer.cancel",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="answer_job",
-            object_id=job.job_id,
-            details={"state": job.state},
-        )
-        if wants_json:
-            return JSONResponse(projected)
-        return RedirectResponse(projected["workspace_url"], status_code=303)
-    @app.post(
-        "/matters/{slug}/answer-jobs/{job_id}/retry",
-        dependencies=[Depends(require_csrf)],
-    )
-    def retry_answer_job(request: Request, slug: str, job_id: str):
-        wants_json = "application/json" in request.headers.get("accept", "")
-        context = auth_context(request)
-        try:
-            matter = authorized_matter(request, slug)
-            readiness = bench.workspace.matter_readiness(matter.matter_id)
-            if not readiness.can_query:
-                if readiness.state == "preparing":
+            if action == "retry":
+                readiness = bench.workspace.matter_readiness(matter.matter_id)
+                if not readiness.can_query:
+                    if readiness.state == "preparing":
+                        raise WorkspaceProblem(
+                            "Matter preparation is active. Wait for uploading, OCR, "
+                            "transcription and source preparation to finish, then retry this answer."
+                        )
                     raise WorkspaceProblem(
-                        "Matter preparation is active. Wait for uploading, OCR, "
-                        "transcription and source preparation to finish, then retry this answer."
+                        "No source is searchable yet. Retry or remove an affected "
+                        "source before retrying this answer."
                     )
-                raise WorkspaceProblem(
-                    "No source is searchable yet. Retry or remove an affected "
-                    "source before retrying this answer."
-                )
-            job = bench.workspace.retry_answer_job(
-                matter.matter_id, context.principal_id, job_id
-            )
-            if bench.answers is not None:
-                bench.answers.notify()
-            projected = answer_projection(request, matter, job)
+                job = bench.workspace.retry_answer_job(matter.matter_id, actor, job_id)
+                if bench.answers is not None:
+                    bench.answers.notify()
+            else:
+                job = bench.workspace.cancel_answer_job(matter.matter_id, actor, job_id)
+            projected = answer_projection(request, matter, job.job_id)
         except KeyError as exc:
             raise HTTPException(404, "Answer request not found") from exc
         except WorkspaceProblem as exc:
             if wants_json:
                 return JSONResponse({"message": str(exc)}, status_code=409)
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}", error=str(exc)), status_code=303
-            )
-        audit(
-            request,
-            "answer.retry",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="answer_job",
-            object_id=job.job_id,
-            details={"state": job.state},
-        )
+            return post_redirect(f"/matters/{slug}", error=str(exc))
+        audit_success(request, matter, f"answer.{action}", "answer_job", job.job_id, state=job.state)
         if wants_json:
             return JSONResponse(projected)
         return RedirectResponse(projected["workspace_url"], status_code=303)
 
-    app_context = AppContext(
-        bench=bench, identity=identity, templates=templates,
-        auth_context=auth_context, authorized_matter=authorized_matter,
-        require_csrf=require_csrf, require_csrf_header=require_csrf_header,
-        audit=audit, requested_path=requested_path, base_context=base_context,
-        present_value=present_value, download_response=download_response,
-        require_matter_response_lease=require_matter_response_lease,
-        require_matter_bundle_response_lease=require_matter_bundle_response_lease,
-        response_lease_matter=response_lease_matter, transfer_matter_response_lease=transfer_matter_response_lease,
-        recording_decision_limit=recording_decision_limit, recording_decision_capacity=recording_decision_capacity,
-        recording_decisions_pending=recording_decisions_pending,
-        report_labels=report_labels, report_citation_hrefs=report_citation_hrefs,
-        report_edit_recovery=report_edit_recovery, report_work_choices=report_work_choices,
-        render_report_compilation=render_report_compilation, add_report_material=add_report_material,
-    )
-    app.state.app_context = app_context
+    install_evidence_drawer(app, app_context, refresh_context_authority, audit_support)
     from .one_box_routes import install_one_box_routes
-    install_one_box_routes(app, authorized_matter=authorized_matter, require_csrf=require_csrf,
+    one_box = install_one_box_routes(app, authorized_matter=authorized_matter, require_csrf=require_csrf,
                            templates=templates, ask=ask_question, readiness_for=bench.workspace.matter_readiness, home=matter_home)
     from .upload_review import install_upload_review
     install_upload_review(app, bench=bench, authorized_matter=authorized_matter,
@@ -16729,7 +14947,8 @@ def main() -> None:
     except RuntimeError as exc:
         parser.error(str(exc))
     uvicorn.run(
-        create_workbench_app(args.runtime, auth_mode=selected_auth_mode),
+        create_workbench_app(args.runtime, auth_mode=selected_auth_mode,
+                             background_ingestion=os.getenv("CASE_INTELLIGENCE_BACKGROUND_INGESTION", "1") == "1"),
         host=args.host,
         port=args.port,
         access_log=False,

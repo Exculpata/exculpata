@@ -12,7 +12,6 @@
     <div>
       <p class="eyebrow">Case notes</p>
       <h1>{{ matter.display_name }}</h1>
-      <p>Return to your team's notes, saved identities, and source-backed events and assertions.</p>
     </div>
     <div class="matter-actions">
       <a class="button button-primary" href="/matters/{{ matter.slug }}/reports/new?from=notes:active">Make report</a>
@@ -27,10 +26,7 @@
     </div>
   </header>
   {% with active='notes' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
-  <section class="notebook-tool-card" aria-label="Selected context"><h2><a href="/matters/{{ matter.slug }}/context">Selected context</a></h2><p>Save your own selection of shared notes, stable identities and assertions for future questions. <strong>Saved selections change answers only when you explicitly choose “Use my saved matter context” in a focused question.</strong> Selection does not confirm truth.</p>
-    <p>{{ context_selection.entries|length }} saved references · selection revision {{ context_selection.revision }}{% if administrator_view %} · Read-only preview of the matter owner's selection{% endif %}</p>
-    {% if context_selection.rows %}<details><summary>Inspect saved selection status</summary><ol>{% for row in context_selection.rows %}<li style="overflow-wrap:anywhere"><a href="/matters/{{ matter.slug }}/context?kind={{ row.kind }}&amp;object_id={{ row.object_id }}&amp;return_to={{ notebook_url(notebook.page)|urlencode }}">{{ row.current.record.title or row.current.record.display_name if row.current else row.object_id }}</a> · {{ row.kind }} · {{ row.state }}{% if row.current %} · {{ row.current.record.status|replace('_',' ')|title }} · {{ row.current.record.origin }} · {{ row.current.support_state }}{% endif %}{% if row.warning %} · {{ row.warning }}{% endif %}</li>{% endfor %}</ol></details>{% endif %}
-  </section>
+
 
   {% if notice %}<div class="notice notice-success" role="status">{{ notice }}</div>{% endif %}
   {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
@@ -41,10 +37,14 @@
     <a href="#knowledge-entities">Saved identities ({{ knowledge.entities.total }})</a>
     <a href="#knowledge-assertions">Events and assertions ({{ knowledge.assertions.total }})</a>
   </nav>
-  <p class="knowledge-scope">A live, paginated view of saved records, not every fact in this matter. Note types label working notes; saved identities keep separate IDs. Human confirmation does not independently establish a claim. Pinning a note does not by itself select it for a task.</p>
-
+  <details class="context-summary"><summary>Selected context · {{ context_selection.entries|length }}</summary>
+    <a href="/matters/{{ matter.slug }}/context">Selected context</a><p>Save your own selection of shared notes, stable identities and assertions for future questions. <strong>Saved selections change answers only when you explicitly choose “Use my saved matter context” in a focused question.</strong> Selection does not confirm truth.</p>
+    <p>{{ context_selection.entries|length }} saved references · selection revision {{ context_selection.revision }}{% if administrator_view %} · Read-only preview of the matter owner's selection{% endif %}</p>
+    {% if context_selection.rows %}<details><summary>Inspect saved selection status</summary><ol>{% for row in context_selection.rows %}<li style="overflow-wrap:anywhere"><a href="/matters/{{ matter.slug }}/context?kind={{ row.kind }}&amp;object_id={{ row.object_id }}&amp;return_to={{ notebook_url(notebook.page)|urlencode }}">{{ row.current.record.title or row.current.record.display_name if row.current else row.object_id }}</a> · {{ row.kind }} · {{ row.state }}{% if row.current %} · {{ row.current.record.status|replace('_',' ')|title }} · {{ row.current.record.origin }} · {{ row.current.support_state }}{% endif %}{% if row.warning %} · {{ row.warning }}{% endif %}</li>{% endfor %}</ol></details>{% endif %}
+  </details>
   <details class="case-notes-guide">
-    <summary>How case notes work <span>Capture, review, and reuse supported observations</span></summary>
+    <summary>How case notes work</summary>
+  <p class="knowledge-scope">A live, paginated view of saved records, not every fact in this matter. Note types label working notes; saved identities keep separate IDs. Human confirmation does not independently establish a claim. Pinning a note does not by itself select it for a task.</p>
     <div class="case-notes-guide-content">
     <div><p class="eyebrow">How to use this space</p><h2 id="case-notes-guide-heading">Build review work product as you go</h2></div>
     <ol>
@@ -138,7 +138,7 @@
           <div class="notebook-provenance">
             <strong>Source support</strong>
             {% for reference in references[item.item_id] %}
-            {% if reference.support_token in available_support_tokens %}<a href="{{ knowledge_source_url(reference.support_token) }}"><span>{{ reference.source_name }}</span><small>{{ reference.location }}</small></a>{% else %}<span class="notebook-stale-reference"><span>{{ reference.source_name }}</span><small>{{ reference.location }} · source unavailable</small></span>{% endif %}
+            {% if current_digests.get(reference.support_token) == reference.excerpt_digest %}<a data-excerpt-digest="{{ reference.excerpt_digest }}" href="{{ knowledge_source_url(reference.support_token, reference.excerpt_digest) }}"><span>{{ reference.source_name }}</span><small>{{ reference.location }}</small></a>{% else %}<span class="notebook-stale-reference"><span>{{ reference.source_name }}</span><small>{{ reference.location }} · source unavailable or changed</small></span>{% endif %}
             {% endfor %}
           </div>
           {% elif item.origin != 'manual' %}<p class="notebook-source-warning">The original source is no longer available in this matter.</p>{% endif %}

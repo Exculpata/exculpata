@@ -17,8 +17,8 @@
   {% if storage_reserve_notice %}<p class="evaluation-node-banner" role="status">{{ storage_reserve_notice }}</p>{% endif %}
   <main class="login-shell">
     <section class="login-card" aria-labelledby="login-heading">
-      <img class="login-brand-mark" src="{{ asset_url('favicon.svg') }}" alt="">
-      <p class="eyebrow">{{ product_name }}</p>
+      <div class="brand">{% include "exculpata_mark.html" %}{{ product_name }}</div>
+      {% include "engraving.html" %}
       <p class="login-tagline">{{ product_tagline }}</p>
       {% if auth_mode == 'kerberos' %}
       {% if signed_out %}
@@ -106,7 +106,7 @@
       <p class="login-footnote">Access to each matter still requires an explicit case-team membership.</p>
       {% else %}
       <h1 id="login-heading">Choose a preview identity</h1>
-      <p class="login-introduction">This evaluation mode uses server-side sessions, matter membership, and audit attribution. The synthetic identities exercise those controls without connecting an external identity provider.</p>
+      <p class="login-introduction">Open a local workspace with synthetic records. Actions are attributed to the preview identity you choose.</p>
 
       <div class="preview-boundary" role="note">
         <strong>Temporary evaluation access — not production authentication.</strong>

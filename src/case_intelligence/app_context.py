@@ -47,7 +47,6 @@ class AppContext:
     report_edit_recovery: Callable[..., Response]
     report_work_choices: Callable[..., tuple[list[dict[str, object]], list[str]]]
     render_report_compilation: Callable[..., Response]
-    add_report_material: Callable[..., Response]
 
 
 def present_value(value):
