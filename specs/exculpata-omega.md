@@ -430,3 +430,23 @@ each attempt. It holds no write capability.
   failed to complete before its 20-second join. It imported the web
   application, test client and other web fixtures before invoking the account
   repository. This run is a failure. See the separate process check below.
+
+### Independent account processes under load
+
+Three fresh-interpreter controls in `tests/test_account_writer_isolation.py`
+failed at `0aa1ec4` in 26.48 seconds. Each imports the actual spawn target
+by module and name. Local-account subprocesses previously loaded web
+fixtures and the application before reaching their own operation.
+Separating the child entry points eliminates that unrelated startup work.
+The child still uses the real account repository and password hasher.
+Deadlines, independent file replacements, both cached readers, restart
+validation and denial assertions remain in force. Cleanup now reaps all
+writers even after an assertion fails.
+
+- `python -m pytest -q -n 2 --dist loadfile --tb=short
+  tests/test_{account_writer_isolation,local_account_cache_authority,local_account_lifecycle}.py
+  --durations=8` passed 68 in 129.07 seconds. The previously failing
+  password case took 9.50 seconds in the call phase.
+- `make fixture-check && python -m pytest -q --tb=short
+  tests/test_account_writer_isolation.py --count=5` verified 653 fixture
+  sources and passed 15 of 15 in 10.76 seconds.
