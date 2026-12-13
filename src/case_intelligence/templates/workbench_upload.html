@@ -1,0 +1,90 @@
+{% if not administrator_view %}
+{% set root = "/matters/" ~ matter.slug %}
+<form class="upload-zone" method="post" action="{{ root }}/uploads" enctype="multipart/form-data"
+      data-upload-form{% if malware_scan_mode %} data-malware-scan-mode="{{ malware_scan_mode }}"{% endif %}
+      data-preflight-url="{{ root }}/upload-preflight" data-session-url="{{ root }}/upload-sessions"
+      data-intake-url="{{ root }}/intake-receipts" data-matter-slug="{{ matter.slug }}"
+      data-max-upload-items="{{ upload_limits['items'] }}" data-max-upload-batch-items="{{ upload_limits.batch_items }}"
+      data-max-preflight-request-bytes="{{ upload_limits.preflight_request_bytes }}"
+      {% for kind in ('document', 'media', 'collection') %}data-max-{{ kind }}-bytes="{{ upload_limits[kind ~ '_bytes'] }}" data-{{ kind }}-limit-label="{{ upload_limits[kind ~ '_label'] }}" {% endfor %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% for picker in ('files', 'folder') %}
+  <input id="source-{{ picker }}" class="visually-hidden" type="file" multiple
+         {% if picker == 'files' %}name="files" required data-file-input aria-label="Choose files"{% else %}hidden disabled tabindex="-1" webkitdirectory directory data-folder-input aria-label="Choose a folder"{% endif %}
+         accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,.tif,.tiff,.eml,.csv,.tsv,.xlsx,.dat,.opt,.lfp,.dii,.wav,.mp3,.m4a,.ogg,.opus,.mp4,.mov,.webm,.zip,.tar,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,message/rfc822,text/plain,text/csv,text/tab-separated-values,image/*,audio/*,video/*">
+  {% endfor %}
+  <div class="upload-drop" data-upload-drop>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0-5 5m5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
+    <strong>{{ 'Drop discovery here' if home_upload else 'Drop files here' }}</strong>
+    <div class="upload-picker-actions">
+      <button type="button" class="button button-primary" data-file-chooser hidden>Choose files</button>
+      <button type="button" class="button button-primary" data-folder-chooser hidden>Choose a folder</button>
+      <noscript><label for="source-files" class="button button-primary">Choose files</label></noscript>
+    </div>
+    <small data-file-summary role="status"></small>
+  </div>
+  <details class="upload-trust">
+    {% if capabilities.malware_scan == 'not required' %}
+    <summary>Security scanning is disabled.</summary><p>Files are not scanned for malware before they enter this matter.</p>
+    {% elif capabilities.malware_scan == 'ready' %}
+    <summary>Private security checks are active.</summary><p class="intake-security-ready" role="status">{% if malware_scan_mode == 'all' %}The current policy requires scanning for every uploaded file.{% else %}The current policy requires scanning for images, email, spreadsheets, and DAT/OPT/LFP/DII load files.{% endif %}</p>
+    {% else %}
+    <summary>Security scanning needs setup.</summary><p>Files that require a malware scan cannot be added until scanning is available. {% if malware_scan_mode == 'all' %}The current policy requires scanning for every uploaded file.{% else %}The current policy requires scanning for images, email, spreadsheets, and DAT/OPT/LFP/DII load files.{% endif %}</p>
+    {% endif %}
+    <p>Documents, images, email, spreadsheets, DAT/OPT/LFP/DII load files, audio and video · {{ upload_limits.document_label }} per document · {{ upload_limits.media_label }} per recording · up to {{ upload_limits.item_label }} selected records in resumable {{ upload_limits.batch_item_label }}-item batches.</p>
+    <p>Load files are saved without searchable text. Production documents shows supported metadata when available.</p>
+    <p>DAT support requires at least two nonempty, distinct column headers and one data record, U+0014 field separators, optional thorn (þ) quoting, and the same number of fields in every record. OPT support requires no header, exactly seven comma-separated fields per record, and at least one nonblank record; quoted commas are not supported. Supported encodings are UTF-8 with an optional BOM, UTF-16 LE or BE with a BOM, and Windows-1252 detected from the first 64 KiB; later decoding errors are rejected. Each record must fit the 1 MiB record limit.</p>
+  </details>
+  <label class="upload-collection-name"{% if home_upload %} data-name-on-selection{% endif %} for="upload-collection-name">Collection name
+    <input id="upload-collection-name" name="collection_name" type="text" maxlength="160" required pattern=".*\S.*" placeholder="e.g. First production" autocomplete="off" data-upload-collection-name>
+  </label>
+  <section class="upload-preflight" data-upload-preflight hidden aria-labelledby="upload-preflight-title">
+    <header class="upload-preflight-heading"><h3 id="upload-preflight-title">Review selected files</h3><span data-upload-preflight-state></span></header>
+    <p data-upload-preflight-status role="status"></p>
+    <div class="upload-preflight-counts" data-upload-preflight-counts aria-label="Selection review totals"></div>
+    <ol class="upload-preflight-items" data-upload-preflight-items></ol>
+    <small>Type is estimated from the filename. Readability, source version, duplicates and any required scan are checked after transfer.</small>
+    <exculpata-production-inspection data-inspection-url="{{ root }}/production-inspection/" hidden>
+      <fieldset>
+        <legend>Inspect a production before upload</legend>
+        <p>Inspect one load file and compare its references with the filenames in this selection. Any required scan runs on the index. Confirm the selection to upload files and save its receipt.</p>
+        <label for="production-index">Load file</label>
+        <select id="production-index"></select>
+        <button type="button" class="button button-secondary" data-inspect-production>Inspect production</button>
+        <button type="button" class="button button-secondary" data-cancel-inspection hidden>Cancel inspection</button>
+        <p role="status" data-production-inspection-status></p>
+        <exculpata-dat-mapping data-lookup-url="{{ root }}/production-field-profile" hidden>
+          <details>
+            <summary>Producer field mapping</summary>
+            <p>Choose the exact headings to use for this DAT. Confirmation saves the mapping for this producer in this matter. Empty roles use standard field recognition.</p>
+            <label>Producer <input type="text" maxlength="160" autocomplete="off" data-profile-producer></label>
+            <button type="button" class="button button-secondary" data-load-profile>Load saved mapping</button>
+            <p data-header-coverage></p>
+            <div data-field-roles></div>
+            <datalist id="production-dat-headings"></datalist>
+            <button type="button" class="button button-secondary" data-clear-profile>Clear mapping</button>
+            <p role="status"></p>
+          </details>
+        </exculpata-dat-mapping>
+        <div data-production-inspection-details></div>
+        <ol data-production-inspection-rows></ol>
+      </fieldset>
+    </exculpata-production-inspection>
+    <div class="upload-preflight-actions">
+      <button class="button button-primary" type="button" data-upload-preflight-confirm disabled>Upload 0 ready files</button>
+      <button type="button" data-upload-preflight-retry hidden>Retry selection review</button>
+      <button type="button" data-upload-preflight-cancel>Cancel selection</button>
+    </div>
+  </section>
+  <noscript><p>Without JavaScript, the retained direct upload is limited to 1–10 files per request. Turn on JavaScript to review up to {{ upload_limits.item_label }} selected records in resumable batches.</p><button type="submit">Upload selected files</button></noscript>
+  <div class="upload-progress-panel" data-upload-progress hidden aria-live="polite">
+    <header class="upload-progress-heading"><strong data-upload-title>Preparing upload</strong><button type="button" data-upload-cancel>Cancel upload</button></header>
+    <p data-upload-status></p>
+    <div class="upload-progress-track"><span data-upload-progress-bar></span></div>
+    <div class="upload-progress-counts"><span data-upload-count></span><span data-upload-bytes></span></div>
+    <ol data-upload-errors hidden></ol>
+    <a href="{{ root }}/setup?view=list" data-upload-review hidden>Review uploaded sources</a>
+  </div>
+  <p data-intake-receipt-link hidden><a data-intake-receipt-open>View selected-file receipt</a></p>
+</form>
+{% endif %}

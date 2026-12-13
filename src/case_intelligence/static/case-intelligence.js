@@ -1,3 +1,10 @@
+const refreshRequestKey = (field) => {
+  if (!field || !window.crypto?.getRandomValues) return;
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  field.value = `answer-request-${Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("")}`;
+};
+
 (() => {
   const body = document.body;
   const onWorkbenchEvent = (name, handler) => {
@@ -5,16 +12,6 @@
     window.addEventListener(`recordbench:${name}`, handler);
   };
   const csrfToken = body.dataset.csrfToken || "";
-  const railToggle = document.querySelector("[data-rail-toggle]");
-  const railSwitchers = Array.from(document.querySelectorAll("[data-rail-switcher]"));
-  const railCollapse = document.querySelector("[data-rail-collapse]");
-  const railScrim = document.querySelector("[data-rail-scrim]");
-  const matterRail = document.querySelector("[data-matter-rail]");
-  const matterList = document.querySelector(".matter-list");
-  const activeMatterLink = matterList?.querySelector('[aria-current="page"]');
-  const desktopRailMedia = window.matchMedia("(min-width: 901px)");
-  const railPreferenceKey = "case-intelligence:matter-rail-collapsed";
-
   // Match controls-to-spaces-v1 at this DOM boundary. Structured excerpts and
   // their full-unit digests remain exact; the Unicode flag preserves valid
   // supplementary characters while replacing lone surrogate code points.
@@ -159,19 +156,6 @@
     });
   });
 
-  const revealActiveMatter = () => {
-    if (!matterList || !activeMatterLink) return;
-    const listBounds = matterList.getBoundingClientRect();
-    const activeBounds = activeMatterLink.getBoundingClientRect();
-    const activeTop = activeBounds.top - listBounds.top + matterList.scrollTop;
-    const activeBottom = activeTop + activeBounds.height;
-    if (activeTop < matterList.scrollTop) {
-      matterList.scrollTop = Math.max(0, activeTop - 4);
-    } else if (activeBottom > matterList.scrollTop + matterList.clientHeight) {
-      matterList.scrollTop = activeBottom - matterList.clientHeight + 4;
-    }
-  };
-
   document.querySelectorAll("[data-working-form]").forEach((form) => {
     form.addEventListener("submit", () => {
       form.setAttribute("aria-busy", "true");
@@ -309,116 +293,6 @@
       }
     });
   });
-
-  const readDesktopRailPreference = () => {
-    try {
-      return window.localStorage.getItem(railPreferenceKey) === "true";
-    } catch (_error) {
-      return false;
-    }
-  };
-
-  const saveDesktopRailPreference = (collapsed) => {
-    try {
-      window.localStorage.setItem(railPreferenceKey, collapsed ? "true" : "false");
-    } catch (_error) {
-      // The navigation still works when browser storage is unavailable.
-    }
-  };
-
-  const railIsExpanded = () => (
-    desktopRailMedia.matches
-      ? !body.classList.contains("rail-collapsed")
-      : body.classList.contains("rail-open")
-  );
-
-  const syncRailState = () => {
-    const expanded = railIsExpanded();
-    [railToggle, ...railSwitchers].forEach((control) => {
-      control?.setAttribute("aria-expanded", expanded ? "true" : "false");
-    });
-    railToggle?.setAttribute("aria-label", expanded ? "Hide matters" : "Show matters");
-    railSwitchers.forEach((control) => {
-      control.setAttribute(
-        "aria-label",
-        expanded ? "Hide matter navigation" : "Show matter navigation",
-      );
-    });
-    if (matterRail) {
-      matterRail.setAttribute("aria-hidden", expanded ? "false" : "true");
-      matterRail.inert = !expanded;
-    }
-  };
-
-  const focusActiveMatter = () => {
-    revealActiveMatter();
-    activeMatterLink?.focus({ preventScroll: true });
-  };
-
-  const setRailOpen = (open, { focusMatter = false, restoreFocus = false } = {}) => {
-    if (!desktopRailMedia.matches && !open && matterRail?.contains(document.activeElement)) {
-      railToggle?.focus({ preventScroll: true });
-    }
-    body.classList.toggle("rail-open", open);
-    syncRailState();
-    if (open) {
-      window.requestAnimationFrame(focusMatter ? focusActiveMatter : revealActiveMatter);
-    } else if (restoreFocus) {
-      railToggle?.focus({ preventScroll: true });
-    }
-  };
-
-  const setDesktopRailCollapsed = (collapsed) => {
-    if (collapsed && matterRail?.contains(document.activeElement)) {
-      railToggle?.focus({ preventScroll: true });
-    }
-    body.classList.toggle("rail-collapsed", collapsed);
-    saveDesktopRailPreference(collapsed);
-    syncRailState();
-    if (!collapsed) window.requestAnimationFrame(revealActiveMatter);
-  };
-
-  const toggleRail = ({ focusMatter = false } = {}) => {
-    if (!desktopRailMedia.matches) {
-      setRailOpen(!body.classList.contains("rail-open"), { focusMatter });
-    } else {
-      setDesktopRailCollapsed(!body.classList.contains("rail-collapsed"));
-    }
-  };
-
-  if (desktopRailMedia.matches && readDesktopRailPreference()) {
-    body.classList.add("rail-collapsed");
-  }
-  syncRailState();
-  if (railIsExpanded()) window.requestAnimationFrame(revealActiveMatter);
-
-  railToggle?.addEventListener("click", () => toggleRail({ focusMatter: true }));
-  railSwitchers.forEach((control) => {
-    control.addEventListener("click", () => toggleRail({ focusMatter: true }));
-  });
-  railCollapse?.addEventListener("click", () => {
-    railToggle?.focus({ preventScroll: true });
-    if (desktopRailMedia.matches) setDesktopRailCollapsed(true);
-    else setRailOpen(false);
-  });
-  railScrim?.addEventListener("click", () => setRailOpen(false, { restoreFocus: true }));
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && body.classList.contains("rail-open")) {
-      setRailOpen(false, { restoreFocus: true });
-    }
-  });
-  const handleRailBreakpoint = () => {
-    if (matterRail?.contains(document.activeElement)) railToggle?.focus({ preventScroll: true });
-    body.classList.remove("rail-open");
-    syncRailState();
-    if (railIsExpanded()) window.requestAnimationFrame(revealActiveMatter);
-  };
-  if (typeof desktopRailMedia.addEventListener === "function") {
-    desktopRailMedia.addEventListener("change", handleRailBreakpoint);
-  } else {
-    desktopRailMedia.addListener(handleRailBreakpoint);
-  }
-
   const conversationLibrary = document.querySelector("[data-conversation-library]");
   const conversationFilter = conversationLibrary?.querySelector("[data-conversation-filter]");
   const conversationGroups = Array.from(
@@ -465,8 +339,8 @@
   const folderChooser = document.querySelector("[data-folder-chooser]");
   const fileSummary = document.querySelector("[data-file-summary]");
   const uploadCollectionName = document.querySelector("[data-upload-collection-name]");
-  let collectionNameEdited = false;
-  uploadCollectionName?.addEventListener("input", () => { collectionNameEdited = true; });
+  const selectionLabel = uploadForm?.querySelector("[data-name-on-selection]");
+  if (selectionLabel && folderInput) selectionLabel.hidden = true;
   const uploadProgress = document.querySelector("[data-upload-progress]");
   const uploadTitle = document.querySelector("[data-upload-title]");
   const uploadStatus = document.querySelector("[data-upload-status]");
@@ -506,7 +380,6 @@
   let selectedUploadFiles = [];
   let uploadBatches = [];
   let activeUploadBatchIndex = 0;
-  let selectedUploadTotalBytes = 0;
   let activeUpload = null;
   let uploadAbortController = null;
   let uploadProcessingTimer = 0;
@@ -522,11 +395,10 @@
     const dot = normalized.lastIndexOf(".");
     return dot >= 0 && securityCheckedSuffixes.has(normalized.slice(dot + 1));
   };
-  if (folderInput && folderChooser) {
-    folderInput.removeAttribute("hidden");
-    folderInput.removeAttribute("disabled");
-    folderInput.removeAttribute("tabindex");
-    folderChooser.hidden = false;
+  if (fileInput && fileChooser) fileInput.tabIndex = -1;
+  if (fileInput && folderInput && folderChooser) {
+    fileInput.required = false;
+    folderInput.hidden = folderInput.disabled = folderChooser.hidden = false;
   }
   const formatBytes = (value) => {
     if (!Number.isFinite(value) || value <= 0) return "0 B";
@@ -568,7 +440,7 @@
   const revealUploadPreflight = () => {
     if (!uploadPreflight || uploadPreflight.hidden) return;
     window.requestAnimationFrame(() => {
-      uploadPreflight.scrollIntoView({
+      (selectionLabel || uploadPreflight).scrollIntoView({
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
         block: "start",
       });
@@ -608,6 +480,7 @@
       labels.forEach(([key, label]) => {
         const count = Number(counts[key] || 0);
         const item = document.createElement("span");
+        item.hidden = count === 0;
         item.textContent = `${count.toLocaleString()} ${label}`;
         uploadPreflightCounts.append(item);
       });
@@ -619,7 +492,9 @@
         row.className = "upload-preflight-item";
         row.dataset.state = String(item.state || "failed");
 
-        const identity = document.createElement("div");
+        const details = document.createElement("details");
+        details.open = !item.eligible;
+        const identity = document.createElement("summary");
         const name = document.createElement("strong");
         name.textContent = String(item.display_path || item.display_name || "Selected file");
         const state = document.createElement("span");
@@ -645,8 +520,9 @@
         pending.textContent = `Detected type, readability, source version, and content duplicates pending upload · ${scanText}`;
         const message = document.createElement("span");
         message.textContent = String(item.message || "Choose this file again.");
-        copy.append(facts, pending, message);
-        row.append(identity, copy);
+        copy.append(facts, document.createElement("br"), pending, document.createElement("br"), message);
+        details.append(identity, copy);
+        row.append(details);
         uploadPreflightItems.append(row);
       });
     }
@@ -1233,6 +1109,11 @@
     preflightFiles = Array.from(files || []);
     activePreflight = null;
     uploadPreflight.hidden = false;
+    if (selectionLabel) selectionLabel.hidden = false;
+    if (uploadProgress) uploadProgress.hidden = true;
+    window.clearTimeout(uploadProcessingTimer);
+    uploadAbortController?.abort();
+    activeUpload = null;
     uploadDrop?.classList.remove("upload-error");
     if (uploadPreflightCounts) uploadPreflightCounts.replaceChildren();
     if (uploadPreflightItems) uploadPreflightItems.replaceChildren();
@@ -1245,7 +1126,7 @@
       uploadPreflight.removeAttribute("aria-busy");
       if (uploadPreflightState) uploadPreflightState.textContent = "Waiting for a selection";
       if (uploadPreflightStatus) uploadPreflightStatus.textContent = "Choose files to see what can proceed.";
-      if (fileSummary) fileSummary.textContent = "Only records you deliberately select are copied into this temporary matter.";
+      if (fileSummary) fileSummary.textContent = "";
       return;
     }
     if (fileSummary) {
@@ -1320,95 +1201,36 @@
     const total = Number(session.item_count || 0);
     const received = Number(session.received_bytes || 0);
     const totalBytes = Number(session.total_bytes || 0);
-    const batchCount = Math.max(uploadBatches.length, 1);
-    const batchNumber = Math.min(activeUploadBatchIndex + 1, batchCount);
-    const batchPrefix = batchCount > 1 ? `Batch ${batchNumber} of ${batchCount} · ` : "";
-    const completedBeforeItems = uploadBatches
-      .slice(0, activeUploadBatchIndex)
-      .reduce((sum, batch) => sum + batch.length, 0);
-    const completedBeforeBytes = uploadBatches
-      .slice(0, activeUploadBatchIndex)
-      .reduce((sum, batch) => sum + batch.reduce((batchSum, file) => batchSum + file.size, 0), 0);
-    const intakeItems = uploadBatches.reduce((sum, batch) => sum + batch.length, 0) || total;
-    const intakeReceived = completedBeforeBytes + received;
     const terminal = ["complete", "partial", "cancelled"].includes(session.state);
-    const finalBatch = activeUploadBatchIndex >= batchCount - 1;
-    const finalizing = (session.items || []).some((item) => item.state === "uploaded");
-    const securityChecking = (session.items || []).filter((item) => item.state === "uploaded" && requiresSecurityCheck(item.relative_path, uploadForm?.dataset.malwareScanMode));
-    const activeWork = (session.items || []).find((item) => ["queued", "processing"].includes(item.work_state));
-    const workProgress = total
-      ? (session.items || []).reduce((sum, item) => sum + Math.max(0, Math.min(1, Number(item.work_progress || 0))), 0) / total
-      : 0;
-    const percent = batchCount > 1
-      ? selectedUploadTotalBytes
-        ? Math.min(100, (intakeReceived / selectedUploadTotalBytes) * 100)
-        : 0
-      : terminal
-        ? Math.min(100, workProgress * 100)
-        : totalBytes
-          ? Math.min(100, (received / totalBytes) * 100)
-          : 0;
+    const multiple = uploadBatches.length > 1;
+    const batchNumber = Math.min(activeUploadBatchIndex + 1, uploadBatches.length);
+    const partial = session.state === "partial" || failed || attention;
+    const percent = totalBytes ? Math.min(100, (received / totalBytes) * 100) : 0;
     if (uploadProgressBar) uploadProgressBar.style.width = `${percent}%`;
-    if (uploadCount) {
-      uploadCount.textContent = batchCount > 1
-        ? `${batchPrefix}${Math.min(completedBeforeItems + queued + failed, intakeItems).toLocaleString()} of ${intakeItems.toLocaleString()} saved${failed ? ` · ${failed} need attention in this batch` : ""}`
-        : finalizing
-          ? `${total} uploaded · finalizing`
-          : terminal
-            ? `${ready} ready · ${processing} processing${playbackOnly ? ` · ${playbackOnly} playback only` : ""}${attention ? ` · ${attention} need attention` : ""}`
-            : `${queued} of ${total} queued${failed ? ` · ${failed} need attention` : ""}`;
+    uploadBytes.replaceChildren(formatBytes(received), " of ", formatBytes(totalBytes), " received");
+    uploadCount.replaceChildren();
+    if (multiple) uploadCount.append("Batch ", batchNumber, " of ", uploadBatches.length, " · ");
+    if (terminal) {
+      uploadCount.append(ready, " ready");
+      if (processing) uploadCount.append(" · ", processing, " processing");
+      if (playbackOnly) uploadCount.append(" · ", playbackOnly, " playback only");
+      if (attention) uploadCount.append(" · ", attention, " need attention");
+    } else {
+      uploadCount.append(queued, " of ", total, " queued");
     }
-    if (uploadBytes) {
-      uploadBytes.textContent = batchCount > 1
-        ? `${formatBytes(intakeReceived)} of ${formatBytes(selectedUploadTotalBytes)}`
-        : terminal
-          ? `Upload complete · ${formatBytes(totalBytes)} saved`
-          : `${formatBytes(received)} of ${formatBytes(totalBytes)}`;
-    }
-    if (uploadTitle) {
-      uploadTitle.textContent = batchCount > 1 && terminal && finalBatch
-        ? `${intakeItems.toLocaleString()} sources saved`
-        : securityChecking.length
-        ? "Security checking uploads"
-        : finalizing
-        ? "Finalizing upload collection"
-        : processing
-        ? session.contains_media ? "Transcription in progress" : "Source processing in progress"
-        : ready === total && total
-          ? session.contains_media ? "Transcript ready" : "Sources ready"
-          : attention
-            ? "Upload collection needs attention"
-            : playbackOnly && ready + playbackOnly === total
-              ? "Sources available for review"
-            : session.state === "complete"
-              ? "Upload collection queued"
-        : session.state === "partial"
-          ? "Upload collection needs attention"
-          : "Uploading selected records";
-    }
-    if (uploadStatus) {
-      uploadStatus.textContent = errorMessage || (
-        batchCount > 1 && terminal && finalBatch
-          ? "The full collection is durable. Source processing continues in the background while you review the matter."
-          : securityChecking.length
-          ? `${securityChecking.length.toLocaleString()} ${securityChecking.length === 1 ? "record is" : "records are"} being scanned before entering the matter. Large files may take a moment.`
-          : finalizing
-          ? "The selected records are saved. Checking them and preparing their processing tasks."
-          : session.work_complete && (playbackOnly || attention)
-            ? "Processing finished. Open sources to review available items and choose any needed next steps."
-          : activeWork
-          ? `${activeWork.work_stage || "Processing"}${activeWork.work_progress ? ` · ${Math.round(Number(activeWork.work_progress) * 100)}%` : ""}. You may leave this page; the saved work will continue.`
-          : ready === total && total
-            ? session.contains_media
-              ? "The transcript is searchable and ready to review with the recording."
-              : "Every source is searchable and ready to review."
-            : session.state === "complete"
-          ? "Every source is saved in the durable processing queue."
-          : session.state === "partial"
-            ? "Usable sources were retained. Review the items that could not be added."
-            : "You may keep working in another matter; this saved collection can resume after a connection interruption."
-      );
-    }
+    if (failed) uploadCount.append(" · ", failed, " failed");
+    uploadTitle.textContent = session.state === "cancelled" ? "Upload cancelled"
+      : partial ? "Upload needs attention"
+      : !terminal ? "Uploading selected records"
+      : processing ? "Preparing sources"
+      : ready === total && total ? "Sources ready"
+      : "Uploads received";
+    uploadStatus.textContent = errorMessage || (multiple
+      ? "These counts cover this batch. Check the receipt for all selected files."
+      : partial ? "Open the receipt to check which records need review."
+      : !terminal ? "Keep this page open during transfer. Interrupted uploads can resume."
+      : processing ? "Processing continues if you leave this page."
+      : "");
     const failures = (session.items || []).filter((item) => item.work_state === "attention" || ["failed", "cancelled"].includes(item.state));
     if (uploadErrors) {
       uploadErrors.replaceChildren();
@@ -1850,7 +1672,6 @@
     }
     uploadBatches = buildUploadBatches(selectedUploadFiles);
     const planFingerprint = await uploadPlanFingerprint(uploadBatches);
-    selectedUploadTotalBytes = totalBytes;
     const names = selectedUploadFiles.slice(0, 3).map((file) => file.name);
     const remainder = selectedUploadFiles.length - names.length;
     if (fileSummary) fileSummary.textContent = `${names.join(", ")}${remainder > 0 ? ` and ${remainder.toLocaleString()} more` : ""} · ${formatBytes(totalBytes)}`;
@@ -1939,7 +1760,14 @@
       activeUploadBatchIndex = Math.max(uploadBatches.length - 1, 0);
       renderUpload(activeUpload);
       pollUploadProcessing();
+      uploadForm.dispatchEvent(new Event("intake-recorded"));
       if (["complete", "partial"].includes(activeUpload.state)) {
+        uploadPreflight.hidden = true;
+        if (selectionLabel) selectionLabel.hidden = true;
+        if (fileInput) fileInput.value = "";
+        if (folderInput) folderInput.value = "";
+        activePreflight = null;
+        preflightFiles = [];
         clearUploadResumeState();
         clearIntakeResumeState();
       }
@@ -2008,7 +1836,7 @@
         return;
       }
       if (uploadPreflightState) uploadPreflightState.textContent = "Uploading reviewed files";
-      if (uploadPreflightStatus) uploadPreflightStatus.textContent = `${files.length.toLocaleString()} selected files are recorded. ${eligibleFiles.length.toLocaleString()} ready files are starting upload; the other files remain in the receipt.`;
+      uploadPreflightStatus.textContent = "Selection recorded. Only eligible files will transfer.";
       await startResumableUpload(eligibleFiles, intake, version);
     } catch (error) {
       if (version !== preflightVersion) return;
@@ -2039,6 +1867,7 @@
     if (folderInput) folderInput.value = "";
     uploadPreflightCounts?.replaceChildren();
     uploadPreflightItems?.replaceChildren();
+    if (selectionLabel) selectionLabel.hidden = true;
     if (uploadPreflight) {
       uploadPreflight.hidden = true;
       uploadPreflight.removeAttribute("aria-busy");
@@ -2051,6 +1880,7 @@
   });
 
   uploadForm?.addEventListener("submit", (event) => {
+    if (!uploadPreflight) return;
     event.preventDefault();
     if (activePreflight?.selected_count) {
       confirmUploadPreflight();
@@ -2062,20 +1892,37 @@
   });
   uploadPreflightConfirm?.addEventListener("click", confirmUploadPreflight);
   uploadPreflightRetry?.addEventListener("click", () => previewSelectedFiles(preflightFiles));
-  fileInput?.addEventListener("change", () => previewSelectedFiles(fileInput.files));
-  folderInput?.addEventListener("change", () => previewSelectedFiles(folderInput.files));
-  ["dragenter", "dragover"].forEach((name) => uploadDrop?.addEventListener(name, (event) => {
-    event.preventDefault();
-    uploadDrop.classList.add("drag-active");
-  }));
-  ["dragleave", "drop"].forEach((name) => uploadDrop?.addEventListener(name, (event) => {
-    event.preventDefault();
-    uploadDrop.classList.remove("drag-active");
-  }));
-  uploadDrop?.addEventListener("drop", (event) => {
-    if (!event.dataTransfer?.files?.length) return;
-    previewSelectedFiles(event.dataTransfer.files);
+  fileInput?.addEventListener("change", () => {
+    if (uploadPreflight) return previewSelectedFiles(fileInput.files);
+    const files = Array.from(fileInput.files);
+    const error = files.length > maximumUploadItems ? `Choose at most ${maximumUploadItems} files for a direct upload.` : "";
+    fileInput.setCustomValidity(error);
+    fileSummary.textContent = error || files.map(file => file.name).join(" · ");
+    uploadForm.querySelector("button[type=submit]").disabled = Boolean(error);
   });
+  folderInput?.addEventListener("change", () => previewSelectedFiles(folderInput.files));
+  if (uploadDrop) {
+    const disclosure = uploadDrop.closest(".add-discovery");
+    const dropTarget = disclosure ? document : uploadDrop;
+    dropTarget.addEventListener("dragover", (event) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      if (disclosure) disclosure.open = true;
+      uploadDrop.classList.add("drag-active");
+    });
+    dropTarget.addEventListener("dragleave", (event) => {
+      if (!dropTarget.contains(event.relatedTarget)) uploadDrop.classList.remove("drag-active");
+    });
+    dropTarget.addEventListener("drop", (event) => {
+      uploadDrop.classList.remove("drag-active");
+      if (!event.dataTransfer?.files.length) return;
+      event.preventDefault();
+      if (disclosure) disclosure.open = true;
+      if (uploadPreflight) return previewSelectedFiles(event.dataTransfer.files);
+      fileInput.files = event.dataTransfer.files;
+      fileInput.dispatchEvent(new Event("change"));
+    });
+  }
 
   uploadCancel?.addEventListener("click", async () => {
     const cancelUrl = activeUpload?.cancel_url;
@@ -2095,376 +1942,187 @@
     }
   });
 
-  if (document.querySelector("[data-ingestion-active]")) {
-    const refreshIngestion = () => {
-      if ((collectionNameEdited && uploadCollectionName?.value.trim())
-          || confirmingUploadPreflight
-          || (preflightFiles.length && (!activePreflight || !uploadPreflightConfirm?.disabled))
-          || uploadPreflight?.getAttribute("aria-busy") === "true"
-          || uploadForm?.getAttribute("aria-busy") === "true") {
-        window.setTimeout(refreshIngestion, 3000);
-        return;
-      }
-      window.location.reload();
-    };
-    window.setTimeout(refreshIngestion, 5000);
-  }
-
-  const sourceBulkForm = document.querySelector("[data-source-bulk-form]");
-  const sourceSelections = Array.from(document.querySelectorAll("[data-source-select]"));
-  const sourceSelectAll = document.querySelector("[data-source-select-all]");
-  const sourceSelectedCount = document.querySelector("[data-source-selected-count]");
-  const sourceBulkAction = document.querySelector("[data-source-bulk-action]");
-  const sourceBulkCollection = document.querySelector("[data-bulk-collection]");
-  const sourceBulkSet = document.querySelector("[data-bulk-source-set]");
-  const sourceBulkSetName = document.querySelector("[data-bulk-set-name]");
-  const sourceBulkSubmit = document.querySelector("[data-source-bulk-submit]");
-
-  const syncSourceBulk = () => {
-    const checked = sourceSelections.filter((item) => item.checked).length;
-    if (sourceSelectedCount) sourceSelectedCount.textContent = String(checked);
-    if (sourceSelectAll) {
-      sourceSelectAll.checked = Boolean(sourceSelections.length) && checked === sourceSelections.length;
-      sourceSelectAll.indeterminate = checked > 0 && checked < sourceSelections.length;
+  const library = document.querySelector("#source-library");
+  const updateSelection = (event) => {
+    const form = library?.querySelector("[data-source-bulk-form]");
+    if (!form) return;
+    const all = form.querySelector("[data-source-select-all]");
+    const rows = Array.from(library.querySelectorAll("[data-source-select]:enabled"));
+    if (event?.target === all) rows.forEach((row) => { row.checked = all.checked; });
+    const checked = rows.filter((row) => row.checked).length;
+    all.checked = Boolean(checked) && checked === rows.length;
+    all.indeterminate = checked > 0 && checked < rows.length;
+    const action = form.elements.action.value;
+    for (const [key, field] of [["move", "collection_id"], ["add_to_set", "source_set_id"], ["create_set", "source_set_name"]]) {
+      const control = form.elements[field];
+      control.hidden = action !== key;
+      control.required = action === key;
     }
-    const action = sourceBulkAction?.value || "";
-    if (sourceBulkCollection) {
-      sourceBulkCollection.hidden = action !== "move";
-      sourceBulkCollection.required = action === "move";
-    }
-    if (sourceBulkSet) {
-      sourceBulkSet.hidden = action !== "add_to_set";
-      sourceBulkSet.required = action === "add_to_set";
-    }
-    if (sourceBulkSetName) {
-      sourceBulkSetName.hidden = action !== "create_set";
-      sourceBulkSetName.required = action === "create_set";
-    }
-    if (sourceBulkSubmit) sourceBulkSubmit.disabled = checked === 0 || !action;
-    sourceBulkForm?.classList.toggle("has-selection", checked > 0);
+    form.querySelector("[data-source-selected-count]").textContent = String(checked);
+    form.querySelector("[data-source-bulk-submit]").disabled = !checked || !action;
+    form.classList.toggle("has-selection", checked > 0);
   };
-
-  sourceSelections.forEach((item) => item.addEventListener("change", syncSourceBulk));
-  sourceSelectAll?.addEventListener("change", () => {
-    sourceSelections.forEach((item) => { item.checked = sourceSelectAll.checked; });
-    syncSourceBulk();
-  });
-  sourceBulkAction?.addEventListener("change", syncSourceBulk);
-  syncSourceBulk();
-
-  const textarea = document.querySelector("#matter-question");
-  const resizeTextarea = () => {
-    if (!textarea) return;
-    textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 126)}px`;
-  };
-  textarea?.addEventListener("input", resizeTextarea);
-  resizeTextarea();
-
-  const reviewPane = document.querySelector(".workspace-main");
-  const reviewComposer = reviewPane?.querySelector(".composer-wrap");
-  if (reviewPane && reviewComposer) {
-    // Keep conversation navigation clear of the sticky composer as its text
-    // field, progress notices, or responsive rows change height.
-    const measureReviewComposer = () => {
-      // Classic scrollbars consume layout space; viewport height includes it.
-      reviewPane.style.setProperty("--review-pane-height", `${reviewPane.clientHeight}px`);
-      reviewPane.style.setProperty("--review-composer-height", `${Math.ceil(reviewComposer.getBoundingClientRect().height)}px`);
-      reviewPane.style.setProperty("--review-composer-offset", `${parseFloat(getComputedStyle(reviewComposer).bottom) || 0}px`);
-    };
-    measureReviewComposer();
-    if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(measureReviewComposer);
-      observer.observe(reviewComposer);
-      observer.observe(reviewPane);
-    }
-    // The tablet support drawer changes the sticky bottom offset on resize,
-    // even when the composer itself keeps the same dimensions.
-    window.addEventListener("resize", measureReviewComposer);
-  }
+  library?.addEventListener("change", updateSelection);
+  updateSelection();
 
   const questionForm = document.querySelector("[data-question-form]");
-  const answerWaitStatus = document.querySelector("[data-answer-wait-status]");
-  const answerWaitTitle = document.querySelector("[data-answer-wait-title]");
-  const answerWaitMessage = document.querySelector("[data-answer-wait-message]");
-  const answerWaitElapsed = document.querySelector("[data-answer-wait-elapsed]");
-  const answerWaitStages = Array.from(document.querySelectorAll("[data-answer-stage]"));
-  const answerCancelButton = document.querySelector("[data-answer-cancel]");
-  const answerRetryButton = document.querySelector("[data-answer-retry]");
   const answerRequestKey = questionForm?.querySelector("[data-answer-request-key]");
-  const askButton = questionForm?.querySelector(".ask-button");
-  const investigateButton = questionForm?.querySelector(".investigate-button");
-  const reviewSubmitButtons = Array.from(questionForm?.querySelectorAll("[name='review_task']") || []);
-  const askButtonLabel = askButton?.querySelector("span");
-  let sourcesReady = questionForm?.dataset.sourcesReady === "true";
-  const durableReviewWorking = questionForm?.dataset.reviewWorkActive === "true";
-  let answerWaitTimer;
-  let answerPollTimer;
-  let answerCreatedAt = Date.parse(answerWaitStatus?.dataset.answerCreatedAt || "");
-  let activeAnswerStatusUrl = answerWaitStatus?.dataset.answerStatusUrl || "";
-
-  const newAnswerRequestKey = () => {
-    if (!answerRequestKey) return;
-    const identifier = window.crypto?.randomUUID?.();
-    const random = identifier?.replaceAll("-", "");
-    if (random) answerRequestKey.value = `answer-request-${random}`;
-  };
-
-  const setComposerWorking = (working) => {
-    questionForm?.classList.toggle("is-working", working);
-    if (working) {
-      questionForm?.setAttribute("aria-busy", "true");
-      textarea?.setAttribute("readonly", "");
-    } else {
-      questionForm?.removeAttribute("aria-busy");
-      textarea?.removeAttribute("readonly");
-    }
-    if (textarea) textarea.disabled = !sourcesReady;
-    reviewSubmitButtons.forEach((button) => {
-      button.disabled = working || !sourcesReady;
+  const newAnswerRequestKey = () => refreshRequestKey(answerRequestKey);
+  if (questionForm) {
+    const textarea = questionForm.querySelector("textarea");
+    const thread = document.querySelector("[data-thread]");
+    const status = document.querySelector("[data-answer-wait-status]");
+    const title = status.querySelector("[data-answer-wait-title]");
+    const message = status.querySelector("[data-answer-wait-message]");
+    const buttons = status.querySelectorAll("button");
+    const hint = questionForm.querySelector("[data-composer-readiness-hint]");
+    const coverage = questionForm.querySelector("[data-conversation-coverage]");
+    const receipt = status.querySelector("[data-answer-context]");
+    const saved = status.querySelector("[data-request-saved]");
+    const scope = questionForm.querySelector("select");
+    notebookContext.addEventListener("change", () => {
+      const selected = notebookContext.querySelector('input:checked:not([value=""])');
+      const label = scope.value ? "Selected set" : "Scope";
+      notebookContext.querySelector("summary").textContent = selected ? `${label} · Context on` : `${label} & context`;
     });
-    if (askButton) {
-      if (working) askButton.setAttribute("aria-label", "Answer request saved and in progress");
-      else askButton.removeAttribute("aria-label");
-    }
-    if (investigateButton) {
-      if (working) investigateButton.setAttribute("aria-label", "Review work is already in progress");
-      else investigateButton.removeAttribute("aria-label");
-    }
-    if (askButtonLabel) askButtonLabel.textContent = working ? "In progress" : "Answer";
-  };
-
-  onWorkbenchEvent("readiness", (event) => {
-    const readiness = event.detail || {};
-    sourcesReady = readiness.can_query === true;
-    if (questionForm) questionForm.dataset.sourcesReady = sourcesReady ? "true" : "false";
-    const working = questionForm?.getAttribute("aria-busy") === "true" || durableReviewWorking;
-    setComposerWorking(working);
-    const hint = document.querySelector("[data-composer-readiness-hint]");
-    if (hint) {
-      const partial = readiness.partial_query === true;
-      hint.classList.toggle("is-partial", partial);
-      hint.textContent = partial
-        ? readiness.coverage_notice || "Questions use the searchable sources; affected sources are excluded."
-        : sourcesReady
-          ? "Answer uses the strongest matching passages. Investigate makes several searches and takes longer. Neither checks every source."
-          : readiness.state === "preparing"
-            ? "Questions will be available when active preparation finishes."
-            : readiness.guidance || "No source is searchable yet.";
-    }
-  });
-
-  const updateAnswerElapsed = (terminal = false) => {
-    if (!answerWaitElapsed || !Number.isFinite(answerCreatedAt)) return;
-    const seconds = Math.max(0, Math.floor((Date.now() - answerCreatedAt) / 1000));
-    answerWaitElapsed.textContent = terminal
-      ? `Finished after ${seconds} ${seconds === 1 ? "second" : "seconds"}`
-      : `Waiting ${seconds} ${seconds === 1 ? "second" : "seconds"}`;
-  };
-
-  const startAnswerElapsed = () => {
-    window.clearInterval(answerWaitTimer);
-    updateAnswerElapsed();
-    answerWaitTimer = window.setInterval(() => updateAnswerElapsed(), 1000);
-  };
-
-  const renderAnswerJob = (job) => {
-    if (!answerWaitStatus || !job) return;
-    const terminal = ["succeeded", "failed", "cancelled"].includes(job.state);
-    activeAnswerStatusUrl = job.status_url || activeAnswerStatusUrl;
-    answerCreatedAt = Date.parse(job.created_at || "") || answerCreatedAt || Date.now();
-    answerWaitStatus.hidden = false;
-    answerWaitStatus.dataset.answerStatusUrl = activeAnswerStatusUrl;
-    answerWaitStatus.dataset.answerState = job.state;
-    answerWaitStatus.classList.toggle("is-terminal", terminal);
-    answerWaitStatus.classList.toggle("is-failed", job.state === "failed");
-    answerWaitStatus.classList.toggle("is-cancelled", job.state === "cancelled");
-    if (answerWaitTitle) answerWaitTitle.textContent = job.stage_label || "Answer in progress";
-    if (answerWaitMessage) {
-      answerWaitMessage.textContent = job.queue_position
-        ? `Currently ${job.queue_position} in the answer queue.`
-        : (job.message || "The saved answer request is being processed.");
-    }
-    const observedStages = new Set((job.events || []).map((event) => event.stage));
-    answerWaitStages.forEach((item) => {
-      const stage = item.dataset.answerStage;
-      item.classList.toggle("is-current", stage === job.stage && job.state === "running");
-      item.classList.toggle(
-        "is-complete",
-        observedStages.has(stage) && !(stage === job.stage && job.state === "running"),
-      );
+    const notice = (label, detail = "") => {
+      status.hidden = false;
+      title.textContent = label;
+      message.textContent = detail;
+    };
+    let pending = textarea.readOnly || questionForm.dataset.reviewWorkActive === "true";
+    let pollTimer;
+    let request = 0;
+    const busy = (waiting) => {
+      pending = waiting;
+      const ready = questionForm.dataset.sourcesReady === "true";
+      textarea.readOnly = pending;
+      textarea.disabled = !ready;
+      questionForm.setAttribute("aria-busy", String(pending));
+      questionForm.querySelectorAll("button[type=submit]").forEach((button) => {
+        button.disabled = pending || !ready;
+      });
+    };
+    onWorkbenchEvent("readiness", ({detail}) => {
+      questionForm.dataset.sourcesReady = String(detail.can_query);
+      scope.options[0].textContent = `All searchable sources (${detail.searchable_count || 0})`;
+      hint.textContent = detail.can_query ? "" : detail.guidance;
+      coverage.hidden = !detail.partial_query;
+      coverage.querySelector("p").textContent = detail.coverage_notice;
+      coverage.querySelector("a").href = detail.sources_url;
+      busy(pending);
     });
-    if (answerCancelButton) {
-      answerCancelButton.hidden = !job.can_cancel;
-      answerCancelButton.dataset.actionUrl = job.cancel_url || "";
-      answerCancelButton.disabled = false;
-    }
-    if (answerRetryButton) {
-      answerRetryButton.hidden = !job.can_retry;
-      answerRetryButton.dataset.actionUrl = job.retry_url || "";
-      answerRetryButton.disabled = false;
-    }
-    setComposerWorking(job.state === "queued" || job.state === "running");
-    window.clearInterval(answerWaitTimer);
-    if (terminal) {
-      updateAnswerElapsed(true);
-      if (job.state !== "succeeded") newAnswerRequestKey();
-    } else {
-      startAnswerElapsed();
-    }
-  };
-
-  const readJson = async (response) => {
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.message || payload.detail || "The request could not be completed.");
-    return payload;
-  };
-
-  let activeAnswerStream = null;
-  let answerStreamFailed = false;
-
-  const eventsUrlForStatus = (statusUrl) => {
-    if (!statusUrl) return "";
-    try {
-      const parsed = new URL(statusUrl, window.location.origin);
-      parsed.pathname = parsed.pathname.replace(/\/?$/, "/events");
-      return parsed.href.slice(parsed.origin.length);
-    } catch (_error) {
-      return "";
-    }
-  };
-
-  const pollAnswerJob = async () => {
-    window.clearTimeout(answerPollTimer);
-    if (!activeAnswerStatusUrl) return;
-    if (!answerStreamFailed && typeof window.EventSource === "function" && !activeAnswerStream) {
-      const streamUrl = eventsUrlForStatus(activeAnswerStatusUrl);
-      if (streamUrl) {
-        const stream = new window.EventSource(streamUrl);
-        activeAnswerStream = stream;
-        stream.addEventListener("status", (evt) => {
-          try {
-            const job = JSON.parse(evt.data);
-            renderAnswerJob(job);
-            if (job.state === "succeeded") {
-              stream.close();
-              if (activeAnswerStream === stream) activeAnswerStream = null;
-              const completion = new CustomEvent("exculpata:answer-complete", { detail: job, cancelable: true });
-              if (window.dispatchEvent(completion)) window.location.assign(job.result_url || job.workspace_url);
-              return;
-            }
-            if (["failed", "cancelled"].includes(job.state)) {
-              stream.close();
-              if (activeAnswerStream === stream) activeAnswerStream = null;
-            }
-          } catch (_err) {
-            // Keep stream open or let error handler fall back to polling.
-          }
+    textarea.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      if (!pending) questionForm.requestSubmit(questionForm.querySelector(".ask-button"));
+    });
+    const resize = () => {
+      textarea.style.height = "auto";
+      textarea.style.height = `${Math.min(textarea.scrollHeight, 126)}px`;
+    };
+    textarea.addEventListener("input", resize);
+    const complete = async (job, current) => {
+      const response = await fetch(job.workspace_url, { cache: "no-store", redirect: "error" });
+      const page = document.createElement("template");
+      page.innerHTML = await response.text();
+      if (current !== request) return;
+      const updated = page.content.querySelector("[data-thread]");
+      const nextKey = page.content.querySelector("[data-answer-request-key]");
+      if (!response.ok || updated?.dataset.thread !== thread.dataset.thread || !nextKey) {
+        throw new Error("Unable to reopen the saved conversation.");
+      }
+      thread.replaceChildren(...updated.children);
+      document.querySelector("#conversation-heading").textContent = job.conversation_title;
+      const selected = conversationLibrary.querySelector('[aria-current="true"]');
+      const revised = page.content.querySelector('[data-conversation-library] [aria-current="true"]');
+      if (selected && revised) selected.replaceWith(revised);
+      answerRequestKey.value = nextKey.value;
+      status.hidden = true;
+      status.dataset.answerStatusUrl = "";
+      busy(false);
+      thread.lastElementChild?.scrollIntoView({ block: "nearest" });
+      window.dispatchEvent(new CustomEvent("exculpata:answer-complete", { detail: job }));
+    };
+    // A later submit, cancel or retry supersedes any pending status response.
+    const update = async (url, submission = null) => {
+      const current = ++request;
+      window.clearTimeout(pollTimer);
+      busy(true);
+      if (submission) {
+        buttons.forEach((button) => { button.hidden = true; });
+        receipt.hidden = true;
+        saved.hidden = true;
+        notice("Saving request…");
+      }
+      const poll = (delay) => { pollTimer = window.setTimeout(() => update(status.dataset.answerStatusUrl), delay); };
+      try {
+        const response = await fetch(url, {
+          method: submission ? "POST" : "GET", cache: "no-store", redirect: "error",
+          body: submission, headers: { Accept: "application/json", "X-CSRF-Token": csrfToken },
         });
-        stream.onerror = () => {
-          stream.close();
-          if (activeAnswerStream === stream) activeAnswerStream = null;
-          answerStreamFailed = true;
-          answerPollTimer = window.setTimeout(pollAnswerJob, 600);
-        };
-        return;
+        const job = await response.json();
+        if (current !== request) return;
+        if (!response.ok) throw new Error(job.message || job.detail || "Could not confirm this request.");
+        if (job.destination) {
+          window.location.assign(job.destination);
+          return;
+        }
+        if (!job.status_url || job.conversation_id !== thread.dataset.thread) throw new Error("Conversation changed.");
+        if (submission?.has("question")) {
+          textarea.value = "";
+          resize();
+          document.querySelector(".one-box-route")?.remove();
+        }
+        saved.hidden = false;
+        receipt.hidden = !job.context_url;
+        if (job.context_url) receipt.href = job.context_url;
+        status.dataset.answerStatusUrl = job.status_url;
+        notice(job.stage_label, job.queue_position ? `${job.queue_position} in queue` : job.message);
+        if (job.state === "succeeded") {
+          submission = null;
+          await complete(job, current);
+          return;
+        }
+        buttons.forEach((button) => {
+          const cancel = button.hasAttribute("data-answer-cancel");
+          button.hidden = !(cancel ? job.can_cancel : job.can_retry);
+          button.dataset.actionUrl = cancel ? job.cancel_url : job.retry_url;
+        });
+        if (job.state === "queued" || job.state === "running") poll(1000);
+        else {
+          newAnswerRequestKey();
+          busy(false);
+        }
+      } catch (error) {
+        if (current !== request) return;
+        if (submission?.has("question")) {
+          busy(false);
+          notice("Request not confirmed", error.message);
+        } else if (status.dataset.answerStatusUrl) {
+          notice("Reconnecting to saved request", "The conversation will update automatically.");
+          poll(4000);
+        }
       }
-    }
-    try {
-      const response = await fetch(activeAnswerStatusUrl, {
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-      });
-      const job = await readJson(response);
-      renderAnswerJob(job);
-      if (job.state === "succeeded") {
-        // The result route is a distinct request target. Navigating through it
-        // forces fresh server-rendered conversation HTML even when the final
-        // workspace URL differs only by a fragment.
-        const completion = new CustomEvent("exculpata:answer-complete", { detail: job, cancelable: true });
-        if (window.dispatchEvent(completion)) window.location.assign(job.result_url || job.workspace_url);
-        return;
-      }
-      if (["failed", "cancelled"].includes(job.state)) return;
-      answerPollTimer = window.setTimeout(pollAnswerJob, 1000);
-    } catch (_error) {
-      if (answerWaitTitle) answerWaitTitle.textContent = "Reconnecting to saved request";
-      if (answerWaitMessage) {
-        answerWaitMessage.textContent = "Status is temporarily unavailable. The request remains saved; reconnecting automatically.";
-      }
-      answerPollTimer = window.setTimeout(pollAnswerJob, 4000);
-    }
-  };
-
-  questionForm?.addEventListener("submit", async (event) => {
-    // Broader investigations are durable server-side workflows. Let the
-    // browser follow the normal redirect back to this conversation, where the
-    // shared workflow monitor can show progress without pretending it is the
-    // faster answer queue.
-    if (event.submitter?.value === "research") return;
-    event.preventDefault();
-    if (!textarea?.value.trim()) {
-      textarea?.focus();
-      return;
-    }
-    setComposerWorking(true);
-    if (answerWaitStatus) {
-      answerWaitStatus.hidden = false;
-      answerWaitStatus.classList.remove("is-terminal", "is-failed", "is-cancelled");
-    }
-    if (answerWaitTitle) answerWaitTitle.textContent = "Saving request";
-    if (answerWaitMessage) answerWaitMessage.textContent = "Adding this question to the durable answer queue.";
-    answerCreatedAt = Date.now();
-    startAnswerElapsed();
-    try {
-      const response = await fetch(questionForm.action, {
-        method: "POST",
-        body: new FormData(questionForm),
-        headers: { Accept: "application/json", "X-CSRF-Token": csrfToken },
-      });
-      const job = await readJson(response);
-      textarea.value = "";
-      resizeTextarea();
-      renderAnswerJob(job);
-      pollAnswerJob();
-    } catch (error) {
-      window.clearInterval(answerWaitTimer);
-      setComposerWorking(false);
-      if (answerWaitStatus) answerWaitStatus.classList.add("is-terminal", "is-failed");
-      if (answerWaitTitle) answerWaitTitle.textContent = "Request not confirmed";
-      if (answerWaitMessage) {
-        answerWaitMessage.textContent = `${error.message} You can safely send it again; the request key prevents duplicates.`;
-      }
-    }
-  });
-
-  const runAnswerAction = async (button) => {
-    const url = button?.dataset.actionUrl;
-    if (!url) return;
-    button.disabled = true;
-    try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { Accept: "application/json", "X-CSRF-Token": csrfToken },
-      });
-      const job = await readJson(response);
-      renderAnswerJob(job);
-      if (["queued", "running"].includes(job.state)) pollAnswerJob();
-    } catch (error) {
-      button.disabled = false;
-      if (answerWaitTitle) answerWaitTitle.textContent = "Action not completed";
-      if (answerWaitMessage) answerWaitMessage.textContent = error.message;
-    }
-  };
-
-  answerCancelButton?.addEventListener("click", () => runAnswerAction(answerCancelButton));
-  answerRetryButton?.addEventListener("click", () => runAnswerAction(answerRetryButton));
-
-  if (activeAnswerStatusUrl) {
-    const activeState = answerWaitStatus?.dataset.answerState;
-    setComposerWorking(activeState === "queued" || activeState === "running");
-    startAnswerElapsed();
-    pollAnswerJob();
+    };
+    questionForm.addEventListener("submit", (event) => {
+      if (event.submitter?.value === "research" && !pending) return;
+      event.preventDefault();
+      if (pending || !textarea.value.trim()) return;
+      const submission = new FormData(questionForm);
+      submission.set("review_task", "auto");
+      notebookContext.open = false;
+      update(questionForm.action, submission);
+    });
+    buttons.forEach((button) => button.addEventListener("click", () => {
+      if (button.dataset.actionUrl) update(button.dataset.actionUrl, new FormData());
+    }));
+    window.addEventListener("pagehide", () => { request += 1; window.clearTimeout(pollTimer); });
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted && status.dataset.answerStatusUrl) update(status.dataset.answerStatusUrl);
+      else if (event.persisted && questionForm.dataset.reviewWorkActive !== "true") busy(false);
+    });
+    if (status.dataset.answerStatusUrl) update(status.dataset.answerStatusUrl);
   }
 
   const mediaActivity = document.querySelector("[data-media-activity]");
@@ -3167,135 +2825,37 @@
 
   window.addEventListener("pagehide", () => {
     saveMediaResume(true);
-    window.clearInterval(answerWaitTimer);
-    window.clearTimeout(answerPollTimer);
     window.clearTimeout(mediaPollTimer);
     window.clearTimeout(uploadProcessingTimer);
     window.clearTimeout(mediaActivityTimer);
   });
-  window.addEventListener("pageshow", (event) => {
-    if (event.persisted && activeAnswerStatusUrl) pollAnswerJob();
-  });
 
-  const supportPane = document.querySelector("[data-support-pane]");
-  const supportMedia = supportPane?.querySelector("[data-support-media]");
-  const supportMediaPlayer = supportPane?.querySelector("[data-support-media-player]");
-  const supportPlayButton = supportPane?.querySelector("[data-support-play]");
-  const positionSupportMedia = (play = false) => {
-    if (!supportMedia || !supportMediaPlayer) return;
-    const seconds = Math.max(0, Number(supportMedia.dataset.startMs || 0) / 1000);
-    supportMediaPlayer.currentTime = seconds;
-    if (play) supportMediaPlayer.play().catch(() => {});
-  };
-  if (supportMediaPlayer) {
-    const applySupportStart = () => positionSupportMedia(
-      supportMedia?.dataset.autoplay === "true",
-    );
-    if (supportMediaPlayer.readyState >= 1) applySupportStart();
-    else supportMediaPlayer.addEventListener("loadedmetadata", applySupportStart, { once: true });
-    supportPlayButton?.addEventListener("click", () => positionSupportMedia(true));
-  }
-  if (supportPane && window.location.hash === "#support-pane") {
-    window.requestAnimationFrame(() => {
-      if (window.matchMedia("(max-width: 900px)").matches) {
-        const latestAnswer = document.querySelector("#latest");
-        const workspace = document.querySelector(".workspace-main");
-        if (latestAnswer && workspace) {
-          const topbar = Number.parseFloat(
-            getComputedStyle(document.documentElement).getPropertyValue("--topbar-height")
-          ) || 62;
-          workspace.scrollTop += latestAnswer.getBoundingClientRect().top - topbar - 64;
-        }
-      }
-      supportPane.focus({ preventScroll: true });
-    });
-  }
 })();
 
 /* One matter-wide, durable preparation projection shared by every workspace. */
 (() => {
   const readiness = document.querySelector("[data-matter-readiness]");
   if (!readiness) return;
-  // Ready matters show one line; the extraction caveat stays one click away.
-  const limitsToggle = readiness.querySelector("[data-readiness-limits-toggle]");
-  if (limitsToggle) {
-    readiness.classList.add("readiness-enhanced");
-    limitsToggle.hidden = false;
-    limitsToggle.addEventListener("click", () => {
-      const open = limitsToggle.getAttribute("aria-expanded") !== "true";
-      limitsToggle.setAttribute("aria-expanded", open ? "true" : "false");
-      readiness.classList.toggle("show-guidance", open);
-    });
-  }
   let readinessTimer = 0;
-  const details = readiness.querySelector("[data-processing-details]");
-
-  const setDetailsOpen = (open) => {
-    if (details) details.hidden = !open;
-    readiness.querySelectorAll("[data-processing-toggle]").forEach((control) => {
-      control.setAttribute("aria-expanded", open ? "true" : "false");
-    });
-  };
-
-  readiness.addEventListener("click", (event) => {
-    const control = event.target.closest("[data-processing-toggle]");
-    if (!control || !readiness.contains(control)) return;
-    setDetailsOpen(details?.hidden !== false);
+  let pending = false;
+  const panel = document.querySelector("[data-intake-refresh]");
+  panel?.addEventListener("input", (event) => {
+    if (event.target.closest(".source-library-filters, .source-collection-rename")) panel.dataset.edited = "true";
   });
 
-  const readinessMark = (state) => {
-    if (state === "review") return '<svg viewBox="0 0 24 24"><path d="m9 5 11 7-11 7Z"/></svg>';
-    if (state === "ready") return '<svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg>';
-    if (state === "attention") return '<svg viewBox="0 0 24 24"><path d="M12 4 3.5 20h17L12 4Z"/><path d="M12 9v5m0 3h.01"/></svg>';
-    if (state === "empty") return '<svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6zM9 11h6M12 8v6"/></svg>';
-    return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg>';
-  };
-
-  const renderActions = (payload) => {
-    const holder = readiness.querySelector(".matter-readiness-actions");
-    if (!holder) return;
-    const focused = document.activeElement;
-    let primary = holder.querySelector(":scope > a, :scope > button:not(.readiness-details-action):not(.readiness-limits-toggle)");
-    const tag = payload.action_url ? "A" : "BUTTON";
-    let restorePrimaryFocus = false;
-    if (!primary || primary.tagName !== tag) {
-      const replacement = document.createElement(tag.toLowerCase());
-      restorePrimaryFocus = primary?.contains(focused) || false;
-      if (primary) primary.replaceWith(replacement);
-      else holder.prepend(replacement);
-      primary = replacement;
-    }
-    if (payload.action_url) {
-      primary.href = payload.action_url;
-      primary.dataset.readinessAction = "true";
-    } else {
-      primary.type = "button";
-      primary.dataset.processingToggle = "true";
-      primary.setAttribute("aria-expanded", details?.hidden === false ? "true" : "false");
-      primary.setAttribute("aria-controls", "matter-processing-center");
-    }
-    // Keep the same focusable node across ordinary polls, even if its label
-    // or destination changes. WebDriver and keyboard focus retain that node.
-    if (primary.textContent !== payload.action_label) primary.textContent = payload.action_label;
-    // Configure the new action before focusing it (an anchor needs its href).
-    if (restorePrimaryFocus) primary.focus({ preventScroll: true });
-    let detailButton = holder.querySelector(".readiness-details-action");
-    if (payload.state === "attention") {
-      if (!detailButton) {
-        detailButton = document.createElement("button");
-        detailButton.type = "button";
-        detailButton.className = "readiness-details-action";
-        detailButton.dataset.processingToggle = "true";
-        detailButton.setAttribute("aria-controls", "matter-processing-center");
-        detailButton.textContent = "Details";
-        holder.append(detailButton);
-      }
-      detailButton.setAttribute("aria-expanded", details?.hidden === false ? "true" : "false");
-    } else if (detailButton) {
-      const restoreFocus = detailButton.contains(focused);
-      detailButton.remove();
-      if (restoreFocus) primary.focus({ preventScroll: true });
-    }
+  const refreshPanel = async () => {
+    const editing = () => panel.dataset.edited || panel.matches(":focus-within")
+      || panel.querySelector("details[open]:not(.source-filter-panel), [data-source-select]:checked");
+    if (editing()) return;
+    const response = await fetch(window.location.href, {cache: "no-store", redirect: "error"});
+    if (!response.ok) throw new Error("Review queue unavailable");
+    const html = new DOMParser().parseFromString(await response.text(), "text/html");
+    const replacement = html.querySelector("[data-intake-refresh]");
+    if (!replacement || editing()) return;
+    const filters = replacement.querySelector(".source-filter-panel");
+    if (filters) filters.open = panel.querySelector(".source-filter-panel").open;
+    panel.replaceChildren(...replacement.childNodes);
+    pending = false;
   };
 
   const renderReadiness = (payload) => {
@@ -3304,18 +2864,22 @@
     });
     readiness.dataset.state = payload.state || "";
     readiness.dataset.canQuery = payload.can_query === true ? "true" : "false";
-    readiness.dataset.pollAfterMs = String(payload.poll_after_ms || 8000);
+    const counts = readiness.querySelector("[data-readiness-count]");
+    if (counts.textContent !== payload.badge) {
+      counts.textContent = payload.badge;
+      pending = Boolean(panel);
+    }
+    const action = readiness.querySelector("[data-readiness-action]");
+    action.href = payload.action_url || payload.sources_url;
+    action.textContent = payload.action_url ? payload.action_label : "Open Source Library";
     const headline = readiness.querySelector("[data-readiness-headline]");
     const summary = readiness.querySelector("[data-readiness-summary]");
     const guidance = readiness.querySelector("[data-readiness-guidance]");
-    const mark = readiness.querySelector("[data-readiness-mark]");
     const progress = readiness.querySelector("[data-readiness-progress]");
     if (headline) headline.textContent = payload.headline || "Matter status";
     if (summary) summary.textContent = payload.summary || "";
     if (guidance) guidance.textContent = payload.guidance || "";
-    if (mark) mark.innerHTML = readinessMark(payload.state);
     if (progress) progress.style.width = `${Math.max(0, Math.min(100, payload.progress_percent || 0))}%`;
-    renderActions(payload);
 
     const activity = readiness.querySelector("[data-readiness-activity]");
     if (activity) {
@@ -3336,6 +2900,8 @@
       ["waiting", "working", "complete", "attention", "review"].forEach((state) => {
         row.classList.toggle(`state-${state}`, stage.state === state);
       });
+      row.querySelector("[data-stage-description]").textContent = stage.description || "";
+      row.querySelector("[data-stage-label]").textContent = stage.label || "";
       const count = row.querySelector("[data-stage-count]");
       const state = row.querySelector("[data-stage-state]");
       if (count) count.textContent = stage.count_label || "";
@@ -3359,32 +2925,13 @@
       ? "Saved · Recordings are available for review."
       : "Updated just now · Work continues if you leave this page.";
 
-    document.querySelectorAll(".matter-search-form input[name=\"q\"], .matter-search-form button[type=\"submit\"]").forEach((control) => {
-      control.disabled = payload.can_query !== true;
-    });
-    const partial = payload.partial_query === true;
-    const searchHint = document.querySelector("[data-search-readiness-hint]");
-    if (searchHint) {
-      searchHint.classList.toggle("is-partial", partial);
-      searchHint.textContent = partial
-        ? payload.coverage_notice || "Search uses the searchable sources; affected sources are excluded."
-        : payload.state === "preparing"
-          ? "Search will be available when active preparation finishes. You can continue reviewing individual sources in the meantime."
-          : payload.guidance || "No source is searchable yet.";
-      searchHint.hidden = payload.can_query === true && !partial;
-    }
-    const conversationCoverage = document.querySelector("[data-conversation-coverage]");
-    if (conversationCoverage) {
-      const copy = conversationCoverage.querySelector("[data-conversation-coverage-copy]");
-      const action = conversationCoverage.querySelector("[data-conversation-coverage-action]");
-      if (copy) copy.textContent = payload.coverage_notice || "";
-      if (action && payload.sources_url) action.href = payload.sources_url;
-      conversationCoverage.hidden = !partial;
-    }
     window.dispatchEvent(new CustomEvent("exculpata:readiness", { detail: payload }));
   };
 
+  let polling = false;
   const pollReadiness = async () => {
+    if (polling) return;
+    polling = true;
     window.clearTimeout(readinessTimer);
     try {
       const response = await fetch(readiness.dataset.statusUrl, {
@@ -3393,15 +2940,20 @@
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Matter status is unavailable.");
+      if (!payload.state || !Number.isInteger(payload.total_count)) throw new Error("Invalid matter status");
       renderReadiness(payload);
+      if (pending) await refreshPanel();
       readinessTimer = window.setTimeout(pollReadiness, payload.poll_after_ms || 8000);
     } catch (_error) {
       const updated = readiness.querySelector("[data-readiness-updated]");
       if (updated) updated.textContent = "Status update paused · Reconnecting automatically. Background work continues.";
       readinessTimer = window.setTimeout(pollReadiness, 5000);
+    } finally {
+      polling = false;
     }
   };
 
+  document.querySelector("[data-upload-form]")?.addEventListener("intake-recorded", pollReadiness);
   readinessTimer = window.setTimeout(pollReadiness, 1200);
   window.addEventListener("pagehide", () => window.clearTimeout(readinessTimer));
 })();
@@ -3415,75 +2967,6 @@
     main.focus({ preventScroll: true });
     main.scrollIntoView({ block: "start", behavior: "instant" });
   });
-})();
-
-/* One set of destinations: direct links when the workspace has room, a named
-   section navigator when panels or enlarged text leave less working space. */
-(() => {
-  const tabs = document.querySelector(".matter-section-tabs");
-  if (!tabs) return;
-  const links = Array.from(tabs.querySelectorAll(":scope > a"));
-  if (!links.length) return;
-  const disclosure = document.createElement("details");
-  disclosure.className = "matter-section-disclosure";
-  const summary = document.createElement("summary");
-  const current = links.find((link) => link.getAttribute("aria-current") === "page");
-  const title = document.createElement("span");
-  title.textContent = current ? current.textContent.trim() : "Case workspace";
-  const caption = document.createElement("small");
-  caption.textContent = "Current section";
-  const copy = document.createElement("span");
-  copy.className = "section-current";
-  copy.append(caption, title);
-  summary.append(copy);
-  summary.setAttribute("aria-label", `Current section: ${title.textContent}. Change section`);
-  const choices = document.createElement("div");
-  choices.className = "section-destinations";
-  disclosure.append(summary, choices);
-  links.forEach((link) => {
-    const description = link.dataset.sectionDescription;
-    if (!description) return;
-    const detail = document.createElement("small");
-    detail.className = "section-description";
-    detail.textContent = description;
-    link.append(detail);
-  });
-  let closedWidth = tabs.clientWidth;
-  const place = () => {
-    // Opening the navigator widens its row. Keep the closed measurement so the
-    // menu does not look wide enough for direct links and detach itself.
-    if (!(disclosure.isConnected && disclosure.open)) closedWidth = tabs.clientWidth;
-    const width = disclosure.isConnected && disclosure.open ? closedWidth : tabs.clientWidth;
-    // A content breakpoint, scaled with the user's root font size. Direct links
-    // also wrap as a fallback, so a long label can never become unreachable.
-    const narrow = width < 26 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const focused = document.activeElement;
-    if (narrow && !disclosure.isConnected) {
-      tabs.classList.add("sections-compact");
-      tabs.prepend(disclosure);
-      links.forEach((link) => choices.append(link));
-      if (links.some((link) => link.contains(focused))) {
-        disclosure.open = true;
-        focused.focus({ preventScroll: true });
-      }
-    } else if (!narrow && disclosure.isConnected) {
-      links.forEach((link) => tabs.append(link));
-      disclosure.remove();
-      tabs.classList.remove("sections-compact");
-      if (focused === summary) (current || links[0]).focus({ preventScroll: true });
-      else if (links.some((link) => link.contains(focused))) focused.focus({ preventScroll: true });
-    }
-  };
-  disclosure.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !disclosure.open) return;
-    event.preventDefault();
-    disclosure.open = false;
-    summary.focus();
-  });
-  place();
-  new ResizeObserver(place).observe(tabs);
-  window.addEventListener("resize", place);
-  document.fonts?.ready.then(place);
 })();
 
 /* A workspace-wide activity drawer keeps background work visible across pages. */
@@ -3900,13 +3383,8 @@
       .replace("__SUFFIX__", () => suffix);
   };
 
-  const newAssistantRequestKey = () => {
-    const field = assistantDock?.querySelector("[data-assistant-request-key]");
-    if (!field || !window.crypto?.getRandomValues) return;
-    const bytes = new Uint8Array(16);
-    window.crypto.getRandomValues(bytes);
-    field.value = `answer-request-${Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("")}`;
-  };
+  const newAssistantRequestKey = () =>
+    refreshRequestKey(assistantDock?.querySelector("[data-assistant-request-key]"));
 
   const appendAssistantUserMessage = (question) => {
     const thread = assistantDock?.querySelector("[data-assistant-thread]");
@@ -4191,6 +3669,7 @@
         .find((candidate) => candidate.getAttribute("action") === notice.action);
       const feedback = draftForm?.querySelector("[data-question-draft-status]");
       if (!feedback) return;
+      draftForm.closest("details").open = true;
       const link = document.createElement("a");
       link.href = notice.url;
       link.textContent = "Open case notes";
@@ -4213,13 +3692,13 @@
     }
   };
 
-  const pollAssistant = async () => {
+  const pollAssistant = async (accepted = null) => {
     window.clearTimeout(assistantPollTimer);
     const status = assistantDock?.querySelector("[data-assistant-status]");
     const statusUrl = status?.dataset.statusUrl;
-    // Terminal jobs have already restored the composer. Re-polling them can
-    // replace a newer draft after a scope change or a bfcache restoration.
-    if (!statusUrl || !["queued", "running"].includes(status?.dataset.state || "")) return;
+    // A retried POST may already have finished. Render that response once,
+    // but never restart polling a terminal job after restoring a page.
+    if (!accepted && (!statusUrl || !["queued", "running"].includes(status.dataset.state))) return;
     const operation = { epoch: assistantEpoch, dock: assistantDock };
     if (!assistantStreamFailed && typeof window.EventSource === "function" && !assistantEventStream) {
       const streamUrl = eventsUrlForStatus(statusUrl);
@@ -4256,11 +3735,10 @@
       }
     }
     try {
-      const response = await fetch(statusUrl, {
+      const job = accepted || await assistantJson(await fetch(statusUrl, {
         headers: { Accept: "application/json" },
         cache: "no-store",
-      });
-      const job = await assistantJson(response);
+      }));
       if (!ownsAssistantOperation(operation)) return;
       renderAssistantJob(job);
       if (["succeeded", "failed", "cancelled"].includes(job.state)) {
@@ -4690,6 +4168,7 @@
       // A draft that was open when the dock refreshed stays open for review.
       const carried = assistantCarriedDrafts.get(draftForm.getAttribute("action"));
       if (carried) {
+        draftForm.closest("details").open = true;
         assistantCarriedDrafts.delete(draftForm.getAttribute("action"));
         showDraft(carried, null, { focus: false });
         feedback.textContent = "The chat updated; this draft is still open for review.";
@@ -4787,8 +4266,7 @@
         textarea.value = "";
         resizeAssistantTextarea(textarea);
         appendAssistantUserMessage(submittedQuestion);
-        renderAssistantJob(job);
-        pollAssistant();
+        pollAssistant(job);
       } catch (error) {
         if (epoch !== assistantEpoch || originatingDock !== assistantDock) return;
         form.removeAttribute("aria-busy");

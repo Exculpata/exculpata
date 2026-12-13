@@ -10,7 +10,6 @@
     <div class="matter-actions"><a class="button button-secondary" href="/matters/{{ matter.slug }}/setup?view=list#source-library">Sources</a><a class="button button-secondary" href="/matters/{{ matter.slug }}/work-product">Work product</a></div>
   </header>
   {% with active='review' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
-  {% include "workbench_review_modes.html" %}
   {% set review_return = source_review_return_href(matter.slug, request.query_params.get('entity_return_to', '')) %}{% if review_return %}<a class="back-link" href="{{ review_return }}">Return to review context</a>{% endif %}
   {% if notice %}<div class="notice notice-success" role="status">{{ notice }}</div>{% endif %}
   {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
@@ -121,7 +120,7 @@
               </p>
               {% endif %}
               {% for evidence in active_research.result.get('evidence', []) if evidence.support_token == step.get('motivating_support_token') %}
-              <a href="{{ citation_href(evidence, matter.slug, entity_return_to=review_return) }}">{{ evidence.source_name }} · {{ evidence.location }}</a>
+              <a data-excerpt-digest="{{ evidence.excerpt_digest }}" href="{{ citation_href(evidence, matter.slug, entity_return_to=review_return) }}">{{ evidence.source_name }} · {{ evidence.location }}</a>
               {% endfor %}
             </li>
             {% endfor %}
@@ -136,7 +135,7 @@
             <li>
               <strong>{{ step.query }}</strong> — {{ step.reason }}
               {% for evidence in active_research.result.get('evidence', []) if evidence.support_token == step.support_token %}
-              <p><a href="{{ citation_href(evidence, matter.slug, entity_return_to=review_return) }}">{{ evidence.source_name }} · {{ evidence.location }}</a></p>
+              <p><a data-excerpt-digest="{{ evidence.excerpt_digest }}" href="{{ citation_href(evidence, matter.slug, entity_return_to=review_return) }}">{{ evidence.source_name }} · {{ evidence.location }}</a></p>
               {% endfor %}
             </li>
             {% endfor %}
@@ -163,7 +162,7 @@
           {% if synthesis.version == 2 %}<p>Saved findings retained: {{ synthesis.retained_findings|length }}. Saved findings omitted or not confirmed retained: {{ synthesis.omitted_findings|join(', ') or 'None' }}. Retention requires the complete finding wording and its original support; paraphrases may remain unconfirmed.</p>{% else %}<p>Historical checkpoint: finding-level retention was not measured.</p>{% endif %}
           {% for level in ['issue', 'matter'] %}{% for node in synthesis[level] %}
           {% if synthesis.version == 2 %}<p>Parent findings omitted or not confirmed retained: {{ node.omitted_parents|join(', ') or 'None' }}.</p>{% endif %}
-          <article><h3>{{ level|title }} section {{ loop.index }} · {{ node.state }}</h3>{% for claim in node.claims %}<p>{{ claim.text }}</p><ul>{% for evidence in active_research.result.evidence %}{% if evidence.support_token in claim.support_tokens %}<li><a href="{{ citation_href(evidence, matter.slug, entity_return_to=review_return) }}">{{ evidence.source_name }} — {{ evidence.location }}</a></li>{% endif %}{% endfor %}</ul>{% endfor %}</article>
+          <article><h3>{{ level|title }} section {{ loop.index }} · {{ node.state }}</h3>{% for claim in node.claims %}<p>{{ claim.text }}</p><ul>{% for evidence in active_research.result.evidence %}{% if evidence.support_token in claim.support_tokens %}<li><a data-excerpt-digest="{{ evidence.excerpt_digest }}" href="{{ citation_href(evidence, matter.slug, entity_return_to=review_return) }}">{{ evidence.source_name }} — {{ evidence.location }}</a></li>{% endif %}{% endfor %}</ul>{% endfor %}</article>
           {% endfor %}{% endfor %}
         </details>
         {% endif %}
@@ -195,7 +194,7 @@
         {% if readiness.pdf_presentation_notice %}<p class="workflow-caution" role="note">{{ readiness.pdf_presentation_notice }}</p>{% endif %}
         <div class="research-two-column">
           <section><div class="workflow-section-heading"><div><p class="eyebrow">{{ "Saved finding record" if full_text_synthesis else "Search record" }}</p><h3>Findings and gaps</h3></div></div>{% for pass in active_research.result.passes %}<article class="research-finding state-{{ pass.status }}"><header><span>{{ loop.index|string }} </span><div><strong>{{ pass.query }}</strong><small>{{ pass.candidate_sources }} source{% if pass.candidate_sources != 1 %}s{% endif %} considered · {{ pass.status|replace('_',' ') }}</small></div></header><p>{{ research_content(pass.text, pass.get('answer')) }}</p></article>{% endfor %}</section>
-          <aside id="research-support"><div class="workflow-section-heading"><div><p class="eyebrow">Cited support</p><h3>Evidence record</h3></div><span>{{ active_research.result.evidence|length }}</span></div><div class="evidence-ledger">{% for evidence in active_research.result.evidence %}<a href="{{ citation_href(evidence, matter.slug, entity_return_to=review_return) }}"><span>{{ loop.index }}</span><span><strong>{{ evidence.source_name }}</strong><small>{{ evidence.location }}</small></span></a>{% endfor %}</div></aside>
+          <aside id="research-support"><div class="workflow-section-heading"><div><p class="eyebrow">Cited support</p><h3>Evidence record</h3></div><span>{{ active_research.result.evidence|length }}</span></div><div class="evidence-ledger">{% for evidence in active_research.result.evidence %}<a data-excerpt-digest="{{ evidence.excerpt_digest }}" href="{{ citation_href(evidence, matter.slug, entity_return_to=review_return) }}"><span>{{ loop.index }}</span><span><strong>{{ evidence.source_name }}</strong><small>{{ evidence.location }}</small></span></a>{% endfor %}</div></aside>
         </div>
       </section>
       {% endif %}

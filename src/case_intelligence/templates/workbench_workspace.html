@@ -1,737 +1,298 @@
 {% extends "workbench_base.html" %}
-{% from "workbench_cited_context_macros.html" import cited_context %}
-{# A cited passage's identity for answer numbering: its support link, else name and location. #}
-{% macro citation_ref_key(citation) %}{% set href = citation_href(citation, matter.slug) %}{{ href if 'support=' in href else (citation.source_name ~ '|' ~ citation.location) }}{% endmacro %}
-{# Small numbered links after a statement or limitation, one per distinct passage. #}
-{% macro citation_refs(citations, keys, conversation_id, review_return) %}{% set shown = namespace(keys=[]) %}{% for citation in citations or [] %}{% set key = (citation_ref_key(citation)|string) %}{% if key not in shown.keys %}{% set shown.keys = shown.keys + [key] %}{% set number = keys.index(key) + 1 %}<a class="citation-ref" href="{{ citation_href(citation, matter.slug, conversation_id, entity_return_to=review_return) }}" aria-label="Source {{ number }}: {{ citation.source_name }} · {{ citation.location }}">{{ number }}</a>{% endif %}{% endfor %}{% endmacro %}
-{# A full citation link carrying its passage number, read aloud as "Source N". #}
-{% macro numbered_citation(citation, number, href) %}<a class="citation{% if citation.evidence_kind == 'transcript' %} media-citation{% endif %}" href="{{ href }}"><span class="citation-number"><span class="visually-hidden">Source </span>{{ number }}</span>{% if citation.evidence_kind == 'transcript' %}<span class="citation-action">▶ Play cited moment</span>{% endif %}<span class="citation-label">{{ citation.source_name }} · {{ citation.location }}{% if citation.bates_label %} · {{ citation.bates_label }}{% endif %}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/></svg></a>{% endmacro %}
-
-{% block title %}{{ matter.display_name }} · {{ product_name }}{% endblock %}
+{% block title %}{{ conversation.title }} · {{ matter.display_name }} · {{ product_name }}{% endblock %}
 {% block body_class %}workspace-page {% if support %}support-is-open{% endif %} {% if support and support.evidence_kind == 'transcript' %}support-media-is-open{% endif %}{% endblock %}
 
-{% block content %}
-<main id="main-content" tabindex="-1" class="workspace-shell {% if support %}with-support{% endif %}">
-  <section class="workspace-main">
-    <header class="matter-heading">
-      <div>
-        <h1>{{ matter.display_name }}</h1>
-        <p>{{ matter.descriptor or 'Active case review' }}</p>
-      </div>
-      <div class="matter-actions">
-        <a class="button button-secondary export-matter-button" href="/matters/{{ matter.slug }}/export" data-download>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
-          Export case file
-        </a>
-        <a class="button button-secondary" href="/matters/{{ matter.slug }}/setup">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          Add sources
-        </a>
-        <a class="button button-secondary" href="/matters/{{ matter.slug }}/settings">Matter settings</a>
-        <a class="button button-ink" href="/matters/{{ matter.slug }}/exact-search">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-          Search document contents
-        </a>
-        {% if can_close_matter %}<a class="button close-matter-link" href="/matters/{{ matter.slug }}/close">Close matter</a>{% endif %}
-      </div>
-    </header>
-    {% with active='review' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
-    {% include "workbench_one_box_route.html" %}
-    {% include "workbench_review_modes.html" %}
-    {% set review_return = source_review_return_href(matter.slug, request.query_params.get('entity_return_to', '')) %}{% if review_return %}<a class="back-link" href="{{ review_return }}">Return to review context</a>{% endif %}
+{% macro action(path, label) %}
+<form method="post" action="{{ path }}" data-working-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="conversation-text-action">{{ label }}</button>
+</form>
+{% endmacro %}
 
+{% block content %}
+{% set root = '/matters/' ~ matter.slug %}
+{% set thread = root ~ '/conversations/' ~ conversation.conversation_id %}
+{% set review_return = source_review_return_href(matter.slug, request.query_params.get('entity_return_to', '')) %}
+<main id="main-content" tabindex="-1" class="workspace-shell {% if support %}with-support{% endif %}">
+  <section class="workspace-main" aria-labelledby="conversation-heading">
+    {% with active='review' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
+    {% if review_return %}<a class="back-link" href="{{ review_return }}">Return to review context</a>{% endif %}
     {% if notice %}<div class="notice notice-success" role="status">{{ notice }}</div>{% endif %}
     {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
-    <div class="notice notice-neutral download-status" data-download-status role="status" aria-live="polite" hidden></div>
-    {% if capabilities.search != 'word + meaning' %}
-    <div class="notice notice-neutral" role="status">
-      {% if capabilities.search == 'word search with embeddings' %}
-      Embeddings help rank word matches. Matches based on meaning alone also need a reranker.
-      {% elif capabilities.search == 'word search with reranking' %}
-      The reranker orders word matches. Meaning search needs a ready embedding index.
-      {% else %}
-      Meaning search is temporarily unavailable. Exact word search still works.
-      {% endif %}
-    </div>
-    {% endif %}
-    {% if capabilities.answering != 'ready' %}
-    <div class="notice notice-neutral" role="status">Answering is temporarily unavailable. Search and source review still work.</div>
-    {% endif %}
-    {% include "workbench_model_notices.html" %}
+    <div class="notice download-status" data-download-status role="status" hidden></div>
+
+    <header class="conversation-heading-row" id="evidence-conversation">
+      <h1 id="conversation-heading">{{ conversation.title }}</h1>
+      <details class="conversation-history" data-conversation-library>
+        <summary aria-label="Saved conversations">History</summary>
+        <nav data-conversation-list aria-label="Saved conversation list">
+          <input type="search" placeholder="Find conversation…" aria-label="Find a saved conversation" autocomplete="off" data-conversation-filter>
+          {% for label, items in [('Pinned', pinned_conversations), ('Recent', recent_conversations), ('Archived', archived_conversations)] if items %}
+          <section data-conversation-group>
+            <strong>{{ label }}</strong> <small data-conversation-group-count>{{ items|length }}</small>
+            {% for item in items %}
+            {% set item_url = root ~ '/conversations/' ~ item.conversation_id %}
+            <div class="conversation-list-entry" data-conversation-item>
+              {% if item.state == 'active' %}
+              <a href="{{ root }}?conversation={{ item.conversation_id }}#evidence-conversation" class="conversation-history-item" {% if item.conversation_id == conversation.conversation_id %}aria-current="true"{% endif %}>
+                <span>{{ item.title }}</span><small>{{ item.message_count }} message{{ 's' if item.message_count != 1 }} · {{ item.updated_at[:10] }}</small>
+              </a>
+              {% else %}
+              <div class="conversation-history-item"><span>{{ item.title }}</span><small>Archived {{ item.archived_at[:10] }}</small></div>
+              {% if not administrator_view %}{{ action(item_url ~ '/restore', 'Restore') }}{% endif %}
+              <a href="{{ item_url }}/export?format=docx" data-download>Word</a>
+              {% if can_delete_conversations %}<a class="danger-link" href="{{ item_url }}/delete">Delete</a>{% endif %}
+              {% endif %}
+            </div>
+            {% endfor %}
+          </section>
+          {% endfor %}
+          <p data-conversation-filter-empty hidden>No saved conversations match that title.</p>
+        </nav>
+      </details>
+      {% if not administrator_view %}{{ action(root ~ '/conversations', 'New conversation') }}{% endif %}
+      <details class="active-conversation-actions">
+        <summary>Manage</summary>
+        <div>
+          {% if not administrator_view %}
+          <form method="post" action="{{ thread }}/rename" data-working-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="expected_updated_at" value="{{ conversation.updated_at }}">
+            <input name="title" aria-label="Conversation title" value="{{ conversation.title }}" maxlength="120" required>
+            <button type="submit">Rename</button>
+          </form>
+          {{ action(thread ~ '/unpin', 'Unpin') if conversation_summary.is_pinned else action(thread ~ '/pin', 'Pin conversation') }}
+          {{ action(thread ~ '/archive', 'Archive') }}
+          {% if can_delete_conversations %}<a class="danger-link" href="{{ thread }}/delete">Delete</a>{% endif %}
+          {% endif %}
+          <a href="{{ thread }}/export?format=docx" data-download>Save as Word</a>
+          <a href="{{ thread }}/export?format=markdown" data-download>Markdown</a>
+        </div>
+      </details>
+    </header>
 
     {% if media_activity.active_count or media_activity.attention_count %}
-    <section class="matter-media-activity" data-media-activity data-status-url="{{ media_activity.status_url }}" aria-live="polite" aria-labelledby="matter-media-activity-heading">
-      <header>
-        <div><p class="eyebrow">Recordings</p><h2 id="matter-media-activity-heading" data-media-activity-title>{{ 'Media processing' if media_activity.active_count else 'Media needs attention' }}</h2></div>
+    <details class="matter-media-activity" data-media-activity data-status-url="{{ media_activity.status_url }}">
+      <summary data-media-activity-title>{{ 'Media processing' if media_activity.active_count else 'Media needs attention' }}</summary>
+      <section>
         <a href="{{ media_activity.library_url }}">Open recordings</a>
-      </header>
-      <div class="matter-media-activity-list" data-media-activity-list>
-        {% for item in media_activity['items'] %}
-        <article>
-          <span class="{{ 'processing-pulse' if item.state in ('queued', 'running') else 'media-activity-marker attention' if item.state in ('failed', 'needs_review') else 'media-activity-marker ready' }}" aria-hidden="true"></span>
-          <div><strong>{{ item.source_name }}</strong><small>{{ item.stage }}{% if item.state in ('queued', 'running') %} · {{ (item.progress * 100)|round|int }}%{% endif %}</small></div>
-          <a href="{{ item.review_url }}">{{ 'Review issue' if item.state == 'failed' else 'Review recording' if item.state == 'needs_review' else 'Open transcript' if item.state in ('succeeded', 'degraded') else 'View status' }}</a>
-        </article>
-        {% endfor %}
-      </div>
-      <p data-media-activity-note>{{ 'The workbench reports saved preparation stages. You may leave this conversation and return later.' if media_activity.active_count else 'Open the recording to review its status and choose the next step.' }}</p>
-    </section>
-    {% endif %}
-
-    <section class="source-ledger" aria-labelledby="source-ledger-heading">
-      <div class="section-heading-row">
-        <h2 id="source-ledger-heading">Recent sources</h2>
-        <a href="/matters/{{ matter.slug }}/setup?view=list#source-library">Review all sources ({{ source_total }})</a>
-      </div>
-      <div class="source-table compact" role="table" aria-label="Matter sources">
-        <div class="source-table-head" role="row">
-          <span role="columnheader">Source name</span>
-          <span role="columnheader">Type</span>
-          <span role="columnheader">Pages</span>
-          <span role="columnheader">Status</span>
-          <span aria-hidden="true"></span>
+        <div data-media-activity-list>
+          {% for item in media_activity['items'] %}
+          <article>
+            <span class="{{ 'processing-pulse' if item.state in ('queued', 'running') else 'media-activity-marker attention' }}" aria-hidden="true"></span>
+            <strong>{{ item.source_name }}</strong> {{ item.stage }}
+            <a href="{{ item.review_url }}">{{ 'Review recording' if item.state == 'needs_review' else 'View status' }}</a>
+          </article>
+          {% endfor %}
         </div>
-        {% for source in sources[:4] %}
-        <div class="source-table-row" role="row">
-          <span class="source-name-cell" role="cell"><span class="file-mark file-{{ source.kind|lower }}">{{ source.kind }}</span><strong>{{ source.name }}</strong></span>
-          <span class="source-type" role="cell">{{ source.kind }}</span>
-          <span class="source-count" role="cell">{{ source.count_label }}</span>
-          <span class="source-state state-{{ source.tone }}" role="cell"><i aria-hidden="true"></i>{{ source.state }}</span>
-          <span class="row-actions" role="cell">
-            {% if source.retryable %}<form method="post" action="/matters/{{ matter.slug }}/sources/{{ source.action_token }}/retry"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Try again</button></form>{% endif %}
-            <a class="source-open-action" href="/matters/{{ matter.slug }}/sources/{{ source.action_token }}" aria-label="{% if source.kind == 'VIDEO' %}Play video{% elif source.kind == 'AUDIO' %}Play audio{% elif source.kind == 'PDF' %}Open PDF{% else %}Read document{% endif %} {{ source.name }}">{% if source.kind == 'VIDEO' %}Play video{% elif source.kind == 'AUDIO' %}Play audio{% elif source.kind == 'PDF' %}Open PDF{% else %}Read{% endif %}</a>
-          </span>
+        <p data-media-activity-note>These saved preparation stages will continue updating while you work.</p>
+      </section>
+    </details>
+    {% endif %}
+    {% include "workbench_one_box_route.html" %}
+
+    <section class="conversation-thread" aria-live="polite" data-thread="{{ conversation.conversation_id }}">
+      {% if query %}
+      <section id="search-results" aria-label="Search this matter">
+        <h2>Related passages for “{{ query }}”</h2>
+        {% if evidence_search %}
+        <section class="search-coverage-panel" data-search-coverage aria-label="Search coverage and budget">
+          <p><strong>Search coverage:</strong> Searched {{ evidence_search.coverage.searched_source_count }} of {{ evidence_search.coverage.total_source_count }} sources ({{ evidence_search.coverage.searched_passage_count }} indexed passages{% if evidence_search.coverage.extracted_attachment_count %}, {{ evidence_search.coverage.extracted_attachment_count }} email attachment{% if evidence_search.coverage.extracted_attachment_count != 1 %}s{% endif %}{% endif %}{% if evidence_search.coverage.indexed_row_count %}, {{ evidence_search.coverage.indexed_row_count }} table rows{% endif %}) in {{ evidence_search.elapsed_ms }} ms · {{ evidence_search.coverage.subqueries_executed }} of {{ evidence_search.coverage.subquery_budget }} search steps used{% if evidence_search.coverage.results_capped %} · cut off at top {{ evidence_search.coverage.results_returned }} of {{ evidence_search.coverage.total_candidate_matches }} matching leads{% endif %}{% if evidence_search.coverage.time_budget_hit %} · time budget reached{% endif %}.</p>
+          {% if (evidence_search.leads or evidence_search.unsearched_clauses) and evidence_search.unmatched_clauses %}
+          <div class="notice notice-neutral" data-unmatched-clauses-notice role="status">
+            <strong>No match in the searched material for part of this search:</strong>
+            <ul>
+              {% for clause in evidence_search.unmatched_clauses %}
+              <li><code>{{ clause }}</code> — no match in the searched material. This does not establish that the record contains no evidence.</li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% endif %}
+          {% if evidence_search.unsearched_clauses %}
+          <div class="notice notice-neutral" data-unsearched-clauses-notice role="status">
+            <strong>Not searched (search limit reached):</strong>
+            <ul>
+              {% for clause in evidence_search.unsearched_clauses %}
+              <li><code>{{ clause }}</code> — not searched before the search limit was reached. Run this part on its own to check the record.</li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% endif %}
+          {% if evidence_search.subqueries|length > 1 %}
+          <details data-search-subqueries>
+            <summary>Searches executed ({{ evidence_search.subqueries|length }} of {{ evidence_search.coverage.subquery_budget }} budget)</summary>
+            <ol>
+              {% for sq in evidence_search.subqueries %}
+              <li><code>{{ sq.query }}</code> ({{ sq.kind }}, {{ sq.hit_count }} hit{% if sq.hit_count != 1 %}s{% endif %}, {{ sq.elapsed_ms }} ms)</li>
+              {% endfor %}
+            </ol>
+          </details>
+          {% endif %}
+          {% if evidence_search.coverage.unsearched_items %}
+          <details data-search-unsearched open>
+            <summary>Could not be searched ({{ evidence_search.coverage.unsearched_items|length }} item{% if evidence_search.coverage.unsearched_items|length != 1 %}s{% endif %})</summary>
+            <ul>
+              {% for item in evidence_search.coverage.unsearched_items %}
+              <li><strong>{{ item.source_name }}</strong> — {{ item.reason }}</li>
+              {% endfor %}
+            </ul>
+          </details>
+          {% endif %}
+          {% if evidence_search.coverage.truncated_items %}
+          <details data-search-truncated open>
+            <summary>Cut-off limits reached</summary>
+            <ul>
+              {% for note in evidence_search.coverage.truncated_items %}
+              <li>{{ note }}</li>
+              {% endfor %}
+            </ul>
+          </details>
+          {% endif %}
+        </section>
+        <div class="result-list" data-evidence-lead-list>
+          {% for lead in evidence_search.leads %}
+          <article class="search-result" data-search-lead data-lead-rank="{{ lead.rank }}">
+            <div>
+              <span class="lead-badge">Lead #{{ lead.rank }} · verify against original</span>
+              <h3>{{ lead.source_name }}</h3>
+              <span>{{ lead.location }}{% if lead.bates_label %} · {{ lead.bates_label }}{% endif %}</span>
+            </div>
+            <p>{{ lead.excerpt }}</p>
+            <div class="search-result-actions">
+              {% if lead.open_href %}
+              <a class="open-original-link" href="{{ lead.open_href }}">{{ 'Open attachment' if lead.attachment_name else ('Open exact row' if lead.row_number else 'Open original') }}</a>
+              {% endif %}
+              {% if lead.support_href %}
+              <a class="open-support-link" href="{{ lead.support_href }}">{{ 'Play cited moment' if lead.evidence_kind == 'transcript' else 'Open support' }}</a>
+              {% endif %}
+            </div>
+          </article>
+          {% else %}
+          <div class="empty-result" data-no-hits-notice>
+            <strong>No matching record found.</strong>
+            <span>{{ evidence_search.notice }}</span>
+          </div>
+          {% endfor %}
         </div>
         {% else %}
-        <div class="source-table-empty">No sources yet. Add a PDF, DOCX, or TXT file to begin.</div>
+        {% for result in search_results %}
+        <article class="search-result" data-excerpt-digest="{{ result.excerpt_digest }}">
+          <a class="open-support-link" href="{{ citation_href(result, matter.slug, conversation.conversation_id, entity_return_to=current_path ~ '#search-results') }}">{{ result.source_name }} · {{ result.location }}{% if result.bates_label %} · {{ result.bates_label }}{% endif %}</a>
+          <p>{{ result.excerpt }}</p>
+        </article>
+        {% else %}
+        {% if not error %}<p class="empty-result">No matching record found. Try fewer words or a phrase from the source.</p>{% endif %}
         {% endfor %}
-      </div>
-    </section>
-
-    {% if mode == 'search' %}
-    <section class="search-mode" id="search-results" aria-labelledby="search-heading">
-      <div class="search-mode-heading">
-        <div>
-          <h2 id="search-heading">Search this matter</h2>
-          <p>{% if capabilities.search == 'word + meaning' %}Find passages by words and meaning.{% else %}Find passages that match your search terms.{% endif %} <a href="/matters/{{ matter.slug }}/exact-search">Find sources by the words they contain.</a></p>
-        </div>
-        <a href="/matters/{{ matter.slug }}?mode=ask">Back to conversation</a>
-      </div>
-      <form class="matter-search-form" method="get" action="/matters/{{ matter.slug }}">
-        <input type="hidden" name="mode" value="search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-        <input id="matter-search" name="q" value="{{ query }}" maxlength="512" placeholder="Search names, dates, phrases, or evidence…" {% if not readiness.can_query %}disabled{% endif %} autofocus>
-        <button class="button button-ink" type="submit" {% if not readiness.can_query %}disabled{% endif %}>Search</button>
-      </form>
-      <p class="search-readiness-hint{% if readiness.partial_query %} is-partial{% endif %}" data-search-readiness-hint {% if readiness.can_query and not readiness.partial_query %}hidden{% endif %}>{% if readiness.partial_query %}{{ readiness.coverage_notice }}{% elif readiness.state == 'preparing' %}Search will be available when active preparation finishes. You can continue reviewing individual sources in the meantime.{% else %}{{ readiness.guidance }}{% endif %}</p>
-      {% if query %}
-      {% if evidence_search %}
-      <section class="search-coverage-panel" data-search-coverage aria-label="Search coverage and budget">
-        <p><strong>Search coverage:</strong> Searched {{ evidence_search.coverage.searched_source_count }} of {{ evidence_search.coverage.total_source_count }} sources ({{ evidence_search.coverage.searched_passage_count }} indexed passages{% if evidence_search.coverage.extracted_attachment_count %}, {{ evidence_search.coverage.extracted_attachment_count }} email attachment{% if evidence_search.coverage.extracted_attachment_count != 1 %}s{% endif %}{% endif %}{% if evidence_search.coverage.indexed_row_count %}, {{ evidence_search.coverage.indexed_row_count }} table rows{% endif %}) in {{ evidence_search.elapsed_ms }} ms · {{ evidence_search.coverage.subqueries_executed }} of {{ evidence_search.coverage.subquery_budget }} search steps used{% if evidence_search.coverage.results_capped %} · cut off at top {{ evidence_search.coverage.results_returned }} of {{ evidence_search.coverage.total_candidate_matches }} matching leads{% endif %}{% if evidence_search.coverage.time_budget_hit %} · time budget reached{% endif %}.</p>
-        {% if (evidence_search.leads or evidence_search.unsearched_clauses) and evidence_search.unmatched_clauses %}
-        <div class="notice notice-neutral" data-unmatched-clauses-notice role="status">
-          <strong>No match in the searched material for part of this search:</strong>
-          <ul>
-            {% for clause in evidence_search.unmatched_clauses %}
-            <li><code>{{ clause }}</code> — no match in the searched material. This does not establish that the record contains no evidence.</li>
-            {% endfor %}
-          </ul>
-        </div>
-        {% endif %}
-        {% if evidence_search.unsearched_clauses %}
-        <div class="notice notice-neutral" data-unsearched-clauses-notice role="status">
-          <strong>Not searched (search limit reached):</strong>
-          <ul>
-            {% for clause in evidence_search.unsearched_clauses %}
-            <li><code>{{ clause }}</code> — not searched before the search limit was reached. Run this part on its own to check the record.</li>
-            {% endfor %}
-          </ul>
-        </div>
-        {% endif %}
-        {% if evidence_search.subqueries|length > 1 %}
-        <details data-search-subqueries>
-          <summary>Searches executed ({{ evidence_search.subqueries|length }} of {{ evidence_search.coverage.subquery_budget }} budget)</summary>
-          <ol>
-            {% for sq in evidence_search.subqueries %}
-            <li><code>{{ sq.query }}</code> ({{ sq.kind }}, {{ sq.hit_count }} hit{% if sq.hit_count != 1 %}s{% endif %}, {{ sq.elapsed_ms }} ms)</li>
-            {% endfor %}
-          </ol>
-        </details>
-        {% endif %}
-        {% if evidence_search.coverage.unsearched_items %}
-        <details data-search-unsearched open>
-          <summary>Could not be searched ({{ evidence_search.coverage.unsearched_items|length }} item{% if evidence_search.coverage.unsearched_items|length != 1 %}s{% endif %})</summary>
-          <ul>
-            {% for item in evidence_search.coverage.unsearched_items %}
-            <li><strong>{{ item.source_name }}</strong> — {{ item.reason }}</li>
-            {% endfor %}
-          </ul>
-        </details>
-        {% endif %}
-        {% if evidence_search.coverage.truncated_items %}
-        <details data-search-truncated open>
-          <summary>Cut-off limits reached</summary>
-          <ul>
-            {% for note in evidence_search.coverage.truncated_items %}
-            <li>{{ note }}</li>
-            {% endfor %}
-          </ul>
-        </details>
         {% endif %}
       </section>
-      <div class="result-list" data-evidence-lead-list>
-        {% for lead in evidence_search.leads %}
-        <article class="search-result" data-search-lead data-lead-rank="{{ lead.rank }}">
-          <div>
-            <span class="lead-badge">Lead #{{ lead.rank }} · verify against original</span>
-            <h3>{{ lead.source_name }}</h3>
-            <span>{{ lead.location }}{% if lead.bates_label %} · {{ lead.bates_label }}{% endif %}</span>
-          </div>
-          <p>{{ lead.excerpt }}</p>
-          <div class="search-result-actions">
-            {% if lead.open_href %}
-            <a class="open-original-link" href="{{ lead.open_href }}">
-              {{ 'Open attachment' if lead.attachment_name else ('Open exact row' if lead.row_number else 'Open original') }}
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/></svg>
-            </a>
-            {% endif %}
-            {% if lead.support_href %}
-            <a class="open-support-link" href="{{ lead.support_href }}">
-              {{ 'Play cited moment' if lead.evidence_kind == 'transcript' else 'Open support' }}
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/></svg>
-            </a>
-            {% endif %}
+      {% endif %}
+      {% for message in messages %}
+        {% if message.role == 'user' %}
+        {% if not loop.first or message.content != conversation.title %}
+        <article class="conversation-turn user-turn"><p class="user-question">{{ message.content }}</p></article>
+        {% endif %}
+        {% else %}
+        <article class="conversation-turn assistant-turn" {% if message.payload.kind == 'generated' %}data-answer-mode="generated"{% endif %} {% if loop.last %}id="latest"{% endif %}>
+          <div class="turn-content answer-content">
+            {% with dock=false %}{% include "workbench_answer.html" %}{% endwith %}
           </div>
         </article>
-        {% else %}
-        <div class="empty-result" data-no-hits-notice>
-          <strong>No matching record found.</strong>
-          <span>{{ evidence_search.notice }}</span>
-        </div>
-        {% endfor %}
-      </div>
+        {% endif %}
       {% else %}
-      <div class="result-list">
-        {% for result in search_results %}
-        <article class="search-result">
-          <div>
-            <h3>{{ result.source_name }}</h3>
-            <span>{{ result.location }}{% if result.bates_label %} · {{ result.bates_label }}{% endif %}</span>
-          </div>
-          <p>{{ result.excerpt }}</p>
-          <a class="open-support-link" href="{{ citation_href(result, matter.slug, conversation.conversation_id, entity_return_to=request.url.path ~ '?' ~ request.url.query ~ '#search-results') }}">
-            {{ 'Play cited moment' if result.evidence_kind == 'transcript' else 'Open support' }}
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/></svg>
-          </a>
-        </article>
-        {% else %}
-        <div class="empty-result"><strong>No matching record found.</strong><span>No hits in the searched material. This does not establish that the record contains no evidence.</span></div>
+        {% if not query and not active_answer and not active_research %}
+        <div class="conversation-empty">
+          {% include "exculpata_mark.html" %}
+          <h2>{{ 'Ask about this matter' if readiness.can_query else 'Start with discovery' }}</h2>
+          {% if readiness.can_query %}
+          <p>Quote a phrase to search, or ask a question in your own words.</p>
+          {% else %}<a href="{{ root }}/setup">Review sources</a>{% endif %}
+        </div>
+        {% endif %}
+      {% endfor %}
+    </section>
+
+    {% if active_research %}
+    <article class="conversation-research-progress" data-workflow-monitor data-status-url="{{ entity_context_href(root ~ '/research/' ~ active_research.job_id ~ '/status', review_return) }}" data-terminal="false" aria-live="polite">
+      <h2>{{ active_research.title }}</h2>
+      <span data-workflow-state>{{ active_research.state|title }}</span>
+      <span data-workflow-stage>{{ active_research.message }}</span>
+      <strong data-workflow-progress-label>{{ active_research.completed_steps }} / {{ active_research.total_steps or '—' }} steps</strong>
+      <progress max="{{ active_research.total_steps or 1 }}" value="{{ active_research.completed_steps }}" data-workflow-progress></progress>
+      <small data-workflow-eta>Calculating remaining time…</small>
+      <a class="conversation-research-details" href="{{ entity_context_href(root ~ '/research?job=' ~ active_research.job_id, review_return) }}">Open progress and coverage details</a>
+    </article>
+    {% endif %}
+
+    {% if not administrator_view %}
+    {% set busy = active_research or (active_answer and active_answer.state in ('queued', 'running')) %}
+    {% set disabled = not readiness.can_query or busy %}
+    <div class="composer-wrap">
+      <div class="answer-wait-status" id="answer-wait-status" data-answer-wait-status
+           data-answer-status-url="{{ active_answer.status_url if active_answer else '' }}"
+           data-answer-state="{{ active_answer.state if active_answer else '' }}" role="status" {% if not active_answer %}hidden{% endif %}>
+        <small data-request-saved {% if not active_answer %}hidden{% endif %}>This request is saved</small>
+        <strong data-answer-wait-title>{{ active_answer.stage_label if active_answer else 'Request sent' }}</strong>
+        <span data-answer-wait-message>{{ active_answer.message if active_answer else '' }}</span>
+        <a data-answer-context {% if active_answer and active_answer.context_url %}href="{{ active_answer.context_url }}"{% else %}hidden{% endif %}>Inspect submitted context and dispatch attempts</a>
+        {% for key, label in [('cancel', 'Cancel request'), ('retry', 'Try again')] %}
+        <button type="button" data-answer-{{ key }} data-action-url="{{ active_answer[key ~ '_url'] if active_answer else '' }}" {% if not active_answer or not active_answer['can_' ~ key] %}hidden{% endif %}>{{ label }}</button>
         {% endfor %}
       </div>
-      {% endif %}
-      {% endif %}
-    </section>
-    {% elif mode == 'sources' %}
-    <section class="mobile-sources-mode">
-      <h2>Sources</h2>
-      <p>Review processing state or add more records.</p>
-      <a class="button button-primary" href="/matters/{{ matter.slug }}/setup">Manage sources</a>
-    </section>
-    {% else %}
-    <section class="conversation-region" id="evidence-conversation" aria-labelledby="conversation-heading">
-      <div class="conversation-heading-row">
-        <div>
-          <h2 id="conversation-heading">Ask</h2>
-          <p>Ask a focused question or investigate more deeply here. Results and cited passages return to this conversation so you can refine them without starting over.</p>
-        </div>
-        <form method="post" action="/matters/{{ matter.slug }}/conversations">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button class="button button-secondary conversation-new" type="submit">New conversation</button>
-        </form>
-      </div>
-
-      <div class="source-coverage-notice" data-conversation-coverage {% if not readiness.partial_query %}hidden{% endif %} role="note">
-        <div>
-          <strong>Reviewing the searchable record</strong>
-          <span data-conversation-coverage-copy>{{ readiness.coverage_notice }}</span>
-        </div>
-        <a data-conversation-coverage-action href="{{ readiness.sources_url }}">Review sources</a>
-      </div>
-
-      {% if messages and readiness.pdf_presentation_notice %}<p class="notice" role="note">{{ readiness.pdf_presentation_notice }}</p>{% endif %}
-      <div class="conversation-workspace">
-        <aside class="conversation-history" aria-label="Saved conversations" data-conversation-library>
-          <div class="conversation-history-heading">
-            <strong>Saved conversations</strong>
-            <small>{{ conversations|length }}</small>
-          </div>
-          <label class="visually-hidden" for="conversation-filter">Find a saved conversation</label>
-          <div class="conversation-filter-wrap">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-            <input id="conversation-filter" type="search" placeholder="Find conversation…" autocomplete="off" data-conversation-filter>
-          </div>
-          <nav data-conversation-list aria-label="Saved conversation list" tabindex="0">
-            {% if pinned_conversations %}
-            <section class="conversation-history-group" aria-labelledby="pinned-conversations-heading" data-conversation-group>
-              <div class="conversation-group-heading">
-                <strong id="pinned-conversations-heading">Pinned</strong>
-                <small data-conversation-group-count>{{ pinned_conversations|length }}</small>
-              </div>
-              {% for item in pinned_conversations %}
-              <div class="conversation-list-entry" data-conversation-item>
-                <a
-                  href="/matters/{{ matter.slug }}?conversation={{ item.conversation_id }}#evidence-conversation"
-                  class="conversation-history-item {% if item.conversation_id == conversation.conversation_id %}selected{% endif %}"
-                  {% if item.conversation_id == conversation.conversation_id %}aria-current="true"{% endif %}
-                >
-                  <span>{{ item.title }}</span>
-                  <small>{{ item.message_count }} message{% if item.message_count != 1 %}s{% endif %} · <time datetime="{{ item.updated_at }}">{{ item.updated_at[5:10] }}</time></small>
-                </a>
-              </div>
-              {% endfor %}
-            </section>
-            {% endif %}
-
-            {% if recent_conversations %}
-            <section class="conversation-history-group" aria-labelledby="recent-conversations-heading" data-conversation-group>
-              <div class="conversation-group-heading">
-                <strong id="recent-conversations-heading">Recent</strong>
-                <small data-conversation-group-count>{{ recent_conversations|length }}</small>
-              </div>
-              {% for item in recent_conversations %}
-              <div class="conversation-list-entry" data-conversation-item>
-                <a
-                  href="/matters/{{ matter.slug }}?conversation={{ item.conversation_id }}#evidence-conversation"
-                  class="conversation-history-item {% if item.conversation_id == conversation.conversation_id %}selected{% endif %}"
-                  {% if item.conversation_id == conversation.conversation_id %}aria-current="true"{% endif %}
-                >
-                  <span>{{ item.title }}</span>
-                  <small>{{ item.message_count }} message{% if item.message_count != 1 %}s{% endif %} · <time datetime="{{ item.updated_at }}">{{ item.updated_at[5:10] }}</time></small>
-                </a>
-              </div>
-              {% endfor %}
-            </section>
-            {% endif %}
-
-            {% if archived_conversations %}
-            <details class="conversation-history-group archived-conversation-group" data-conversation-group data-archived-conversation-group>
-              <summary class="conversation-group-heading">
-                <strong>Archived</strong>
-                <small data-conversation-group-count>{{ archived_conversations|length }}</small>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg>
-              </summary>
-              <div class="archived-conversation-list">
-                {% for item in archived_conversations %}
-                <div class="conversation-list-entry archived" data-conversation-item>
-                  <div class="conversation-history-item archived">
-                    <span>{{ item.title }}</span>
-                    <small>{{ item.message_count }} message{% if item.message_count != 1 %}s{% endif %} · archived <time datetime="{{ item.archived_at }}">{{ item.archived_at[5:10] }}</time></small>
-                  </div>
-                  <div class="archived-conversation-actions">
-                    <form method="post" action="/matters/{{ matter.slug }}/conversations/{{ item.conversation_id }}/restore" data-working-form data-working-label="Restoring…">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                      <button type="submit">Restore</button>
-                    </form>
-                    <a href="/matters/{{ matter.slug }}/conversations/{{ item.conversation_id }}/export?format=docx" data-download>Word</a>
-                    {% if can_delete_conversations %}<a class="danger-link" href="/matters/{{ matter.slug }}/conversations/{{ item.conversation_id }}/delete">Delete</a>{% endif %}
-                  </div>
-                </div>
-                {% endfor %}
-              </div>
-            </details>
-            {% endif %}
-          </nav>
-          <p class="conversation-filter-empty" data-conversation-filter-empty hidden>No saved conversations match that title.</p>
-        </aside>
-
-        <div class="conversation-active">
-          <header class="active-conversation-heading">
-            <div>
-              <span>Current conversation</span>
-              <h3>{{ conversation.title }}</h3>
-            </div>
-            <div class="active-conversation-actions">
-              <a href="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/export?format=docx" data-download>Save as Word</a>
-              <a href="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/export?format=markdown" data-download>Markdown</a>
-              <form method="post" action="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/{{ 'unpin' if conversation_summary.is_pinned else 'pin' }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button class="conversation-text-action" type="submit">{{ 'Unpin' if conversation_summary.is_pinned else 'Pin' }}</button>
-              </form>
-              <form method="post" action="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/archive" data-working-form data-working-label="Archiving…">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button class="conversation-text-action" type="submit">Archive</button>
-              </form>
-              <details class="conversation-rename">
-                <summary>Rename</summary>
-                <form method="post" action="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/rename" data-working-form data-working-label="Saving…">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                  <input type="hidden" name="expected_updated_at" value="{{ conversation.updated_at }}">
-                  <label for="conversation-title">Conversation title</label>
-                  <input id="conversation-title" name="title" value="{{ conversation.title }}" maxlength="120" required>
-                  <button class="button button-primary" type="submit">Save title</button>
-                </form>
-              </details>
-              {% if can_delete_conversations %}<a class="danger-link" href="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/delete">Delete</a>{% endif %}
-            </div>
-          </header>
-
-          {% if active_research %}
-          <article class="conversation-research-progress workflow-run-card" data-workflow-monitor data-status-url="{{ entity_context_href('/matters/' ~ matter.slug ~ '/research/' ~ active_research.job_id ~ '/status', source_review_return_href(matter.slug, request.query_params.get('entity_return_to', ''))) }}" data-terminal="false" aria-live="polite">
-            <header class="workflow-run-header">
-              <div><p class="eyebrow">Broader investigation</p><h3>{{ active_research.title }}</h3><p>This saved work will return here with citations when it is ready.</p></div>
-              <span class="workflow-state-badge state-{{ active_research.state }}" data-workflow-state>{{ active_research.state|replace('_',' ')|title }}</span>
-            </header>
-            <div class="workflow-progress">
-              <div><span data-workflow-stage>{{ active_research.message }}</span><strong data-workflow-progress-label>{{ active_research.completed_steps }} / {{ active_research.total_steps or '—' }} steps</strong></div>
-              <progress max="{{ active_research.total_steps or 1 }}" value="{{ active_research.completed_steps }}" data-workflow-progress></progress>
-              <small class="workflow-eta" data-workflow-eta>{% if active_research.state == 'queued' %}Waiting for earlier saved work to finish.{% else %}Calculating remaining time…{% endif %}</small>
-            </div>
-            <div class="run-counts"><span><strong>{{ active_research.candidate_count }}</strong> Passages considered</span><span><strong>{{ active_research.evidence_count }}</strong> Supporting passages</span></div>
-            <a class="conversation-research-details" href="{{ entity_context_href('/matters/' ~ matter.slug ~ '/research?job=' ~ active_research.job_id, source_review_return_href(matter.slug, request.query_params.get('entity_return_to', ''))) }}">Open progress and coverage details</a>
-          </article>
-          {% endif %}
-
-          <div class="conversation-thread">
-            {% for message in messages %}
-            {% if message.role == 'user' %}
-            <article class="conversation-turn user-turn">
-              <div class="turn-avatar user-avatar" aria-hidden="true">{{ actor_initials }}</div>
-              <div class="turn-content">
-                <strong>You asked</strong>
-                <p class="user-question">{{ message.content }}</p>
-              </div>
-            </article>
-            {% else %}
-            <article class="conversation-turn assistant-turn" {% if message.payload.kind == 'generated' %}data-answer-mode="generated"{% endif %} {% if loop.last %}id="latest"{% endif %}>
-              <div class="turn-avatar assistant-avatar" aria-hidden="true">{% include "exculpata_mark.html" %}</div>
-              <div class="turn-content answer-content">
-                <strong>{{ product_name }}</strong>
-                {% if message.payload.workflow == 'research' %}
-                <div class="conversation-research-result" role="status">
-                  <span><strong>Investigation ready</strong><small>Several evidence passes returned to this conversation</small></span>
-                  <a href="{{ entity_context_href("/matters/" ~ matter.slug ~ "/research?job=" ~ message.payload.research_job_id, review_return) }}">Open coverage and search details</a>
-                </div>
-                {% endif %}
-                {% set partial_coverage = message.payload.source_coverage and message.payload.source_coverage.mode == 'partial' %}
-                {% if partial_coverage or message.payload.kind == 'generated' or message.payload.model_notice or message.payload.schema_enforcement %}
-                {# One collapsed line per answer holds every caveat; the full text stays in the page. #}
-                <details class="answer-about" data-answer-about>
-                  {# The summary names every caveat inside, so none is hidden unannounced. #}
-                  {% set about = [] %}{% if message.payload.kind == 'generated' %}{% set about = about + ['Check each statement against its sources'] %}{% if message.payload.evidence_notice %}{% set about = about + ['includes machine transcript'] %}{% endif %}{% endif %}{% if partial_coverage %}{% set about = about + ['searchable text was partial'] %}{% endif %}
-                  {% if message.payload.model_notice %}{% set about = about + [message.payload.model_notice] %}{% endif %}
-                  {% if message.payload.schema_enforcement %}{% set about = about + ['schema enforcement: ' ~ message.payload.schema_enforcement] %}{% endif %}
-                  <summary>About this answer<small>{{ (about|join(' · '))[:1]|upper }}{{ (about|join(' · '))[1:] }}</small></summary>
-                  {% if partial_coverage %}
-                  <div class="answer-source-coverage" role="note">
-                    <strong>Source coverage when this answer was created</strong>
-                    <p>{{ message.payload.source_coverage.notice }}</p>
-                  </div>
-                  {% endif %}
-                  {% if message.payload.model_notice %}<p class="workflow-caution" role="note">{{ message.payload.model_notice }}</p>{% endif %}
-                  {% if message.payload.schema_enforcement == 'not enforced / validated locally' %}<p class="workflow-caution" role="note">Schema enforcement: not enforced / validated locally.</p>{% endif %}
-                  {% if message.payload.schema_enforcement == 'verified' %}<p class="workflow-caution" role="note">Schema enforcement: verified.</p>{% endif %}
-                  {% if message.payload.kind == 'generated' %}
-                  <p class="workflow-caution" role="note">{{ generated_review_notice }}</p>
-                  {% if message.payload.evidence_notice %}
-                  <div class="answer-evidence-notice" role="note">
-                    <strong>Machine transcript</strong>
-                    <p>{{ message.payload.evidence_notice }}</p>
-                  </div>
-                  {% endif %}
-                  {% endif %}
-                </details>
-                {% endif %}
-                {% if message.payload.evidence_windows and message.payload.evidence_windows.notice %}<p class="workflow-caution" role="note">{{ message.payload.evidence_windows.notice }}</p>{% endif %}
-                {% if message.payload.review_scope %}
-                <details class="answer-scope-summary{% if message.payload.review_scope.collection_wide_request or message.payload.review_scope.broad_summary_request %} collection-wide{% endif %}"{% if message.payload.review_scope.collection_wide_request or message.payload.review_scope.broad_summary_request %} open{% endif %}>
-                  <summary>
-                    <span>{{ 'Completeness caution' if message.payload.review_scope.collection_wide_request else (('Broader orientation' if message.payload.review_scope.mode == 'broader_orientation' else 'Focused result') if message.payload.review_scope.broad_summary_request else 'Answer basis') }}</span>
-                    <strong>{{ message.payload.review_scope.cited_source_count }} cited source{% if message.payload.review_scope.cited_source_count != 1 %}s{% endif %} · {{ message.payload.review_scope.candidate_passage_count }} top passage{% if message.payload.review_scope.candidate_passage_count != 1 %}s{% endif %} considered</strong>
-                  </summary>
-                  <p>{{ message.payload.review_scope.notice }}</p>
-                </details>
-                {% endif %}
-                {% if message.payload.modality_coverage %}
-                <div class="answer-source-coverage" role="note">
-                  <strong>Requested source coverage · {{ message.payload.modality_coverage.mode|title }}</strong>
-                  <p>{{ modality_coverage_notice(message.payload.modality_coverage.notice) }}</p>
-                </div>
-                {% endif %}
-                  {% if message.payload.context_supplied %}
-                  <details class="answer-notebook-context">
-                    <summary>Context supplied for this answer</summary>
-                    <p>As submitted: selection revision {{ message.payload.context_supplied.snapshot.selection_revision }} by {{ message.payload.context_supplied.snapshot.actor_id }}. {{ message.payload.context_supplied.notice }}</p>
-                    <p><a href="/matters/{{ matter.slug }}/answer-jobs/{{ message.payload.recorded_context_job }}/context">Inspect as-submitted context, current changes and actual dispatch manifest</a></p>
-                    <ul>{% for attempt in message.payload.context_supplied.attempts %}<li>Request {{ attempt.ordinal }} ({{ attempt.manifest.purpose }}): {{ attempt.state|replace('_', ' ') }}{% if attempt.manifest.repair %} (repair){% endif %}</li>{% else %}<li>No generation dispatch was recorded.</li>{% endfor %}</ul>
-
-                  </details>
-                  {% endif %}
-                {% if message.payload.kind == 'generated' %}
-                  <p class="answer-introduction">{{ answer_introduction(message.payload.introduction) }}</p>
-                  {# Number each distinct cited passage once per answer, in reading order. #}
-                  {% set refs = namespace(keys=[]) %}
-                  {# Statements first, then any sourced limitation, in reading order. #}
-                  {% set cited = namespace(items=[]) %}{% for claim in message.payload.claims %}{% set cited.items = cited.items + (claim.citations or []) %}{% endfor %}{% if message.payload.limitation %}{% set cited.items = cited.items + (message.payload.limitation.citations or []) %}{% endif %}
-                  {% for citation in cited.items %}{% set key = (citation_ref_key(citation)|string) %}{% if key not in refs.keys %}{% set refs.keys = refs.keys + [key] %}{% endif %}{% endfor %}
-                  {% if message.payload.notebook_context %}
-                  <details class="answer-context-summary">
-                    <summary>Used {{ message.payload.notebook_context.count }} user-selected notebook item{% if message.payload.notebook_context.count != 1 %}s{% endif %} as orientation</summary>
-                    <ul>{% for item in message.payload.notebook_context['items'] %}<li><span>{{ item.item_type|replace('_', ' ')|title }}</span> {{ item.title }}</li>{% endfor %}</ul>
-                    <p>Notebook items helped frame retrieval. Each claim has cited sources and still needs human review.</p>
-                  </details>
-                  {% endif %}
-                  <ol class="answer-claims" id="answer-support-{{ message.message_id }}">
-                    {% for claim in message.payload.claims %}
-                    {% set claim_index = loop.index0 %}
-                    <li>
-                      <p class="answer-claim-text">{{ claim.text }}{{ citation_refs(claim.citations, refs.keys, conversation.conversation_id, review_return) }}</p>
-                      <form class="save-claim-form" method="post" action="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/messages/{{ message.message_id }}/notebook/claims/{{ claim_index }}" data-working-form data-working-label="Saving…">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <button type="submit">Save passage to case notes</button>
-                      </form>
-                      <form class="save-claim-form" method="post" action="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/messages/{{ message.message_id }}/suggestions/claims/{{ claim_index }}/preview" data-working-form data-working-label="Finding suggestions…">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <input type="hidden" name="return_to" value="/matters/{{ matter.slug }}?conversation={{ conversation.conversation_id }}#answer-support-{{ message.message_id }}">
-                        <button type="submit">Suggest people, things and dates from this passage</button>
-                      </form>
-                      {% if claim.citations %}
-                      <div class="citation-list cited-context-list">
-                        {% for citation in claim.citations %}
-                        <div class="cited-context-item">
-                        <div class="citation-with-save">
-                          {{ numbered_citation(citation, refs.keys.index((citation_ref_key(citation)|string)) + 1, citation_href(citation, matter.slug, conversation.conversation_id, entity_return_to=review_return)) }}
-                          <form method="post" action="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/messages/{{ message.message_id }}/notebook/claims/{{ claim_index }}/citations/{{ loop.index0 }}" data-working-form data-working-label="Saving…">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <button type="submit" aria-label="Save {{ citation.source_name }} {{ citation.location }} to notebook">Save</button>
-                          </form>
-                        </div>
-                        {{ cited_context(matter.slug, conversation.conversation_id, message.message_id, 'claim-' ~ claim_index, loop.index0, citation) }}
-                        </div>
-                        {% endfor %}
-                      </div>
-                      {% endif %}
-                    </li>
-                    {% endfor %}
-                  </ol>
-                  {% if message.payload.limitation %}
-                  <div class="answer-limitation">
-                    <p><strong>Limitation:</strong> {{ answer_limitation(message.payload) }}{{ citation_refs(message.payload.limitation.citations, refs.keys, conversation.conversation_id, review_return) }}</p>
-                    {% if message.payload.limitation.citations %}
-                    <div class="citation-list cited-context-list">
-                      {% for citation in message.payload.limitation.citations %}
-                      <div class="cited-context-item">
-                      {{ numbered_citation(citation, refs.keys.index((citation_ref_key(citation)|string)) + 1, citation_href(citation, matter.slug, conversation.conversation_id, entity_return_to=review_return)) }}
-                      {{ cited_context(matter.slug, conversation.conversation_id, message.message_id, 'limitation', loop.index0, citation) }}
-                      </div>
-                      {% endfor %}
-                    </div>
-                    {% endif %}
-                  </div>
-                  {% endif %}
-                  {% if message.payload.claims %}
-                  <div class="question-draft-actions" role="group" aria-labelledby="question-draft-{{ message.message_id }}">
-                    <span id="question-draft-{{ message.message_id }}" class="question-draft-label">Draft from this answer's passages:</span>
-                    {% for purpose, label in (('witness', 'Questions for a witness'), ('discovery', 'Discovery requests')) %}
-                    <form class="save-claim-form" method="post" action="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/messages/{{ message.message_id }}/questions" data-working-form data-working-label="Drafting…">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                      <input type="hidden" name="purpose" value="{{ purpose }}">
-                      <button type="submit">{{ label }}</button>
-                    </form>
-                    {% endfor %}
-                  </div>
-                  {% endif %}
-                {% elif message.payload.kind == 'not-supported' %}
-                  <p class="answer-not-supported">{{ rejected_answer_notice(message.payload.missing_information or message.content) }}</p>
-                  {% if message.payload.search_leads %}
-                  <div class="answer-source-matches" data-saved-search-leads>
-                    <strong>Retrieved leads (for direct review — not verified findings)</strong>
-                    {% if message.payload.search_coverage %}
-                    <p><small>Searched {{ message.payload.search_coverage.searched_source_count }} of {{ message.payload.search_coverage.total_source_count }} sources{% if message.payload.search_coverage.unsearched_count %} · {{ message.payload.search_coverage.unsearched_count }} could not be searched{% endif %}{% if message.payload.search_coverage.results_capped %} · showing top {{ message.payload.search_coverage.results_returned }} of {{ message.payload.search_coverage.total_candidate_matches }}{% endif %}.</small></p>
-                    {% endif %}
-                    <ol class="saved-lead-list">
-                      {% for lead in message.payload.search_leads %}
-                      <li data-saved-lead>
-                        <div><strong>{{ lead.source_name }}</strong> · <span>{{ lead.location }}{% if lead.bates_label %} · {{ lead.bates_label }}{% endif %}</span></div>
-                        {% if lead.excerpt %}<p>{{ lead.excerpt }}</p>{% endif %}
-                        <a class="citation" href="{{ lead.open_href or lead.href or citation_href(lead, matter.slug, conversation.conversation_id, entity_return_to=review_return) }}">Open original · {{ lead.source_name }} · {{ lead.location }}</a>
-                      </li>
-                      {% endfor %}
-                    </ol>
-                  </div>
-                  {% endif %}
-                  {% if message.payload.source_matches %}
-                  <div class="answer-source-matches">
-                    <strong>Related source passages</strong>
-                    <p>These retrieved passages need direct review; no generated answer is shown.</p>
-                    <div class="citation-list">
-                      {% for citation in message.payload.source_matches %}
-                      <a class="citation{% if citation.evidence_kind == 'transcript' %} media-citation{% endif %}" href="{{ citation_href(citation, matter.slug, conversation.conversation_id, entity_return_to=review_return) }}">{% if citation.evidence_kind == 'transcript' %}<span class="citation-action">▶ Play cited moment</span>{% endif %}{{ citation.source_name }} · {{ citation.location }}{% if citation.bates_label %} · {{ citation.bates_label }}{% endif %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/></svg></a>
-                      {% endfor %}
-                    </div>
-                  </div>
-                  {% endif %}
-                {% else %}
-                  <p class="answer-error">{{ message.content }}</p>
-                {% endif %}
-                {% if message.payload.kind == 'generated' and message.payload.search_leads %}
-                <details class="answer-saved-leads" data-saved-search-leads>
-                  <summary>Retrieved leads ({{ message.payload.search_leads|length }} ranked passage{% if message.payload.search_leads|length != 1 %}s{% endif %} — leads for direct review, not findings)</summary>
-                  <ol class="saved-lead-list">
-                    {% for lead in message.payload.search_leads %}
-                    <li data-saved-lead>
-                      <div><strong>{{ lead.source_name }}</strong> · <span>{{ lead.location }}{% if lead.bates_label %} · {{ lead.bates_label }}{% endif %}</span></div>
-                      {% if lead.excerpt %}<p>{{ lead.excerpt }}</p>{% endif %}
-                      <a href="{{ lead.open_href or lead.href or citation_href(lead, matter.slug, conversation.conversation_id, entity_return_to=review_return) }}">Open original</a>
-                    </li>
-                    {% endfor %}
-                  </ol>
-                </details>
-                {% endif %}
-                {% include "workbench_assistant_trace.html" %}
-                {% include "workbench_deeper_investigation.html" %}
-                {% if message.payload.kind == 'generated' %}
-                <nav class="workflow-completion-bar answer-completion-bar" aria-label="Completed answer actions">
-                  <span class="workflow-completion-state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg><span><strong>{{ 'Investigation ready' if message.payload.workflow == 'research' else 'Answer ready' }}</strong><small>Citations stay attached</small></span></span>
-                  <a href="#answer-support-{{ message.message_id }}">Review support</a>
-                  {% if not message.payload.recorded_context_job %}<a href="/matters/{{ matter.slug }}/reports/new?from=conversation:{{ conversation.conversation_id }}">Make report</a>{% endif %}
-                  {% if reports %}
-                  {% if message.payload.recorded_context_job %}<p>Export this answer with its context receipt. Report copy cannot yet preserve that notice.</p>{% else %}
-                  <details class="answer-report-menu"><summary>Save to report</summary><div>{% for report in reports %}<form method="post" action="/matters/{{ matter.slug }}/reports/{{ report.report_id }}/from-answer/{{ conversation.conversation_id }}/{{ message.message_id }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="expected_status" value="{{ report.status }}"><button type="submit">{{ report.title }}</button></form>{% endfor %}</div></details>{% endif %}
-                  {% elif not message.payload.recorded_context_job %}<a href="/matters/{{ matter.slug }}/reports">Save to report</a>{% else %}<span>Export preserves the context receipt; Report copy is unavailable.</span>{% endif %}
-                  <details><summary>Export</summary><div><a href="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/messages/{{ message.message_id }}/export?format=docx" data-download>Word</a><a href="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/messages/{{ message.message_id }}/export?format=markdown" data-download>Markdown</a></div></details>
-                  <a href="#matter-question">Continue reviewing</a>
-                </nav>
-                {% else %}
-                <div class="answer-export-actions" aria-label="Save this response">
-                  <span>Save response</span>
-                  <a href="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/messages/{{ message.message_id }}/export?format=docx" data-download>Word</a>
-                  <a href="/matters/{{ matter.slug }}/conversations/{{ conversation.conversation_id }}/messages/{{ message.message_id }}/export?format=markdown" data-download>Markdown</a>
-                </div>
-                {% endif %}
-              </div>
-            </article>
-            {% endif %}
-            {% else %}
-            <div class="conversation-empty">
-              <div class="turn-avatar assistant-avatar" aria-hidden="true">{% include "exculpata_mark.html" %}</div>
-              <div>
-                <h3>Ask about this matter</h3>
-                <p>{{ product_name }} will search the sources, compose a direct answer, and keep each supported claim connected to the record.</p>
-              </div>
-            </div>
-            {% endfor %}
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <div class="composer-wrap">
-      <div
-        class="answer-wait-status"
-        id="answer-wait-status"
-        data-answer-wait-status
-        data-answer-status-url="{{ active_answer.status_url if active_answer else '' }}"
-        data-answer-state="{{ active_answer.state if active_answer else '' }}"
-        data-answer-created-at="{{ active_answer.created_at if active_answer else '' }}"
-        role="status"
-        aria-live="polite"
-        aria-relevant="additions text"
-        {% if not active_answer %}hidden{% endif %}
-      >
-        <span class="answer-wait-spinner" aria-hidden="true"></span>
-        <div class="answer-wait-body">
-          <div class="answer-wait-heading">
-            {% if active_answer and active_answer.context_url %}<a href="{{ active_answer.context_url }}">Inspect submitted context and dispatch attempts</a>{% endif %}
-            <strong data-answer-wait-title>{{ active_answer.stage_label if active_answer else 'Request sent' }}</strong>
-            <span data-answer-wait-elapsed aria-hidden="true">Waiting 0 seconds</span>
-          </div>
-          <p data-answer-wait-message>
-            {% if active_answer and active_answer.queue_position %}Currently {{ active_answer.queue_position }} in the answer queue.
-            {% elif active_answer %}{{ active_answer.message }}
-            {% else %}Saving this request to the matter.{% endif %}
-          </p>
-          <div class="answer-wait-progress" aria-hidden="true"><span></span></div>
-          <ol class="answer-wait-stages" aria-label="Grounded answer workflow">
-            <li data-answer-stage="retrieving"><span>1</span>Find relevant support</li>
-            <li data-answer-stage="reranking"><span>2</span>Order it for relevance</li>
-            <li data-answer-stage="generating"><span>3</span>Draft from the best support</li>
-            <li data-answer-stage="verifying"><span>4</span>Check citations and text</li>
-          </ol>
-          <div class="answer-wait-actions">
-            <button
-              class="quiet-action"
-              type="button"
-              data-answer-cancel
-              data-action-url="{{ active_answer.cancel_url if active_answer else '' }}"
-              {% if not active_answer or not active_answer.can_cancel %}hidden{% endif %}
-            >Cancel request</button>
-            <button
-              class="quiet-action"
-              type="button"
-              data-answer-retry
-              data-action-url="{{ active_answer.retry_url if active_answer else '' }}"
-              {% if not active_answer or not active_answer.can_retry %}hidden{% endif %}
-            >Try again</button>
-          </div>
-          <p class="answer-wait-note">This request is saved. You can leave this page and return to the conversation.</p>
-        </div>
-      </div>
-      <form class="question-composer" method="post" action="{{ entity_context_href('/matters/' ~ matter.slug ~ '/ask', source_review_return_href(matter.slug, request.query_params.get('entity_return_to', ''))) }}" data-question-form data-sources-ready="{{ 'true' if readiness.can_query else 'false' }}" data-review-work-active="{{ 'true' if active_research else 'false' }}">
+      <form class="question-composer" method="post" action="{{ entity_context_href(root ~ '/ask', review_return) }}" data-question-form data-sources-ready="{{ 'true' if readiness.can_query else 'false' }}" data-review-work-active="{{ 'true' if active_research else 'false' }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="conversation" value="{{ conversation.conversation_id }}">
         <input type="hidden" name="request_key" value="{{ answer_request_key }}" data-answer-request-key>
-        <label class="visually-hidden" for="answer-source-set">Sources for this answer</label>
-        <select id="answer-source-set" class="source-scope" name="source_set" aria-label="Sources for this answer">
-          <option value="">All searchable sources ({{ searchable_source_count }})</option>
-          {% for set in source_sets %}<option value="{{ set.source_set_id }}" {% if set.source_set_id == selected_source_set_id %}selected{% endif %}>{{ set.name }} ({{ set.source_count }})</option>{% endfor %}
-        </select>
+        <textarea id="matter-question" name="question" maxlength="2000" rows="1" required placeholder="Ask or search…" aria-label="Ask about this matter" aria-describedby="answer-wait-status composer-readiness-hint" {% if not readiness.can_query %}disabled{% elif busy %}readonly{% endif %}></textarea>
+        <button class="ask-button" type="submit" name="review_task" value="auto" aria-label="Send" {% if disabled %}disabled{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+        </button>
         <details class="composer-notebook-context">
-          <summary>Optional context for this question{% if confirmed_notebook_count %} · {{ confirmed_notebook_count }} confirmed{% endif %}</summary>
+          <summary>Scope{% if selected_source_set_id %} · Selected set{% endif %} &amp; context</summary>
           <div>
-        {% if saved_context is defined %}
-        <div>
-          <label><input type="checkbox" name="use_saved_context" value="true"> Use my saved matter context</label>
-          <input type="hidden" name="expected_selection_revision" value="{{ saved_context.revision }}">
-          <p>{{ saved_context.entries|length }} selected. {% if saved_context.rows|selectattr('state', 'ne', 'Unchanged')|list %}Review changes required.{% else %}Record approvals unchanged; source scope and model fit checked on submission and dispatch.{% endif %}
-          <a href="/matters/{{ matter.slug }}/context">Review selected context</a></p>
-          <p>Focused answers only. Choose one context mode. Off removes optional context for this request; it does not erase old conversation history or exclude normally retrieved sources. Use a new conversation to isolate that choice.</p>
-        </div>
-        {% endif %}
-            <p>Case notes can help frame the question, but they never replace independent source support.</p>
-            <label><input type="radio" name="notebook_mode" value="" checked> Do not use case notes</label>
-            <label><input type="radio" name="notebook_mode" value="confirmed" {% if not confirmed_notebook_count %}disabled{% endif %}> Use confirmed items{% if confirmed_notebook_count %} (up to 50){% endif %}</label>
-            {% if notebook_context_items %}
+            <select id="answer-source-set" class="source-scope" name="source_set" aria-label="Sources for this answer">
+              <option value="">All searchable sources ({{ searchable_source_count }})</option>
+              {% for set in source_sets %}<option value="{{ set.source_set_id }}" {% if set.source_set_id == selected_source_set_id %}selected{% endif %}>{{ set.name }} ({{ set.source_count }})</option>{% endfor %}
+            </select>
+            <p>Choosing a set or context limits this request to a cited answer.</p>
+            <label><input type="checkbox" name="use_saved_context" value="true"> Use my saved matter context ({{ saved_context.entries|length }})</label>
+            <input type="hidden" name="expected_selection_revision" value="{{ saved_context.revision }}">
+            <a href="{{ root }}/context">Review selected context</a>
+            {% if saved_context.rows|selectattr('state', 'ne', 'Unchanged')|list %}<p>Review changes required.</p>{% endif %}
+            <p>Turning context off keeps prior messages and normal retrieval. Start a new conversation for a fresh history.</p>
             <fieldset>
-              <legend>Or check specific items</legend>
-              <p>Choose specific items with confirmed mode off. Conflicting context modes are refused.</p>
-              <div class="composer-notebook-items">
-                {% for item in notebook_context_items %}
-                <label><input type="checkbox" name="notebook_item" value="{{ item.item_id }}"><span><strong>{{ item.title }}</strong><small>{{ item.item_type|replace('_', ' ')|title }} · {{ item.status|replace('_', ' ')|title }}</small></span></label>
-                {% endfor %}
-              </div>
+              <legend>Case notes</legend>
+              <label><input type="radio" name="notebook_mode" value="" checked> Do not use case notes</label>
+              <label><input type="radio" name="notebook_mode" value="confirmed" {% if not confirmed_notebook_count %}disabled{% endif %}> Use confirmed items (up to 50)</label>
+              {% for item in notebook_context_items %}
+              <label><input type="checkbox" name="notebook_item" value="{{ item.item_id }}"> {{ item.title }} · {{ item.status|replace('_', ' ')|title }}</label>
+              {% endfor %}
             </fieldset>
-            {% endif %}
-            <a href="/matters/{{ matter.slug }}/notebook">Open case notes</a>
+            <p>Choose saved context or case notes. These guide retrieval and never replace source support.</p>
+            <button class="investigate-button" type="submit" name="review_task" value="research" {% if disabled %}disabled{% endif %}>Investigate more deeply</button>
+            <a href="{{ root }}/full-review">Find records matching a rule</a>
           </div>
         </details>
-        <textarea id="matter-question" name="question" maxlength="2000" rows="1" required placeholder="What do you need to understand?" aria-label="Ask about this matter" aria-describedby="answer-wait-status composer-readiness-hint" {% if not readiness.can_query %}disabled{% elif (active_answer and active_answer.state in ['queued', 'running']) or active_research %}readonly{% endif %}></textarea>
-        <div class="review-submit-actions">
-          <button class="ask-button" type="submit" name="review_task" value="answer" {% if not readiness.can_query or (active_answer and active_answer.state in ['queued', 'running']) or active_research %}disabled{% endif %}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 3-7.5 18-3.2-7.3L3 10.5 21 3Zm-10.7 10.7L15 9"/></svg>
-            <span>Answer</span>
-          </button>
-          <button class="investigate-button" type="submit" name="review_task" value="research" {% if not readiness.can_query or (active_answer and active_answer.state in ['queued', 'running']) or active_research %}disabled{% endif %}>Investigate more deeply</button>
+        <div class="composer-readiness-hint" id="composer-readiness-hint">
+          <span data-composer-readiness-hint>{% if active_research %}Investigation in progress{% elif not readiness.can_query %}{{ readiness.guidance }}{% endif %}</span>
+          <details data-conversation-coverage {% if not readiness.partial_query %}hidden{% endif %}>
+            <summary>Partial coverage</summary>
+            <p>{{ readiness.coverage_notice }}</p>
+            <a data-conversation-coverage-action href="{{ readiness.sources_url }}">Review sources</a>
+          </details>
         </div>
       </form>
-      <small class="composer-readiness-hint{% if readiness.partial_query %} is-partial{% endif %}" id="composer-readiness-hint" data-composer-readiness-hint>{% if active_research %}This conversation is waiting for its broader investigation. You can leave and return later.{% elif readiness.partial_query %}{{ readiness.coverage_notice }}{% elif readiness.can_query %}Answer uses the strongest matching passages. Investigate makes several searches and takes longer. Neither checks every source.{% elif readiness.state == 'preparing' %}Questions will be available when active preparation finishes.{% else %}{{ readiness.guidance }}{% endif %}</small>
-      <a class="search-instead" href="/matters/{{ matter.slug }}/exact-search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-        Search instead
-      </a>
+      {% if capabilities.search != 'word + meaning' or capabilities.answering != 'ready' or capabilities.model_qualification == 'unvalidated model' or capabilities.embedding_index_warning or capabilities.schema_enforcement != 'verified' or readiness.pdf_presentation_notice %}
+      <details class="model-status">
+        <summary>{{ 'Local answering unavailable · Exact search available' if capabilities.answering != 'ready' else 'Search and model details' }}</summary>
+        {% if capabilities.search != 'word + meaning' %}<p>Meaning search is temporarily unavailable. Exact word search still works.</p>{% endif %}
+        {% if capabilities.answering != 'ready' %}<p>Answering is temporarily unavailable. Search and source review still work.</p>{% endif %}
+        {% if readiness.pdf_presentation_notice %}<p>{{ readiness.pdf_presentation_notice }}</p>{% endif %}
+        {% include "workbench_model_notices.html" %}
+      </details>
+      {% endif %}
     </div>
     {% endif %}
   </section>
-
   {% if support %}
   {% include "workbench_support_pane.html" %}
   {% endif %}

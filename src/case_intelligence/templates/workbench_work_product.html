@@ -1,38 +1,46 @@
 {% extends "workbench_base.html" %}
-
-{% block title %}Case file · {{ matter.display_name }} · {{ product_name }}{% endblock %}
+{% block title %}Case File · {{ matter.display_name }} · {{ product_name }}{% endblock %}
 {% block body_class %}work-product-page{% endblock %}
-
 {% block content %}
+{% set root = '/matters/' ~ matter.slug %}
 <main id="main-content" tabindex="-1" class="work-product-shell">
   <header class="work-product-heading">
-    <div><p class="eyebrow">Matter work product</p><h1>Turn review into something useful</h1><p>Capture cited observations, orient the record, assemble a report, and export at every stage.</p></div>
-    <div class="report-export-actions"><a class="button button-primary" href="/matters/{{ matter.slug }}/trial-review">Trial review</a><a class="button button-secondary" href="/matters/{{ matter.slug }}/export-readiness">Check export</a><a class="button button-secondary" href="/matters/{{ matter.slug }}/export">Export matter bundle</a><a class="button button-secondary" href="/matters/{{ matter.slug }}/courtroom-binder" data-courtroom-download>Export Offline Courtroom Binder</a></div>
+    <div><p class="eyebrow">{{ matter.display_name }}</p><h1>Case File</h1></div>
+    <div class="report-export-actions">
+      <a class="button button-primary" href="{{ root }}/trial-review">Trial review</a>
+      <a class="button button-secondary" href="{{ root }}/dossier">Review dossier</a>
+      <a href="{{ root }}/export-readiness">Check export</a>
+      <a class="button button-secondary" href="{{ root }}/export">Export matter bundle</a>
+    </div>
   </header>
   {% with active='work_product' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
   {% if notice %}<div class="notice notice-success" role="status">{{ notice }}</div>{% endif %}
   {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
 
-  <section class="work-product-intro" aria-labelledby="work-product-heading">
-    <p class="eyebrow">Three connected tools</p>
-    <h2 id="work-product-heading">Build as you review. Take it with you.</h2>
-    <p>These are working materials, not permanent storage. Each tool keeps citations close and provides its own portable exports.</p>
+  <section class="binder-card">
+    <header>
+      <h2>Offline Courtroom Binder</h2>
+      <a class="button button-primary" href="{{ root }}/courtroom-binder" data-courtroom-download>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Export Offline Courtroom Binder
+      </a>
+    </header>
+    <p>Packages cited work product, measured page previews, proof receipts, and an offline verifier into one air-gapped ZIP. Originals remain protected in the matter.</p>
   </section>
 
   <nav class="work-product-list" aria-label="Case file tools">
-    <a href="/matters/{{ matter.slug }}/notebook">
+    <a href="{{ root }}/notebook">
       <span class="work-product-index">01</span>
       <span class="work-product-copy"><strong>Case notes</strong><small>Working observations, questions, names, places, dates, and cited passages.</small></span>
       <span class="work-product-count"><strong>{{ notebook.total }}</strong><small>item{% if notebook.total != 1 %}s{% endif %}</small></span>
       <span class="work-product-open">Open <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
     </a>
-    <a href="/matters/{{ matter.slug }}/analysis">
+    <a href="{{ root }}/analysis">
       <span class="work-product-index">02</span>
       <span class="work-product-copy"><strong>Review map</strong><small>Candidate people, places, chronology, comparisons, and wording conflicts.</small></span>
       <span class="work-product-count"><strong>{{ findings|length }}</strong><small>finding{% if findings|length != 1 %}s{% endif %}</small></span>
       <span class="work-product-open">Open <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
     </a>
-    <a href="/matters/{{ matter.slug }}/reports">
+    <a href="{{ root }}/reports">
       <span class="work-product-index">03</span>
       <span class="work-product-copy"><strong>Reports</strong><small>Editable, citation-backed sections ready for Word or Markdown export.</small></span>
       <span class="work-product-count"><strong>{{ reports|length }}</strong><small>report{% if reports|length != 1 %}s{% endif %}</small></span>
@@ -42,7 +50,7 @@
 
   <footer class="work-product-footer">
     <div><strong>Nothing here changes the source record.</strong><span>Notes, findings, and reports remain attributed working layers until you export or close the matter.</span></div>
-    <a href="/matters/{{ matter.slug }}/home">Back to Matter Home</a>
+    <a href="{{ root }}/home">Back to Workspace</a>
   </footer>
 </main>
 {% endblock %}

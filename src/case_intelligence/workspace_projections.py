@@ -29,6 +29,18 @@ def build_workspace_projections(
         *, store: PilotStore | None = None,
     ) -> dict[str, object]:
         readiness = record or bench.workspace.matter_readiness(matter.matter_id)
+        pending = max(0, readiness.attention_count - readiness.playback_only_count)
+        badge = [f"{readiness.searchable_count:,} of {readiness.total_count:,} searchable"]
+        if readiness.processing_count:
+            badge.append(f"{readiness.processing_count:,} processing")
+        if readiness.playback_only_count:
+            badge.append(f"{readiness.playback_only_count:,} playback only")
+        if readiness.stored_only_count:
+            badge.append(f"{readiness.stored_only_count:,} saved only")
+        if pending:
+            badge.append(f"{pending:,} need attention")
+        elif readiness.partial_query and not readiness.playback_only_count and not readiness.stored_only_count:
+            badge.append("Extraction limits")
         recording_hold_only = (
             readiness.state == "attention" and readiness.attention_count > 0 and
             readiness.playback_only_count + readiness.recording_review_count == readiness.attention_count
@@ -264,6 +276,7 @@ def build_workspace_projections(
                 }
         return {
             "discovery": discovery,
+            "badge": " · ".join(badge),
             "state": "review" if recording_hold_only else readiness.state,
             "recording_review_count": readiness.recording_review_count,
             "playback_only_count": readiness.playback_only_count,

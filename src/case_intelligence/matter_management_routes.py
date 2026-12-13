@@ -424,6 +424,7 @@ def install_matter_management_routes(
             name="workbench_matter_home.html",
             context={
                 **base_context(request, matter, readiness=readiness),
+                "show_assistant_dock": False,
                 "matter": matter,
                 "continue_item": continue_item,
                 "continue_url": continue_url,
@@ -453,6 +454,7 @@ def install_matter_management_routes(
                         bench.storage_policy.upload_session_bytes
                     ),
                 },
+                "malware_scan_mode": bench.malware_scan_mode,
                 "work_product_counts": {
                     "notes": notebook.total,
                     "findings": len(findings),

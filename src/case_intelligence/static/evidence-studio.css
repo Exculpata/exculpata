@@ -4,12 +4,13 @@
 .studio-palette-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 6px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 7px;
   border: 1px solid var(--x-border);
-  border-radius: 8px;
-  background: var(--x-panel);
+  border-radius: 7px;
+  background: transparent;
   color: var(--x-text-muted);
   font-family: var(--x-font-sans);
   font-size: 12px;
@@ -21,7 +22,7 @@
 .studio-palette-trigger:focus-visible {
   border-color: var(--x-accent);
   color: var(--x-text);
-  background: var(--x-panel-raised);
+  background: var(--x-panel);
 }
 
 .studio-palette-trigger kbd,

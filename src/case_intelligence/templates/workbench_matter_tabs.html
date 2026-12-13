@@ -1,48 +1,64 @@
 {% if matter_navigation_available|default(true) %}
-{% set review_sections = ('sources', 'full_review', 'production') %}
 {% set case_file_sections = ('work_product', 'notes', 'analysis', 'reports', 'entities', 'chronology', 'timeline_draft', 'production_summary') %}
-<div class="matter-bar">
-<nav class="matter-section-tabs" aria-label="Matter workspace sections">
-  <a class="{% if active == 'home' %}selected{% endif %}" href="/matters/{{ matter.slug }}/home" data-section-description="Case overview and where you left off"{% if active == 'home' %} aria-current="page"{% endif %}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 10 8-6 8 6v10h-6v-6h-4v6H4V10Z"/></svg>
-    <span>Home</span>
-  </a>
-  <a class="{% if active in review_sections %}selected{% endif %}" href="/matters/{{ matter.slug }}/setup?view=list&amp;page_size=100#source-library" data-section-description="Open, read, watch and annotate documents and recordings"{% if active in review_sections %} aria-current="page"{% endif %}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v13H4zM8 3h8v3M8 10h8M8 14h6"/></svg>
-    <span>Review</span>
-  </a>
-  <a class="{% if active == 'review' %}selected{% endif %}" href="/matters/{{ matter.slug }}" data-section-description="Ask questions and get answers with cited sources"{% if active == 'review' %} aria-current="page"{% endif %}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4V5Z"/></svg>
-    <span>Ask</span>
-  </a>
-  <a class="{% if active == 'search' %}selected{% endif %}" href="/matters/{{ matter.slug }}/exact-search" data-section-description="Find exact words and phrases"{% if active == 'search' %} aria-current="page"{% endif %}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-    <span>Search</span>
-  </a>
-  <a class="{% if active in case_file_sections %}selected{% endif %}" href="/matters/{{ matter.slug }}/work-product" data-section-description="Notes, people and things, timeline and reports"{% if active in case_file_sections %} aria-current="page"{% endif %}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l3 3v15H6zM9 10h6M9 14h6M9 18h4"/></svg>
-    <span>Case file</span>
-  </a>
-  <a class="{% if active == 'settings' %}selected{% endif %}" href="/matters/{{ matter.slug }}/settings" data-section-description="Manage access and case settings"{% if active == 'settings' %} aria-current="page"{% endif %}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8 4 2-1-2-3-2 .5-1.5-1L16 5h-4l-.5 2.5-1.5 1L8 8 6 11l2 1v2l-2 1 2 3 2-.5 1.5 1L12 21h4l.5-2.5 1.5-1 2 .5 2-3-2-1v-2Z"/></svg>
-    <span>Settings</span>
-  </a>
-</nav>
 {% if retention and retention.show_warning and retention.tone != 'danger' and active != 'home' %}
 <a class="matter-bar-retention tone-{{ retention.tone }}" href="/matters/{{ matter.slug }}/home#matter-retention" title="{{ retention.detail }}">{{ retention.label }}</a>
 {% endif %}
-{% if active != 'search' %}
-<form class="matter-bar-search" role="search" method="get" action="/matters/{{ matter.slug }}/exact-search" aria-label="Search this matter">
-  <input type="hidden" name="search" value="1">
-  <input type="hidden" name="advanced" value="0">
-  <label class="visually-hidden" for="matter-bar-search-words">Search this matter</label>
-  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-  <input id="matter-bar-search-words" name="words" type="search" maxlength="512" placeholder="Search this matter…" autocomplete="off" required>
-</form>
+{% if active in case_file_sections %}
+<nav class="work-product-tabs" aria-label="Case file sections">
+  {% for key, label, href in (('work_product', 'Overview', '/work-product'), ('notes', 'Notes', '/notebook'), ('entities', 'People & things', '/entities'), ('chronology', 'Timeline', '/chronology'), ('timeline_draft', 'Draft timeline', '/timeline/draft'), ('production_summary', 'Production summary', '/production-summary'), ('analysis', 'Review map', '/analysis'), ('reports', 'Reports', '/reports')) %}
+  <a class="{% if active == key %}selected{% endif %}" href="/matters/{{ matter.slug }}{{ href }}"{% if active == key %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
 {% endif %}
-</div>
-{% if active in case_file_sections %}{% include "workbench_work_product_tabs.html" %}{% endif %}
-{% if not hide_processing_status %}{% include "workbench_processing_status.html" %}{% endif %}
+{% if matter_readiness and not hide_processing_status %}
+{% set status = matter_readiness %}
+<details class="matter-readiness state-{{ status.state }}" data-matter-readiness
+         data-status-url="{{ status.status_url }}" data-state="{{ status.state }}"
+         data-can-query="{{ 'true' if status.can_query else 'false' }}">
+  <summary class="matter-readiness-summary">
+    <span class="matter-readiness-mark" aria-hidden="true"></span>
+    <span data-readiness-count aria-live="polite">{{ status.badge }}</span>
+  </summary>
+  <div class="matter-processing-center" id="matter-processing-center">
+    <strong data-readiness-headline>{{ status.headline }}</strong>
+    <p data-readiness-summary>{{ status.summary }}</p>
+    <p id="matter-readiness-guidance" data-readiness-guidance>{{ status.guidance }}</p>
+    {% if active == 'home' %}
+    <p id="one-box-readiness-hint" data-one-box-readiness-hint{% if status.can_query and not status.partial_query and not administrator_view %} hidden{% endif %}>{% if administrator_view %}Join this matter’s team to submit a request.{% elif status.partial_query %}{{ status.coverage_notice }}{% else %}{{ status.guidance }}{% endif %}</p>
+    {% endif %}
+    <div class="matter-readiness-track" aria-hidden="true"><span data-readiness-progress style="width: {{ status.progress_percent }}%"></span></div>
+    <div data-readiness-activity>{% for item in status.active_work %}<span>{{ item.count }} {{ item.label }}</span>{% endfor %}</div>
+    <div class="processing-stage-list">
+      {% for stage in status.stages %}
+      <div class="processing-stage state-{{ stage.state }}" data-processing-stage="{{ stage.key }}">
+        <div><strong data-stage-label>{{ stage.label }}</strong><small data-stage-description>{{ stage.description }}</small></div>
+        <span data-stage-count>{{ stage.count_label }}</span>
+        <span data-stage-state>{{ stage.state_label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <p data-processing-overview-note {% if not status.overview_note %}hidden{% endif %}>{{ status.overview_note }}</p>
+    {% set discovery = status.discovery|default({}) %}
+    <a class="matter-readiness-discovery{% if discovery.working %} is-working{% endif %}" data-readiness-discovery href="{{ discovery.href or '#' }}"{% if not discovery.label %} hidden{% endif %}>{{ discovery.label }}</a>
+    <footer class="matter-readiness-actions">
+      <a data-readiness-action href="{{ status.action_url or status.sources_url }}">{{ status.action_label if status.action_url else 'Open Source Library' }}</a>
+      <small data-readiness-updated>Updated just now · Work continues if you leave this page.</small>
+    </footer>
+  </div>
+</details>
+{% endif %}
 {# The full check-in notice belongs on Home; other pages retain its attention chip. #}
-{% with retention_prominent=(active == 'home') %}{% include "workbench_retention_notice.html" %}{% endwith %}
+{% if retention and retention.show_warning and active == 'home' %}
+<section class="retention-notice tone-attention" id="matter-retention" aria-label="Matter check-in">
+  <div class="retention-notice-copy"><span><strong>{{ retention.label }}</strong><small>{{ retention.detail }}</small><small>{% include "workbench_check_in_time.html" %}</small></span></div>
+  <div class="retention-notice-actions">
+    {% if is_matter_owner or is_administrator %}
+    <form method="post" action="/matters/{{ matter.slug }}/check-in" data-working-form>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="button button-secondary" type="submit">Keep ongoing · check in after 90 days</button>
+    </form>
+    {% else %}<span>Ask the matter owner to review this check-in.</span>{% endif %}
+  </div>
+</section>
+{% endif %}
 {% endif %}
