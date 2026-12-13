@@ -38,8 +38,8 @@ and C retain their existing behavior. The reports journey separately waits for
 two animation frames after collapse, verifies the collection name, and reports
 preflight status, collection name and active control if upload has not started
 within 10 seconds. Its existing 20-second ingestion wait is unchanged.
-The [one-box journey](WORKSPACE_LAYOUT.md#one-box-on-home) enables the optional
-Home entry point and checks exact search, cited answers and a prefilled
+The [one-box journey](WORKSPACE_LAYOUT.md#one-box-on-home) uses the workspace
+composer to check exact search, cited answers and a prefilled
 every-source criterion, route switching, native keyboard use and a 430-pixel
 viewport. It confirms that opening the criterion creates no review run.
 Destination checks re-find the route reason within the existing 30-second wait
@@ -60,8 +60,7 @@ waits for real extraction, indexing and automatic discovery to finish. It
 checks all four sections, exact counts, recorded intake reasons, Suggested
 labels and every source link, including the collapsed coverage caveats. At
 430 pixels it chooses a question with native Tab and Enter, verifies the
-unobscured focused input and unchanged answer/research counts, and repeats
-with one box disabled to check the existing Ask composer. A final application
+unobscured focused input and unchanged answer/research counts. A final application
 restart checks that disabling the briefing flag restores the existing Home.
 It also holds actual Home responses across two controlled readiness cycles to
 verify that an obsolete response cannot replace the briefing, a fresh read is
@@ -70,7 +69,7 @@ The C3 extension edits the short objective through the native Home form, checks
 stable promotion of existing questions after reload, and compares byte-identical
 briefing markup for unmatched, whitespace-only and cleared objectives. Sections,
 coverage, question text/labels/links and answer/research counts remain unchanged.
-The existing 430-pixel one-box and Ask-fallback checks then use steered questions.
+The 430-pixel workspace checks then use steered questions.
 The aggregate runner requires all 15 briefing checks, including this extension.
 
 The C1 matter-orientation journey checks the empty invitation, native keyboard

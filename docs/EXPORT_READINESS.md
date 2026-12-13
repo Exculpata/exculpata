@@ -80,3 +80,29 @@ health check. Repair remains the user's decision; it never removes work or sourc
 references automatically. `make check` passes **1059 application tests** with nine optional skips and all
 **194 transcription tests**, compilation, both Compose graphs and publication
 inspection. Follow the [review policy](QUALITY_GATES.md#review-policy) before merge.
+
+## Courtroom Binder
+
+Choose **Pin to Case File** on a passage. Download the Courtroom Binder from
+Case File while the matter is active. The ZIP includes the team's pinned,
+non-dismissed citation notes as complete source passages. A highlighted
+phrase can therefore bring its entire page or transcript segment. The ZIP
+excludes note bodies, generated prose, unselected sources and original files. Unpin or
+dismiss a citation to exclude it from future downloads. Protect the downloaded
+copy separately because closing a matter cannot remove an offline copy.
+
+The server rechecks each saved passage, its source version and the original
+file digest. A stale or missing passage blocks the download. Open
+`index.html` locally for print or review. `proof.json` retains exact extracted
+text, source identifiers, SHA-256 digests, page or time locators and review
+status. Check extraction and transcript accuracy against the originals.
+
+Run the installed verifier offline with
+`python -m case_intelligence.binder_verifier courtroom-binder.zip`. On a
+machine without Exculpata, use a trusted copy of the included script with
+`python3 -I verify.py courtroom-binder.zip`. This checks the member list and
+checksums without extracting files. For protection against wholesale
+replacement, record the ZIP's SHA-256 separately at download and pass
+`--sha256` followed by that hexadecimal digest. The HTTP `Content-Digest`
+header gives the same digest in base64. Internal checks alone cannot
+establish authorship.

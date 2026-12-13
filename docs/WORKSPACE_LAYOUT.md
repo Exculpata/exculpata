@@ -6,31 +6,22 @@ and navigation aligned when moving between pages. Reading cards may still use
 an inner reading width. `static/workspace-layout.css` owns this shared geometry;
 feature styles own the content inside it.
 
-## Compact matter bar
+<a id="compact-matter-bar"></a>
 
-Every page of an active matter, including the source and media readers, Check
-export, closing and other confirmation or recovery pages, starts with one slim
-bar of six destinations: **Home**, **Review** (documents and recordings; rule-based
-screening is reached from here), **Ask** (questions and investigations),
-**Search**, **Case file** (overview, notes, people & things, timeline, review map
-and reports) and **Settings**. The current destination carries
-`aria-current="page"`. Case file sections share one sub-navigation instead of
-per-page copies. A matter search box beside the destinations submits an ordinary
-exact search (`/exact-search?search=1&words=…`); the Search page itself uses its
-full form instead. When the bar is too narrow for direct links, the existing
-section navigator replaces them. Opening that navigator can widen its row;
-the breakpoint keeps the closed-row measurement, so the menu stays instead
-of switching back to direct links.
+## Matter navigation
 
-The readiness status keeps its polling, actions and focus behavior. A ready matter
-shows one line; its extraction caveat stays in the document and opens with
-**Extraction limits**. Other states, and pages without scripts, show the full
-guidance. The bar renders the check-in notice: the full notice on Home when a
-check-in warning applies. Other pages with the bar show a link back to that
-notice. The matter list keeps a short status chip. An overdue check-in is a
-reminder. It is not a deletion warning and it does not start a grace period.
-See [matter lifecycle](CASE_LIFECYCLE.md). A matter that is closing or recovering from a
-failed close keeps its own pages without the bar, so they offer no edit links.
+A new or reopened matter lands on **Workspace**. It brings discovery intake,
+the review queue, recent work and a question field together. **Discovery**
+opens the source library. **Case File** collects pinned passages, notes, people,
+timelines, review maps and reports. **Settings** remains available in the
+header. The current area uses `aria-current="page"`. Use the matter name
+to switch matters and the account menu to change the accent.
+
+Open the searchable-source count to see processing stages, extraction limits
+and available actions. A check-in reminder appears on the workspace when due.
+Other pages link to it. An overdue check-in does not start a grace period
+for deletion. See [matter lifecycle](CASE_LIFECYCLE.md). Closing and recovery
+pages keep their own restricted navigation.
 
 Stylesheets and scripts load through content-versioned URLs
 (`/static/<file>?v=<digest>`). A matching version is cacheable as immutable; an
@@ -42,33 +33,24 @@ new page markup with an older cached stylesheet or script.
 
 ## One box on Home
 
-Set `CASE_INTELLIGENCE_ONE_BOX=1` before starting the application to replace
-Home's four task cards with **Ask, search or find records**. The flag defaults
-off; `1`, `true`, `yes` and `on` enable it, ignoring case and surrounding spaces.
-With it off, the existing cards and workflows remain and the new POST endpoint
-returns 404. **Review records manually** and **Investigate a topic** stay as
-quiet links to the source list and Ask composer.
+Use **Ask a question or search discovery** or press `/` to focus it.
+Drop discovery onto the workspace, or use **Add discovery**. The background
+queue supports resumable uploads, folders and a preflight review. In
+request-bound deployments, the same form accepts up to ten files at once.
 
-The CSRF-protected form classifies the text using the existing Ask router:
+The CSRF-protected form uses the same intent router as unscoped follow-ups.
 
-- Quoted phrases, valid Boolean expressions and proximity syntax open exact
-  search with the original expression.
-- Ordinary questions use the existing focused, cited-answer handler. Request
-  keys preserve its retry handling; no separate answer implementation is added.
-- Requests for every matching record open a new criterion form with the full
-  text prefilled. An existing criterion is not overwritten or run. The eligible
-  source count remains visible; saving the rule and starting a review require
-  the existing explicit actions.
+- A quoted phrase, Boolean expression or proximity query opens exact search.
+- A question starts a cited answer. The request key protects retries. The
+  original question stays out of the redirect URL.
+- A request for every matching record prefills a new criterion. It takes
+  separate actions to save a rule and run it over the confirmed scope.
 
-Each destination explains the routing choice. **Not what you meant?** reveals
-two buttons that send the same text through either alternative. They require
-CSRF and matter access too. The box accepts up to 2,000 characters; exact search
-retains its 512-character limit. An overlong exact-search choice returns to Home
-with the unchanged text and an explanation instead of truncating it.
-Encoded destinations also have a 7,000-byte limit, with space reserved for answer
-IDs and recovery messages below the gateway's request-line limit. Text that would
-exceed it (including long Unicode input) stays in the Home form with a request to
-shorten it; no redirect or answer job is created.
+Search and rule destinations keep the expression in their local URL and offer
+**Not what you meant?** to reroute it. The question limit is 2,000 characters.
+Exact search permits 512 characters. Oversized search or rule URLs and
+unavailable sources return the draft in the response with a validation error.
+Scoped questions retain the selected evidence.
 
 The form uses the existing readiness hint and polling, and remains disabled
 while sources cannot be queried or the page is an administrator's read-only
@@ -117,8 +99,8 @@ saved original-source support, notebook context and the long-question boundaries
 
 Set `CASE_INTELLIGENCE_DEEPER_INVESTIGATION=1` before starting the application
 to offer **Investigate this more deeply** under a saved answer when the generator
-explicitly returned `answerable: false`. The flag defaults off and uses the same
-`1`, `true`, `yes`, `on` values as the one box. Main conversation and Ask dock
+explicitly returned `answerable: false`. The flag defaults off. Enable it with
+`1`, `true`, `yes` or `on`. Main conversation and Ask dock
 use the same offer. Supported answers, verification rejections, no-evidence
 responses, research results, and older answers without recorded provenance get
 no extra action.
@@ -172,8 +154,7 @@ previous briefing again. Read-limit and changed-record refusals leave Home's
 normal workflows available with links to sources and a manual refresh.
 
 Each **Suggested** question is a native button that fills the one box without
-submitting. When `CASE_INTELLIGENCE_ONE_BOX` is off, it opens and fills the
-existing Ask dock instead. Busy, disabled or read-only composers are left
+submitting. Busy, disabled or read-only composers are left
 unchanged. Question selection never starts a search, answer or review. A
 nonmember administrator retains the existing read-only Home without assembling
 a briefing under another person's membership.
@@ -181,36 +162,28 @@ a briefing under another person's membership.
 `tests/test_briefing_home.py` covers visibility, authorization, completion
 boundaries, source links and graceful refusal. The registered
 `scripts/browser-accept-briefing.py` journey checks processing transitions,
-source links, question selection, both composer variants and a narrow viewport.
+source links and question selection at a narrow viewport.
 Each linked destination must return HTML 200 and expose its main landmark after
 navigation; failures retain both a screenshot and page source. Run
 `scripts/browser-accept-matter-knowledge.py` with `--briefing` to check the
 existing Case notes journey with this flag enabled after fixture isolation.
 
-## Scroll regions
+## Source inspection and comparison
 
-Long right-hand content must not make left-hand controls unreachable:
+Choose a citation or search hit to open its source alongside the current draft.
+The browser requests only the authorized matter and unit. For PDFs, local
+Poppler tools render a page and match the extracted phrase to measured word
+boxes. If the page cannot be measured or aligned, the reader explains the
+limit and retains access to the original. Recordings seek to the transcript
+time. The drawer shows the passage and source digests under verification
+details. **Compare** opens a second passage with independent scrolling.
+On narrow screens the panes stack. Escape returns focus to the citation.
 
-- The fixed global matter rail scrolls its list independently, keeping its
-  creation, search, and collapse controls available.
-- On desktop, Saved conversations stays within Review's scrolling pane. Its
-  list scrolls independently and reserves the actual height of the sticky
-  question composer, including when that composer grows. Tablet support drawers
-  reserve the composer's bottom offset too, including after viewport resizing.
-  On short tablets with support open, the entire history panel scrolls so its
-  heading and filter cannot consume all available space above the composer.
-- The conversation layout stacks at 760 pixels and below. Its non-sticky
-  history retains the 250-pixel list cap and scrolls away above the active
-  conversation. At 761–900 pixels, history remains beside the conversation
-  both with and without a support drawer.
-- Case note tools use the document scroll so note creation and discovery
-  controls stay reachable without a nested sidebar scroll trap.
-- Independent navigation and conversation scroll regions remain keyboard
-  reachable. Case note tools intentionally use ordinary document scrolling.
-- Readiness polling retains existing action controls and their keyboard focus.
-  If an action changes between a link and a button, focus follows its replacement;
-  if focused Details disappears, focus moves to the primary readiness action.
-  Updates never move focus from an unrelated control.
+**Pin to Case File** verifies the current source and excerpt before saving.
+Download the [Courtroom Binder](EXPORT_READINESS.md) from **Case File**.
+The offline archive contains pinned text and receipts. Keep an independently
+trusted checksum and verifier for later use. A changed original or stale
+transcript blocks export. A checksum cannot establish factual accuracy.
 
 Run the bounded synthetic browser acceptance with a matching Chrome and driver:
 
@@ -221,22 +194,10 @@ python scripts/browser-accept-workspace-layout.py \
   --output /tmp/exculpata-layout-acceptance
 ```
 
-The script uses temporary invented matters, conversations and notes, an
-unavailable generator, and an explicit synthetic storage policy. It clears
-inherited Exculpata service settings. It checks alignment at 1800×1000,
-1440×480 and 390×844, then uses native wheel events and keyboard navigation to
-verify independent scrolling beside long content. Support-open checks cover
-761, 820 and 900 pixel widths, then resize the open page to 820×650 without
-navigation and hit-test the last saved-conversation link above the composer.
-Without support, the same tablet widths verify separate history/content columns,
-independent list scrolling and unobscured active content; the 760/761 boundary
-checks the stacked list cap and confirms history scrolls out of the reading area. The output contains local
-screenshots and a receipt identifying the tested commit and working-tree state.
-
-This layout-only contribution starts from the accepted selected integration.
-The frozen review-acceptance manifest remains unchanged: its integrity tests
-pass without importing the broader integration's changed media test or updating
-its recorded digest.
+This journey uses invented records. It exercises the matter switcher, history,
+review, comparison and pinning with a draft, including keyboard navigation,
+forced colors and enlarged text. The output includes a local receipt and
+screenshots for inspection.
 
 ## Save an assistant passage during review
 
