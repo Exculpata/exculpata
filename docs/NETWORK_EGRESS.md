@@ -645,6 +645,13 @@ One loopback socket constructor now belongs to the server context manager.
 It binds an ephemeral port on IPv4 loopback. No browser process gets an
 additional network destination through these changes.
 
+Retiring the separate review command removed seven literal occurrences
+from the inventory. Two were loopback defaults, four were names of the
+old templates and one was the preemptive removal of a catalog path.
+The surviving synthetic upload test still checks its peer address.
+The shared command uses the workbench listener with a stricter loopback
+restriction even when container binding is configured.
+
 | Main record | Path | Digest | Detail | Extension | Context |
 | --- | --- | --- | --- | --- | --- |
 | 15 | `services/transcription/src/transcription_v2/api.py` | `d405dbb5661255de4b2ff0cb7d86fe2f725b45bad77dd19c460a7811e6dc584e` | `ui-summary.json` | json | division |

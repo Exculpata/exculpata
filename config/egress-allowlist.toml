@@ -1446,48 +1446,6 @@ detail = "0.0.0.0"
 [[source]]
 path = "src/case_intelligence/review_bench.py"
 kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "src/case_intelligence/review_bench.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "src/case_intelligence/review_bench.py"
-kind = "host"
-digest = "ecc6fee74589aee3a5125df33c3fa4dec46d298e9fcbc89924b991f9e5350efd"
-detail = "catalog.sqlite"
-
-[[source]]
-path = "src/case_intelligence/review_bench.py"
-kind = "host"
-digest = "149af985ec9529e069c101109261fc6f1e9b4f86f4045847588dda1cc27020fa"
-detail = "workspace.html"
-
-[[source]]
-path = "src/case_intelligence/review_bench.py"
-kind = "host"
-digest = "c9ab3b49bebd27a9ef26622fe870838c22843bc52f1d90f46e5f5fcee631df7b"
-detail = "source.html"
-
-[[source]]
-path = "src/case_intelligence/review_bench.py"
-kind = "host"
-digest = "c9ab3b49bebd27a9ef26622fe870838c22843bc52f1d90f46e5f5fcee631df7b"
-detail = "source.html"
-
-[[source]]
-path = "src/case_intelligence/review_bench.py"
-kind = "host"
-digest = "c9ab3b49bebd27a9ef26622fe870838c22843bc52f1d90f46e5f5fcee631df7b"
-detail = "source.html"
-
-[[source]]
-path = "src/case_intelligence/review_bench.py"
-kind = "host"
 digest = "ecc6fee74589aee3a5125df33c3fa4dec46d298e9fcbc89924b991f9e5350efd"
 detail = "catalog.sqlite"
 

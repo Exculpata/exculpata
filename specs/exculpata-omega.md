@@ -795,3 +795,28 @@ also looked for an unresolved date among ordered entries. It now requires
 exactly two dated results in order and exactly one separate undated result
 with the original excerpt and no borrowed citation. A new process ran all
 seven and related API controls, 25/25 passed in 183.04 s.
+
+### Act 1 · one executable workbench and a confined evaluation fixture
+
+Inspection found that `review_bench_v2` provides adapters and a synthetic
+PostgreSQL seed. It has no application server. The old command, however,
+ran a separate unauthenticated upload UI. Both legacy command forms now
+delegate to the ordinary workbench with explicit authentication, no proxy
+header trust, the original port 8765 and a non-overridable IPv4 loopback
+restriction. Neither form opens or imports an old pilot directory. The
+existing v2 upload and citation regressions still exercise a synthetic
+factory, now requiring an explicit root and the existing test-only flag.
+The former `workspace.html`, `source.html` and both review-bench assets
+are gone. The fixture uses one template, the application theme, and shared
+media playback. Cache and contrast checks cover both rendered views and
+old URLs must return 404.
+
+A restart deleted unrelated files named `catalog.sqlite` and
+`sources/canary.txt` in disposable reproductions. The synthetic seed now
+uses an exclusively created temporary directory. Only the explicit pilot
+store persists between test sessions. Of 15 new cases, 11 failed and four
+existing controls passed in 13.67 s on the baseline. The combined review,
+uploads, player, static assets, CLI, identity, composition, authority and
+transaction selection passed 247 checks, four optional skips, in 228.08 s.
+The graph remained a strict DAG. Seven retired literal entries were removed
+from the egress inventory without adding exceptions.

@@ -13,6 +13,71 @@
   let underlyingUrl = null;
   let urlReplaced = false;
 
+  function seekSeconds(media, value) {
+    if (!Number.isFinite(value) || value < 0 || (Number.isFinite(media.duration) && value >= media.duration)) {
+      return false;
+    }
+    try {
+      media.currentTime = value;
+      return true;
+    } catch {
+      // A decoder can reject a seek before metadata arrives. Keep the controls usable.
+      return false;
+    }
+  }
+
+  function playMedia(media) {
+    const result = media.play?.();
+    result?.catch?.(() => {});
+  }
+
+  function initTranscriptCues() {
+    const media = document.querySelector("#review-media");
+    const cues = Array.from(document.querySelectorAll(".cue[data-seek]"));
+    if (!media || cues.length === 0) return;
+    function activateCue(target) {
+      cues.forEach((cue) => cue.classList.toggle("active", cue === target));
+    }
+    function seekTo(seconds, targetId) {
+      const value = Number(seconds);
+      if (!Number.isFinite(value) || value < 0) return false;
+      if (!seekSeconds(media, value)) return false;
+      const target = targetId ? document.getElementById(targetId) :
+        cues.find((cue) => Number(cue.dataset.seek) === value);
+      if (target) {
+        activateCue(target);
+        target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+      playMedia(media);
+      return true;
+    }
+    cues.forEach((cue) => {
+      cue.addEventListener("click", () => seekTo(cue.dataset.seek, cue.id));
+    });
+    document.querySelectorAll(".seek-link[data-seek]").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        seekTo(link.dataset.seek, link.dataset.target);
+        history.replaceState(null, "", `#${link.dataset.target}`);
+      });
+    });
+    media.addEventListener("timeupdate", () => {
+      const current = cues.find((cue, index) => {
+        const start = Number(cue.dataset.seek);
+        const next = index + 1 < cues.length ? Number(cues[index + 1].dataset.seek) : Infinity;
+        return media.currentTime >= start && media.currentTime < next;
+      });
+      if (current) activateCue(current);
+    });
+    const initial = Number(document.body.dataset.initialSeek);
+    if (document.body.dataset.initialSeek !== "" && Number.isFinite(initial)) {
+      seekSeconds(media, initial);
+      const target = cues.find((cue) => Number(cue.dataset.seek) === initial);
+      if (target) activateCue(target);
+    }
+    window.caseReviewBench = Object.freeze({ seekTo });
+  }
+
   function initSupportMedia(container) {
     if (!container) return;
     container.querySelectorAll("[data-support-media]").forEach((section) => {
@@ -24,19 +89,8 @@
       const seekAndPlay = (shouldPlay) => {
         const apply = () => {
           if (!player.isConnected || (drawer?.contains(player) && !drawer.classList.contains("is-open"))) return;
-          try {
-            if (startSeconds > 0 && (!Number.isFinite(player.duration) || startSeconds < player.duration)) {
-              player.currentTime = startSeconds;
-            }
-          } catch (_err) {
-            // Browser rejected seek before metadata was ready; user controls remain usable.
-          }
-          if (shouldPlay && typeof player.play === "function") {
-            const result = player.play();
-            if (result && typeof result.catch === "function") {
-              result.catch(() => {});
-            }
-          }
+          if (startSeconds > 0) seekSeconds(player, startSeconds);
+          if (shouldPlay) playMedia(player);
         };
         if (player.readyState >= 1) {
           apply();
@@ -459,6 +513,7 @@
     }
   }
 
+  initTranscriptCues();
   initSupportMedia(document);
   initVisualPanes(document);
   initComparedMedia();

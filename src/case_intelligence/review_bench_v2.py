@@ -143,6 +143,19 @@ class LazySentenceTransformerReranker:
         return tuple(sorted(ranked, key=lambda item: (-item.score, item.page_number, item.chunk_id)))
 
 
+def evaluation_adapters():
+    """Select the v2 pair once, preserving the lexical fallback if either is unavailable."""
+    worker_url = os.getenv("CASE_REVIEW_MODEL_WORKER_URL")
+    if worker_url and os.getenv("CASE_REVIEW_ENABLE_MODELS") == "1":
+        embedding, reranker = RemoteEmbeddingAdapter(worker_url), RemoteRerankerAdapter(worker_url)
+    else:
+        embedding = LazySentenceTransformerEmbedding.from_environment()
+        reranker = LazySentenceTransformerReranker.from_environment()
+    if embedding.available and reranker.available:
+        return embedding, reranker, True
+    return DeterministicEmbeddingAdapter(), DeterministicReranker(), False
+
+
 def initialize_postgres_demo(
     connection,
     pages_by_matter: Mapping[str, Sequence[PdfPage]],

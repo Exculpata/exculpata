@@ -151,8 +151,9 @@ def test_non_token_stylesheets_contain_no_hardcoded_hex_colors():
         assert re.search(r"#[0-9a-fA-F]{3,8}\b", css) is None, f"Hardcoded hex color found in {path.name}"
 
     templates = ROOT / "src/case_intelligence/templates"
-    for template_name in ("workspace.html", "source.html"):
-        html = (templates / template_name).read_text(encoding="utf-8")
-        assert 'data-theme="light"' in html, template_name
-        assert html.index("theme-tokens.css") < html.index("review-bench.css"), template_name
+    html = (templates / "review_fixture.html").read_text(encoding="utf-8")
+    assert 'data-theme="light"' in html
+    assert html.index("theme-tokens.css") < html.index("case-intelligence.css") < html.index("<body")
+    assert html.count("<head>") == html.count("</head>") == 1
+    assert 'class="viewer-body"' in html and 'class="review-fixture"' in html
 

@@ -1011,19 +1011,18 @@ def create_workbench_app(
     return app
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=f"Run the Milestone A {PRODUCT_NAME} workbench")
+def main(*, default_port=8786, loopback_only=False) -> None:
+    parser = argparse.ArgumentParser(description=f"Run the {PRODUCT_NAME} workbench")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8786)
+    parser.add_argument("--port", type=int, default=default_port)
     parser.add_argument("--runtime", type=Path, default=DEFAULT_RUNTIME)
     args = parser.parse_args()
     if args.host != "127.0.0.1" and not (
-        args.host == "0.0.0.0"
+        not loopback_only and args.host == "0.0.0.0"
         and env(f"{LEGACY_ENV_PREFIX}ALLOW_CONTAINER_BIND", "") == "1"
     ):
-        parser.error(
-            "non-loopback binding is allowed only in the isolated container profile"
-        )
+        parser.error("this command is restricted to 127.0.0.1" if loopback_only else
+                     "non-loopback binding is allowed only in the isolated container profile")
     try:
         selected_auth_mode = resolve_auth_mode()
     except RuntimeError as exc:

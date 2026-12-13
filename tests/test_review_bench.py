@@ -299,7 +299,7 @@ def test_media_cues_are_bounded_serializable_and_audio_is_playable_pcm(tmp_path)
 
 
 def test_javascript_seek_contract_sets_current_time_and_exposes_test_hook():
-    script = (PACKAGE_ROOT / "static/review-bench.js").read_text(encoding="utf-8")
+    script = (PACKAGE_ROOT / "static/evidence-studio.js").read_text(encoding="utf-8")
     assert "media.currentTime = value" in script
     assert "window.caseReviewBench" in script
     assert 'cue.addEventListener("click"' in script

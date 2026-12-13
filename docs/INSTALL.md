@@ -1223,5 +1223,10 @@ After `make bootstrap`, check the installed commands from the repository root:
 
 The previous product's command names (`case-intelligence-workbench`,
 `case-review-bench`) remain available and print a one-line deprecation notice to
-stderr; the replacement for the synthetic review bench is
-`python -m case_intelligence.review_bench`. `transcription-v2` keeps its name.
+stderr. Both the review alias and `python -m case_intelligence.review_bench`
+now launch the standard workbench with its authentication and storage checks.
+The alias keeps port 8765 and accepts only the IPv4 loopback address.
+Use `exculpata-workbench` for new installations. The alias never imports
+a historical pilot directory automatically. Preserve any such directory
+separately before migrating original files through authorized intake.
+`transcription-v2` keeps its name.
