@@ -171,6 +171,8 @@ def _offline(directory: Path, response, live_proof, docs, box):
     from case_intelligence.proof_bundle import verify_proof_bundle
 
     manifest_hash = response.headers["X-Courtroom-Manifest-SHA256"]
+    root = response.headers["X-Exculpata-Root-SHA256"]
+    print(f"Synthetic trusted binder root {root}")
     exported = directory.with_suffix(".zip")
     exported.write_bytes(response.content)
     with zipfile.ZipFile(exported) as archive:

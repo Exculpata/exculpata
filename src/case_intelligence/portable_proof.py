@@ -1,0 +1,627 @@
+#!/usr/bin/env python3
+"""Offline Exculpata v2 verifier. Run a trusted copy with python -I -S.
+
+A root authenticates an export snapshot. An opening proves membership, never
+completeness, authorship, interpretation, or the truth of an observation.
+The standalone release in tools/ must remain byte-identical to this file.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import math
+import re
+import secrets
+import stat
+import struct
+import sys
+import unicodedata
+import zipfile
+import zlib
+from datetime import date, datetime, timedelta
+from fractions import Fraction
+from pathlib import Path, PurePosixPath
+
+SCHEMA = "exculpata.proof.v2"
+INDEX_MEMBER = PurePosixPath("index").with_suffix(".html").as_posix()
+JURY_MEMBER = PurePosixPath("jury").with_suffix(".html").as_posix()
+MANIFEST_MEMBER = PurePosixPath("manifest").with_suffix(".json").as_posix()
+PROOF_MEMBER = PurePosixPath("proof").with_suffix(".json").as_posix()
+_MAX_BYTES = 250 * 1024 * 1024
+_DEPTH = 128
+_ID = re.compile(r"[a-zA-Z0-9_.-]{1,200}")
+_HEX = re.compile(r"[0-9a-f]{64}")
+_INVALID = (KeyError, IndexError, ValueError, TypeError, AttributeError, ArithmeticError,
+            OSError, RecursionError, zipfile.BadZipFile, zlib.error, struct.error, EOFError, NotImplementedError)
+
+
+def canonical(obj):
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                      allow_nan=False).encode("utf-8")
+
+
+def _require(condition):
+    if not condition:
+        raise ValueError("Evidence commitment or replay failed.")
+
+
+def _hash(data):
+    return hashlib.sha256(data).digest()
+
+
+def _key(identifier):
+    return int.from_bytes(_hash(b"\x02" + identifier.encode())[:_DEPTH // 8], "big")
+
+
+def _leaf(row):
+    return _hash(b"\x00" + canonical(row))
+
+
+def _combine(left, right):
+    return _hash(b"\x01" + left + right)
+
+
+def _tree(records, seed, selected=()):
+    """Sparse tree. Blind every empty subtree with a distinct per-export mask.
+
+    The public proof contains no seed, population size, position counters,
+    or recognizable empty digests. Never reuse a seed between exports.
+    """
+    _require(_HEX.fullmatch(seed))
+    mask = b"\x03" + bytes.fromhex(seed)
+    level = {_key(r["id"]): _leaf(r) for r in records}
+    _require(len(level) == len(records))
+    paths = {k: [] for k in selected}
+    for height in range(_DEPTH):
+        def node(pos):
+            if pos in level:
+                return level[pos]
+            return _hash(mask + bytes([height]) + pos.to_bytes(_DEPTH // 8, "big"))
+
+        for key, path in paths.items():
+            path.append(node((_key(key) >> height) ^ 1).hex())
+        level = {p: _combine(node(p * 2), node(p * 2 + 1)) for p in {n >> 1 for n in level}}
+    return level[0].hex(), paths
+
+
+def _number(raw):
+    _require(type(raw) is str and len(raw) <= 256 and
+             re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)", raw))
+    return Fraction(raw)
+
+
+def _time_delta(op, raw):
+    _require(len(raw) == 2 and all(type(v) is str and len(v) <= 64 for v in raw))
+    if op == "days_between":
+        a, b = map(date.fromisoformat, raw)
+        return Fraction((b - a).days)
+    media = re.compile(r"(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(\.\d{1,6})?")
+    if all(media.fullmatch(v) for v in raw):
+        times = []
+        for value in raw:
+            first, second, third, frac = media.fullmatch(value).groups()
+            base = int(first) * 60 + int(second)
+            times.append((base * 60 + int(third) if third else base) + Fraction(frac or "0"))
+        delta = times[1] - times[0]
+    else:
+        iso = re.compile(r"\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?"
+                         r"(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?")
+        _require(all(iso.fullmatch(v) and not v.endswith(("-00:00", "-0000")) for v in raw))
+        a, b = (datetime.fromisoformat(v.replace("z", "Z")) for v in raw)
+        _require(bool(a.tzinfo) == bool(b.tzinfo))
+        delta = Fraction((b - a) // timedelta(microseconds=1), 1_000_000)
+    return delta / (60 if op == "minutes_between" else 1)
+
+
+def _calculation(row, by_id):
+    _require(set(row) == {"id", "kind", "operation", "inputs", "precision", "result"})
+    op, precision, inputs = row["operation"], row["precision"], row["inputs"]
+    _require(type(precision) is int and -1 <= precision <= 12)
+    _require(type(inputs) is list and 1 <= len(inputs) <= 5000)
+    values, deps = [], set()
+    for item in inputs:
+        _require(set(item) in ({"id", "value"}, {"id", "value", "refs"}))
+        key = item["id"]
+        source = by_id[key]
+        extra = item.get("refs", [])
+        _require(type(extra) is list and len(extra) <= 5000)
+        if source["kind"] == "calculation":
+            _require(not extra and source["result"] == item["value"])
+        else:
+            _require(source["kind"] in ("original", "locator"))
+            _require(all(by_id[k]["kind"] in ("original", "locator") for k in extra))
+        deps.update([key, *extra])
+        values.append(item["value"])
+    if op in ("seconds_between", "minutes_between", "days_between"):
+        actual = _time_delta(op, values)
+    else:
+        actual = _numeric(op, list(map(_number, values)))
+    if precision >= 0:
+        scale = 10 ** precision
+        rounded = math.floor(abs(actual) * scale + Fraction(1, 2))
+        actual = Fraction(rounded if actual >= 0 else -rounded, scale)
+    _require(actual == _number(row["result"]))
+    return deps
+
+
+def _numeric(op, values):
+    if op in ("sum", "running_balance", "count"):
+        actual = sum(values)
+    elif op == "subtract" and len(values) >= 2:
+        actual = values[0] - sum(values[1:])
+    elif op == "negate" and len(values) == 1:
+        actual = -values[0]
+    elif op == "multiply" and 2 <= len(values) <= 50:
+        actual = math.prod(values)
+    elif op in ("divide", "percent") and len(values) == 2 and values[1]:
+        actual = values[0] / values[1] * (100 if op == "percent" else 1)
+    elif op == "avg":
+        actual = sum(values) / len(values)
+    elif op in ("min", "max"):
+        actual = min(values) if op == "min" else max(values)
+    else:
+        raise ValueError("Invalid operation or arity.")
+    return actual
+
+
+def _infeasible(edges):
+    distance = {v: 0 for edge in edges for v in (edge["left"], edge["right"])}
+    for _ in distance:
+        changed = False
+        for edge in edges:
+            a, b = edge["left"], edge["right"]
+            candidate = distance[b] + edge["upper"]
+            if candidate < distance[a]:
+                distance[a] = candidate
+                changed = True
+        if not changed:
+            return False
+    return bool(distance)
+
+
+def _unsat(row, by_id):
+    _require(set(row) == {"id", "kind", "constraints"})
+    edges = row["constraints"]
+    _require(type(edges) is list and 1 <= len(edges) <= 128)
+    deps = set()
+    for edge in edges:
+        _require(set(edge) == {"left", "right", "upper", "refs"})
+        _require(_ID.fullmatch(edge["left"]) and _ID.fullmatch(edge["right"]))
+        _require(type(edge["upper"]) is int and abs(edge["upper"]) < 2**53)
+        _require(type(edge["refs"]) is list and edge["refs"])
+        for key in edge["refs"]:
+            _require(by_id[key]["kind"] in ("original", "locator"))
+            deps.add(key)
+    _require(_infeasible(edges))
+    for i in range(len(edges)):
+        _require(not _infeasible(edges[:i] + edges[i + 1:]))
+    return deps
+
+
+def safe_member(path):
+    member = PurePosixPath(path)
+    return bool(member.parts and not member.is_absolute() and str(member) == path
+                and ".." not in member.parts and not re.search(r"[\\:]", path)
+                and all(unicodedata.category(c) not in {"Cc", "Cf"} for c in path))
+
+
+def _safe(path):
+    _require(safe_member(path))
+    return path
+
+
+def _label_gap(row, by_id):
+    _require(set(row) == {"id", "kind", "before", "after", "first", "last"})
+    before, after = row["before"], row["after"]
+    for edge in (before, after):
+        _require(set(edge) == {"source", "label", "basis", "load_sha256"})
+        _require(by_id[edge["source"]]["kind"] == "original")
+        _require((edge["basis"] == "filename candidate" and not edge["load_sha256"])
+                 or (edge["basis"] == "load file" and _HEX.fullmatch(edge["load_sha256"])))
+    labels = [before["label"], row["first"], row["last"], after["label"]]
+    _require(all(type(text) is str and len(text) <= 66 and text.isprintable() for text in labels))
+    fields = [re.fullmatch(r"([^\d\s/\\]{0,48})([0-9]{1,18})", text) for text in labels]
+    _require(all(fields) and len({(f[1], len(f[2])) for f in fields}) == 1)
+    a, b, c, d = (int(f[2]) for f in fields)
+    _require(a + 1 == b <= c == d - 1)
+    return {before["source"], after["source"]}
+
+
+def _calibration(row):
+    _require(set(row) == {"id", "kind", "source", "anchors", "offsets", "stream"})
+    _require(re.fullmatch(r"[\w .:+-]{1,100}", row["stream"]))
+    _require(type(row["anchors"]) is list and 1 <= len(row["anchors"]) <= 10000)
+    intervals = []
+    for item in row["anchors"]:
+        _require(set(item) == {"local_ms", "master_ms", "uncertainty_ms", "support"})
+        _require(re.fullmatch(r"Row [0-9]+", item["support"]))
+        _require(all(type(item[k]) is int and abs(item[k]) < 2**53
+                     for k in ("local_ms", "master_ms", "uncertainty_ms")))
+        delta, radius = item["master_ms"] - item["local_ms"], item["uncertainty_ms"]
+        _require(radius >= 0)
+        intervals.append((delta - radius, delta + radius))
+    low = max(start for start, end in intervals)
+    high = min(end for start, end in intervals)
+    _require(low <= high and row["offsets"] == [low, high])
+    _require(all(type(n) is int and abs(n) < 2**53 for n in row["offsets"]))
+
+
+def _dependencies(row, by_id):
+    kind = row["kind"]
+    if kind == "original":
+        _require(set(row) == {"id", "kind", "version", "path", "media_type", "sha256"})
+        _require(_ID.fullmatch(row["version"]) and _HEX.fullmatch(row["sha256"]))
+        _require(_safe(row["path"]).startswith("originals/"))
+        _require(type(row["media_type"]) is str)
+        return set()
+    if kind == "private":
+        _require(set(row) == {"id", "kind", "sha256"} and _HEX.fullmatch(row["sha256"]))
+        return set()
+    if kind == "calculation":
+        return _calculation(row, by_id)
+    if kind == "unsat":
+        return _unsat(row, by_id)
+    if kind == "label_gap":
+        return _label_gap(row, by_id)
+    _require(by_id[row["source"]]["kind"] == "original")
+    if kind == "calibration":
+        _calibration(row)
+    elif kind == "locator":
+        _require(set(row) == {"id", "kind", "source", "unit", "digest", "token"})
+        _require(_HEX.fullmatch(row["digest"]) and re.fullmatch(r"[0-9a-f]{40}", row["token"]))
+        _require(type(row["unit"]) is str and row["unit"])
+    elif kind == "frame":
+        _require(set(row) == {"id", "kind", "source", "sha256", "page", "bbox"})
+        _require(_HEX.fullmatch(row["sha256"]) and type(row["page"]) is int and 1 <= row["page"] < 2**53)
+        if row["bbox"] is not None:
+            _require(type(row["bbox"]) is list and len(row["bbox"]) == 4)
+            x0, y0, x1, y1 = map(_number, row["bbox"])
+            _require(0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1)
+            _require(float(x0) < float(x1) and float(y0) < float(y1))
+    elif kind == "clip":
+        _require(set(row) == {"id", "kind", "source", "sha256", "start_ms", "end_ms",
+                              "media_type", "subtitle"})
+        _require(_HEX.fullmatch(row["sha256"]) and row["media_type"] in ("video/mp4", "audio/wav"))
+        _require(type(row["start_ms"]) is type(row["end_ms"]) is int)
+        _require(0 <= row["start_ms"] < row["end_ms"] < 2**53 and type(row["subtitle"]) is str)
+    else:
+        raise ValueError("Unsupported evidence record.")
+    return {row["source"]}
+
+
+def _validate(records):
+    _require(type(records) is list and 0 < len(records) <= 100_000)
+    by_id = {row["id"]: row for row in records}
+    _require(len(records) == len(by_id) and all(_ID.fullmatch(k) for k in by_id))
+    paths = [row["path"].casefold() for row in records if row["kind"] == "original"]
+    _require(len(set(paths)) == len(paths))
+    deps = {k: _dependencies(row, by_id) for k, row in by_id.items()}
+    # Reject cycles independent of display order or plausible numeric results.
+    pending = {key: len(edges) for key, edges in deps.items()}
+    users = {key: [] for key in deps}
+    for key, edges in deps.items():
+        for target in edges:
+            users[target].append(key)
+    work = [k for k in pending if not pending[k]]
+    while work:
+        for key in users[work.pop()]:
+            pending[key] -= 1
+            if not pending[key]:
+                work.append(key)
+    _require(not any(pending.values()))
+    return by_id, deps
+
+
+def merkle_evidence(records):
+    """Freeze records as a fresh, blinded, full v2 commitment."""
+    try:
+        rows = sorted(json.loads(canonical(records)), key=lambda r: r["id"])
+        _validate(rows)
+        seed = secrets.token_hex(32)
+        root, _ = _tree(rows, seed)
+        return {"schema": SCHEMA, "seed": seed, "root_sha256": root, "records": rows}
+    except _INVALID as exc:
+        raise ValueError("Invalid evidence records.") from exc
+
+
+def disclose_evidence(full, identifiers):
+    """Open the requested leaves plus the exact dependency closure."""
+    try:
+        _require(set(full) == {"schema", "seed", "root_sha256", "records"} and full["schema"] == SCHEMA)
+        rows = full["records"]
+        entries, deps = _validate(rows)
+        work = list(identifiers)
+        _require(work and not isinstance(identifiers, str))
+        selected = set()
+        while work:
+            key = work.pop()
+            if key not in selected:
+                _require(entries[key]["kind"] != "private")
+                selected.add(key)
+                work.extend(deps[key])
+        root, paths = _tree(rows, full["seed"], selected)
+        _require(root == full["root_sha256"])
+        return {"schema": SCHEMA, "root_sha256": root, "paths": paths,
+                "records": json.loads(canonical([entries[k] for k in sorted(selected)]))}
+    except _INVALID as exc:
+        raise ValueError("Cannot disclose this selection.") from exc
+
+
+def _verify_proof(proof, originals, expected_root):
+    root, rows = proof["root_sha256"], proof["records"]
+    _require(root == expected_root)
+    _require(_HEX.fullmatch(root) and proof["schema"] == SCHEMA)
+    by_id, _ = _validate(rows)
+    _require(list(by_id) == sorted(by_id))
+    if "seed" in proof:
+        _require(set(proof) == {"schema", "root_sha256", "records", "seed"})
+        _require(_tree(rows, proof["seed"])[0] == root)
+    else:
+        _require(set(proof) == {"schema", "root_sha256", "records", "paths"})
+        _require(type(proof["paths"]) is dict and set(proof["paths"]) == set(by_id))
+        for key, row in by_id.items():
+            node, position = _leaf(row), _key(key)
+            path = proof["paths"][key]
+            _require(row["kind"] != "private" and type(path) is list and len(path) == _DEPTH)
+            for sibling in path:
+                _require(_HEX.fullmatch(sibling))
+                other = bytes.fromhex(sibling)
+                node = _combine(other, node) if position & 1 else _combine(node, other)
+                position >>= 1
+            _require(node.hex() == root)
+    for row in rows:
+        if row["kind"] == "original":
+            file = originals[row["id"]]
+            if isinstance(file, bytes):
+                digest = _hash(file).hex()
+            else:
+                _require(isinstance(file, Path) and not file.is_symlink() and file.is_file())
+                with file.open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            _require(digest == row["sha256"])
+
+
+def verify_disclosure(proof, originals, *, expected_root):
+    """Replay arithmetic and minimal conflicts and authenticate original bytes."""
+    try:
+        _verify_proof(proof, originals, expected_root)
+        return True
+    except _INVALID:
+        return False
+
+
+def _bytes(member):
+    return member.read_bytes() if isinstance(member, Path) else member
+
+
+def _size(member):
+    return member.stat().st_size if isinstance(member, Path) else len(member)
+
+
+def _read(member):
+    raw = _bytes(member)
+    data = json.loads(raw)
+    _require(canonical(data) == raw)
+    return data
+
+
+def binder_commitment(manifest):
+    """Bind the complete folder including viewer, excluding the proof's own entry."""
+    files = [entry for entry in manifest["files"] if entry["path"] != PROOF_MEMBER]
+    metadata = {k: v for k, v in manifest.items() if k not in ("total_bytes", "total_files")}
+    return _hash(canonical({**metadata, "files": files})).hex()
+
+
+def _verify_binder(files, proof):
+    manifest = _read(files[MANIFEST_MEMBER])
+    _require(manifest["schema"] == "exculpata-courtroom-binder-v4")
+    private = [r for r in proof["records"] if r["kind"] == "private"]
+    _require(private == [{"id": "binder", "kind": "private", "sha256": binder_commitment(manifest)}])
+    entries = manifest["files"]
+    _require(type(manifest["total_bytes"]) is int and type(manifest["total_files"]) is int)
+    # The sidecar cannot hash itself. Its location, shape, length and digest
+    # must all be determined by the verified proof bytes alone.
+    _require(entries[-1]["path"] == PROOF_MEMBER and set(entries[-1]) == {"path", "bytes", "sha256"})
+    _require(type(entries[-1]["bytes"]) is int)
+    names = {row["path"] for row in entries}
+    _require(len(names) == len(entries) == manifest["total_files"])
+    _require({INDEX_MEMBER, JURY_MEMBER, PROOF_MEMBER, _VERIFIER} <= names)
+    _require(set(files) == names | {MANIFEST_MEMBER} and MANIFEST_MEMBER not in names)
+    total = 0
+    for row in entries:
+        member = files[row["path"]]
+        _require(_size(member) == row["bytes"])
+        total += row["bytes"]
+        _require(_hash(_bytes(member)).hex() == row["sha256"])
+    _require(total == manifest["total_bytes"])
+
+
+_VERIFIER = "verify_exculpata_proof.py"
+_MAX_FILES = 65_534
+_MAX_DIRECTORY = 16 * 1024**2
+_END = struct.Struct("<4s4H2IH")
+
+
+def _verify_members(files, expected_root, selective):
+    _require(_HEX.fullmatch(expected_root))
+    _require(sum(_size(member) for member in files.values()) <= _MAX_BYTES)
+    _require(_bytes(files[_VERIFIER]) == Path(__file__).read_bytes())
+    proof = _read(files[PROOF_MEMBER])
+    originals = {r["id"]: files[r["path"]] for r in proof["records"] if r["kind"] == "original"}
+    if "paths" in proof:
+        names = {r["path"] for r in proof["records"] if r["kind"] == "original"}
+        _require("seed" not in proof and set(files) == names | {_VERIFIER, PROOF_MEMBER})
+    else:
+        _require(not selective and "seed" in proof)
+        _verify_binder(files, proof)
+    _verify_proof(proof, originals, expected_root)
+    return proof
+
+
+def _folder_members(directory):
+    _require(not directory.is_symlink() and directory.is_dir())
+    # Full binders own the entire tree. An extracted opening owns the top-level
+    # files and its originals tree. Never follow links into a different folder.
+    proof = directory / PROOF_MEMBER
+    _require(not proof.is_symlink() and proof.is_file() and proof.stat().st_size <= _MAX_BYTES)
+    opened = "paths" in _read(proof)
+    files, pending = {}, [directory]
+    ignored = False
+    while pending:
+        folder = pending.pop()
+        for path in folder.iterdir():
+            _require(not path.is_symlink() and not path.is_junction())
+            if path.is_dir():
+                if opened and folder == directory and path.name != "originals":
+                    ignored = True
+                else:
+                    pending.append(path)
+            else:
+                _require(path.is_file() and len(files) < _MAX_FILES)
+                files[_safe(path.relative_to(directory).as_posix())] = path
+    if ignored:
+        print("Warning: unrelated subfolders outside the opening are not authenticated. "
+              "Never share this folder. Verify and share only the selective ZIP.", file=sys.stderr)
+    return files
+
+
+def verify_directory(directory, *, expected_root, selective=False):
+    """Verify extracted data. Use selective=True to require an opening."""
+    try:
+        return _verify_members(_folder_members(Path(directory)), expected_root, selective)
+    except _INVALID as exc:
+        raise ValueError("Invalid binder or disclosure directory.") from exc
+
+
+def _archive_index(stream):
+    """Preflight the single-disk ZIP profile emitted by this exporter before ZipFile allocates."""
+    end = stream.seek(0, io.SEEK_END)
+    _require(_END.size <= end <= _MAX_BYTES + 2 * _MAX_DIRECTORY + 1024**2)
+    stream.seek(end - _END.size)
+    signature, disk, first, local, count, size, start, comment = _END.unpack(stream.read(_END.size))
+    _require(signature == b"PK\x05\x06" and disk == first == comment == 0)
+    _require(0 < local == count <= _MAX_FILES and size <= _MAX_DIRECTORY and start + size == end - _END.size)
+    # ZipFile follows a ZIP64 locator immediately before the end record, even
+    # when the ordinary index claims to fit. Do not let it replace these bounds.
+    _require(size >= 46 * count)
+    stream.seek(end - _END.size - 20)
+    _require(stream.read(4) != b"PK\x06\x07")
+    return count, size, start
+
+
+def _archive_member(stream, info):
+    # Requiring contiguous, matching headers excludes alternate paths, hidden
+    # local entries, data descriptors and prepended content.
+    _require(stream.tell() == info.header_offset)
+    header = info.FileHeader(False)
+    _require(stream.read(len(header)) == header)
+    remaining = info.compress_size
+    inflater = zlib.decompressobj(-15) if info.compress_type == zipfile.ZIP_DEFLATED else None
+    body = io.BytesIO()
+    while remaining:
+        chunk = stream.read(min(65536, remaining))
+        _require(chunk)
+        remaining -= len(chunk)
+        if inflater:
+            chunk = inflater.decompress(chunk, info.file_size - body.tell() + 1)
+            _require(not inflater.unused_data and not inflater.unconsumed_tail)
+        _require(body.tell() + len(chunk) <= info.file_size)
+        body.write(chunk)
+    _require((not inflater or inflater.eof) and body.tell() == info.file_size)
+    data = body.getvalue()
+    _require(zlib.crc32(data) == info.CRC)
+    return data
+
+
+def _archive_members(stream):
+    count, size, start = _archive_index(stream)
+    with zipfile.ZipFile(stream) as archive:
+        entries = archive.infolist()
+        _require(len(entries) == count and archive.start_dir == start and not archive.comment)
+        _require(size == sum(46 + len(i.filename.encode("utf-8")) for i in entries))
+        _require(sum(i.file_size for i in entries) <= _MAX_BYTES)
+        _require(len({i.filename.casefold() for i in entries}) == count)
+        for info in entries:
+            _require(_safe(info.filename) == info.orig_filename and not info.is_dir())
+            _require(not info.extra and not info.comment and info.flag_bits in (0, 0x800))
+            _require(info.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED))
+            _require(stat.S_IFMT(info.external_attr >> 16) in (0, stat.S_IFREG))
+            _require(not info.external_attr & 0x10)
+        stream.seek(0)
+        files = {i.filename: _archive_member(stream, i) for i in entries}
+        _require(stream.tell() == start)
+    return files
+
+
+def _zip_files(source):
+    if isinstance(source, bytes):
+        return _archive_members(io.BytesIO(source))
+    if hasattr(source, "read"):
+        return _archive_members(source)
+    path = Path(source)
+    _require(not path.is_symlink() and path.is_file())
+    with path.open("rb") as stream:
+        return _archive_members(stream)
+
+
+def verify_zip(source, *, expected_root, selective=False):
+    """Verify an unopened ZIP path, bytes or seekable binary stream. Never extract members."""
+    try:
+        return _verify_members(_zip_files(source), expected_root, selective)
+    except _INVALID as exc:
+        raise ValueError("Invalid binder or disclosure ZIP.") from exc
+
+
+def disclosure_zip(full, selected, read):
+    proof = disclose_evidence(full, selected)
+    files = {r["id"]: read(r["path"]) for r in proof["records"] if r["kind"] == "original"}
+    _verify_proof(proof, files, full["root_sha256"])
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("verify_exculpata_proof.py", Path(__file__).read_bytes())
+        archive.writestr(PROOF_MEMBER, canonical(proof))
+        for row in proof["records"]:
+            if row["kind"] == "original":
+                archive.writestr(row["path"], files[row["id"]])
+        _require(sum(info.file_size for info in archive.infolist()) <= _MAX_BYTES)
+    return output.getvalue()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="unopened ZIP or extracted folder")
+    parser.add_argument("--selective", action="store_true", help="reject full binders and require a selective opening")
+    parser.add_argument("--root", required=True, help="independently retained SHA-256 Merkle root")
+    parser.add_argument("--select", action="append",
+                        help="open this record and its supporting originals under the retained private binder root")
+    parser.add_argument("--output", type=Path, help="new selective ZIP outside the folder")
+    args = parser.parse_args()
+    try:
+        folder = args.source.is_dir()
+        files = _folder_members(args.source) if folder else _zip_files(args.source)
+        proof = _verify_members(files, args.root, args.selective)
+        _require(bool(args.select) == bool(args.output))
+        if args.select:
+            _require("seed" in proof)
+            _require(not folder or not args.output.resolve().is_relative_to(args.source.resolve()))
+
+            def read(name):
+                return _bytes(files[name])
+
+            body = disclosure_zip(proof, args.select, read)
+            verify_zip(body, expected_root=args.root, selective=True)
+            with args.output.open("xb") as stream:
+                stream.write(body)
+            print("Selective ZIP verified against the retained private binder root.")
+        label = "Selective opening" if "paths" in proof else "Private binder"
+        print(f"{label} verified. Review all interpretations independently.")
+        return 0
+    except _INVALID:
+        print("Rejected. Check the trusted root, proofs, original bytes and selection.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -4,24 +4,18 @@ from __future__ import annotations
 from collections.abc import Mapping
 import hashlib
 import json
-from pathlib import Path, PurePosixPath
-import re
+from pathlib import Path
 
-COURTROOM_BINDER_SCHEMA = "exculpata-courtroom-binder-v3"
+from .portable_proof import INDEX_MEMBER, MANIFEST_MEMBER, PROOF_MEMBER, safe_member, verify_directory
+
+COURTROOM_BINDER_SCHEMA = "exculpata-courtroom-binder-v4"
+_LEGACY = "exculpata-courtroom-binder-v3"
 MAX_COURTROOM_BINDER_BYTES = 250 * 1024 * 1024
-INDEX_MEMBER = PurePosixPath("index").with_suffix(".html").as_posix()
-MANIFEST_MEMBER = PurePosixPath("manifest").with_suffix(".json").as_posix()
 
 
 def canonical(value) -> bytes:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False,
                       separators=(",", ":")).encode("utf-8")
-
-
-def safe_member(name: str) -> bool:
-    path = PurePosixPath(name)
-    return bool(name and path.parts and not path.is_absolute() and str(path) == name
-                and ".." not in path.parts and not re.search(r"[\\:\x00-\x1f]", name))
 
 
 def verify_bound_proof(bundle: dict, matter_id: str, exhibits: Mapping, originals: Mapping,
@@ -59,7 +53,7 @@ def _verify_folder(directory: Path, expected_sha256: str | None) -> bool:
     if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
         return False
     manifest = json.loads(raw)
-    if canonical(manifest) != raw or manifest["schema"] != COURTROOM_BINDER_SCHEMA:
+    if canonical(manifest) != raw or manifest["schema"] not in (_LEGACY, COURTROOM_BINDER_SCHEMA):
         return False
     files = manifest["files"]
     expected = {item["path"] for item in files}
@@ -103,7 +97,14 @@ def _verify_folder(directory: Path, expected_sha256: str | None) -> bool:
     # The page pins everything except itself. The separate manifest pins the page too.
     evidence = {key: value for key, value in manifest.items()
                 if key not in {"evidence_sha256", "total_files", "total_bytes"}}
-    evidence["files"] = [item for item in files if item["path"] != INDEX_MEMBER]
+    outside = {INDEX_MEMBER}
+    if manifest["schema"] == COURTROOM_BINDER_SCHEMA:
+        outside.add(PROOF_MEMBER)
+        proof = json.loads((directory / PROOF_MEMBER).read_bytes())
+        if "seed" not in proof:
+            return False
+        verify_directory(directory, expected_root=proof["root_sha256"])
+    evidence["files"] = [item for item in files if item["path"] not in outside]
     root = hashlib.sha256(canonical(evidence)).hexdigest()
     if root != manifest["evidence_sha256"] or (
         f'<meta name="evidence-sha256" content="{root}">'.encode() not in (directory / INDEX_MEMBER).read_bytes()

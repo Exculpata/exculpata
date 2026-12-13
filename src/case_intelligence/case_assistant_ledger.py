@@ -19,6 +19,7 @@ from .case_assistant_calculations import (
     run_calculation,
 )
 from .case_assistant_verification import is_directive
+from .flow_ledger import graph_with_receipts
 from .case_assistant_table_ops import (
     format_exact_decimal_value,
     ledger_rows,
@@ -54,6 +55,7 @@ def _collect(
     spans: Sequence[Mapping[str, str]],
     account: str,
     gaps: list[str],
+    invalid_wires: set[str],
 ) -> dict[tuple[str, str, str], list[_Entry]]:
     groups = defaultdict(list)
     for _, group in groupby(spans, key=lambda span: span["document_id"]):
@@ -61,6 +63,15 @@ def _collect(
         found = False
         for raw, i in ledger_rows([page["text"] for page in pages]):
             page = pages[i]
+            if "issuer" in raw or "share_class" in raw:
+                # Owner names alone do not identify a position or a denominator.
+                found = True
+                if not {"issuer", "share_class", "account"}.issubset(raw):
+                    gaps.append("Incomplete issuer columns. Verify owner, issuer and share class.")
+                continue
+            if raw.get("transaction_id") in invalid_wires:
+                found = True
+                continue
             if any(is_directive(val) for val in raw.values()):
                 gaps.append("Instruction-like ledger row was excluded. Verify the original.")
                 continue
@@ -166,9 +177,15 @@ def ledger_from_spans(
     account: str = "",
     first_receipt: int = 1,
 ) -> tuple[list[dict], list[str], list[CalculationReceipt]]:
-    """Apply only typed, source-backed operations. No numbers or instructions arrive from the caller."""
+    """Replay the same dated rows, graph dependencies and caveats used in live review."""
+    series, gaps, receipts, _ = _ledger_results(spans, account, first_receipt)
+    return series, gaps, receipts
+
+
+def _ledger_results(spans, account, first_receipt):
+    graph, graph_nodes, invalid = graph_with_receipts(spans, namespace=f"q{first_receipt}-")
     receipts: list[CalculationReceipt] = []
-    gaps: list[str] = []
+    gaps = list(graph["gaps"])
     series: list[dict] = []
 
     def calculate(operation: str, *args: CalculationInput) -> CalculationInput:
@@ -182,7 +199,7 @@ def ledger_from_spans(
         return CalculationInput("derived", receipt.result, receipt_id=receipt.receipt_id)
 
     try:
-        groups = _collect(spans, account, gaps)
+        groups = _collect(spans, account, gaps, invalid)
     except (ValueError, csv.Error) as exc:
         raise AssistantToolError("Ledger table boundaries are ambiguous. Verify the original.") from exc
     for owner, category, asset in sorted(groups):
@@ -268,9 +285,12 @@ def ledger_from_spans(
                     "percent_id": percent.receipt_id if percent else "",
                 }
             )
-    if not series:
+    if not series and not graph["holdings"] and not graph["transfers"]:
         gaps.append("No dated entries matched. A balance cannot be established.")
-    return series, list(dict.fromkeys(gaps)), receipts
+    if account and (graph["holdings"] or graph["transfers"]):
+        gaps.append("The account filters the balance series. The linked graph covers all selected tables.")
+    receipts.extend(graph_nodes)
+    return series, list(dict.fromkeys(gaps)), receipts, graph
 
 
 def _verify_table(backend, matter_id, source):
@@ -296,19 +316,7 @@ def _verify_table(backend, matter_id, source):
         raise AssistantToolError("The extracted ledger differs from the original cells.")
 
 
-def reconcile_ledger(
-    backend,
-    matter_id: str,
-    actor_id: str,
-    args: Mapping[str, object],
-    allowed_document_ids: frozenset[str] | None,
-    *,
-    first_receipt: int,
-) -> tuple[dict, list[SourceRef], list[CalculationReceipt], dict]:
-    """Read an explicit selection through the live authority and publish only after revalidation."""
-    if set(args) - {"document_ids", "account"}:
-        raise AssistantToolError("Ledger inputs are document_ids and an optional account.")
-    ids = args.get("document_ids")
+def _read_authorized_pages(backend, matter_id, actor_id, ids, allowed_document_ids):
     if (
         not isinstance(ids, (list, tuple))
         or not ids
@@ -317,9 +325,6 @@ def reconcile_ledger(
         raise AssistantToolError("Provide non-empty document_ids for ledger reconciliation.")
     if allowed_document_ids is not None and not set(ids).issubset(allowed_document_ids):
         raise AssistantAccessError("Ledger source outside the authorized scope.")
-    account = args.get("account", "")
-    if not isinstance(account, str) or len(account) > 120:
-        raise AssistantToolError("Invalid ledger account.")
     verify = getattr(backend, "verify_original", None)
     if not callable(verify):
         raise AssistantToolError("This backend cannot verify ledger originals.")
@@ -328,6 +333,9 @@ def reconcile_ledger(
     for doc_id in sorted(set(ids)):
         if not backend.authorize(matter_id, actor_id):
             raise AssistantAccessError("Matter access denied.")
+        verify_role = getattr(backend, "verify_solver_role", None)
+        if callable(verify_role):
+            verify_role(matter_id, doc_id)
         source = backend.read_source(matter_id, doc_id, start_page=1, end_page=None)
         if source is None or source.document_id != doc_id:
             raise AssistantAccessError("Ledger source unavailable in this matter.")
@@ -344,14 +352,53 @@ def reconcile_ledger(
             )
             refs.append(ref)
             spans.append({**asdict(ref), "text": page.text})
-    series, gaps, receipts = ledger_from_spans(spans, account=account, first_receipt=first_receipt)
+    return spans, refs
+
+
+def recheck_solver_sources(backend, matter_id, actor_id, document_ids):
+    """Fail closed if an original or access grant changed during a calculation."""
+    ids = document_ids
+    verify = getattr(backend, "verify_original", None)
+    if not callable(verify):
+        raise AssistantToolError("This backend cannot verify solver originals.")
     try:
         for key in sorted(set(ids)):
             verify(matter_id, key)
+            verify_role = getattr(backend, "verify_solver_role", None)
+            if callable(verify_role):
+                verify_role(matter_id, key)
     except (ValueError, OSError, KeyError) as exc:
         raise AssistantToolError("Ledger original failed integrity verification.") from exc
     if not backend.authorize(matter_id, actor_id):
         raise AssistantAccessError("Matter access denied.")
+
+
+def verified_solver_spans(backend, matter_id, actor_id, document_ids, allowed_document_ids):
+    """Use the same complete-page and native-cell checks as the ledger tool."""
+    spans, _ = _read_authorized_pages(backend, matter_id, actor_id, document_ids, allowed_document_ids)
+    recheck_solver_sources(backend, matter_id, actor_id, document_ids)
+    return spans
+
+
+def reconcile_ledger(
+    backend,
+    matter_id: str,
+    actor_id: str,
+    args: Mapping[str, object],
+    allowed_document_ids: frozenset[str] | None,
+    *,
+    first_receipt: int,
+) -> tuple[dict, list[SourceRef], list[CalculationReceipt], dict]:
+    """Read an explicit selection through the live authority and publish only after revalidation."""
+    if set(args) - {"document_ids", "account"}:
+        raise AssistantToolError("Ledger inputs are document_ids and an optional account.")
+    ids = args.get("document_ids")
+    account = args.get("account", "")
+    if not isinstance(account, str) or len(account) > 120:
+        raise AssistantToolError("Invalid ledger account.")
+    spans, refs = _read_authorized_pages(backend, matter_id, actor_id, ids, allowed_document_ids)
+    series, gaps, receipts, graph = _ledger_results(spans, account, first_receipt)
+    recheck_solver_sources(backend, matter_id, actor_id, ids)
     query = {
         "account": account,
         "first_receipt": first_receipt,
@@ -362,6 +409,7 @@ def reconcile_ledger(
         **query,
         "spans": spans,
         "series": series,
+        "graph": graph,
         "partial": bool(gaps),
         "calculations": [asdict(receipt) for receipt in receipts],
     }

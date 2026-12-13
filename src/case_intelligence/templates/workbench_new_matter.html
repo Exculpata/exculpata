@@ -43,6 +43,20 @@
     {% else %}
     <p class="form-footnote">You are using the local preview as {{ actor_name }}. New matters will be owned by this preview identity.</p>
     {% endif %}
+    <details id="restore-package">
+      <summary>Open an encrypted matter package</summary>
+      <p>Choose a package from a trusted sender. This creates a separate working copy. Keep the original package for historical decisions and verify the imported records.</p>
+      <form class="matter-form" method="post" action="/matters/restore-package" enctype="multipart/form-data" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="copy-title">Working copy name</label>
+        <input id="copy-title" type="text" name="name" required maxlength="140">
+        <label for="package">Encrypted package · up to 256 MiB</label>
+        <input id="package" type="file" name="package" accept=".exculpata-matter" required>
+        <label for="package-phrase">Passphrase</label>
+        <input id="package-phrase" type="password" name="passphrase" autocomplete="off" minlength="12" maxlength="1024" required>
+        <button type="submit" class="button button-secondary">Open working copy</button>
+      </form>
+    </details>
   </section>
 </main>
 {% endblock %}

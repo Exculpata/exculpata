@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .container_evidence import ARCHIVE_MEDIA_TYPES, ARCHIVE_NOTICE, MAX_MEMBER, validate_archive
 from .pilot_source_changes import SourceChanges, registry_documents
 
 from case_intelligence.legacy_names import (
@@ -100,32 +101,18 @@ SPREADSHEET_MEDIA_TYPES = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 EXTENDED_SOURCE_SUFFIXES = {
-    *LOAD_FILE_SUFFIXES,
-    ".jpg",
-    ".jpeg",
-    ".png",
-    ".tif",
-    ".tiff",
-    ".eml",
-    ".csv",
-    ".tsv",
-    ".xlsx",
+    *LOAD_FILE_SUFFIXES, *ARCHIVE_MEDIA_TYPES, ".jpg", ".jpeg", ".png", ".tif", ".tiff",
+    ".eml", ".csv", ".tsv", ".xlsx",
 }
 AUDIO_MEDIA_TYPES = {
-    ".wav": "audio/wav",
-    ".mp3": "audio/mpeg",
-    ".m4a": "audio/mp4",
-    ".ogg": "audio/ogg",
-    ".opus": "audio/ogg",
+    ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg",
 }
-VIDEO_MEDIA_TYPES = {
-    ".mp4": "video/mp4",
-    ".mov": "video/quicktime",
-    ".webm": "video/webm",
-}
+VIDEO_MEDIA_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
 MEDIA_TYPES = {**AUDIO_MEDIA_TYPES, **VIDEO_MEDIA_TYPES}
-_ALLOWED = {**DOCUMENT_MEDIA_TYPES, **MEDIA_TYPES}
+_ALLOWED = {**DOCUMENT_MEDIA_TYPES, **MEDIA_TYPES, **ARCHIVE_MEDIA_TYPES}
 _MEDIA_TYPE_ALIASES = {
+    ".zip": {"", "application/zip", "application/x-zip-compressed", "application/octet-stream"},
+    ".tar": {"", "application/x-tar", "application/tar", "application/octet-stream"},
     **{suffix: {"", LOAD_FILE_MEDIA_TYPE, "application/octet-stream"} for suffix in LOAD_FILE_SUFFIXES},
     ".wav": {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"},
     ".mp3": {"audio/mpeg", "audio/mp3"},
@@ -176,6 +163,11 @@ class LoadFileUploadProblem(UploadProblem):
 
 
 def _validate_load_file(path: Path, suffix: str) -> None:
+    if suffix in ARCHIVE_MEDIA_TYPES:
+        try:
+            validate_archive(PilotStore._read_regular_file(path, MAX_MEMBER), suffix)
+        except (OSError, ValueError) as exc:
+            raise UploadProblem("The archive directory is unsupported, damaged or too large.", 422) from exc
     if suffix in LOAD_FILE_SUFFIXES:
         try:
             validate_load_file(path, suffix=suffix)
@@ -212,7 +204,7 @@ def canonical_media_type(suffix: str) -> str:
 
 
 class RawUploadLimitMiddleware:
-    """Buffer and bound known upload routes before Starlette parses multipart data."""
+    """Bound raw bytes before multipart parsing. Stream handoffs to the file spool."""
 
     def __init__(self, app, limit: int = MAX_RAW_REQUEST_BYTES) -> None:
         self.app = app
@@ -220,29 +212,38 @@ class RawUploadLimitMiddleware:
 
     async def __call__(self, scope, receive, send) -> None:
         path = scope.get("path", "")
-        bounded_upload = path == "/matters/pilot/uploads" or bool(
+        limit = self.limit
+        handoff = path == "/matters/restore-package"
+        if handoff:
+            from .portable_matter import MAX_PACKAGE_BYTES
+            limit = MAX_PACKAGE_BYTES + 1024**2
+        bounded_upload = handoff or path == "/matters/pilot/uploads" or bool(
             re.fullmatch(r"/matters/m-[0-9a-f]{12}/uploads", path)
         )
         if scope.get("type") != "http" or scope.get("method") != "POST" or not bounded_upload:
             await self.app(scope, receive, send)
             return
-        lengths: list[int] = []
-        malformed = False
-        for key, value in scope.get("headers", ()):
-            if key.lower() != b"content-length":
-                continue
-            try:
-                decoded = value.decode("ascii")
-                if not decoded or not decoded.isdecimal():
-                    raise ValueError
-                lengths.append(int(decoded))
-            except (UnicodeDecodeError, ValueError):
-                malformed = True
-        if malformed or len(set(lengths)) > 1 or any(value < 0 or value > self.limit for value in lengths):
+        lengths = [v for k, v in scope.get("headers", ()) if k.lower() == b"content-length"]
+        try:
+            if any(not v.isdigit() or int(v) > limit for v in lengths) or len(set(map(int, lengths))) > 1:
+                raise ValueError
+        except ValueError:
             await self._reject(send)
             return
-        messages: list[dict] = []
         used = 0
+        if handoff:
+            from starlette.exceptions import HTTPException
+
+            async def bounded_receive():
+                nonlocal used
+                message = await receive()
+                used += len(message.get("body", b""))
+                if used > limit:
+                    raise HTTPException(413, "Package upload exceeds the handoff size limit.")
+                return message
+
+            return await self.app(scope, bounded_receive, send)
+        messages: list[dict] = []
         while True:
             message = await receive()
             kind = message.get("type")
@@ -252,23 +253,17 @@ class RawUploadLimitMiddleware:
             if kind != "http.request":
                 messages.append(message)
                 continue
-            body = message.get("body", b"")
-            used += len(body)
-            if used > self.limit:
+            used += len(message.get("body", b""))
+            if used > limit:
                 await self._reject(send)
                 return
             messages.append(message)
             if not message.get("more_body", False):
                 break
-        index = 0
+        buffered = iter(messages)
 
         async def replay():
-            nonlocal index
-            if index < len(messages):
-                value = messages[index]
-                index += 1
-                return value
-            return {"type": "http.request", "body": b"", "more_body": False}
+            return next(buffered, {"type": "http.request", "body": b"", "more_body": False})
 
         await self.app(scope, replay, send)
 
@@ -1537,7 +1532,7 @@ class PilotStore:
         if suffix not in _ALLOWED:
             raise UploadProblem(
                 "Supported sources are PDF, DOCX, UTF-8 TXT, JPEG, PNG, TIFF, "
-                "EML, CSV, TSV, XLSX, DAT, OPT, LFP, DII, WAV, MP3, M4A, OGG, Opus, MP4, MOV, and WebM."
+                "EML, ZIP, TAR, CSV, TSV, XLSX, DAT, OPT, LFP, DII, WAV, MP3, M4A, OGG, Opus, MP4, MOV, and WebM."
             )
         key = normalized.rstrip(" .").casefold()
         return normalized, suffix, key
@@ -1871,6 +1866,7 @@ class PilotStore:
         relative_path: str,
         content_type: str,
         expected_size: int,
+        check_authority: Callable[[], None] = lambda: None,
     ) -> PilotDocument:
         name = self._resumable_name(item_id)
         path = self.incoming / name
@@ -1960,6 +1956,7 @@ class PilotStore:
                     if not stat.S_ISREG(linked.st_mode) or (linked.st_dev, linked.st_ino) != (before.st_dev, before.st_ino):
                         legacy = None
             if legacy is not None:
+                check_authority()
                 legacy.name_key = occurrence_key
                 try:
                     self._save((legacy.document_id,))
@@ -1988,9 +1985,7 @@ class PilotStore:
                 media_type=expected_type,
                 size=expected_size,
                 state="queued",
-                message=(
-                    "Queued to check recording" if suffix in MEDIA_TYPES else "Queued for processing"
-                ),
+                message="Queued to check recording" if suffix in MEDIA_TYPES else "Queued for processing",
                 units=[],
                 digest=hexdigest,
                 version_id=uuid.uuid4().hex,
@@ -2025,6 +2020,7 @@ class PilotStore:
                 document.stable_device = int(metadata.st_dev)
                 document.stable_inode = int(metadata.st_ino)
                 document.stable_mtime_ns = int(metadata.st_mtime_ns)
+                check_authority()
                 self.documents[document_id] = document
                 self._save((document_id,))
                 # The caller unlinks the incoming name only after the control
@@ -2124,11 +2120,12 @@ class PilotStore:
         ocr_mode_override: str | None = None,
     ) -> None:
         source = path or (self.files / document.stored_name)
-        if is_stored_load_file(document.origin, document.media_type, document.display_name):
+        archive = document.media_type in ARCHIVE_MEDIA_TYPES.values()
+        if archive or is_stored_load_file(document.origin, document.media_type, document.display_name):
             self._drop_units(document)
             document.page_count = document.completed_units = document.total_units = 0
             document.state = "ready"
-            document.message = LOAD_FILE_COMPLETION_MESSAGE
+            document.message = ARCHIVE_NOTICE if archive else LOAD_FILE_COMPLETION_MESSAGE
             document.processing_stage = "Stored without searchable text"
             return
         if is_media_type(document.media_type):
@@ -2874,7 +2871,7 @@ class PilotStore:
             raise
         with self._lock:
             self._ensure_writable()
-            document.processing_stage = ("Stored without searchable text" if is_stored_load_file(
+            document.processing_stage = ("Stored without searchable text" if document.media_type in ARCHIVE_MEDIA_TYPES.values() or is_stored_load_file(
                 document.origin, document.media_type, document.display_name) else "Ready")
             self._save((document_id,))
         return document

@@ -262,6 +262,15 @@ def test_malformed_citation_json_triggers_strict_schema_repair_turn(tmp_path, mo
         sources = runtime.invoke("list_sources", {"limit": 50})["sources"]
         minutes = next(s for s in sources if "DEF-000002" in s["source_name"])
 
+        expected_tools = {
+            "list_sources", "search_discovery", "read_source", "get_case_knowledge",
+            "calculate", "query_table", "read_email_thread", "read_transcript_window",
+            "inspect_production", "get_evidence_graph", "list_witness_inconsistencies",
+            "audit_missing_references", "cross_reference_entity", "read_full_text_findings",
+            "inspect_page_image", "reconcile_ledger",
+            "stress_test_theory", "compare_productions", "inspect_artifact", "solve_movement", "reconcile_flows",
+        }
+
         class _MalformedThenStrictModel:
             def __init__(self) -> None:
                 self.calls: list[int] = []
@@ -269,6 +278,8 @@ def test_malformed_citation_json_triggers_strict_schema_repair_turn(tmp_path, mo
 
             def complete_turn(self, messages, *, tools):
                 self.calls.append(len(tools))
+                if len(self.calls) <= 2:
+                    assert {schema["function"]["name"] for schema in tools} == expected_tools
                 if len(self.calls) == 1:
                     return AssistantTurn(tool_calls=(AssistantModelCall("c1", "read_source", {"document_id": minutes["document_id"]}),))
                 if len(self.calls) == 2:
@@ -300,7 +311,7 @@ def test_malformed_citation_json_triggers_strict_schema_repair_turn(tmp_path, mo
         model = _MalformedThenStrictModel()
         fresh_runtime = MatterToolRuntime(matter.matter_id, actor_id, WorkbenchToolBackend(bench, actor_id))
         result = CaseAssistant(model).investigate("How many shares were issued?", fresh_runtime)
-        assert model.calls == [16, 16, 0]
+        assert model.calls == [21, 21, 0]
         assert result.answerable is True
         assert len(result.findings) == 1
         assert result.omitted_findings == 0

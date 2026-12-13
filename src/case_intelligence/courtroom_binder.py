@@ -1,4 +1,4 @@
-"""Air-gapped offline Courtroom Binder 3.0 export built on the shared export-readiness helper."""
+"""Air-gapped offline Courtroom Binder 4.0 export built on the shared export-readiness helper."""
 from __future__ import annotations
 
 import base64
@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import html
 import io
+import json
 from pathlib import Path, PurePosixPath
 import re
 import tempfile
@@ -14,11 +15,14 @@ import zipfile
 from fastapi import Depends, Request
 from fastapi.responses import PlainTextResponse
 
+from .courtroom_disclosure import build_snapshot, package_opening, public_digest, review_material
 from .courtroom_deck import collect_slides, render_slides
 from .courtroom_integrity import (
     COURTROOM_BINDER_SCHEMA, INDEX_MEMBER, MANIFEST_MEMBER, MAX_COURTROOM_BINDER_BYTES,
     canonical, safe_member, verify_bound_proof,
 )
+from .portable_proof import JURY_MEMBER, PROOF_MEMBER
+from .source_roles import export_role_snapshot
 from .work_product_exports import ExportArtifact, ExportProblem
 from .workspace_store import WorkspaceProblem
 
@@ -30,6 +34,19 @@ def _asset(stem: str, extension: str) -> str:
     if not re.fullmatch(r"[a-z-]+", stem) or extension not in (".css", ".js"):
         raise ValueError("Invalid binder asset")
     return (_STATIC / stem).with_suffix(extension).read_text(encoding="utf-8")
+
+
+def _jury_asset():
+    script = _asset("courtroom-merkle", ".js") + "\n" + _asset("courtroom-jury", ".js")
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode("ascii")
+    css = _asset("courtroom-jury", ".css")
+    body = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; img-src blob:; media-src blob:; style-src 'unsafe-inline'; script-src 'sha256-{digest}'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exhibit display</title><style>{css}</style></head>
+<body><main id="screen"></main><script>{script}</script></body></html>"""
+    return body.encode(), digest
 
 
 def _offline_styles():
@@ -142,7 +159,7 @@ def _render_offline_index(
         preview_badge = ' · Preview ready' if item.get("preview_path") else ""
         exhibit_rows.append(
             f'<article class="card" data-filter-item data-exhibit-card data-exhibit-idx="{idx}">'
-            f'<div class="card-head"><a href="{html.escape(path, quote=True)}" '
+            '<div class="card-head"><a href="#evidence-stage" '
             f'data-stage-src="{html.escape(st_src, quote=True)}" '
             f'data-stage-type="{html.escape(st_type, quote=True)}" '
             f'data-stage-title="{html.escape(name, quote=True)}"><strong>{html.escape(name)}</strong></a>'
@@ -152,7 +169,7 @@ def _render_offline_index(
             f'data-stage-src="{html.escape(st_src, quote=True)}" '
             f'data-stage-type="{html.escape(st_type, quote=True)}" '
             f'data-stage-title="{html.escape(name, quote=True)}">Open in Stage</button>'
-            f'<a class="mini-link" href="{html.escape(path, quote=True)}" download>Original File</a></div>'
+            f'<a class="mini-link" data-original="{html.escape(path, quote=True)}" download hidden>Original File</a></div>'
             f"{media_html}"
             "</article>"
         )
@@ -254,7 +271,7 @@ def _render_offline_index(
 
     wp_rows = "".join(
         '<li>'
-        f'<a href="{html.escape(member, quote=True)}" '
+        '<a href="#evidence-stage" '
         f'data-stage-src="{html.escape(member, quote=True)}" '
         f'data-stage-type="{"text/html" if member.casefold().endswith(".html") else "text/plain"}" '
         f'data-stage-title="{html.escape(member, quote=True)}">'
@@ -276,23 +293,24 @@ def _render_offline_index(
     evidence_digest = hashlib.sha256(canonical(evidence)).hexdigest()
     payload = base64.b64encode(canonical({"evidence": evidence, "proofs": proofs})).decode("ascii")
     script = "\n".join(_asset(asset, ".js") for asset in (
-        "courtroom-integrity", "courtroom-binder",
+        "courtroom-integrity", "courtroom-merkle", "courtroom-console", "courtroom-binder",
     ))
     script_digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode("ascii")
+    jury_hash = _jury_asset()[1]
     document = f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="evidence-sha256" content="{evidence_digest}">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; img-src file: blob:; media-src file: blob:; frame-src file: blob:; style-src 'unsafe-inline'; script-src 'sha256-{script_digest}'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; img-src file: blob:; media-src file: blob:; frame-src file: blob:; style-src 'unsafe-inline'; script-src 'sha256-{script_digest}' 'sha256-{jury_hash}'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(matter_name)} — Offline Courtroom Binder 3.0</title>
+<title>{html.escape(matter_name)} — Offline Courtroom Binder 4.0</title>
 <style>{_offline_styles()}</style>
 </head>
 <body>
 <header class="topbar">
   <div class="brand">
-    <span class="badge">AIR-GAPPED COURTROOM BINDER 3.0 · {html.escape(COURTROOM_BINDER_SCHEMA)} · {html.escape(scope_badge)}</span>
+    <span class="badge">AIR-GAPPED COURTROOM BINDER 4.0 · {html.escape(COURTROOM_BINDER_SCHEMA)} · {html.escape(scope_badge)}</span>
     <h1>{html.escape(matter_name)}</h1>
     <p class="sub">Matter: <code>{html.escape(matter_slug)}</code> · Exported: {html.escape(generated_at)} · {len(exhibits)} exhibit(s) · {len(clip_items)} clip(s) · {len(proofs)} proof(s) · {evidence["omitted_proof_count"]} out of scope</p>
   </div>
@@ -307,6 +325,9 @@ def _render_offline_index(
   <div class="sidebar">
     <section class="section integrity">
       <h2>Chain of custody</h2>
+      <label for="trusted-root">Independent Merkle root</label>
+      <input class="search" id="trusted-root" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Paste 64 hexadecimal characters">
+      <output id="merkle-state" aria-live="polite">Locked · Enter a trusted root and verify the folder</output>
       <output id="proof-state" aria-live="polite">Checking embedded proof chains…</output>
       <output id="folder-state" aria-live="polite">Files unchecked</output>
       <p class="sub">Choose the extracted folder to check every file locally. Browser verification checks file hashes,
@@ -315,6 +336,16 @@ def _render_offline_index(
       Compare the manifest hash with a separately retained copy before presenting. Integrity checks cannot establish the truth of an account.</p>
       <code id="root-hash"></code>
       <details id="proof-list"><summary>Review calculations and gaps</summary></details>
+    </section>
+    <section class="section" id="counsel">
+      <h2>Cross-examination · private</h2>
+      <select class="search" id="chapter" aria-label="Chapter" disabled></select>
+      <p id="question"></p><p id="question-cite" class="meta pre"></p>
+      <div class="actions"><button class="btn" id="admits" disabled>Admits</button>
+      <button class="btn" id="denies" disabled>Denies or forgets</button></div>
+      <label for="notes">Counsel notes · cleared on reload</label>
+      <textarea id="notes" class="search" rows="3" autocomplete="off"></textarea>
+      <details><summary>Calculation chains and clock conflicts</summary><div id="math"></div></details>
     </section>
     <section class="section">
       <h2>Original Exhibits &amp; Media</h2>
@@ -348,8 +379,27 @@ def _render_offline_index(
         <button type="button" class="btn" id="zoom-out-btn" hidden>-</button>
         <button type="button" class="btn" id="zoom-reset-btn" hidden>100%</button>
         <button type="button" class="btn" id="zoom-in-btn" hidden>+</button>
-        <a class="mini-link" id="stage-raw-link" href="#evidence-stage" hidden target="_blank">Open Raw</a>
+        <a class="mini-link" id="stage-raw-link" download hidden>Download file</a>
       </div>
+    </div>
+    <div class="stage-bar" id="projection">
+      <div class="actions">
+        <button class="btn" id="launch" disabled>Launch Jury Display</button>
+        <button class="btn" id="blank" disabled>Blank display</button>
+        <output id="projection-state" aria-live="polite">Display offline</output>
+      </div>
+      <div class="actions">
+        <select id="primary" aria-label="First exhibit" disabled></select>
+        <select id="secondary" aria-label="Second exhibit" disabled></select>
+      </div>
+      <div class="actions">
+        <button class="btn" id="publish" disabled>Publish Exhibit</button>
+        <button class="btn" id="zoom" disabled>Zoom Callout Box</button>
+        <button class="btn" id="pair" disabled>Side-by-Side Impeachment</button>
+        <button class="btn" id="play" disabled>Play Synchronized Clips</button>
+      </div>
+      <label class="sub" for="sync"><input type="checkbox" id="sync" disabled>
+        I verified from the source clocks that these two clip starts coincide.</label>
     </div>
     <div class="stage-body" id="stage-body">
       <p class="stage-empty">Click any exhibit, TIFF preview, audio/video clip, or work-product link on the left to inspect it without network access.</p>
@@ -510,6 +560,13 @@ def build_courtroom_binder_artifact(
                 )
 
             catalog = {entry["document_id"]: entry for entry in exhibits}
+            selected, chapters, solver_rows, gaps, roles = set(catalog), [], [], [], {}
+            if actor_id:
+                selected, chapters, solver_rows, gaps, roles = review_material(
+                    bench, matter, actor_id, documents)
+            if chapters:
+                from .courtroom_deck import add_chapter_intervals
+                add_chapter_intervals(matter, actor_id, chapters, clip_requests)
             if clips is not None:
                 for idx, clip in enumerate(clips, 1):
                     clip_bytes = clip.get("bytes")
@@ -596,7 +653,7 @@ def build_courtroom_binder_artifact(
                 return _write_member(out_zip, name, data)
 
             if bench:
-                render_slides(bench, matter, source_store, documents, exhibits, deck, rendered_clips, write)
+                render_slides(bench, matter, source_store, documents, exhibits, deck, rendered_clips, write, chapters)
             proofs, omitted = [], 0
             if actor_id:
                 for proof in _saved_proofs(bench, matter, actor_id):
@@ -621,7 +678,10 @@ def build_courtroom_binder_artifact(
                     proofs.append(proof)
                     write(f"proofs/{len(proofs):04d}.json", canonical(proof)).update(root_sha256=proof["root_sha256"])
 
+            write(JURY_MEMBER, _jury_asset()[0])
+            write("verify_exculpata_proof.py", Path(__file__).with_name("portable_proof.py").read_bytes())
             evidence = {
+                "chapters": chapters, "solver_gaps": gaps, "source_roles": roles,
                 "schema": COURTROOM_BINDER_SCHEMA, "matter_id": getattr(matter, "matter_id", None),
                 "matter_slug": matter.slug, "matter_name": matter.display_name,
                 "generated_at": generated_at, "scope": scope, "original_source_files_included": True,
@@ -644,8 +704,11 @@ def build_courtroom_binder_artifact(
             )
             _write_member(out_zip, INDEX_MEMBER, index_bytes)
 
-            manifest = {**evidence, "evidence_sha256": hashlib.sha256(canonical(evidence)).hexdigest(),
-                        "total_files": len(checksums), "total_bytes": total_bytes, "files": checksums}
+            metadata = {**evidence, "evidence_sha256": hashlib.sha256(canonical(evidence)).hexdigest(),
+                        "files": list(checksums)}
+            snapshot = build_snapshot(metadata, proofs, selected, solver_rows)
+            write(PROOF_MEMBER, canonical(snapshot))
+            manifest = {**metadata, "total_files": len(checksums), "total_bytes": total_bytes, "files": checksums}
             encoded = canonical(manifest)
             if total_bytes + len(encoded) > max_bytes:
                 raise ExportProblem("Courtroom binder exceeds the offline export limit.")
@@ -798,7 +861,7 @@ def install_courtroom_binder_routes(
         "/matters/{slug}/courtroom-binder",
         dependencies=[Depends(require_matter_bundle_response_lease)],
     )
-    def download_courtroom_binder(request: Request, slug: str, scope: str = "all"):
+    def download_courtroom_binder(request: Request, slug: str, scope: str = "all", disclose: str | None = None):
         context = auth_context(request)
         matter = response_lease_matter(request, slug)
         lifecycle = bench.workspace.matter_lifecycle(matter.matter_id)
@@ -808,13 +871,18 @@ def install_courtroom_binder_routes(
                 "quarantined source files cannot be reopened.",
                 status_code=409,
             )
-        scope_mode = "cited" if scope.strip().casefold() == "cited" else "all"
+        if disclose is not None and (not disclose or len(request.query_params.getlist("disclose")) != 1):
+            return PlainTextResponse("Choose one evidence record.", status_code=422)
+        scope_mode = scope.strip().casefold()
+        if scope_mode not in {"cited", "all"} or len(request.query_params.getlist("scope")) > 1:
+            return PlainTextResponse("Choose one scope, all or cited.", status_code=422)
         try:
-            base_artifact = prepare_matter_work_product(request, slug)
+            initial_roles = export_role_snapshot(bench.workspace, matter.matter_id, context.principal_id)
             source_store = bench.source_store(matter)
             with source_store.mutation_guard():
                 all_documents = list(source_store.documents.values())
                 snapshot = {d.document_id: (d.version_id, d.digest) for d in all_documents}
+            base_artifact = prepare_matter_work_product(request, slug)
             if scope_mode == "cited":
                 cited_ids = _collect_cited_document_ids(bench, matter.matter_id, context.principal_id, all_documents)
                 documents = [doc for doc in all_documents if doc.document_id in cited_ids]
@@ -834,7 +902,13 @@ def install_courtroom_binder_routes(
                 scope=scope_mode,
             )
             with zipfile.ZipFile(io.BytesIO(binder_artifact.body)) as exported:
-                digest = hashlib.sha256(exported.read(MANIFEST_MEMBER)).hexdigest()
+                manifest = exported.read(MANIFEST_MEMBER)
+                roles = json.loads(manifest)["source_roles"]
+                digest = hashlib.sha256(manifest).hexdigest()
+                proof = json.loads(exported.read(PROOF_MEMBER))
+                if disclose is not None:
+                    binder_artifact = package_opening(exported, proof, disclose)
+                    digest = public_digest(binder_artifact.body)
             from .workbench_assistant import _verify_original_integrity
 
             with source_store.mutation_guard():
@@ -846,21 +920,35 @@ def install_courtroom_binder_routes(
                         _verify_original_integrity(bench, source_store, doc.document_id)
                 except (OSError, ValueError, KeyError) as exc:
                     raise ExportProblem("Original source verification failed during export.") from exc
+                ids = {doc.document_id for doc in documents}
+                final_roles = export_role_snapshot(bench.workspace, matter.matter_id, context.principal_id)
+                current_roles = {r["document_id"]: r["source_role"] for r in final_roles if r["document_id"] in ids}
+                if final_roles != initial_roles or roles != current_roles:
+                    raise ExportProblem("Source roles changed. Prepare the export again.")
                 bench.workspace.membership(matter.matter_id, context.principal_id)
-        except KeyError:
+        except (KeyError, PermissionError):
             return PlainTextResponse("Matter not found", status_code=404)
         except (ExportProblem, WorkspaceProblem) as exc:
             return PlainTextResponse(str(exc), status_code=409)
+        except ValueError:
+            return PlainTextResponse("The evidence changed or could not be verified. Review the sources.", status_code=409)
         audit(
             request,
-            "courtroom_binder_export",
+            "courtroom_disclosure_export" if disclose is not None else "courtroom_binder_export",
             "success",
             context=context,
             matter=matter,
             object_type="matter",
             object_id=matter.matter_id,
-            details={"kind": "matter", "format": "zip", "source_count": len(documents)},
+            details={"kind": "matter", "format": "zip",
+                     "source_count": len(documents)},
         )
         response = download_response(request, binder_artifact)
-        response.headers["X-Courtroom-Manifest-SHA256"] = digest
+        response.headers["X-Exculpata-Root-SHA256"] = proof["root_sha256"]
+        if disclose is not None:
+            response.headers["X-Exculpata-Root-Kind"] = "independent-disclosure"
+            response.headers["X-Exculpata-Proof-SHA256"] = digest
+        else:
+            response.headers["X-Exculpata-Root-Kind"] = "private-binder"
+            response.headers["X-Courtroom-Manifest-SHA256"] = digest
         return response

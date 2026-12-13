@@ -35,6 +35,7 @@ ALLOWED_TOOLS = frozenset({
     "inspect_production", "get_evidence_graph", "list_witness_inconsistencies",
     "audit_missing_references", "cross_reference_entity", "read_full_text_findings",
     "inspect_page_image", "reconcile_ledger",
+    "stress_test_theory", "compare_productions", "inspect_artifact", "solve_movement", "reconcile_flows",
 })
 ALLOWED_TABLE_AGG_OPS = frozenset({"count", "sum", "min", "max", "avg"})
 ALLOWED_KNOWLEDGE_SECTIONS = frozenset({"all", "entities", "assertions", "timeline", "case_theory", "notes", "purpose"})
@@ -97,7 +98,27 @@ def _tool_spec(name: str, description: str, properties: dict[str, object], requi
     return {"name": name, "description": description, "parameters": params}
 
 
+_DOCUMENTS = {"type": "array", "items": {"type": "string", "minLength": 1}}
+_TRIAL_TOOLS = {
+    "stress_test_theory": {"document_ids", "theory", "witness"},
+    "compare_productions": {"document_ids"},
+    "inspect_artifact": {"document_id"},
+    "solve_movement": {"document_ids"},
+    "reconcile_flows": {"document_ids"},
+}
+
+
 TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
+    _tool_spec("stress_test_theory", "Inspect a charging matrix, potential challenges, contrary accounts and draft examination questions. Only previously linked, attributed discovery can support the draft.", {
+        "theory": {"type": "string", "maxLength": 2000}, "witness": {"type": "string", "maxLength": 240},
+        "document_ids": _DOCUMENTS}),
+    _tool_spec("compare_productions", "Check for changed labels, missing ranges, partial deliveries and identical bytes in tagged discovery.", {"document_ids": _DOCUMENTS}),
+    _tool_spec("inspect_artifact", "Inspect a verified original for document or recording anomalies and inventory nested attachments. Leads only.",
+               {"document_id": {"type": "string", "minLength": 1}}, ("document_id",)),
+    _tool_spec("solve_movement", "Check structured movement and communication observations with explicit clock and speed bounds. Never infer identity.",
+               {"document_ids": _DOCUMENTS}, ("document_ids",)),
+    _tool_spec("reconcile_flows", "Trace linked wire confirmations and ownership through tagged discovery tables, with calculation dependencies.",
+               {"document_ids": _DOCUMENTS}, ("document_ids",)),
     _tool_spec("list_sources", "List matter discovery sources, kinds, Bates IDs/ranges, and unavailable/failed files.", {
         "query": {"type": "string", "maxLength": 200}, "bates": {"type": "string", "maxLength": 128},
         "kind": {"type": "string", "maxLength": 64},
@@ -852,7 +873,42 @@ class MatterToolRuntime:
                 break
         return matches, q_start, q_end
 
+    def _review_tool(self, name, args):
+        handler = getattr(self.backend, "trial_analysis", None)
+        if not callable(handler) or set(args) - _TRIAL_TOOLS[name]:
+            raise AssistantToolError("Unsupported trial review request.")
+        for key, size in (("theory", 2000), ("witness", 240)):
+            if key in args and (type(args[key]) is not str or len(args[key]) > size):
+                raise AssistantToolError("Invalid review question or witness name.")
+        scope = self._parse_document_ids_filter(args)
+        if name == "inspect_artifact":
+            scope = frozenset([self._check_doc_scope(args.get("document_id", ""))])
+        elif args.get("document_ids") is not None:
+            for doc in args["document_ids"]:
+                self._check_doc_scope(doc)
+        elif name in {"solve_movement", "reconcile_flows"}:
+            raise AssistantToolError("Select the original document IDs.")
+        try:
+            result = handler(self.matter_id, name, document_ids=scope,
+                             theory=args.get("theory", ""), witness=args.get("witness", ""))
+            refs = [SourceRef(**row) for row in result.get("source_refs", [])]
+            for ref in refs:
+                self._check_doc_scope(ref.document_id)
+                if scope is not None and ref.document_id not in scope:
+                    raise AssistantAccessError("Source outside the review selection.")
+            if not self.backend.authorize(self.matter_id, self.actor_id):
+                raise AssistantAccessError("Matter access denied.")
+            return result, refs, None
+        except AssistantToolError:
+            raise
+        except PermissionError as exc:
+            raise AssistantAccessError("Matter access denied.") from exc
+        except (ValueError, KeyError, OSError) as exc:
+            raise AssistantToolError("The selection or its originals changed. Review the sources.") from exc
+
     def _dispatch(self, tool_name: str, args: Mapping[str, object]):
+        if tool_name in _TRIAL_TOOLS:
+            return self._review_tool(tool_name, args)
         if tool_name == "list_sources":
             offset, limit = _int_arg(args, "offset", 0, minimum=0), _int_arg(args, "limit", 50, minimum=1, maximum=MAX_LIST_LIMIT)
             if self.allowed_document_ids is not None and not self.allowed_document_ids:

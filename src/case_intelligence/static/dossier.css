@@ -1,0 +1,28 @@
+.review-dossier { overflow-wrap:anywhere; line-height:1.55; }
+.review-dossier :is(h1,h2,h3,h4,p) { margin:0 0 .6rem; }
+.review-dossier h1 { font-size:clamp(1.7rem,3vw,2.3rem); letter-spacing:-.035em; }
+.review-dossier h2 { font-size:1.18rem; letter-spacing:-.015em; }
+.review-dossier h3 { font-size:1rem; }
+.review-dossier .dossier-layout section { scroll-margin-top:6rem; padding:1.25rem 0; border-top:1px solid var(--x-border); }
+.review-dossier > header, .review-dossier .dossier-line { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.7rem; }
+.review-dossier > header { padding:1.5rem 0 .8rem; }
+.review-dossier .dossier-layout { display:grid; grid-template-columns:minmax(0, 1.7fr) minmax(17rem, 1fr); gap:clamp(1rem,3vw,2.6rem); }
+.review-dossier .dossier-layout article, .review-dossier .dossier-layout aside section { background:var(--x-panel); border:1px solid var(--x-border); border-radius:.75rem; padding:1rem; margin-bottom:1rem; }
+.review-dossier nav.dossier-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)); margin:0 0 1.8rem; border-block:1px solid var(--x-border); }
+.review-dossier .dossier-stats a { display:grid; padding:.8rem .5rem; font-size:.85rem; text-decoration:none; color:var(--x-text); }
+.review-dossier .dossier-stats b { font-size:1.6rem; font-variant-numeric:tabular-nums; color:var(--x-accent); }
+.review-dossier .dossier-stats a:hover, .review-dossier .dossier-choice:has(:checked) { background:var(--x-panel-raised); }
+.review-dossier :is(code,pre) { font:.78rem/1.6 var(--x-font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+.review-dossier pre { max-height:25rem; overflow:auto; padding:.8rem; background:var(--x-bg); }
+.review-dossier small { color:var(--x-text-muted); font-size:.82rem; }
+.review-dossier summary { cursor:pointer; padding:.55rem 0; color:var(--x-accent); }
+.review-dossier .caution { color:var(--x-warning); }
+.review-dossier dl { display:grid; gap:.5rem; grid-template-columns:1fr 1fr; }
+.review-dossier dd { margin:0; font-weight:600; }
+.review-dossier .dossier-layout input:not([type=checkbox]) { display:block; max-width:100%; color:var(--x-text); border:1px solid var(--x-border-strong); background:var(--x-bg); padding:.6rem; border-radius:6px; margin:.45rem 0 .85rem; }
+.review-dossier .dossier-choice { display:flex; align-items:start; gap:.7rem; border-top:1px solid var(--x-border); padding:1rem .5rem; cursor:pointer; }
+.review-dossier .dossier-choice input { margin-top:.25rem; accent-color:var(--x-accent); }
+.review-dossier .dossier-choice small { display:block; margin-top:.45rem; }
+.review-dossier .dossier-layout li { margin-block:.4rem; }
+@media(max-width:900px) { .review-dossier .dossier-layout { grid-template-columns:minmax(0,1fr); } }
+.review-dossier .dossier-layout a:not(.button) { color:var(--x-accent); }

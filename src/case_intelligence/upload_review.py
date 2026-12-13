@@ -9,19 +9,9 @@ def install_upload_review(app, *, bench, authorized_matter, auth_context, templa
         actor = auth_context(request).principal_id
         try:
             matter = authorized_matter(request, slug)
-            with bench.workspace._lock:
-                bench.workspace.membership(matter.matter_id, actor)
-                item = bench.workspace.connection.execute(
-                    "SELECT c.name AS collection_name,u.relative_path,u.display_name,u.state,u.message,"
-                    "u.expected_size,u.received_size FROM workbench_upload_item u "
-                    "JOIN workbench_upload_session s ON s.matter_id=u.matter_id "
-                    "AND s.upload_session_id=u.upload_session_id "
-                    "JOIN workbench_source_collection c ON c.matter_id=s.matter_id AND c.collection_id=s.collection_id "
-                    "WHERE u.matter_id=? AND u.upload_session_id=? AND u.upload_item_id=?",
-                    (matter.matter_id, session_id, item_id)).fetchone()
-                if item is None:
-                    raise KeyError(item_id)
-                item = dict(item)
+            item = bench.workspace._review_upload_item(
+                matter.matter_id, actor, session_id, item_id,
+            )
         except KeyError as exc:
             raise HTTPException(404, "Upload item not found") from exc
         return templates.TemplateResponse(request=request, name="workbench_upload_review.html",

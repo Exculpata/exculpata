@@ -21,6 +21,10 @@ class MatterNameConflict(WorkspaceProblem):
     """The name displayed when the edit began is no longer current."""
 
 
+class SharedEditConflict(WorkspaceProblem):
+    """The displayed revision of shared work has changed."""
+
+
 class ReviewDecisionConflict(WorkspaceProblem):
     """A shared source-validation decision changed after its form was displayed."""
 

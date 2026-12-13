@@ -247,7 +247,7 @@ def test_review_map_and_report_builder_preserve_citations(tmp_path):
         )
         confirmed = client.post(
             f"/matters/{slug}/analysis/findings/{finding.finding_id}/status",
-            data={"status": "confirmed"},
+            data={"status": "confirmed", "expected_updated_at": finding.updated_at},
             follow_redirects=False,
         )
         assert confirmed.status_code == 303

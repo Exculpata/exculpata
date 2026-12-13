@@ -13,6 +13,7 @@
       <h1 title="{{ media.row.name }}">{{ media.row.name }}</h1>
       <details class="review-source-details"><summary>Source details &amp; extraction</summary><p class="review-full-source-name">{{ media.row.name }}</p><p class="eyebrow">{{ media.row.collection_name }} · {{ media.row.kind }} · {{ format_timestamp(media.document.duration_ms) }}</p>
 
+      {% if media.document.origin == 'upload' %}<p><a href="/matters/{{ matter.slug }}/sources/{{ media.row.action_token }}/forensics">Inspect recording clocks and silence</a></p>{% endif %}
       <p>{{ media.row.state }}{% if media.transcript %} · {{ media.transcript.segment_count }} transcript passage{% if media.transcript.segment_count != 1 %}s{% endif %} · {{ 'Reviewed transcript' if media.transcript.review_state == 'human_reviewed' else 'Draft transcript' }}{% endif %}</p>
       {% include "workbench_review_readiness.html" %}
       </details>

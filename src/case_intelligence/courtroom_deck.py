@@ -97,7 +97,22 @@ def clock_detail(panels: list[dict]) -> dict:
     return {"detail": comparison.detail, "receipt": asdict(comparison.receipt) if comparison.receipt else None}
 
 
-def render_slides(bench, matter, store, documents, exhibits, deck, clips, write):
+def add_chapter_intervals(matter, actor, chapters, clip_requests):
+    for chapter in chapters:
+        for question in chapter["questions"]:
+            anchor = question["anchor"]
+            if "clip_ms" not in anchor:
+                continue
+            start, end = anchor["clip_ms"]
+            if 1000 <= end - start <= 600_000:
+                key = anchor["document_id"]
+                clip_requests[key][start, end] = MediaClipRecord(
+                    anchor["support_token"], matter.matter_id, key, anchor["source_version_id"],
+                    "Attributed statement", start, end, actor, "",
+                )
+
+
+def render_slides(bench, matter, store, documents, exhibits, deck, clips, write, chapters=()):
     """Bind actual pixels or clip intervals to each panel, with explicit fallback."""
     by_id = {doc.document_id: doc for doc in documents}
     catalog = {e["document_id"]: e for e in exhibits}
@@ -119,6 +134,26 @@ def render_slides(bench, matter, store, documents, exhibits, deck, clips, write)
                     panel["fallback"] = "Trim unavailable. Review the marked interval on the original."
             elif doc.media_type.startswith(("video/", "audio/")):
                 panel["fallback"] = "No verified playback interval. Review the original."
+    for chapter in chapters:
+        for question in chapter["questions"]:
+            ref = question["anchor"]
+            key = ref["document_id"]
+            doc = by_id[key]
+            number = ref["unit_number"]
+            if ref["source_version_id"] != doc.version_id or ref["original_sha256"] != doc.digest:
+                raise ExportProblem("The chapter's original changed. Review its anchors.")
+            if "clip_ms" in ref:
+                clip = intervals.get((key, *ref["clip_ms"]))
+                if clip:
+                    clip["excerpt"] = ref["excerpt"]
+            if number > 1 and supports_visual_render(doc.media_type) and (key, number) not in pages:
+                try:
+                    page = render_document_page(bench, matter, store, doc, page=number, max_edge=1600)
+                except VisualEvidenceUnavailable as error:
+                    if error.status_code == 409:
+                        raise ExportProblem("Original verification failed during page rendering.") from error
+                    continue
+                _store_page(catalog[key], page, pages, write)
     for clip in clips:
         key = (clip["document_id"], clip["start_ms"], clip["end_ms"])
         if any((p["document_id"], p.get("start_ms"), p.get("end_ms")) == key

@@ -1669,301 +1669,301 @@ digest = "177c9d62efa3e683c87a7ef61a71befaeda60b2b98631de1fcf6ba7406b08750"
 detail = "conversations.json"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "b5ff41de72f8d7731410ca64bebede42e9df2c951e56181b673f4197a9984675"
 detail = "auth.login"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "b5ff41de72f8d7731410ca64bebede42e9df2c951e56181b673f4197a9984675"
 detail = "auth.login"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "b5ff41de72f8d7731410ca64bebede42e9df2c951e56181b673f4197a9984675"
 detail = "auth.login"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "ddb1953b311892c6b14ff68fc4d2b1b0e72bfa1f763ba634d477149431a5a03c"
 detail = "auth.logout"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "8ea54f6fafedc8c11a774a5f6f11024a433855bb9b5b981b4a3122a1644981f2"
 detail = "admin.console"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "cf158f28a8396d60fdde68820fc67aa70fddfe0882ca54b9a21b447edc504a34"
 detail = "matter.retention"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "51c98b94358ba7b3c9595e8c7793f11b40170da214d8e0108093b636b1f7f328"
 detail = "admin.maintenance"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "b94c45066468f00a06726467144305b021c35d383573af4059e063acb2a09ea6"
 detail = "matter.manage"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "daf0a0f7a0e28df5c1c32b2b84443a81fd0a37e43845e07171ed157717833753"
 detail = "matter.create"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "cf158f28a8396d60fdde68820fc67aa70fddfe0882ca54b9a21b447edc504a34"
 detail = "matter.retention"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "c85c212fc86e1743bc9d97d574c53e14457669a01d4e6756d349591f24e2f317"
 detail = "matter.settings"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "82d6d4dddc25cbc033c461e19a99916b3aa479307efc6a8c65de95889fab40eb"
 detail = "matter.home"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "d957cafe3db56eedb4058cd988e4f92d34a1f56fdca44e3cc277a6da4445698e"
 detail = "membership.add"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "c8db2553dbc27163e9382d497a9afd52f2adde8ee0c292213fd06072c75163c2"
 detail = "membership.revoke"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "a11c8277efcc453a1ba057c612797ac33a2c14b76ec38fbadbb97176ca8c7830"
 detail = "source.preflight"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/review_routes.py"
 kind = "host"
 digest = "9eef8b7d14e0810316b7558418ed26e21c30906b46b80fee68b158e8a4a4f47f"
 detail = "research.open"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/answer_routes.py"
 kind = "host"
 digest = "7a95ba72feb9f9ea02eebb2609ea071ab91ddc0498bbdffa4c9c038efc309c1f"
 detail = "research.create"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/review_routes.py"
 kind = "host"
 digest = "7165157ceaa27ae36b65ba1f01e7d34a67b91024198912c23dae1fcc9c2e9325"
 detail = "research.cancel"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/review_routes.py"
 kind = "host"
 digest = "b3da4f946a547e07cfdf95b87b6d097ae886cba191e94c2e6865921f7b88f0d4"
 detail = "research.retry"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/review_routes.py"
 kind = "host"
 digest = "6f1f469cc51dae5f491c566fdaec3972ca17a059b7afd2837a7450d8122700ca"
 detail = "research.export"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/review_routes.py"
 kind = "host"
 digest = "72301cee0adc1f1fe675dea39449ccaa8df9c12678069fc7310f14d800d98a3e"
 detail = "research.report"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/search_routes.py"
 kind = "host"
 digest = "eb3facc9da1c456d07ef164735008f6bf916b09fef40618c5bdbf775d9ab859b"
 detail = "search.exact"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/search_routes.py"
 kind = "host"
 digest = "603726140bbb4f6b601ebfeb918ba5272becb3f990f6762a4ed6909e254fac67"
 detail = "matter.open"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/intake_routes.py"
 kind = "host"
 digest = "54aa7f311565d3caf8f719e258a188b8b9bdb7e54bc31ab13fe9a41e50a82dd7"
 detail = "source.upload"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/intake_routes.py"
 kind = "host"
 digest = "76783d3913b96a227cd521ae270301f95d0220f58e8e470edb5bf57f42abbe00"
 detail = "source.retry"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/intake_routes.py"
 kind = "host"
 digest = "4ff36a4fc5b18276270baf75c130dbfef2f4c3075f96f9ceb82a3b6af32cf724"
 detail = "source.remove"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/source_review_routes.py"
 kind = "host"
 digest = "ad8fc683a56034c8015a1a0b06fbe4ae30be81c0a7611653d1c4ed189d99d7b0"
 detail = "transcript.export"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/answer_routes.py"
 kind = "host"
 digest = "44b42e2ff64041a2d375099be2fcf977789ccab6968593a4b9324f4ae42091a9"
 detail = "conversation.create"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/conversation_routes.py"
 kind = "host"
 digest = "17ae377d9aad86ec39e482685150f2a5ecd477f8f9ed4bd8422b9194caab2a1e"
 detail = "conversation.rename"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/conversation_routes.py"
 kind = "host"
 digest = "192f5eadadff0f2e17e6b9aedbcf43cab4588304150fd95905ffc5d3e64478fa"
 detail = "conversation.pin"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/conversation_routes.py"
 kind = "host"
 digest = "e5c3784325b443824bff6fdff4a09561ed185331128d3a4d9736acfa1a6e1749"
 detail = "conversation.unpin"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/conversation_routes.py"
 kind = "host"
 digest = "cf03f76057cc0843f2849852cb0fbfcf8d0c7ae544b741ab9f4d6bcb9a4737cb"
 detail = "conversation.archive"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/conversation_routes.py"
 kind = "host"
 digest = "819aebce4fc6b7a06de88075511f5daa51938f4eff6f3cd14e8ce360110dec8e"
 detail = "conversation.restore"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/conversation_routes.py"
 kind = "host"
 digest = "57e30e265e41d2fa7d6198893c18c660c7cfe8697f56acfcae2960ced8ab2112"
 detail = "conversation.delete"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/analysis_routes.py"
 kind = "host"
 digest = "2ba81a38b70059e88dbbcf3da0bfa095a70df777475a62529580d75cdbb05828"
 detail = "notebook.open"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/analysis_routes.py"
 kind = "host"
 digest = "b54bda9cb63e10ab14e5b7179521a4a54d006c7048b2377507c4ff870da6898a"
 detail = "analysis.open"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/analysis_routes.py"
 kind = "host"
 digest = "960c38596706e3870d8b15898e9adfbaf30b0c328eb92db366389bc81db6602d"
 detail = "analysis.refresh"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "bcfe0bda465b9e207c24613599b0e2eb295af25b37ef820c83c66a715236af1b"
 detail = "report.compile"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "dddf7817f486fc51bf0a78c3a48ca2d00429cfeff93fce39bdc2bde5866ed1cb"
 detail = "report.cancel"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "a55545a4287cd10d0e27bd168e375e7028082efa3de4812215f9c86cb855a83e"
 detail = "report.retry"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "f89c12bf4210185e2c6a9c056e1b4d29a0e6e5945ffbceed13ba90bab9689dee"
 detail = "report.open"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "f1696f3ef8917d761b46a30c251c94064d58b3b2e2c75003d80f017bbbf34b4c"
 detail = "report.create"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "29c2c931721de08a02c66cff6f84de1cc98bb2686462e47d1b10e3fb4edcf0cc"
 detail = "report.update"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "d851cccf9d2f7a7bd3bab4311d579815888b80a7394ca5c5f6b0481e2b1ba6f3"
 detail = "report.delete"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/report_routes.py"
 kind = "host"
 digest = "aed935917702fbeec8df9f38cb192758e89f9f09729e2632b8605565eb3ec634"
 detail = "report.export"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/notebook_routes.py"
 kind = "host"
 digest = "e2063166a95cc5557c17cb932ab92f0c898e8cf5bb18fdac252682b23d8baf45"
 detail = "notebook.suggest"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/answer_routes.py"
 kind = "host"
 digest = "a0947e41a37046d1ff6c15b0e7e4f8f30c6fd4b166b2388b670b231e4a092632"
 detail = "answer.cancel"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/answer_routes.py"
 kind = "host"
 digest = "45eecc9f2859198ed25c735c72648a675f530ea4d0faebcb26906e16eb84e93e"
 detail = "answer.retry"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/intake_routes.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
@@ -1999,85 +1999,85 @@ digest = "54da4751b1cad7ff800542042c0528cca2a82eb45c05262826ad9a92116acd31"
 detail = "security.csrf"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "b5ff41de72f8d7731410ca64bebede42e9df2c951e56181b673f4197a9984675"
 detail = "auth.login"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "8ea54f6fafedc8c11a774a5f6f11024a433855bb9b5b981b4a3122a1644981f2"
 detail = "admin.console"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "ee1832c20f2f7bd859fa4796b65f2d3a0c4f48918b7b672244c3d1aad0100571"
 detail = "matter.rename"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "d957cafe3db56eedb4058cd988e4f92d34a1f56fdca44e3cc277a6da4445698e"
 detail = "membership.add"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/conversation_routes.py"
 kind = "host"
 digest = "57e30e265e41d2fa7d6198893c18c660c7cfe8697f56acfcae2960ced8ab2112"
 detail = "conversation.delete"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/answer_routes.py"
 kind = "host"
 digest = "7e9d78d30b197686e95d7548f57787515057a207f151a6957f5de6ef62b7331f"
 detail = "answer.submit"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/analysis_routes.py"
 kind = "host"
 digest = "b6a4cdb4f87fcf0709c2167a621dcbb8f31b5a7798fa1779c6c21e13e03189dc"
 detail = "matter.access"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "b5ff41de72f8d7731410ca64bebede42e9df2c951e56181b673f4197a9984675"
 detail = "auth.login"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "b5ff41de72f8d7731410ca64bebede42e9df2c951e56181b673f4197a9984675"
 detail = "auth.login"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "b5ff41de72f8d7731410ca64bebede42e9df2c951e56181b673f4197a9984675"
 detail = "auth.login"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "d957cafe3db56eedb4058cd988e4f92d34a1f56fdca44e3cc277a6da4445698e"
 detail = "membership.add"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/matter_management_routes.py"
 kind = "host"
 digest = "c8db2553dbc27163e9382d497a9afd52f2adde8ee0c292213fd06072c75163c2"
 detail = "membership.revoke"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/search_routes.py"
 kind = "host"
 digest = "bd2fea7fcbabaa546f1eab8185daad862fdc14009546be7eee9a4b28af362262"
 detail = "search.execute"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/search_routes.py"
 kind = "host"
 digest = "2c3522009091ee669d9ad70702e22d08e06fe1365755a01e07f38c1d06ec0999"
 detail = "support.open"
@@ -2089,13 +2089,13 @@ digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "eff8e7ca506627fe15dda5e0e512fcaad70b6d520f37cc76597fdb4f2d83a1a3"
 detail = "::1"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/conversation_routes.py"
 kind = "host"
 digest = "57e30e265e41d2fa7d6198893c18c660c7cfe8697f56acfcae2960ced8ab2112"
 detail = "conversation.delete"
@@ -2107,13 +2107,13 @@ digest = "b6a4cdb4f87fcf0709c2167a621dcbb8f31b5a7798fa1779c6c21e13e03189dc"
 detail = "matter.access"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/review_routes.py"
 kind = "host"
 digest = "7a95ba72feb9f9ea02eebb2609ea071ab91ddc0498bbdffa4c9c038efc309c1f"
 detail = "research.create"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/conversation_routes.py"
 kind = "host"
 digest = "44b42e2ff64041a2d375099be2fcf977789ccab6968593a4b9324f4ae42091a9"
 detail = "conversation.create"
@@ -2137,7 +2137,7 @@ digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/intake_routes.py"
 kind = "host"
 digest = "eff8e7ca506627fe15dda5e0e512fcaad70b6d520f37cc76597fdb4f2d83a1a3"
 detail = "::1"
@@ -2179,13 +2179,13 @@ digest = "eff8e7ca506627fe15dda5e0e512fcaad70b6d520f37cc76597fdb4f2d83a1a3"
 detail = "::1"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/account_routes.py"
 kind = "host"
 digest = "b5ff41de72f8d7731410ca64bebede42e9df2c951e56181b673f4197a9984675"
 detail = "auth.login"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/search_routes.py"
 kind = "host"
 digest = "bd2fea7fcbabaa546f1eab8185daad862fdc14009546be7eee9a4b28af362262"
 detail = "search.execute"
@@ -2203,7 +2203,7 @@ digest = "b6a4cdb4f87fcf0709c2167a621dcbb8f31b5a7798fa1779c6c21e13e03189dc"
 detail = "matter.access"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/search_routes.py"
 kind = "host"
 digest = "bd2fea7fcbabaa546f1eab8185daad862fdc14009546be7eee9a4b28af362262"
 detail = "search.execute"

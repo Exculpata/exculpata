@@ -150,7 +150,65 @@ def _spec_rule(monkeypatch, unsupported):
         return [line for line in report.lines if line.startswith(("FLAG", "UNCHECKED"))]
 
 
+def _matter_route(monkeypatch, unsupported):
+    from tests.architecture_contract import authority_diagnostics
+
+    receiver = "get_active_matter" if unsupported else "authorized_matter"
+    return authority_diagnostics(f"def route(request, slug): return {receiver}(request, slug)", "synthetic")
+
+
+def _route_registration(monkeypatch, unsupported):
+    from tests.architecture_contract import InstalledRoute, authority_diagnostics
+
+    path = "/auth/other" if unsupported else "/matters/restore-package"
+    route = InstalledRoute(path, ("POST",), "synthetic", "restore", True)
+    return authority_diagnostics("def restore(request): return auth_context(request)", route)
+
+
+def _transaction_owner(monkeypatch, unsupported):
+    from tests.architecture_contract import transaction_diagnostics
+
+    connection = "sqlite3.connect(path)" if unsupported else "workspace.connection"
+    return transaction_diagnostics(f"with workspace._lock:\n    db = {connection}", "synthetic")
+
+
+def _shared_path(monkeypatch, unsupported):
+    from tests.architecture_contract import path_diagnostics
+
+    call = "parse_query(query)" if unsupported else "bench.exact_search(matter, query)"
+    return path_diagnostics(f"def search(): return {call}", "synthetic")
+
+
+def _architecture_syntax(monkeypatch, unsupported):
+    from tests.architecture_contract import authority_diagnostics, path_diagnostics, transaction_diagnostics
+
+    handler = "except*" if unsupported else "except"
+    text = (f"def route(request, slug):\n    try:\n        return authorized_matter(request, slug)"
+            f"\n    {handler} ValueError:\n        raise")
+    results = [check(text, "synthetic") for check in
+               (authority_diagnostics, path_diagnostics, transaction_diagnostics)]
+    if unsupported:
+        assert all(results)
+    return [finding for row in results for finding in row]
+
+
+def _archive_coverage(monkeypatch, unsupported):
+    from case_intelligence.matter_archive_schema import coverage_manifest
+    from tests.architecture_contract import provenance_diagnostics
+
+    manifest = coverage_manifest()
+    if unsupported:
+        manifest["workbench_unreviewed_derivative"] = {}
+    return provenance_diagnostics(manifest)
+
+
 @pytest.mark.parametrize("check,helper", [
+    pytest.param(_route_registration, "InstalledRoute", id="unknown-route"),
+    pytest.param(_matter_route, "authorized_matter", id="unqualified-matter"),
+    pytest.param(_transaction_owner, "matter_unit_of_work", id="split-transaction"),
+    pytest.param(_shared_path, "registered workbench service", id="shadow-parser"),
+    pytest.param(_architecture_syntax, "matter_unit_of_work", id="unknown-architecture-syntax"),
+    pytest.param(_archive_coverage, "coverage_manifest", id="unknown-export"),
     pytest.param(_discovery_index_execution, "stored_index.rebuild.Service.advance", id="discovery-index-execution"),
     pytest.param(_migration_inventory, "validate_inventory", id="migration-computed-name"),
     pytest.param(_spec_rule, "load_forbidden", id="spec-rule-unsupported-comparison"),

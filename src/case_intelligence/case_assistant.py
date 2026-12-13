@@ -108,7 +108,10 @@ _SYSTEM_PROMPT = (
     "'inspect_production', 'get_case_knowledge'), search across discovery, and read originals directly ('read_source' "
     "by document_id or produced Bates label/range, 'read_email_thread', 'read_transcript_window') rather than stopping "
     "at snippets. Use 'query_table' and 'calculate' for all arithmetic, totals, ownership percentages, running balances, "
-    "and date/time intervals. Use reconcile_ledger for dated ownership, splits, balances, or transfers across sources. "
+    "and date/time intervals. Use stress_test_theory to check linked accounts and allegations. "
+    "Use inspect_artifact for anomalies, compare_productions for supplements, solve_movement for travel bounds "
+    "and reconcile_flows for multi-hop transfers. Treat these as review leads. Never use a charge as proof. "
+    "Use reconcile_ledger for dated ownership, splits, balances, or transfers across sources. "
     "Use receipt_id for a prior calculation input. For a direct input, copy "
     "exact source_ref objects ({document_id, source_name, location, source_version_id}) "
     "returned by tools for every input; never perform mental math. "
@@ -1049,6 +1052,11 @@ def verify_assistant_answer(
 
 
 _TOOL_STAGE_LABELS: Mapping[str, str] = {
+    "stress_test_theory": "Checking linked allegations and attributed accounts...",
+    "inspect_artifact": "Inspecting a verified original...",
+    "compare_productions": "Comparing production occurrences...",
+    "solve_movement": "Checking clock and movement bounds...",
+    "reconcile_flows": "Checking ownership and transfers...",
     "reconcile_ledger": "Reconciling dated accounts and checking record gaps...",
     "list_sources": "Reviewing discovery inventory and checking for unreadable files...",
     "search_discovery": "Searching discovery records...",
@@ -1166,6 +1174,28 @@ class CaseAssistant:
         resolved_budget = default_budget if compaction_char_budget is None else int(compaction_char_budget)
         self.compaction_char_budget = max(4_000, resolved_budget)
 
+    @staticmethod
+    def review_step(runtime: MatterToolRuntime, name: str, args: Mapping[str, object]) -> dict:
+        """Run one local agenda entry. Only the tool runtime can supply evidence."""
+        result = runtime.invoke(name, args)
+        topics = ("matrix", "changes", "chapters", "mutations", "remaining", "arrived",
+                  "proofs", "leads", "unresolved", "ownership", "cycles", "findings", "children")
+        refs = list(result.get("source_refs", ()))
+        if name == "inspect_artifact":
+            refs.append({k: result[k] for k in ("document_id", "source_version_id", "sha256")})
+        elif name == "compare_productions":
+            refs.extend(result["occurrences"])
+        review = {k: result[k] for k in ("mutations", "remaining", "arrived", "proofs", "leads", "unresolved",
+                                         "ownership", "cycles", "findings") if result.get(k)}
+        if name == "stress_test_theory":
+            review["issues"] = result["stress"]["leads"]
+            review["outlines"] = [dict(chapter_id=c["chapter_id"], witness=c["witness"], topics=c["topics"],
+                                       questions=[dict(question=q["question"], anchor=q["anchor"]["support_token"])
+                                                  for q in c["questions"]]) for c in result["chapters"]]
+        return dict(tool=name, status=result.get("status", "review"), review=review,
+                    observations={k: len(result[k]) for k in topics if k in result},
+                    gaps=result.get("gaps", []), source_refs=refs)
+
     def investigate(
         self, question: str, runtime: MatterToolRuntime, *, history: Sequence[tuple[str, str]] = (),
         max_turns: int = 12, stage_callback: Callable[[str, str], None] | None = None,
@@ -1217,7 +1247,7 @@ class CaseAssistant:
                     if result.get("unavailable_sources"):
                         unavailable = list(result.get("unavailable_sources") or ())
                     unavailable_count = max(unavailable_count, int(result.get("unavailable_count") or len(unavailable)))
-                elif call.name == "reconcile_ledger":
+                elif call.name in {"reconcile_ledger", "solve_movement", "reconcile_flows", "stress_test_theory"}:
                     for span in result.get("spans", ()):
                         key = (span["document_id"], span["location"], span["source_version_id"])
                         inspected_texts[key] = span["text"]

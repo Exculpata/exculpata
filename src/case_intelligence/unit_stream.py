@@ -19,6 +19,7 @@ class _Reader:
         self.budget_check, self.read_check = budget_check, read_check
         self.buffer, self.position, self.ended = '', 0, False
         self.byte_base, self.track_bytes = 0, track_bytes
+        self.decoder = json.JSONDecoder()
 
     def check(self):
         if self.budget_check is not None:
@@ -60,6 +61,21 @@ class _Reader:
         compound, quoted = first in '{[', first == '"'
         depth, in_string, escaped = 0, False, False
         chunks, count, complete = [], 0, False
+        # Most stored units are small flat objects. With no nested opener,
+        # escapes or open string, the first closing brace ends this record.
+        # Bound the search by both this read and the current record budget.
+        # Other inputs still use the incremental framing and depth checks.
+        if first == '{':
+            start = self.position
+            stop = self.buffer.find('}', start + 1, start + self.maximum)
+            if stop >= 0:
+                candidate = self.buffer[start:stop + 1]
+                if ('{' not in candidate[1:] and '[' not in candidate and
+                        '\\' not in candidate and candidate.count('"') % 2 == 0):
+                    chunks.append(candidate)
+                    self.position = stop + 1
+                    complete = True
+                    self.check()
         while not complete:
             if not self.peek():
                 if compound or quoted:
@@ -103,7 +119,7 @@ class _Reader:
         # The bound is checked before this sole decode, including corrupt or
         # oversized first records. I/O and a bounded decode are cooperative.
         self.check()
-        result, end = json.JSONDecoder().raw_decode(raw)
+        result, end = self.decoder.raw_decode(raw)
         self.check()
         if end != len(raw):
             raise ValueError('Malformed derived text value')

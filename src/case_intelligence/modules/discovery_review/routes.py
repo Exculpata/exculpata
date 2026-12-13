@@ -65,7 +65,7 @@ def route_hook(app, *, context: ModuleContext, authorized_matter, auth_context,
         except KeyError as exc:
             raise HTTPException(404, "Matter is no longer available") from exc
 
-    def current(request, slug, *, show_all=False, complete=False):
+    def current_view(request, slug, *, show_all=False, complete=False):
         matter = authorized_matter(request, slug)
         actor = auth_context(request).principal_id
         membership(matter, actor)
@@ -161,7 +161,7 @@ def route_hook(app, *, context: ModuleContext, authorized_matter, auth_context,
         record_cursor = parse_record_cursor(record, record_dir, view, image_start)
         if record_cursor is not None and not doc:
             raise HTTPException(422, 'Select an item before opening a production record.')
-        matter, actor, definition, store, index, choice = current(request, slug, show_all=bool(all_columns))
+        matter, actor, definition, store, index, choice = current_view(request, slug, show_all=bool(all_columns))
         base = f"/matters/{matter.slug}/production"
         if reload_attempt and reload_token:
             production.resume(matter.matter_id, reload_attempt, reload_token)
@@ -209,7 +209,7 @@ def route_hook(app, *, context: ModuleContext, authorized_matter, auth_context,
         all_columns: str = Query("", pattern="^(|1)$"),
     ):
         record_cursor = parse_record_cursor(record, record_dir, view, image_start)
-        matter, actor, definition, store, index, choice = current(request, slug)
+        matter, actor, definition, store, index, choice = current_view(request, slug)
         try:
             item = stored_query.lookup(index, token)
         except KeyError as exc:
@@ -309,7 +309,7 @@ def route_hook(app, *, context: ModuleContext, authorized_matter, auth_context,
         q: str = Form("", max_length=presentation.MAX_QUERY_CHARS),
         sort: str = Form("", max_length=fields.MAX_KEY_CHARS), dir: str = Form(""),
     ):
-        matter, actor, definition, store, index, choice = current(request, slug, complete=True)
+        matter, actor, definition, store, index, choice = current_view(request, slug, complete=True)
         if action not in {"assign", "clear"} or not definition.heading_fallback:
             raise HTTPException(400, "Choose what to do with team identifiers")
         own, produced = definition.heading_fallback, definition.heading_range
@@ -361,5 +361,8 @@ def route_hook(app, *, context: ModuleContext, authorized_matter, auth_context,
         return RedirectResponse(f"/matters/{matter.slug}/production?{urlencode(query)}", status_code=303,
                                 headers={"Cache-Control": "no-store"})
 
-    code_routes.mount(app, context=context, current=lambda request, slug: current(request, slug, complete=True),
+    def complete_current(request, slug):
+        return current_view(request, slug, complete=True)
+
+    code_routes.mount(app, context=context, current=complete_current,
                       codes=codes, require_csrf=require_csrf, committed=stored.invalidate)

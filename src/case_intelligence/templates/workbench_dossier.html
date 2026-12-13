@@ -1,0 +1,131 @@
+{% extends "workbench_base.html" %}
+{% block title %}Review dossier · {{ matter.display_name }} · {{ product_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ asset_url('dossier.css') }}">{% endblock %}
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
+{% block content %}
+{% set root = '/matters/' ~ matter.slug %}
+{% set delta = data.delta %}
+{% set review = data.review %}
+{% set job = data.sweep %}
+<main id="main-content" tabindex="-1" class="work-product-shell review-dossier">
+  {% with active='work_product' %}{% include "workbench_matter_tabs.html" %}{% endwith %}
+  <header><div><p class="eyebrow">{{ matter.display_name }} · Private working draft</p>
+    <h1>Review dossier</h1>
+    <p>Review the records behind each lead before using it. Only sources tagged as discovery can supply evidence here.</p></div>
+    <a class="button button-secondary" href="{{ root }}/setup?view=list">Review source roles</a>
+  </header>
+  <nav class="dossier-stats" aria-label="Dossier sections">
+    {% for count, label, url in [(data.production_count, 'Discovery sources','#productions'),
+        (review.matrix|length, 'Elements',root ~ '/trial-review#elements'),
+        (review.changes|length,'Account changes',root ~ '/trial-review#accounts'),
+        (delta.stale|length,'Items to recheck','#productions'),
+        (data.gaps|length,'Coverage cautions','#gaps')] %}
+    <a href="{{ url }}"><b>{{ count }}</b>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  {% if not data.production_count %}<p class="notice">Open a source and choose Change source role. Tag a charging document and the produced originals separately, then link attributed accounts in <a href="{{ root }}/trial-review">Trial review</a>.</p>{% endif %}
+  <div class="dossier-layout">
+  <div>
+  <section id="productions">
+    <div class="dossier-line"><h2>Production changes</h2><a href="{{ root }}/dossier">Refresh</a></div>
+    <p>{{ delta.notice }}</p>
+    {% if not delta.history %}<p>No comparable labels yet.</p>{% endif %}
+    {% for batch in delta.history|reverse %}
+      <article>
+        <h3>Delivery {{ loop.revindex }} <small>{{ batch.received }}</small></h3>
+        {% for change in batch.mutations %}
+        <details open><summary>{{ change.label }} · Different bytes</summary>
+          {% for side in [change.before, change.after] %}<p>{{ side.name }} · {{ side.basis }}<br><code>{{ side.sha256 }}</code></p>{% endfor %}
+        </details>{% endfor %}
+        {% for change in batch.shifted %}<p>Same bytes at {{ change.before }} and {{ change.after }}.</p>{% endfor %}
+        {% if batch.confirmations %}<p>Repeated bytes · {{ batch.confirmations|join(', ') }}</p>{% endif %}
+        <dl><dt>Received within a gap</dt><dd>{% for a,b in batch.arrived %}{{ a }}{% if b!=a %}–{{ b }}{% endif %} {% else %}None identified{% endfor %}</dd>
+        <dt>Still unaccounted for</dt><dd>{% for a,b in batch.remaining %}{{ a }}{% if b!=a %}–{{ b }}{% endif %} {% else %}None identified{% endfor %}</dd></dl>
+        {% if batch.stale %}<h4>Recheck source dependencies</h4><ul>{% for row in batch.stale %}<li>{{ row }}</li>{% endfor %}</ul>{% endif %}
+      </article>
+    {% endfor %}
+    {% for ref in data.references %}<p>Referenced in discovery · {{ ref.cited_as }}. Check whether it was produced.</p>{% endfor %}
+  </section>
+  <section>
+    <div class="dossier-line"><h2>Charges and accounts</h2><a href="{{ root }}/trial-review">Open trial review</a></div>
+    {% for row in review.matrix %}<article><small>{{ row.count }} · {{ row.assessment|replace('_',' ') }}</small>
+      <h3><a href="{{ root }}/trial-review#review-{{ row.element_id }}">{{ row.element }}</a></h3>
+      <p>{{ row.allegation }}</p>
+      <p>{{ row.supporting|length }} supporting · {{ row.competing|length }} competing</p>
+      {% if row.gaps %}<p class="caution">{{ row.gaps|join(' · ') }}</p>{% endif %}
+    </article>{% else %}<p>Tag and structure a charge to start an element review.</p>{% endfor %}
+  </section>
+  <section><h2>Recordings and documents</h2>
+    {% for item in data.artifacts %}<article>
+      <div class="dossier-line"><a href="{{ root }}/sources/{{ item.token }}/forensics">{{ item.name }}</a><small>{{ item.status }}</small></div>
+      <p>{{ item.findings|length }} leads · {{ item.children|length }} nested items</p>
+      {% for f in item.findings %}<p>{{ f.kind|replace('_',' ')|capitalize }}{% if f.start_ms is defined %} · {{ f.start_ms }}–{{ f.end_ms }} ms{% endif %}</p>{% endfor %}
+      {% for child in item.children if child.status != 'admitted' %}<p class="caution">Check {{ child.name }} · {{ child.status }}</p>{% endfor %}
+    </article>{% else %}<p>No tagged originals eligible for inspection.</p>{% endfor %}
+  </section>
+  {% if data.movement or data.flows %}
+  <section><h2>Movement and transactions</h2>
+    <p>{{ data.movement.events|length }} timed observations · {{ data.movement.unresolved|length }} unresolved</p>
+    {% for item in data.movement.proofs %}<article><h3>Check travel assumptions</h3>
+      <p>{{ item.event_ids|join(' → ') }} · At least {{ item.extra_seconds }} additional whole seconds needed at the stated speed.</p>
+      <p>{{ item.premise }}</p><details><summary>Inspect conflicting constraints</summary><pre>{{ item.constraints|tojson(indent=2) }}</pre></details>
+    </article>{% endfor %}
+    <p>{{ data.flows.transfers|length }} transfers · {{ data.flows.cycles|length }} potential round trips · {{ data.flows.receipts|length }} calculation receipts</p>
+    {% for key, label in [('events','Timed observations'),('unresolved','Unresolved clocks'),('leads','Communication leads'),('transfers','Transfers'),('cycles','Return paths'),('holdings','Holdings'),('ownership','Indirect interests'),('receipts','Calculation inputs')] %}
+    {% set entries = data.movement.get(key) or data.flows.get(key) %}
+    {% if entries %}<details><summary>{{ label }} ({{ entries|length }})</summary><pre>{{ entries|tojson(indent=2) }}</pre></details>{% endif %}
+    {% endfor %}
+  </section>{% endif %}
+  <section id="appendix"><h2>Review appendix</h2><p>Check each item you approve for this export. The download includes Word, Markdown and CSV copies.</p>
+  {% if data.candidates %}
+    <form method="post" action="{{ root }}/dossier/appendix">{{ csrf() }}
+    {% for row in data.candidates %}
+      <label class="dossier-choice"><input type="checkbox" name="selected" value="{{ row.id }}"><span><strong>{{ row.section }}</strong><br>{{ row.fact }}<small>{{ row.locator }}</small></span></label>
+    {% endfor %}
+    <button class="button button-primary" type="submit">Export approved rows</button>
+    </form>
+  {% else %}<p>No supported rows to export yet.</p>{% endif %}</section>
+  </div>
+  <aside>
+  <section id="sweep">
+    <p class="eyebrow">Case Assistant · Local tools</p><h2>Review sweep</h2>
+    <p><strong>{{ job.state|capitalize }}</strong> · {{ job.proposals|length }} of {{ data.agenda|length }} steps</p>
+    <p>Each step runs a read-only check. No model or remote request is needed. You can resume an interrupted review while its sources remain current.</p>
+    {% if job.state == 'paused' %}<p>The step budget was reached or an inspection is still running. Resume to continue with the first unfinished step.</p>{% endif %}
+    <details><summary>Inspect agenda</summary><ol>{% for name,args in data.agenda %}<li>{{ name|replace('_', ' ') }}{% if args.document_id %} · <code>{{ args.document_id }}</code>{% endif %}</li>{% endfor %}</ol></details>
+    <form method="post" action="{{ root }}/dossier/sweep">{{ csrf() }}<input type="hidden" name="generation" value="{{ job.generation }}">
+      {% if job.state != 'running' %}<label>Steps this run <input type="number" min="1" max="1000" name="budget" value="20" required></label>{% endif %}
+      <div class="dossier-line">
+      {% if job.state in ['paused','failed','interrupted'] %}<button class="button button-primary" name="action" value="resume">Resume</button>{% endif %}
+      {% if job.state in ['running','paused'] %}<button class="button button-secondary" name="action" value="cancel">Cancel sweep</button>
+      {% else %}<button class="button button-secondary" name="action" value="start">Start new sweep</button>{% endif %}
+      <a href="{{ root }}/dossier#sweep">Refresh</a></div>
+    </form>
+    {% for row in job.proposals %}<details><summary>{{ row.proposal.tool|replace('_',' ')|capitalize }}</summary>
+      {% for topic, count in row.proposal.observations.items() %}<p>{{ topic|capitalize }} · {{ count }}</p>{% endfor %}
+      {% if row.proposal.review %}
+        {% for entry in row.proposal.review.get("outlines", []) %}
+          <p><a href="{{ root }}/trial-review#review-{{ entry.chapter_id }}">{{ entry.witness }} · {{ entry.topics|join(', ') }}</a></p>
+        {% endfor %}
+        {% for issue in row.proposal.review.get("issues", []) %}<p>{{ issue.count }} {{ issue.element }} · {{ issue.issue }}</p>{% endfor %}
+      {% endif %}
+      <details><summary>Inspect proposal and sources</summary><pre>{{ row.proposal|tojson(indent=2) }}</pre></details></details>{% endfor %}
+  </section>
+  <section id="gaps"><h2>Coverage cautions</h2><ul>{% for gap in data.gaps %}<li>{{ gap|replace('_',' ') }}</li>{% else %}<li>No automated warning. Completeness still requires review.</li>{% endfor %}</ul></section>
+  <section><h2>Courtroom binder</h2><p>The full binder contains private work product. Only share a verified selection.</p>
+    <a href="{{ root }}/courtroom-binder" data-courtroom-download>Download private binder</a>
+    <p>For a saved binder root, run the trusted verifier with <code>--select</code> on that binder.
+       Each download below creates a fresh independent root and includes the complete original. Inspect it before sharing.</p>
+    {% for item in delta.occurrences %}<p><a href="{{ root }}/courtroom-binder?disclose={{ item.document_id|urlencode }}" data-courtroom-download>Independent disclosure · {{ item.name }}</a></p>{% endfor %}
+  </section>
+  {% if is_owner %}<section><h2>Encrypted handoff</h2>
+    <p>For a trusted colleague. This includes originals and private review history. Keep the passphrase separate. The package limit is 256 MiB.</p>
+    <form method="post" action="{{ root }}/portable" autocomplete="off">{{ csrf() }}
+      <label>Passphrase <input type="password" name="passphrase" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+      <button class="button button-secondary" type="submit">Download encrypted copy</button>
+    </form>
+    <p>Use <a href="/matters/new#restore-package">Create a matter</a> to open the package as a new working copy.</p></section>{% endif %}
+  </aside>
+  </div>
+</main>
+{% endblock %}

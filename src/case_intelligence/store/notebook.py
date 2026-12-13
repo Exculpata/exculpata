@@ -132,7 +132,6 @@ class NotebookStoreMixin:
         dedupe_key: str | None = None,
         references: Sequence[Mapping[str, object]] = (),
     ) -> tuple[NotebookItemRecord, bool]:
-        actor = self.membership(matter_id, actor_id).principal_id
         kind = self._notebook_choice(item_type, NOTEBOOK_TYPES, "type")
         state = self._notebook_choice(status, NOTEBOOK_STATUSES, "status")
         source_kind = self._notebook_choice(origin, NOTEBOOK_ORIGINS, "origin")
@@ -168,7 +167,7 @@ class NotebookStoreMixin:
             ).casefold() or None
         now = self._now()
         item_id = f"notebook-item-{uuid.uuid4().hex}"
-        with self._lock, self.connection:
+        with self._member_write(matter_id, actor_id) as actor:
             if dedupe is not None:
                 existing = self.connection.execute(
                     "SELECT item_id FROM workbench_notebook_item "

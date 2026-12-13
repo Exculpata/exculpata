@@ -26,4 +26,4 @@ def install_producer_profile(app, *, workspace, auth_context, read_intake_json, 
             raise HTTPException(404, "Matter not found") from exc
         await run_in_threadpool(refresh_authority, request, slug, context, False)
         response = JSONResponse({"profile": profile}, headers={"Cache-Control": "no-store"})
-        return transfer_lease(request, response, through_send=True)
+        return transfer_lease(request, response)

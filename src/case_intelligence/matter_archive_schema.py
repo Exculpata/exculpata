@@ -91,6 +91,8 @@ workbench_transcript_segment:segment_id,transcript_id,matter_id,ordinal,external
 workbench_transcript_segment_revision:revision_id,segment_id,matter_id,revision,text,edited_by,edited_at
 workbench_upload_item:upload_item_id,upload_session_id,matter_id,ordinal,display_name,relative_path,media_type,expected_size,received_size,state,document_id,message,updated_at
 workbench_upload_session:upload_session_id,matter_id,collection_id,actor_id,state,item_count,total_bytes,created_at,updated_at
+workbench_review_sweep:matter_id,actor_id,generation,state,fingerprint,checkpoint,updated_at
+workbench_trial_review:matter_id,object_id,kind,revision,ordinal,body,source_refs_json,updated_by,updated_at
 workbench_witness_inconsistency_review:matter_id,candidate_id,state,actor_id,updated_at
 workbench_case_policy:matter_id,policy_version,mode,next_check_in_at,last_checked_at,selected_by,created_at,updated_at
 workbench_case_exit:exit_id,matter_id,state,requested_by,requested_at,eligible_after,export_id,archive_digest,snapshot_digest,exported_by,exported_at,confirmed_by,confirmed_at,purge_id,updated_at,mode
@@ -126,6 +128,7 @@ CASE_AUTHORIZATION_TABLES = frozenset({
 })
 
 EXCLUDED_TABLES = {
+    'workbench_review_sweep': 'Rebuildable local sweep checkpoints and unaccepted machine proposals. Reviewed decisions are preserved separately.',
     'workbench_principal': 'Global identities and login information',
     'workbench_principal_preference': 'Global UI preferences',
     'workbench_session': 'Authentication sessions and credentials',

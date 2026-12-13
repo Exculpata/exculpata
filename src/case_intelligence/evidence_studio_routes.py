@@ -987,6 +987,10 @@ def install_evidence_studio_routes(
         except KeyError as exc:
             raise HTTPException(404, "Answer request not found") from exc
 
+        # Do not poll again while the prior status is still buffered by HTTP
+        # middleware. The outer ASGI send acknowledges delivery or revocation.
+        event_sent = request.state.event_sent = asyncio.Event()
+
         async def event_stream():
             last_signature = None
             last_ping = time.monotonic()
@@ -994,7 +998,7 @@ def install_evidence_studio_routes(
             live_matter = matter
             current = initial_job
             first_iteration = True
-            while True:
+            while not getattr(request.state, "event_stream_closed", False):
                 if await request.is_disconnected():
                     break
                 if not first_iteration:
@@ -1023,7 +1027,11 @@ def install_evidence_studio_routes(
                 )
                 if sig != last_signature:
                     last_signature = sig
+                    event_sent.clear()
                     yield f"event: status\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
+                    await event_sent.wait()
+                    if getattr(request.state, "event_stream_closed", False):
+                        break
                 if str(payload["state"]) in _TERMINAL_JOB_STATES:
                     break
                 now = time.monotonic()

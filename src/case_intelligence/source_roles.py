@@ -1,8 +1,19 @@
-"""Reviewer source designations; never retrieval policy or model input."""
+"""Explicit trial origins are separate from general search and model settings."""
 import json
 from importlib import resources
 
+from .case_lifecycle_guards import install_content_guards
 from .workspace_store import WorkspaceProblem
+
+
+SOURCE_ROLE_LABELS = {
+    'unclassified': 'Unclassified',
+    'background': 'Background document',
+    'charging_document': 'Charging document',
+    'defense_background': 'Defense background',
+    'discovery_production': 'Discovery production',
+    'defense_investigation': 'Defense investigation',
+}
 
 
 class SourceRoleConflict(WorkspaceProblem):
@@ -14,11 +25,24 @@ def migrate_source_roles(connection):
     with connection:
         connection.execute('BEGIN IMMEDIATE')
         columns = {row[1] for row in connection.execute('PRAGMA table_info(workbench_source_organization)')}
+        migrations = []
         if 'source_role' not in columns:
-            sql = resources.files('case_intelligence').joinpath('migrations/sqlite/0039_source_roles.sql').read_text()
+            migrations.append(resources.files('case_intelligence').joinpath('migrations/sqlite/0039_source_roles.sql').read_text())
+        current = connection.execute(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name='workbench_source_organization'"
+        ).fetchone()
+        if "'charging_document'" not in current[0]:
+            migrations.append(resources.files('case_intelligence').joinpath('migrations/sqlite/0054_trial_roles.sql').read_text())
+        if not connection.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workbench_trial_review'").fetchone():
+            migrations.append(resources.files('case_intelligence').joinpath('migrations/sqlite/0055_trial_review.sql').read_text())
+        for sql in migrations:
             for statement in sql.split(';'):
                 if statement.strip():
                     connection.execute(statement)
+        if migrations and connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workbench_case_policy'"
+        ).fetchone():
+            install_content_guards(connection)
 
 
 class SourceRoleService:
@@ -62,8 +86,8 @@ class SourceRoleService:
             self._active(matter_id, actor_id)
             if type(expected_revision) is not int or expected_revision < 0:
                 raise WorkspaceProblem('A displayed source role revision is required.')
-            if source_role not in ('unclassified', 'background'):
-                raise WorkspaceProblem('Choose Unclassified or Background document.')
+            if not isinstance(source_role, str) or source_role not in SOURCE_ROLE_LABELS:
+                raise WorkspaceProblem('Choose an available source role.')
             current = self._current(matter_id, token)
             if current['revision'] != expected_revision:
                 raise SourceRoleConflict('The source role changed in another tab. Review the current role before saving again.')
@@ -83,23 +107,39 @@ class SourceRoleService:
             return self._current(matter_id, token)
 
 
+def _export_sources(connection, matter_id):
+    rows = [dict(row) for row in connection.execute(
+        'SELECT o.document_id,c.version_id,o.source_role,o.role_revision AS revision,'
+        'o.role_updated_by AS updated_by,o.role_updated_at AS updated_at '
+        'FROM workbench_source_organization o LEFT JOIN workbench_source_catalog c '
+        'ON c.matter_id=o.matter_id AND c.document_id=o.document_id '
+        'WHERE o.matter_id=? ORDER BY o.document_id LIMIT 10001', (matter_id,))]
+    if len(rows) > 10000:
+        raise WorkspaceProblem('Source role metadata exceeds the complete export limit.')
+    if any(row['version_id'] is None for row in rows):
+        raise WorkspaceProblem('Source role metadata has no current source inventory. Retry after intake completes.')
+    return rows
+
+
+def export_role_snapshot(workspace, matter_id, actor_id):
+    """Detect changes during preparation even when a role is changed back."""
+    unit = workspace.entity_repository(export_read=True)
+    with unit.reading(matter_id, actor_id):
+        rows = _export_sources(workspace.connection, matter_id)
+        unit.read_authorize(matter_id, actor_id)
+        return rows
+
+
 def add_source_role_export(workspace, matter_id, actor_id, administrator_override, add_work_product):
     from .work_product_exports import ExportArtifact
     unit = workspace.entity_repository(export_read=True, administrator_override=administrator_override)
     with unit.reading(matter_id, actor_id):
-        rows = [dict(row) for row in workspace.connection.execute(
-            'SELECT o.document_id,c.version_id,o.source_role,o.role_revision AS revision,'
-            'o.role_updated_by AS updated_by,o.role_updated_at AS updated_at '
-            'FROM workbench_source_organization o LEFT JOIN workbench_source_catalog c '
-            'ON c.matter_id=o.matter_id AND c.document_id=o.document_id '
-            'WHERE o.matter_id=? ORDER BY o.document_id LIMIT 10001', (matter_id,))]
+        rows = _export_sources(workspace.connection, matter_id)
         events = [dict(row) for row in workspace.connection.execute(
             "SELECT * FROM workbench_audit_event WHERE matter_id=? AND action='source.role_update' "
             'ORDER BY occurred_at,event_id LIMIT 10001', (matter_id,))]
-        if len(rows) > 10000 or len(events) > 10000:
+        if len(events) > 10000:
             raise WorkspaceProblem('Source role metadata exceeds the complete export limit.')
-        if any(row['version_id'] is None for row in rows):
-            raise WorkspaceProblem('Source role metadata has no current source inventory. Retry after intake completes.')
         body = json.dumps(dict(format='exculpata-source-roles-v1', sources=rows, audit_events=events),
                           ensure_ascii=False, indent=2).encode('utf-8')
         unit.read_authorize(matter_id, actor_id)

@@ -146,7 +146,7 @@ def install_production_inspection(app, *, bench, auth_context, refresh_authority
                 with anyio.CancelScope(shield=True):
                     await run_in_threadpool(cleanup.close)
             await run_in_threadpool(refresh_authority, request, slug, context, False)
-            return transfer_lease(request, JSONResponse(report), through_send=True)
+            return transfer_lease(request, JSONResponse(report))
         except UploadProblem as exc:
             return JSONResponse({"message": str(exc)}, status_code=exc.status_code)
         except InvalidInventory as exc:
