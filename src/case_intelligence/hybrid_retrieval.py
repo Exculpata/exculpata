@@ -96,10 +96,8 @@ class InMemoryHybridBackend:
     """Matter-filtered deterministic backend used for fallback and contract tests."""
 
     def __init__(
-        self,
-        candidates: Iterable[Candidate],
-        adversarial_mixed: bool = False,
-        document_ids: frozenset[str] | None = None,
+        self, candidates: Iterable[Candidate],
+        adversarial_mixed: bool = False, document_ids: frozenset[str] | None = None,
     ) -> None:
         self.candidates = tuple(candidates)
         self.adversarial_mixed = adversarial_mixed
@@ -147,13 +145,9 @@ class PostgresHybridBackend:
     """PostgreSQL FTS + pgvector backend with mandatory matter predicates."""
 
     def __init__(
-        self,
-        connection,
-        *,
-        lock=None,
-        pilot_store=None,
-        pilot_store_factory=None,
-        document_ids: frozenset[str] | None = None,
+        self, connection, *,
+        lock=None, pilot_store=None,
+        pilot_store_factory=None, document_ids: frozenset[str] | None = None,
     ) -> None:
         self.connection = connection
         self.pilot_store = pilot_store
@@ -272,8 +266,7 @@ class HybridRetriever:
     def __init__(
         self, backend: HybridBackend, embedder: EmbeddingAdapter | None, reranker: RerankerAdapter | None,
         lane_limit: int = 100, rerank_limit: int = 40, rrf_k: int = 60,
-        minimum_dense_score: float | None = None,
-        minimum_rerank_score: float | None = None,
+        minimum_dense_score: float | None = None, minimum_rerank_score: float | None = None,
         *, endpoint_failed: Callable[[str, str], None] | None = None,
     ) -> None:
         self.backend = backend
@@ -289,12 +282,8 @@ class HybridRetriever:
         self.minimum_rerank_score = minimum_rerank_score
 
     def search(
-        self,
-        matter_id: str,
-        query: str,
-        limit: int = 8,
-        *,
-        stage_callback: Callable[[str], None] | None = None,
+        self, matter_id: str, query: str,
+        limit: int = 8, *, stage_callback: Callable[[str], None] | None = None,
     ) -> tuple[Candidate, ...]:
         limit = validate_primary_limit(limit)
         if not _tokens(query):
@@ -321,13 +310,8 @@ class HybridRetriever:
             _search_extraction_units.reset(extraction_token)
         if any(item.matter_id != matter_id for lane in lanes for item in lane):
             raise RuntimeError("matter boundary violation in retrieval candidates")
-        lexical_keys = {
-            (item.matter_id, item.document_id, item.chunk_id) for item in lanes[0]
-        }
-        dense_scores = {
-            (item.matter_id, item.document_id, item.chunk_id): item.score
-            for item in lanes[1]
-        }
+        lexical_keys = {(item.matter_id, item.document_id, item.chunk_id) for item in lanes[0]}
+        dense_scores = {(item.matter_id, item.document_id, item.chunk_id): item.score for item in lanes[1]}
         fused: dict[tuple[str, str, str], Candidate] = {}
         scores: dict[tuple[str, str, str], float] = {}
         for lane in lanes:
@@ -335,19 +319,11 @@ class HybridRetriever:
                 key = (item.matter_id, item.document_id, item.chunk_id)
                 existing = fused.get(key)
                 if existing is not None and (
-                    existing.matter_id,
-                    existing.document_id,
-                    existing.chunk_id,
-                    existing.source_name,
-                    existing.page_number,
-                    existing.text,
+                    existing.matter_id, existing.document_id, existing.chunk_id,
+                    existing.source_name, existing.page_number, existing.text,
                 ) != (
-                    item.matter_id,
-                    item.document_id,
-                    item.chunk_id,
-                    item.source_name,
-                    item.page_number,
-                    item.text,
+                    item.matter_id, item.document_id, item.chunk_id,
+                    item.source_name, item.page_number, item.text,
                 ):
                     raise RuntimeError("conflicting retrieval candidate identity")
                 fused[key] = replace(item, score=0.0)
@@ -378,17 +354,11 @@ class HybridRetriever:
                 for item in reranked
                 if (item.matter_id, item.document_id, item.chunk_id) in lexical_keys
                 or (
-                    dense_scores.get(
-                        (item.matter_id, item.document_id, item.chunk_id), float("-inf")
-                    )
+                    dense_scores.get((item.matter_id, item.document_id, item.chunk_id), float("-inf"))
                     >= self.minimum_dense_score
                     and item.score >= minimum_rerank_score
                 )
             )
-        reranked = rank_exact_record_candidates(
-            query,
-            reranked,
-            matter_id=matter_id,
-        )
+        reranked = rank_exact_record_candidates(query, reranked, matter_id=matter_id)
         reranked = rank_temporal_candidates(query, reranked, matter_id=matter_id)
         return tuple(reranked[:limit])

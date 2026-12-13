@@ -56,14 +56,10 @@ def _now() -> str:
 
 
 def safe_file_stem(value: str, fallback: str = f"{LEGACY_STEM}-export") -> str:
-    normalized = unicodedata.normalize("NFKD", value or "").encode(
-        "ascii", errors="ignore"
-    ).decode("ascii")
+    normalized = unicodedata.normalize("NFKD", value or "").encode("ascii", errors="ignore").decode("ascii")
     stem = re.sub(r"[^A-Za-z0-9]+", "-", normalized).strip("-.")[:90]
     if not stem or stem.upper() in {
-        "CON",
-        "PRN",
-        "AUX",
+        "CON", "PRN", "AUX",
         "NUL",
         *(f"COM{number}" for number in range(1, 10)),
         *(f"LPT{number}" for number in range(1, 10)),
@@ -214,8 +210,7 @@ def _check_docx_capacity(
     runs = 0
     for block in blocks:
         tabs = block.text.count("\t")
-        breaks = (block.text.count("\n") + block.text.count("\r")
-                  - block.text.count("\r\n"))
+        breaks = (block.text.count("\n") + block.text.count("\r") - block.text.count("\r\n"))
         text_runs = 1 + tabs + breaks
         runs += text_runs + tabs + breaks
         if runs > MAX_DOCX_RUNS:
@@ -241,17 +236,11 @@ def _paragraph_xml(block: ExportBlock) -> str:
         for part_index, part in enumerate(line.split("\t")):
             if part_index:
                 runs.append(_DOCX_TAB_RUN)
-            runs.append(
-                _DOCX_TEXT_RUN_OPEN
-                + _xml_text(part)
-                + _DOCX_TEXT_RUN_CLOSE
-            )
+            runs.append(_DOCX_TEXT_RUN_OPEN + _xml_text(part) + _DOCX_TEXT_RUN_CLOSE)
     return _paragraph_open(block) + "".join(runs) + "</w:p>"
 
 
-def blocks_to_docx(
-    blocks: Sequence[ExportBlock], *, title: str, created_at: str
-) -> bytes:
+def blocks_to_docx(blocks: Sequence[ExportBlock], *, title: str, created_at: str) -> bytes:
     total = sum(len(block.text) for block in blocks)
     if total > MAX_EXPORT_TEXT_CHARS:
         raise ExportProblem(
@@ -342,8 +331,7 @@ def _artifact(
     if format_name == "docx":
         return ExportArtifact(
             blocks_to_docx(blocks, title=blocks[0].text, created_at=created_at),
-            DOCX_MEDIA_TYPE,
-            stem + ".docx",
+            DOCX_MEDIA_TYPE, stem + ".docx",
         )
     raise ExportProblem("Choose Word or Markdown for this export.")
 
@@ -367,8 +355,7 @@ def _md_escape(text: str) -> str:
     for character in ('\\', '`', '*', '_', '[', ']', '(', ')', '#', '|', '!', '~', '='):
         value = value.replace(character, '\\' + character)
     value = value.replace('—', '&#8212;').replace('·', '&#183;')
-    value = re.sub(r'^([-+]|[0-9]{1,9}[.)])',
-                   lambda match: match[0][:-1] + '\\' + match[0][-1], value)
+    value = re.sub(r'^([-+]|[0-9]{1,9}[.)])', lambda match: match[0][:-1] + '\\' + match[0][-1], value)
     return re.sub(r'^[ \t]+', lambda match: ''.join(f'&#{ord(c)};' for c in match[0]), value)
 
 

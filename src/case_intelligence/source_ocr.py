@@ -67,12 +67,8 @@ def _tesseract_reading(
                 resolve_binary("tesseract") or "/usr/bin/tesseract", "stdin", str(base), "-l", language,
                 "--psm", mode, "txt", "tsv",
             ],
-            input=raster,
-            capture_output=True,
-            check=False,
-            timeout=timeout,
-            env=environment,
-            cwd=directory,
+            input=raster, capture_output=True, check=False,
+            timeout=timeout, env=environment, cwd=directory,
         )
         # The helper writes this short receipt before exec. Use the actual
         # inherited cap, not just the nominal maximum, and never trust output
@@ -198,10 +194,8 @@ def _ocr_pdf_page(source: Path, page_number: int, *, native_text: str = "") -> P
                 resolve_binary("pdftoppm") or "/usr/bin/pdftoppm", "-f", str(page_number), "-l", str(page_number),
                 "-scale-to", "2600", "-gray", "-singlefile", str(source),
             ],
-            capture_output=True,
-            check=False,
-            timeout=OCR_TIMEOUT_SECONDS,
-            env=environment,
+            capture_output=True, check=False,
+            timeout=OCR_TIMEOUT_SECONDS, env=environment,
         )
         if len(rendered.stdout) > MAX_OCR_RASTER_BYTES:
             return PdfOcrResult(status="output_limit")

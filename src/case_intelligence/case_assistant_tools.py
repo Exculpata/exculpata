@@ -19,10 +19,8 @@ from .case_assistant_calculations import (
 from .case_assistant_ledger import reconcile_ledger
 from .evidence_clocks import account_clocks
 from .case_assistant_table_ops import (
-    aggregate_decimal_values,
-    ensure_unique_headers as _ops_ensure_unique_headers,
-    extract_sheet_name as _extract_sheet_name,
-    parse_table_sections as _ops_parse_table_sections,
+    aggregate_decimal_values, ensure_unique_headers as _ops_ensure_unique_headers,
+    extract_sheet_name as _extract_sheet_name, parse_table_sections as _ops_parse_table_sections,
     read_table_cells, table_format,
 )
 from .case_assistant_verification import (
@@ -462,8 +460,7 @@ def query_table_rows(
         _, receipt = _compute_table_aggregate(
             document_id, source_name, matched, columns=columns,
             aggregate_op=aggregate_op, aggregate_column=aggregate_column,
-            precision=precision, receipt_id=receipt_id,
-            default_loc=first_loc, default_ver=first_ver,
+            precision=precision, receipt_id=receipt_id, default_loc=first_loc, default_ver=first_ver,
         )
     primary_loc = matched[0][1] if matched else first_loc
     primary_ver = matched[0][2] if matched else first_ver
@@ -601,8 +598,7 @@ def _extract_knowledge_doc_ids(entry: object) -> frozenset[str] | None:
 
 
 _KNOWLEDGE_PAGINATION_KEYS = frozenset({
-    "offset", "limit", "has_more", "next_offset",
-    "notes_total", "notes_omitted", "notes_has_more",
+    "offset", "limit", "has_more", "next_offset", "notes_total", "notes_omitted", "notes_has_more",
     "case_theory_total", "case_theory_omitted", "case_theory_has_more",
     "timeline_total", "timeline_omitted", "timeline_has_more",
     "entities_total", "entities_omitted", "entities_has_more",
@@ -838,12 +834,8 @@ class MatterToolRuntime:
         return req_set if self.allowed_document_ids is None else (self.allowed_document_ids & req_set)
 
     def _resolve_bates_matches(
-        self,
-        bates_raw: str,
-        *,
-        kind: str = "",
-        status: str = "",
-        query: str = "",
+        self, bates_raw: str, *,
+        kind: str = "", status: str = "", query: str = "",
     ) -> tuple[list[tuple[SourceSummary, int | None, int | None, int | None]], str, str]:
         q_start, q_end = parse_bates_query(bates_raw)
         if self.allowed_document_ids is not None and not self.allowed_document_ids:
@@ -917,10 +909,8 @@ class MatterToolRuntime:
             raw_bates = str(args.get("bates", "")).strip()
             if raw_bates:
                 matched, _qs, _qe = self._resolve_bates_matches(
-                    raw_bates,
-                    kind=str(args.get("kind", "")),
-                    status=str(args.get("status", "")),
-                    query=str(args.get("query", "")),
+                    raw_bates, kind=str(args.get("kind", "")),
+                    status=str(args.get("status", "")), query=str(args.get("query", "")),
                 )
                 all_items = [row for row, _ms, _me, _sl in matched]
                 total = len(all_items)
@@ -1129,8 +1119,7 @@ class MatterToolRuntime:
                     header_loc = refs[0].location if refs else "Page 1"
                 first_ver = refs[0].source_version_id if refs else ""
                 payload, receipt = query_table_rows(
-                    document_id, source_name,
-                    **options,
+                    document_id, source_name, **options,
                     limit=limit, source_version_id=first_ver, location=header_loc,
                     header_location=header_loc, header_source_version_id=first_ver,
                     receipt_id=receipt_id, preparsed=(columns, tagged_rows),
@@ -1144,8 +1133,7 @@ class MatterToolRuntime:
                     raise AssistantToolError("Table source exceeds complete-aggregation coverage bounds.")
                 sections = [(p.location, p.source_version_id, p.text) for p in result.pages]
                 payload, receipt = query_table_rows(
-                    result.document_id, result.source_name,
-                    **options,
+                    result.document_id, result.source_name, **options,
                     limit=limit, receipt_id=receipt_id, sections=sections, sheet=sheet,
                     extra_receipts=group_receipts,
                 )
@@ -1298,11 +1286,8 @@ class MatterToolRuntime:
                 raise AssistantToolError("Evidence graph traversal is not supported by this backend.")
             data = dict(
                 handler(
-                    self.matter_id,
-                    entity_id=entity_id,
-                    name_query=name_query,
-                    page=page,
-                    document_ids=self.allowed_document_ids,
+                    self.matter_id, entity_id=entity_id, name_query=name_query,
+                    page=page, document_ids=self.allowed_document_ids,
                 )
             )
             refs = [
@@ -1370,11 +1355,9 @@ class MatterToolRuntime:
             receipt_id = f"calc-{len(self._receipts) + 1}"
             ref_tuple = tuple(refs[:10])
             receipt = CalculationReceipt(
-                receipt_id,
-                "reference_audit",
+                receipt_id, "reference_audit",
                 f"reference_audit(missing_bates_refs={missing_count}, unavailable_sources={unavail_count})",
-                str(missing_count + unavail_count),
-                "gaps",
+                str(missing_count + unavail_count), "gaps",
                 (
                     CalculationInput("missing_bates_refs", str(missing_count), ref_tuple),
                     CalculationInput("unavailable_sources", str(unavail_count), ref_tuple),

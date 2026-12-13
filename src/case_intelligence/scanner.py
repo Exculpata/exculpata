@@ -44,9 +44,7 @@ class SyntheticScanner:
     """Bounded Linux scanner permanently bound to one caller-owned root."""
 
     def __init__(
-        self,
-        root: Path,
-        *,
+        self, root: Path, *,
         limits: ScanLimits = ScanLimits(),
         _test_hook: Callable[[str, str], None] | None = None,
     ) -> None:
@@ -140,15 +138,11 @@ class SyntheticScanner:
                 raise ScanError("file mutated during stable read")
             suffix = Path(relative_path).suffix.casefold()
             return ScannedFile(
-                relative_path=relative_path,
-                display_name=Path(relative_path).name,
+                relative_path=relative_path, display_name=Path(relative_path).name,
                 media_type=_MEDIA.get(suffix, "application/octet-stream"),
-                byte_size=len(content),
-                sha256=hashlib.sha256(content).hexdigest(),
-                stable_device=before.st_dev,
-                stable_inode=before.st_ino,
-                stable_mtime_ns=before.st_mtime_ns,
-                content=content,
+                byte_size=len(content), sha256=hashlib.sha256(content).hexdigest(),
+                stable_device=before.st_dev, stable_inode=before.st_ino,
+                stable_mtime_ns=before.st_mtime_ns, content=content,
             )
         finally:
             os.close(fd)

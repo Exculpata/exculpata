@@ -303,14 +303,9 @@ def _run_logged(console: Console, command: Sequence[str], action: str,
 
 
 def _run(
-    console: Console,
-    command: Sequence[str],
-    *,
-    env: Mapping[str, str] | None = None,
-    input_value: str | None = None,
-    check: bool = True,
-    capture: bool = False,
-    dry_run: bool = False,
+    console: Console, command: Sequence[str], *,
+    env: Mapping[str, str] | None = None, input_value: str | None = None, check: bool = True,
+    capture: bool = False, dry_run: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     safe = " ".join(command)
     console.note(f"exec :: {safe}")
@@ -328,13 +323,9 @@ def _run(
     if action and not capture and input_value is None and "--env-file" in command:
         return _run_logged(console, command, action, environment, check)
     return subprocess.run(
-        command,
-        cwd=PROJECT,
-        env=environment,
-        input=input_value,
-        text=True,
-        check=check,
-        capture_output=capture,
+        command, cwd=PROJECT, env=environment,
+        input=input_value, text=True,
+        check=check, capture_output=capture,
     )
 
 
@@ -346,12 +337,8 @@ def _require(command: str) -> str:
 
 
 def _compose(
-    root: Path,
-    profiles: Iterable[str],
-    *,
-    release: Path | None = None,
-    auth: str | None = None,
-    local_accounts: bool | None = None,
+    root: Path, profiles: Iterable[str], *,
+    release: Path | None = None, auth: str | None = None, local_accounts: bool | None = None,
 ) -> list[str]:
     if local_accounts is None:
         try:
@@ -366,12 +353,8 @@ def _compose(
         except RuntimeError:
             release = PROJECT
     command = [
-        "docker",
-        "compose",
-        "--env-file",
-        str(root / "compose.env"),
-        "-f",
-        str(release / "compose.yaml"),
+        "docker", "compose", "--env-file",
+        str(root / "compose.env"), "-f", str(release / "compose.yaml"),
     ]
     if auth == "kerberos":
         command.extend(("-f", str(release / "compose.kerberos.yaml")))

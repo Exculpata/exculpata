@@ -33,10 +33,8 @@ class AutomaticDiscoveryCoordinator:
     """
 
     def __init__(
-        self,
-        run_once: Callable[..., AutomaticDiscoveryPass],
-        *,
-        sweep_seconds: float = 900.0,
+        self, run_once: Callable[..., AutomaticDiscoveryPass],
+        *, sweep_seconds: float = 900.0,
     ) -> None:
         self._run_once = run_once
         self._sweep = max(float(sweep_seconds), 30.0)
@@ -110,8 +108,7 @@ class AutomaticDiscovery:
             self.workspace.entity_repository(automatic=automatic),
             source_guard=store.mutation_guard,
             resolve_support=lambda token: self.notebook_reference_from_support(matter, token, store=store),
-            load_note=self.workspace.notebook_item,
-            load_references=self.workspace.notebook_references,
+            load_note=self.workspace.notebook_item, load_references=self.workspace.notebook_references,
             validate_references=lambda references: current_reference_indexes(references,
                 load_document=store.get,
                 candidate_for=lambda document, unit, ordinal: self._candidate(matter, document, unit, ordinal),

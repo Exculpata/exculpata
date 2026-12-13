@@ -27,8 +27,7 @@ class LoginThrottled(Exception):
         self.retry_after_seconds = max(1, math.ceil(seconds))
         minutes = math.ceil(self.retry_after_seconds / 60)
         unit = "minute" if minutes == 1 else "minutes"
-        super().__init__("Sign-in is temporarily unavailable. "
-                         f"Try again in {minutes} {unit}.")
+        super().__init__("Sign-in is temporarily unavailable. " f"Try again in {minutes} {unit}.")
 
 
 @dataclass

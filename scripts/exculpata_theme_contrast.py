@@ -76,9 +76,7 @@ def nudge(h: str, bg: str, target: float) -> str:
     up = lum(bg) < 0.18
     while cr(h, bg) < target and 0 < lightness < 1:
         lightness = min(1, lightness + 0.005) if up else max(0, lightness - 0.005)
-        h = "#%02X%02X%02X" % tuple(
-            round(c * 255) for c in colorsys.hls_to_rgb(hue, lightness, saturation)
-        )
+        h = "#%02X%02X%02X" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, lightness, saturation))
     return h
 
 

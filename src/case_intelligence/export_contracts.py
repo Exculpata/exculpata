@@ -19,9 +19,7 @@ class ExportBlock:
     style: str = "normal"
 
 
-DOCX_MEDIA_TYPE = (
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-)
+DOCX_MEDIA_TYPE = ("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 MARKDOWN_MEDIA_TYPE = "text/markdown; charset=utf-8"
 ZIP_MEDIA_TYPE = "application/zip"
 CSV_MEDIA_TYPE = "text/csv; charset=utf-8"

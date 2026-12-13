@@ -53,10 +53,8 @@ ANSWER_STAGE_MESSAGES = {
 }
 
 def _focused_answer_scope(
-    question: str,
-    readiness: MatterReadinessRecord,
-    answer: VerifiedAnswer,
-    evidence: Mapping[str, "WorkbenchCitation"],
+    question: str, readiness: MatterReadinessRecord,
+    answer: VerifiedAnswer, evidence: Mapping[str, "WorkbenchCitation"],
 ) -> dict[str, object]:
     """Persist what focused RAG did without implying exhaustive review."""
 
@@ -66,9 +64,7 @@ def _focused_answer_scope(
         if identifier in evidence
     )
     cited_sources = len({citation.document_id for citation in used})
-    candidate_sources = len(
-        {citation.document_id for citation in evidence.values()}
-    )
+    candidate_sources = len({citation.document_id for citation in evidence.values()})
     broad_summary = classify_question(question).broad_summary
     collection_wide = bool(_COLLECTION_WIDE_QUESTION.search(question))
     if collection_wide:
@@ -125,9 +121,7 @@ def _focused_answer_scope(
 
 class FocusedAnswers:
     @staticmethod
-    def _retrieval_question(
-        question: str, messages: Sequence[MessageRecord]
-    ) -> str:
+    def _retrieval_question(question: str, messages: Sequence[MessageRecord]) -> str:
         return contextual_query(question, messages)
 
     @staticmethod
@@ -161,9 +155,7 @@ class FocusedAnswers:
         return payload
 
     def _noted_answer_payload(
-        self,
-        answer: VerifiedAnswer,
-        evidence: Mapping[str, WorkbenchCitation],
+        self, answer: VerifiedAnswer, evidence: Mapping[str, WorkbenchCitation],
     ) -> dict[str, object]:
         notice = ""
         schema = ""
@@ -185,8 +177,7 @@ class FocusedAnswers:
 
     @classmethod
     def _answer_payload(
-        cls, answer: VerifiedAnswer,
-        evidence: Mapping[str, WorkbenchCitation],
+        cls, answer: VerifiedAnswer, evidence: Mapping[str, WorkbenchCitation],
     ) -> dict[str, object]:
         # This is persisted work, so display-only staff payloads are insufficient:
         # transcript moment links intentionally survive text corrections.
@@ -204,9 +195,7 @@ class FocusedAnswers:
         source_limitation = answer.source_limitation if answer.verification_notice else answer.limitation
         payload: dict[str, object] = {
             "kind": (
-                "generated"
-                if answer.model_called and answer.answerable
-                else "not-supported"
+                "generated" if answer.model_called and answer.answerable else "not-supported"
             ),
             "answerable": answer.answerable,
             **({"generator_answerable": False} if answer.generator_answerable is False else {}),
@@ -232,29 +221,19 @@ class FocusedAnswers:
     @staticmethod
     def _verification_abstention() -> VerifiedAnswer:
         return VerifiedAnswer(
-            False,
-            "The retrieved passages require direct review.",
+            False, "The retrieved passages require direct review.",
             (),
-            None,
-            REJECTED_ANSWER_NOTICE,
+            None, REJECTED_ANSWER_NOTICE,
             (),
-            True,
-            0,
+            True, 0,
         )
 
-    def ask(
-        self,
-        matter: MatterRecord,
-        conversation: ConversationRecord,
-        question: str,
-    ) -> MessageRecord:
+    def ask(self, matter: MatterRecord, conversation: ConversationRecord, question: str) -> MessageRecord:
         value = " ".join((question or "").split()).strip()
         if not value or len(value) > MAX_QUESTION_CHARS:
             raise WorkspaceProblem("Question must be between 1 and 2,000 characters.")
         prior = self.workspace.messages(matter.matter_id, conversation.conversation_id)
-        self.workspace.append_message(
-            matter.matter_id, conversation.conversation_id, "user", value
-        )
+        self.workspace.append_message(matter.matter_id, conversation.conversation_id, "user", value)
         retrieval_query = self._retrieval_question(value, prior)
         intent = classify_question(value)
         retrieval_boundary: dict[str, str] = {}
@@ -263,10 +242,7 @@ class FocusedAnswers:
             self._answer_search(matter, value, retrieval_query, retrieval_boundary=retrieval_boundary),
             required_kinds=intent.required_evidence_kinds,
         )
-        evidence = {
-            f"S{index}": citation
-            for index, citation in enumerate(citations, 1)
-        }
+        evidence = {f"S{index}": citation for index, citation in enumerate(citations, 1)}
         packet, windows = answer_evidence_packet(value, evidence, context=retrieval_query)
         history = tuple((message.role, message.content) for message in prior[-6:])
         try:
@@ -284,9 +260,7 @@ class FocusedAnswers:
                     "A source changed while this answer was being prepared. Ask the question again to use the current source."
                 )
             self._assert_current_payload_support(
-                matter,
-                payload,
-                failure=WorkspaceProblem,
+                matter, payload, failure=WorkspaceProblem,
                 message=(
                     "A source changed while this answer was being prepared. "
                     "Ask the question again to use the current source."
@@ -297,19 +271,11 @@ class FocusedAnswers:
                 evidence_shape = modality_coverage(value, evidence, answer.used_evidence_ids)
                 if evidence_shape:
                     payload["modality_coverage"] = evidence_shape
-                payload["review_scope"] = _focused_answer_scope(
-                    value,
-                    readiness,
-                    answer,
-                    evidence,
-                )
+                payload["review_scope"] = _focused_answer_scope(value, readiness, answer, evidence)
                 disclose_evidence_windows(payload, windows)
                 return self.workspace.append_message(
-                    matter.matter_id,
-                    conversation.conversation_id,
-                    "assistant",
-                    answer.text,
-                    payload,
+                    matter.matter_id, conversation.conversation_id, "assistant",
+                    answer.text, payload,
                 )
 
     def queue_answer(
@@ -373,10 +339,8 @@ class FocusedAnswers:
                 raise WorkspaceProblem('An admitted original changed before dispatch or save. Submit a new request.')
 
     def _process_answer_job(
-        self,
-        job: AnswerJobRecord,
-        report_stage: Callable[[str, str], None],
-        cancelled: Callable[[], bool],
+        self, job: AnswerJobRecord,
+        report_stage: Callable[[str, str], None], cancelled: Callable[[], bool],
     ) -> AnswerResult:
         try:
             try:
@@ -393,25 +357,18 @@ class FocusedAnswers:
                     "active processing to finish, or resolve an attention item if no "
                     "source is searchable, then try again."
                 )
-            conversation = self.workspace.get_conversation(
-                matter.matter_id, job.conversation_id
-            )
-            messages = self.workspace.messages(
-                matter.matter_id, conversation.conversation_id
-            )
+            conversation = self.workspace.get_conversation(matter.matter_id, job.conversation_id)
+            messages = self.workspace.messages(matter.matter_id, conversation.conversation_id)
             question_message = next(
                 (
                     message
                     for message in messages
-                    if message.message_id == job.question_message_id
-                    and message.role == "user"
+                    if message.message_id == job.question_message_id and message.role == "user"
                 ),
                 None,
             )
             if question_message is None or question_message.content != job.question:
-                raise AnswerJobFailure(
-                    "The saved question could not be matched to this conversation."
-                )
+                raise AnswerJobFailure("The saved question could not be matched to this conversation.")
             prior = tuple(
                 message
                 for message in messages
@@ -432,9 +389,7 @@ class FocusedAnswers:
             notebook_context = self._notebook_working_context(notebook_items)
             if notebook_context:
                 retrieval_query = append_notebook_query(retrieval_query, notebook_items)
-            source_set_id = self.workspace.answer_source_set_id(
-                matter.matter_id, job.job_id
-            )
+            source_set_id = self.workspace.answer_source_set_id(matter.matter_id, job.job_id)
             scoped_document_ids, retrieval_boundary = self._answer_source_boundary(matter, source_set_id)
             if scoped_document_ids is not None and not scoped_document_ids:
                 raise AnswerJobFailure(
@@ -455,11 +410,8 @@ class FocusedAnswers:
             citations = self._answer_evidence_citations(
                 matter,
                 self._answer_search(
-                    matter,
-                    job.question,
-                    retrieval_query,
-                    stage_callback=retrieval_stage,
-                    document_ids=scoped_document_ids,
+                    matter, job.question, retrieval_query,
+                    stage_callback=retrieval_stage, document_ids=scoped_document_ids,
                     retrieval_boundary=retrieval_boundary,
                 ),
                 required_kinds=intent.required_evidence_kinds,
@@ -480,14 +432,9 @@ class FocusedAnswers:
                          history='existing last-six-message bounded history; independent of saved selection'))
             if cancelled():
                 raise AnswerJobFailure("Answer cancelled.")
-            evidence = {
-                f"S{index}": citation
-                for index, citation in enumerate(citations, 1)
-            }
+            evidence = {f"S{index}": citation for index, citation in enumerate(citations, 1)}
             packet, windows = answer_evidence_packet(job.question, evidence, context=retrieval_query)
-            history = tuple(
-                (message.role, message.content) for message in prior[-6:]
-            )
+            history = tuple((message.role, message.content) for message in prior[-6:])
 
             def generation_stage(stage_key: str) -> None:
                 persisted_stage = "generating" if stage_key == "repairing" else stage_key
@@ -496,11 +443,8 @@ class FocusedAnswers:
             try:
                 with generation_matter_scope(self.workspace, job.matter_id):
                     answer = self.generator.answer(
-                        job.question,
-                        packet,
-                        history=history,
-                        working_context=notebook_context,
-                        stage_callback=generation_stage,
+                        job.question, packet, history=history,
+                        working_context=notebook_context, stage_callback=generation_stage,
                         **({"recorded_dispatch": recorded_dispatch} if recorded_dispatch is not None else {}),
                     )
             except GenerationGroundingRejected:
@@ -515,25 +459,14 @@ class FocusedAnswers:
             if selected_snapshot is not None:
                 payload['recorded_context_job'] = job.job_id
                 payload['recorded_context_attempt'] = job.attempts
-            evidence_shape = modality_coverage(
-                job.question,
-                evidence,
-                answer.used_evidence_ids,
-            )
+            evidence_shape = modality_coverage(job.question, evidence, answer.used_evidence_ids)
             if evidence_shape:
                 payload["modality_coverage"] = evidence_shape
             readiness, payload["source_coverage"] = self._completion_source_coverage(matter, retrieval_boundary)
-            payload["review_scope"] = _focused_answer_scope(
-                job.question,
-                readiness,
-                answer,
-                evidence,
-            )
+            payload["review_scope"] = _focused_answer_scope(job.question, readiness, answer, evidence)
             disclose_evidence_windows(payload, windows)
             if source_set_id is not None:
-                payload["source_scope"] = self.workspace.source_set(
-                    matter.matter_id, source_set_id
-                ).name
+                payload["source_scope"] = self.workspace.source_set(matter.matter_id, source_set_id).name
             if notebook_items:
                 payload["notebook_context"] = {
                     "mode": notebook_mode,
@@ -581,12 +514,8 @@ class FocusedAnswers:
             ) from exc
 
     def _assert_current_payload_support(
-        self,
-        matter: MatterRecord,
-        value: object,
-        *,
-        failure: type[Exception],
-        message: str,
+        self, matter: MatterRecord, value: object,
+        *, failure: type[Exception], message: str,
     ) -> None:
         """Resolve every nested support token while source mutation is locked."""
 
@@ -603,12 +532,8 @@ class FocusedAnswers:
                             support = self.support(matter, token)
                             seen.add(token)
                             if item.get("source_name") not in {
-                                None,
-                                support.source_name,
-                            } or item.get("location") not in {
-                                None,
-                                support.location,
-                            }:
+                                None, support.source_name,
+                            } or item.get("location") not in {None, support.location}:
                                 raise KeyError(token)
                     stack.extend(item.values())
                 elif isinstance(item, (list, tuple)):
@@ -616,9 +541,7 @@ class FocusedAnswers:
         except (KeyError, TypeError, ValueError) as exc:
             raise failure(message) from exc
 
-    def _finish_answer_job(
-        self, job: AnswerJobRecord, result: AnswerResult
-    ) -> MessageRecord | None:
+    def _finish_answer_job(self, job: AnswerJobRecord, result: AnswerResult) -> MessageRecord | None:
         matter = self._matter_by_id(job.matter_id)
         with self.source_store(matter).mutation_guard():
             if (result.payload.get("case_assistant") or {}).get("proof_bundle"):
@@ -643,9 +566,7 @@ class FocusedAnswers:
                     "A source changed while this answer was being prepared. Try again to use the current source."
                 )
             self._assert_current_payload_support(
-                matter,
-                result.payload,
-                failure=AnswerJobFailure,
+                matter, result.payload, failure=AnswerJobFailure,
                 message=(
                     "A source changed while this answer was being prepared. "
                     "Try again to use the current source."
@@ -664,21 +585,15 @@ class FocusedAnswers:
                         if "evidence_windows" in payload:
                             disclose_evidence_windows(payload, payload["evidence_windows"])
                 return self.workspace.finish_answer_job(
-                    job.job_id,
-                    content=result.content,
-                    payload=payload,
+                    job.job_id, content=result.content, payload=payload,
                 )
 
     def record_answer_error(
-        self,
-        matter: MatterRecord,
-        conversation: ConversationRecord,
-        message: str,
+        self, matter: MatterRecord,
+        conversation: ConversationRecord, message: str,
     ) -> MessageRecord:
         return self.workspace.append_message(
-            matter.matter_id,
-            conversation.conversation_id,
-            "assistant",
+            matter.matter_id, conversation.conversation_id, "assistant",
             message,
             {"kind": "error"},
         )

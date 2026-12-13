@@ -23,8 +23,7 @@ class WorkspaceProblem(ValueError):
 
 def is_full_text_synthesis(plan: Mapping[str, object] | None, result: Mapping[str, object] | None) -> bool:
     """Reserve either adapter key, even when its value needs strict rejection."""
-    return ("full_text_synthesis_version" in (plan or {})
-            or "full_text_synthesis_input" in (result or {}))
+    return ("full_text_synthesis_version" in (plan or {}) or "full_text_synthesis_input" in (result or {}))
 
 
 class MatterNameConflict(WorkspaceProblem):
@@ -243,13 +242,9 @@ class IngestPlanItemRecord:
 
     def scan_item(self) -> SourceScanItem:
         return SourceScanItem(
-            self.relative_path,
-            self.display_name,
-            self.media_type,
-            self.byte_size,
-            self.stable_device,
-            self.stable_inode,
-            self.stable_mtime_ns,
+            self.relative_path, self.display_name, self.media_type,
+            self.byte_size, self.stable_device,
+            self.stable_inode, self.stable_mtime_ns,
         )
 
 
@@ -516,9 +511,7 @@ class MatterReadinessRecord:
 
     @property
     def partial_query(self) -> bool:
-        return self.can_query and (
-            self.attention_count > 0 or self.email_count > 0 or self.pdf_count > 0
-        )
+        return self.can_query and (self.attention_count > 0 or self.email_count > 0 or self.pdf_count > 0)
 
 
 @dataclass(frozen=True)

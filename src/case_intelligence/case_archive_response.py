@@ -16,8 +16,7 @@ from .store_records import WorkspaceProblem
 
 
 def _identity(value):
-    return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns,
-            value.st_ctime_ns, value.st_nlink)
+    return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns, value.st_nlink)
 
 
 class _VerifiedDescriptor(int):

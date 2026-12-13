@@ -266,12 +266,8 @@ def _check_access(backend, matter_id):
 
 
 def build_discovery_triage_briefing(
-    backend,
-    matter_id: str,
-    *,
-    document_ids: frozenset[str] | None = None,
-    limit: int = 25,
-    offset: int = 0,
+    backend, matter_id: str, *,
+    document_ids: frozenset[str] | None = None, limit: int = 25, offset: int = 0,
 ) -> DiscoveryTriageBriefing:
     """Return one page of review leads with exact population counts and no writes."""
     _check_access(backend, matter_id)

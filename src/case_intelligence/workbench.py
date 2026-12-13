@@ -35,36 +35,22 @@ from .answer_jobs import AnswerCoordinator
 from .answer_queries import MAX_SEARCH_CHARS as MAX_SEARCH_CHARS
 from .answer_presentation import GENERATED_REVIEW_NOTICE, answer_introduction, answer_limitation, answer_passages, modality_coverage_notice, research_content, rejected_answer_notice, review_rejection_notice
 from .branding import PRODUCT_DESCRIPTION, PRODUCT_NAME, PRODUCT_TAGLINE
-from .exact_search_results import (
-    ExactSearchBackend, ReferenceExactSearchBackend,
-)
+from .exact_search_results import ExactSearchBackend, ReferenceExactSearchBackend
 from .identity import (
-    LOGIN_CHALLENGE_COOKIE as LOGIN_CHALLENGE_COOKIE,
-    IdentityService,
-    KerberosSettings,
-    LocalAccountSettings,
-    local_principal_enabled,
-    resolve_auth_mode,
-    OidcProviderClient,
-    OidcSettings,
+    LOGIN_CHALLENGE_COOKIE as LOGIN_CHALLENGE_COOKIE, IdentityService, KerberosSettings,
+    LocalAccountSettings, local_principal_enabled, resolve_auth_mode,
+    OidcProviderClient, OidcSettings,
 )
 from .full_text_review import iter_text_export
 from .text_ledger_response import TextLedgerStreamingResponse
-from .generation import (
-    GeneratorClient,
-    GroundedGenerationService,
-    generator_from_environment,
-)
+from .generation import GeneratorClient, GroundedGenerationService, generator_from_environment
 from .workbench_retrieval import WorkbenchRetrieval
 from .answer_question_drafts import AnswerQuestionDrafts
 from .ingestion import IngestionCoordinator
 from .report_compilation_flow import ReportCompilationFlow
 from .media_enrichment import enrich_transcript
 from .speech_endpoint import transcribe_recording
-from .media_evidence import (
-    MediaCoordinator, MediaProcessor, TranscriptionV2Client,
-    render_clip,
-)
+from .media_evidence import MediaCoordinator, MediaProcessor, TranscriptionV2Client, render_clip
 from .managed_storage import ManagedMatterStorage, StoragePolicy, storage_reserve_notice
 from .malware_scan import MalwareScanner, scanner_from_environment, scanner_status
 from .media_playback import BrowserPlaybackCoordinator
@@ -72,20 +58,12 @@ from .pilot_uploads import PilotStore, RawUploadLimitMiddleware
 from .source_ocr import pdf_ocr_mode
 from .postgres_settings import postgres_dsn_from_environment
 from .embedding_index import MISSING_EMBEDDINGS, note_populated_index
-from .postgres_retrieval import (
-    apply_postgres_migrations,
-)
-from .source_locations import (
-    SourceLocationRegistry,
-    source_registry_from_environment,
-)
+from .postgres_retrieval import apply_postgres_migrations
+from .source_locations import SourceLocationRegistry, source_registry_from_environment
 from .service_endpoints import open_service_request, validate_service_endpoint
 from .workspace_store import WorkspaceStore
 from .store_records import MatterRecord as MatterRecord
-from .workflow_jobs import (
-    ResearchCoordinator,
-    ReviewCoordinator,
-)
+from .workflow_jobs import ResearchCoordinator, ReviewCoordinator
 from .export_contracts import ExportArtifact
 from .workbench_views import (
     _backup_status_projection, MediaSummaryFailureView as MediaSummaryFailureView, _media_summary_failure_view, WorkbenchCitation,
@@ -119,24 +97,14 @@ class CaseIntelligenceWorkbench(
     """Matter-isolated Milestone A runtime behind an explicit actor boundary."""
 
     def __init__(
-        self,
-        runtime_dir: Path,
-        *,
-        generator: GeneratorClient | None = None,
-        postgres_connection=None,
-        embedding=None,
-        reranker=None,
-        learned_retrieval: bool | None = None,
+        self, runtime_dir: Path, *,
+        generator: GeneratorClient | None = None, postgres_connection=None, embedding=None,
+        reranker=None, learned_retrieval: bool | None = None,
         source_registry: SourceLocationRegistry | None = None,
-        background_ingestion: bool = False,
-        ingestion_workers: int = 2,
-        answer_workers: int = 2,
-        media_processor: MediaProcessor | None = None,
-        media_poll_seconds: float = 2.0,
-        managed_storage_root: Path | None = None,
-        storage_policy: StoragePolicy | None = None,
-        malware_scanner: MalwareScanner | None = None,
-        malware_scan_mode: str | None = None,
+        background_ingestion: bool = False, ingestion_workers: int = 2, answer_workers: int = 2,
+        media_processor: MediaProcessor | None = None, media_poll_seconds: float = 2.0,
+        managed_storage_root: Path | None = None, storage_policy: StoragePolicy | None = None,
+        malware_scanner: MalwareScanner | None = None, malware_scan_mode: str | None = None,
         exact_search_backend: ExactSearchBackend | None = None,
         principal_enabled: Callable[[str, str], bool] | None = None,
     ) -> None:
@@ -146,14 +114,10 @@ class CaseIntelligenceWorkbench(
         self.storage_policy = storage_policy or StoragePolicy.from_environment()
         configured_storage = managed_storage_root
         if configured_storage is None:
-            configured_value = os.getenv(
-                "CASE_INTELLIGENCE_MANAGED_STORAGE_ROOT", ""
-            ).strip()
+            configured_value = os.getenv("CASE_INTELLIGENCE_MANAGED_STORAGE_ROOT", "").strip()
             configured_storage = Path(configured_value) if configured_value else None
         if configured_storage is None:
-            self.storage = ManagedMatterStorage.legacy_runtime(
-                self.runtime_dir, policy=self.storage_policy
-            )
+            self.storage = ManagedMatterStorage.legacy_runtime(self.runtime_dir, policy=self.storage_policy)
         else:
             legacy_matters = self.runtime_dir / "matters"
             if legacy_matters.exists() and any(legacy_matters.iterdir()):
@@ -161,9 +125,7 @@ class CaseIntelligenceWorkbench(
                     "legacy matter bytes require an explicit migration before managed storage activation"
                 )
             self.storage = ManagedMatterStorage(
-                Path(configured_storage).absolute(),
-                policy=self.storage_policy,
-                require_marker=True,
+                Path(configured_storage).absolute(), policy=self.storage_policy, require_marker=True,
             )
         self.workspace = WorkspaceStore(self.runtime_dir / "workbench.sqlite", principal_enabled=principal_enabled)
         self.workspace.observe_model_destinations()
@@ -204,9 +166,7 @@ class CaseIntelligenceWorkbench(
         self.automatic_discovery: AutomaticDiscoveryCoordinator | None = None
         self._automatic_discovery_reported: set[str] = set()
         try:
-            generation_concurrency = int(
-                os.getenv("CASE_INTELLIGENCE_GENERATION_CONCURRENCY", "2")
-            )
+            generation_concurrency = int(os.getenv("CASE_INTELLIGENCE_GENERATION_CONCURRENCY", "2"))
         except ValueError:
             generation_concurrency = 2
         self.generator = GroundedGenerationService(
@@ -252,31 +212,21 @@ class CaseIntelligenceWorkbench(
         self._rebuild_all_indexes()
         if self.background_ingestion:
             self.ingestion = IngestionCoordinator(
-                self.workspace,
-                self.source_registry,
-                self.storage.ingestion_staging,
-                resolve_matter=self._matter_by_id,
-                resolve_store=self.source_store,
-                index_document=self._index_document,
-                workers=ingestion_workers,
+                self.workspace, self.source_registry, self.storage.ingestion_staging,
+                resolve_matter=self._matter_by_id, resolve_store=self.source_store,
+                index_document=self._index_document, workers=ingestion_workers,
             )
         configured_processor = media_processor or TranscriptionV2Client.from_environment()
         self.media = MediaCoordinator(
-            self.workspace,
-            configured_processor,
-            resolve_matter=self._matter_by_id,
-            resolve_store=self.source_store,
-            project_transcript=self._project_media_transcript,
-            transcribe_recording=transcribe_recording,
-            enrich_transcript=enrich_transcript,
+            self.workspace, configured_processor, resolve_matter=self._matter_by_id,
+            resolve_store=self.source_store, project_transcript=self._project_media_transcript,
+            transcribe_recording=transcribe_recording, enrich_transcript=enrich_transcript,
             summarize_transcript=self._summarize_media_transcript,
             poll_seconds=media_poll_seconds,
         )
         self.playback = BrowserPlaybackCoordinator(
-            resolve_matter=self._matter_by_id,
-            resolve_store=self.source_store,
-            reserve_capacity=self.reserve_temporary_space,
-            release_capacity=self.release_temporary_space,
+            resolve_matter=self._matter_by_id, resolve_store=self.source_store,
+            reserve_capacity=self.reserve_temporary_space, release_capacity=self.release_temporary_space,
             admit_matter=lambda matter: (
                 self.workspace.matter_lifecycle(matter.matter_id).state == "active"
             ),
@@ -285,21 +235,15 @@ class CaseIntelligenceWorkbench(
 
         self.matter_search = MatterSearchService()
         self.answers = AnswerCoordinator(
-            self.workspace,
-            process=self._process_answer_job,
-            finish=self._finish_answer_job,
-            workers=answer_workers,
+            self.workspace, process=self._process_answer_job,
+            finish=self._finish_answer_job, workers=answer_workers,
         )
         try:
-            research_workers = int(
-                os.getenv("CASE_INTELLIGENCE_RESEARCH_WORKERS", "1")
-            )
+            research_workers = int(os.getenv("CASE_INTELLIGENCE_RESEARCH_WORKERS", "1"))
         except ValueError:
             research_workers = 1
         try:
-            review_workers = int(
-                os.getenv("CASE_INTELLIGENCE_FULL_REVIEW_WORKERS", "1")
-            )
+            review_workers = int(os.getenv("CASE_INTELLIGENCE_FULL_REVIEW_WORKERS", "1"))
         except ValueError:
             review_workers = 1
         try:
@@ -309,26 +253,19 @@ class CaseIntelligenceWorkbench(
         except ValueError:
             review_source_concurrency = 2
         self.research = ResearchCoordinator(
-            self.workspace,
-            process=self._process_research_job,
-            finish=self._finish_research_job,
-            workers=research_workers,
+            self.workspace, process=self._process_research_job,
+            finish=self._finish_research_job, workers=research_workers,
         )
         self.full_review = ReviewCoordinator(
-            self.workspace,
-            process=self._process_review_decision,
-            record=self._record_review_decision,
-            finish=self._finish_review_run,
-            workers=review_workers,
+            self.workspace, process=self._process_review_decision, record=self._record_review_decision,
+            finish=self._finish_review_run, workers=review_workers,
             source_concurrency=review_source_concurrency,
         )
         self.report_compilation = ReportCompilationFlow(self,
             full_text_support_resolver=self._resolve_full_text_report_support)
         if os.getenv("CASE_INTELLIGENCE_MAINTENANCE_ENABLED", "").strip().casefold() in {
-            "1",
-            "true",
-            "yes",
-            "on",
+            "1", "true",
+            "yes", "on",
         }:
             try:
                 maintenance_interval = float(
@@ -337,23 +274,16 @@ class CaseIntelligenceWorkbench(
             except ValueError:
                 maintenance_interval = 900.0
             self.maintenance = MatterMaintenanceCoordinator(
-                self.run_maintenance_once,
-                interval_seconds=maintenance_interval,
+                self.run_maintenance_once, interval_seconds=maintenance_interval,
             )
         if os.getenv("CASE_INTELLIGENCE_AUTOMATIC_DISCOVERY", "").strip().casefold() in {
-            "1",
-            "true",
-            "yes",
-            "on",
+            "1", "true",
+            "yes", "on",
         }:
-            self.automatic_discovery = AutomaticDiscoveryCoordinator(
-                self.automatic_discovery_pass
-            )
+            self.automatic_discovery = AutomaticDiscoveryCoordinator(self.automatic_discovery_pass)
 
     def _prepare_runtime(self) -> None:
-        if self.runtime_dir.exists() and (
-            self.runtime_dir.is_symlink() or not self.runtime_dir.is_dir()
-        ):
+        if self.runtime_dir.exists() and (self.runtime_dir.is_symlink() or not self.runtime_dir.is_dir()):
             raise RuntimeError("workbench runtime directory is unsafe")
         self.runtime_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
 
@@ -462,8 +392,7 @@ class CaseIntelligenceWorkbench(
         schema_label = {
             "verified": "verified",
             "validate_and_retry": "not enforced / validated locally",
-            "refused": "refused",
-            "unreachable": "not checked",
+            "refused": "refused", "unreachable": "not checked",
         }.get(schema_mode, "not checked")
         index_status = "unavailable"
         if self.postgres_ready and self._embedding_selected:
@@ -494,9 +423,7 @@ class CaseIntelligenceWorkbench(
                 "not required"
                 if self.malware_scan_mode == "disabled"
                 else (
-                    "ready"
-                    if malware.ready
-                    else "administrator setup required"
+                    "ready" if malware.ready else "administrator setup required"
                 )
             ),
             "transcription": (
@@ -531,9 +458,7 @@ def _local_login_trust_warning(kind: str, message: str, *, once: bool = False) -
     LOGGER.warning(message)
 
 
-def _local_login_client_key(
-    request: Request, trusted_gateway_peers: tuple[str, ...] | None = None,
-) -> str:
+def _local_login_client_key(request: Request, trusted_gateway_peers: tuple[str, ...] | None = None) -> str:
     """Use one gateway-written IP literal only after checking its direct TCP peer."""
     peer = request.client.host if request.client is not None else "unknown"
     values = request.headers.getlist("x-forwarded-for")
@@ -575,32 +500,20 @@ def _local_login_client_key(
 
 
 def create_workbench_app(
-    runtime_dir: Path | None = None,
-    *,
-    generator: GeneratorClient | None = None,
-    postgres_connection=None,
-    embedding=None,
-    reranker=None,
+    runtime_dir: Path | None = None, *, generator: GeneratorClient | None = None,
+    postgres_connection=None, embedding=None, reranker=None,
     learned_retrieval: bool | None = None,
     source_registry: SourceLocationRegistry | None = None,
-    background_ingestion: bool | None = None,
-    ingestion_workers: int | None = None,
-    answer_workers: int | None = None,
-    media_processor: MediaProcessor | None = None,
-    media_poll_seconds: float = 2.0,
-    auth_mode: str | None = None,
-    secure_cookie: bool | None = None,
-    local_settings: LocalAccountSettings | None = None,
-    local_gateway_peers: tuple[str, ...] | None = None,
-    oidc_settings: OidcSettings | None = None,
-    oidc_client: OidcProviderClient | None = None,
+    background_ingestion: bool | None = None, ingestion_workers: int | None = None,
+    answer_workers: int | None = None, media_processor: MediaProcessor | None = None,
+    media_poll_seconds: float = 2.0, auth_mode: str | None = None, secure_cookie: bool | None = None,
+    local_settings: LocalAccountSettings | None = None, local_gateway_peers: tuple[str, ...] | None = None,
+    oidc_settings: OidcSettings | None = None, oidc_client: OidcProviderClient | None = None,
     kerberos_settings: KerberosSettings | None = None,
     kerberos_profile_resolver: Callable[[str], tuple[str, str]] | None = None,
     kerberos_group_resolver: Callable[[str], Iterable[str]] | None = None,
-    managed_storage_root: Path | None = None,
-    storage_policy: StoragePolicy | None = None,
-    malware_scanner: MalwareScanner | None = None,
-    malware_scan_mode: str | None = None,
+    managed_storage_root: Path | None = None, storage_policy: StoragePolicy | None = None,
+    malware_scanner: MalwareScanner | None = None, malware_scan_mode: str | None = None,
 ) -> FastAPI:
     selected_auth_mode = resolve_auth_mode(auth_mode)
     if background_ingestion is None:
@@ -621,20 +534,12 @@ def create_workbench_app(
         local_settings = local_settings or LocalAccountSettings.from_env()
     bench = CaseIntelligenceWorkbench(
         runtime_dir or DEFAULT_RUNTIME,
-        generator=generator,
-        postgres_connection=postgres_connection,
-        embedding=embedding,
-        reranker=reranker,
-        learned_retrieval=learned_retrieval,
-        source_registry=source_registry,
-        background_ingestion=background_ingestion,
-        ingestion_workers=ingestion_workers,
-        answer_workers=answer_workers,
-        media_processor=media_processor,
-        media_poll_seconds=media_poll_seconds,
-        managed_storage_root=managed_storage_root,
-        storage_policy=storage_policy,
-        malware_scanner=malware_scanner,
+        generator=generator, postgres_connection=postgres_connection, embedding=embedding,
+        reranker=reranker, learned_retrieval=learned_retrieval, source_registry=source_registry,
+        background_ingestion=background_ingestion, ingestion_workers=ingestion_workers,
+        answer_workers=answer_workers, media_processor=media_processor,
+        media_poll_seconds=media_poll_seconds, managed_storage_root=managed_storage_root,
+        storage_policy=storage_policy, malware_scanner=malware_scanner,
         malware_scan_mode=malware_scan_mode,
         principal_enabled=lambda provider, subject: local_principal_enabled(local_settings, provider, subject),
     )
@@ -653,14 +558,9 @@ def create_workbench_app(
     app.state.workbench = bench
     try:
         identity = IdentityService(
-            bench.workspace,
-            bench.runtime_dir,
-            auth_mode=selected_auth_mode,
-            secure_cookie=secure_cookie,
-            local_settings=local_settings,
-            oidc_settings=oidc_settings,
-            oidc_client=oidc_client,
-            kerberos_settings=kerberos_settings,
+            bench.workspace, bench.runtime_dir, auth_mode=selected_auth_mode,
+            secure_cookie=secure_cookie, local_settings=local_settings, oidc_settings=oidc_settings,
+            oidc_client=oidc_client, kerberos_settings=kerberos_settings,
             kerberos_profile_resolver=kerberos_profile_resolver,
             kerberos_group_resolver=kerberos_group_resolver,
         )
@@ -678,23 +578,16 @@ def create_workbench_app(
     templates = Jinja2Templates(directory=str(PACKAGE_ROOT / "templates"))
     templates.env.finalize = present_value
     templates.env.globals.update(
-        answer_introduction=answer_introduction,
-        research_content=research_content,
-        rejected_answer_notice=rejected_answer_notice,
-        review_rejection_notice=review_rejection_notice,
+        answer_introduction=answer_introduction, research_content=research_content,
+        rejected_answer_notice=rejected_answer_notice, review_rejection_notice=review_rejection_notice,
         answer_limitation=answer_limitation, answer_passages=answer_passages,
-        modality_coverage_notice=modality_coverage_notice,
-        generated_review_notice=GENERATED_REVIEW_NOTICE,
-        product_name=PRODUCT_NAME,
-        product_tagline=PRODUCT_TAGLINE,
+        modality_coverage_notice=modality_coverage_notice, generated_review_notice=GENERATED_REVIEW_NOTICE,
+        product_name=PRODUCT_NAME, product_tagline=PRODUCT_TAGLINE,
         storage_reserve_notice=storage_reserve_notice(bench.storage_policy.reserve_bytes),
-        citation_href=_workspace_citation_href,
-        entity_context_href=_entity_context_href,
-        source_browse_href=_source_browse_href,
-        source_find_href=_source_find_href,
+        citation_href=_workspace_citation_href, entity_context_href=_entity_context_href,
+        source_browse_href=_source_browse_href, source_find_href=_source_find_href,
         source_review_return_href=_source_review_return_href,
-        asset_url=asset_url,
-        highlight_find=highlight_find,
+        asset_url=asset_url, highlight_find=highlight_find,
     )
     app.mount("/static", StaticFiles(directory=str(PACKAGE_ROOT / "static")), name="static")
 
@@ -732,8 +625,7 @@ def create_workbench_app(
 
     def download_response(request: Request, artifact: ExportArtifact) -> Response:
         response = Response(
-            content=artifact.body,
-            media_type=artifact.media_type,
+            content=artifact.body, media_type=artifact.media_type,
             headers={
                 "Content-Disposition": f'attachment; filename="{artifact.filename}"',
                 **response_headers("Export", "work-product"),
@@ -755,9 +647,7 @@ def create_workbench_app(
     )
 
     from .matter_management_routes import install_matter_management_routes
-    (
-        matter_home, reconcile_upload_session,
-    ) = install_matter_management_routes(
+    (matter_home, reconcile_upload_session) = install_matter_management_routes(
         app, MAX_UPLOAD_PREFLIGHT_REQUEST_BYTES=MAX_UPLOAD_PREFLIGHT_REQUEST_BYTES,
         _query_url=_query_url, activity_center_projection=activity_center_projection,
         assistant_context=assistant_context, audit=audit, auth_context=auth_context,
@@ -1029,10 +919,8 @@ def main(*, default_port=8786, loopback_only=False) -> None:
         parser.error(str(exc))
     uvicorn.run(
         create_workbench_app(args.runtime, auth_mode=selected_auth_mode),
-        host=args.host,
-        port=args.port,
-        access_log=False,
-        proxy_headers=False,
+        host=args.host, port=args.port,
+        access_log=False, proxy_headers=False,
     )
 
 

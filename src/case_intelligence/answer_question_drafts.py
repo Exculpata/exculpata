@@ -117,8 +117,7 @@ class AnswerQuestionDrafts:
         }
 
     def save_answer_questions(self, matter: MatterRecord, actor_id: str, conversation_id: str,
-                              message_id: str, purpose: str,
-                              questions: Sequence[tuple[str, Sequence[int]]],
+                              message_id: str, purpose: str, questions: Sequence[tuple[str, Sequence[int]]],
                               basis: str = "") -> tuple[NotebookItemRecord, bool]:
         """Save a reviewed draft as one Suggested note, after checking it again.
 
@@ -182,12 +181,8 @@ def register_answer_question_routes(
         dependencies=[Depends(require_csrf)],
     )
     def draft_answer_questions(
-        request: Request,
-        slug: str,
-        conversation_id: str,
-        message_id: str,
-        purpose: str = Form("", max_length=20),
-        return_to: str = Form("", max_length=4000),
+        request: Request, slug: str, conversation_id: str,
+        message_id: str, purpose: str = Form("", max_length=20), return_to: str = Form("", max_length=4000),
     ):
         context = auth_context(request)
         wants_json = "application/json" in request.headers.get("accept", "")
@@ -215,8 +210,7 @@ def register_answer_question_routes(
         if wants_json:
             return JSONResponse({**draft, "save_url": save_url}, headers={"Cache-Control": "no-store"})
         response = templates.TemplateResponse(
-            request=request,
-            name="workbench_question_draft.html",
+            request=request, name="workbench_question_draft.html",
             context={**base_context(request, matter), "matter": matter, "draft": draft, "save_url": save_url,
                      "back_url": return_path or _query_url(f"/matters/{slug}", conversation=conversation_id) + "#latest",
                      "return_to": return_path or ""},
@@ -229,14 +223,9 @@ def register_answer_question_routes(
         dependencies=[Depends(require_csrf)],
     )
     def save_answer_questions(
-        request: Request,
-        slug: str,
-        conversation_id: str,
-        message_id: str,
-        purpose: str = Form("", max_length=20),
-        question: list[str] = Form(default=[]),
-        passages: list[str] = Form(default=[]),
-        basis: str = Form("", max_length=64),
+        request: Request, slug: str, conversation_id: str,
+        message_id: str, purpose: str = Form("", max_length=20), question: list[str] = Form(default=[]),
+        passages: list[str] = Form(default=[]), basis: str = Form("", max_length=64),
         return_to: str = Form("", max_length=4000),
     ):
         context = auth_context(request)

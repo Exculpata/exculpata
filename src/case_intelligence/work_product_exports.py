@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import csv
 import io
@@ -27,14 +25,9 @@ from .export_contracts import (
 )
 from .pdf_coverage import PDF_SAVED_RESULT_NOTICE
 from .store_records import (
-    ConversationRecord,
-    MatterRecord,
-    MessageRecord,
-    NotebookItemRecord,
-    NotebookReferenceRecord,
-    ReportCitationRecord,
-    ReportRecord,
-    ReportSectionRecord,
+    ConversationRecord, MatterRecord, MessageRecord,
+    NotebookItemRecord, NotebookReferenceRecord, ReportCitationRecord,
+    ReportRecord, ReportSectionRecord,
 )
 from .export_rendering import (
     _TEXT_PRESENTATION_NOTICE as _TEXT_PRESENTATION_NOTICE,
@@ -52,19 +45,15 @@ from .conversation_exports import (
 
 
 def _validate_report_export_scope(
-    matter: MatterRecord,
-    report: ReportRecord,
-    sections: Sequence[
-        tuple[ReportSectionRecord, Sequence[ReportCitationRecord]]
-    ],
+    matter: MatterRecord, report: ReportRecord,
+    sections: Sequence[tuple[ReportSectionRecord, Sequence[ReportCitationRecord]]],
 ) -> None:
     if report.matter_id != matter.matter_id:
         raise ExportProblem("The report crossed a matter boundary.")
     source_names: dict[tuple[str, str], str] = {}
     for section, citations in sections:
         if (
-            section.matter_id != matter.matter_id
-            or section.report_id != report.report_id
+            section.matter_id != matter.matter_id or section.report_id != report.report_id
         ):
             raise ExportProblem("The report crossed a matter boundary.")
         for citation in citations:
@@ -93,9 +82,7 @@ def _validate_report_export_scope(
                     raise ExportProblem("A report citation did not match its source.")
             elif citation.kind == "media_clip":
                 if (
-                    not re.fullmatch(
-                        r"media-clip-[0-9a-f]{32}", citation.media_clip_id or ""
-                    )
+                    not re.fullmatch(r"media-clip-[0-9a-f]{32}", citation.media_clip_id or "")
                     or citation.support_token
                     or citation.start_ms < 0
                     or citation.end_ms <= citation.start_ms
@@ -118,9 +105,7 @@ def _portable_overview_coverage(value: object) -> dict[str, object] | None:
     except (TypeError, ValueError) as exc:
         raise ExportProblem("Transcript overview coverage is invalid.") from exc
     return {
-        "scope": "Full transcript"
-        if value.get("mode") == "full"
-        else "Representative passages",
+        "scope": "Full transcript" if value.get("mode") == "full" else "Representative passages",
         "covered_passages": covered,
         "total_passages": total,
     }
@@ -134,8 +119,7 @@ def _validate_notebook_scope(
         if item.matter_id != matter.matter_id:
             raise ExportProblem("Notebook export crossed a matter boundary.")
         if any(
-            reference.matter_id != matter.matter_id
-            or reference.item_id != item.item_id
+            reference.matter_id != matter.matter_id or reference.item_id != item.item_id
             for reference in references
         ):
             raise ExportProblem("Notebook export crossed a matter boundary.")
@@ -144,14 +128,11 @@ def _validate_notebook_scope(
 def notebook_blocks(
     matter: MatterRecord,
     entries: Sequence[tuple[NotebookItemRecord, Sequence[NotebookReferenceRecord]]],
-    *,
-    exported_at: str | None = None,
-    heading: str = "Matter notebook",
+    *, exported_at: str | None = None, heading: str = "Matter notebook",
 ) -> tuple[ExportBlock, ...]:
     _validate_notebook_scope(matter, entries)
     blocks = [
-        ExportBlock(matter.display_name, "title"),
-        ExportBlock(heading, "subtitle"),
+        ExportBlock(matter.display_name, "title"), ExportBlock(heading, "subtitle"),
         ExportBlock(f"Exported from {PRODUCT_NAME} at {exported_at or _now()}.", "metadata"),
     ]
     for index, (item, references) in enumerate(entries, 1):
@@ -161,8 +142,7 @@ def notebook_blocks(
                 " · ".join(
                     value
                     for value in (
-                        item.item_type.replace("_", " ").title(),
-                        item.status.replace("_", " ").title(),
+                        item.item_type.replace("_", " ").title(), item.status.replace("_", " ").title(),
                         "Pinned" if item.is_pinned else "",
                     )
                     if value
@@ -183,10 +163,7 @@ def notebook_blocks(
         )
         for reference in references:
             blocks.append(
-                ExportBlock(
-                    f"Source: {reference.source_name} — {reference.location}",
-                    "citation",
-                )
+                ExportBlock(f"Source: {reference.source_name} — {reference.location}", "citation")
             )
             blocks.append(ExportBlock(reference.excerpt, "citation"))
     if any(
@@ -211,9 +188,7 @@ def notebook_blocks(
     return tuple(blocks)
 
 
-def notebook_csv(
-    entries: Sequence[tuple[NotebookItemRecord, Sequence[NotebookReferenceRecord]]]
-) -> bytes:
+def notebook_csv(entries: Sequence[tuple[NotebookItemRecord, Sequence[NotebookReferenceRecord]]]) -> bytes:
     output = io.StringIO(newline="")
     writer = csv.writer(output, lineterminator="\r\n")
     writer.writerow(
@@ -225,22 +200,13 @@ def notebook_csv(
     for item, references in entries:
         writer.writerow(
             (
-                _csv_safe(_staff_label(item.item_type)),
-                _csv_safe(_staff_label(item.status)),
-                _csv_safe(item.title),
-                _csv_safe(item.date_label),
-                _csv_safe(item.body),
+                _csv_safe(_staff_label(item.item_type)), _csv_safe(_staff_label(item.status)),
+                _csv_safe(item.title), _csv_safe(item.date_label), _csv_safe(item.body),
                 "yes" if item.is_pinned else "no",
-                _csv_safe(_staff_label(item.origin)),
-                _csv_safe(_staff_actor_label(item.created_by_name)),
-                item.created_at,
-                _csv_safe(_staff_actor_label(item.updated_by_name)),
-                item.updated_at,
+                _csv_safe(_staff_label(item.origin)), _csv_safe(_staff_actor_label(item.created_by_name)),
+                item.created_at, _csv_safe(_staff_actor_label(item.updated_by_name)), item.updated_at,
                 _csv_safe(
-                    "; ".join(
-                        f"{reference.source_name} — {reference.location}"
-                        for reference in references
-                    )
+                    "; ".join(f"{reference.source_name} — {reference.location}" for reference in references)
                 ),
             )
         )
@@ -253,11 +219,8 @@ def notebook_csv(
 def matter_report_blocks(
     matter: MatterRecord,
     conversations: Sequence[tuple[ConversationRecord, Sequence[MessageRecord]]],
-    sources: Sequence[Mapping[str, object]],
-    notebook_count: int = 0,
-    transcript_count: int = 0,
-    *,
-    exported_at: str,
+    sources: Sequence[Mapping[str, object]], notebook_count: int = 0, transcript_count: int = 0,
+    *, exported_at: str,
 ) -> tuple[ExportBlock, ...]:
     message_count = sum(len(messages) for _, messages in conversations)
     blocks = [
@@ -312,11 +275,8 @@ def matter_report_blocks(
 def export_notebook(
     matter: MatterRecord,
     entries: Sequence[tuple[NotebookItemRecord, Sequence[NotebookReferenceRecord]]],
-    format_name: str,
-    *,
-    exported_at: str | None = None,
-    heading: str = "Matter notebook",
-    stem: str | None = None,
+    format_name: str, *, exported_at: str | None = None,
+    heading: str = "Matter notebook", stem: str | None = None,
 ) -> ExportArtifact:
     created = exported_at or _now()
     _validate_notebook_scope(matter, entries)
@@ -328,31 +288,22 @@ def export_notebook(
 
 
 def export_report(
-    matter: MatterRecord,
-    report: ReportRecord,
-    sections: Sequence[
-        tuple[ReportSectionRecord, Sequence[ReportCitationRecord]]
-    ],
-    format_name: str,
-    *,
-    exported_at: str | None = None,
-    presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
-    model_notice: str = "",
+    matter: MatterRecord, report: ReportRecord,
+    sections: Sequence[tuple[ReportSectionRecord, Sequence[ReportCitationRecord]]],
+    format_name: str, *, exported_at: str | None = None,
+    presentation_notice: str = PDF_SAVED_RESULT_NOTICE, model_notice: str = "",
 ) -> ExportArtifact:
     created = exported_at or _now()
     _validate_report_export_scope(matter, report, sections)
     blocks: list[ExportBlock] = [
-        ExportBlock(report.title, "title"),
-        ExportBlock(matter.display_name, "subtitle"),
+        ExportBlock(report.title, "title"), ExportBlock(matter.display_name, "subtitle"),
         ExportBlock(
             f"{report.status.title()} work product exported from {PRODUCT_NAME} at {created}.",
             "metadata",
         ),
     ]
     if report.purpose:
-        blocks.extend(
-            (ExportBlock("Purpose", "heading1"), ExportBlock(report.purpose))
-        )
+        blocks.extend((ExportBlock("Purpose", "heading1"), ExportBlock(report.purpose)))
     if presentation_notice:
         blocks.append(ExportBlock(presentation_notice, "note"))
     append_model_notes(blocks, {"model_notice": model_notice}, ExportBlock)
@@ -392,24 +343,16 @@ def export_matter_bundle(
     matter: MatterRecord,
     conversations: Sequence[tuple[ConversationRecord, Sequence[MessageRecord]]],
     sources: Sequence[Mapping[str, object]],
-    notebook: Sequence[
-        tuple[NotebookItemRecord, Sequence[NotebookReferenceRecord]]
-    ] = (),
+    notebook: Sequence[tuple[NotebookItemRecord, Sequence[NotebookReferenceRecord]]] = (),
     media_work_product: Sequence[Mapping[str, object]] = (),
     additional_work_product: Sequence[Mapping[str, object]] = (),
-    *,
-    saved_reports: Sequence[Mapping[str, object]] = (),
-    exported_at: str | None = None,
+    *, saved_reports: Sequence[Mapping[str, object]] = (), exported_at: str | None = None,
 ) -> ExportArtifact:
     created = exported_at or _now()
     presentation_notice = PDF_SAVED_RESULT_NOTICE
     report = matter_report_blocks(
-        matter,
-        conversations,
-        sources,
-        len(notebook),
-        len(media_work_product),
-        exported_at=created,
+        matter, conversations, sources,
+        len(notebook), len(media_work_product), exported_at=created,
     )
     report_markdown = blocks_to_markdown(report)
     report_docx = blocks_to_docx(report, title=matter.display_name, created_at=created)
@@ -463,31 +406,23 @@ def export_matter_bundle(
             markdown_path = f"conversations/{candidate}.md"
             docx_path = f"conversations/{candidate}.docx"
             write_member(markdown_path, blocks_to_markdown(blocks))
-            write_member(
-                docx_path,
-                blocks_to_docx(blocks, title=conversation.title, created_at=created),
-            )
+            write_member(docx_path, blocks_to_docx(blocks, title=conversation.title, created_at=created))
             conversation_files.append(
                 {
-                    "title": conversation.title,
-                    "message_count": len(messages),
-                    "updated_at": conversation.updated_at,
-                    "markdown": markdown_path,
+                    "title": conversation.title, "message_count": len(messages),
+                    "updated_at": conversation.updated_at, "markdown": markdown_path,
                     "docx": docx_path,
                 }
             )
             portable_conversations.append(
                 {
-                    "title": conversation.title,
-                    "created_at": conversation.created_at,
+                    "title": conversation.title, "created_at": conversation.created_at,
                     "updated_at": conversation.updated_at,
                     "messages": [_portable_message(message) for message in messages],
                     **({"presentation_notice": presentation_notice} if presentation_notice else {}),
                 }
             )
-        notebook_report = notebook_blocks(
-            matter, notebook, exported_at=created
-        )
+        notebook_report = notebook_blocks(matter, notebook, exported_at=created)
         write_member("notebook/matter-notebook.md", blocks_to_markdown(notebook_report))
         write_member(
             "notebook/matter-notebook.docx",
@@ -522,8 +457,7 @@ def export_matter_bundle(
             "notebook/notebook.json",
             json.dumps(
                 {"schema": f"{LEGACY_STEM}-notebook-v1", "items": portable_notebook},
-                ensure_ascii=False,
-                indent=2,
+                ensure_ascii=False, indent=2,
             ).encode("utf-8"),
         )
         media_manifest: list[dict[str, object]] = []
@@ -569,26 +503,19 @@ def export_matter_bundle(
                     raise ExportProblem("A media clip inventory could not be prepared safely.")
                 clip_inventory.append(
                     {
-                        "source": source_name,
-                        "title": _plain(clip.get("title")),
-                        "start": _plain(clip.get("start")),
-                        "end": _plain(clip.get("end")),
+                        "source": source_name, "title": _plain(clip.get("title")),
+                        "start": _plain(clip.get("start")), "end": _plain(clip.get("end")),
                         "created_at": _plain(clip.get("created_at")),
                     }
                 )
             media_manifest.append(
                 {
-                    "source_name": source_name,
-                    "source_kind": source_kind,
-                    "review_status": _portable_media_review_status(
-                        item.get("review_state")
-                    ),
+                    "source_name": source_name, "source_kind": source_kind,
+                    "review_status": _portable_media_review_status(item.get("review_state")),
                     "segment_count": int(item.get("segment_count") or 0),
                     "exports": paths,
                     "overview": summary_path or None,
-                    "overview_coverage": _portable_overview_coverage(
-                        summary_coverage
-                    ),
+                    "overview_coverage": _portable_overview_coverage(summary_coverage),
                     "clip_count": len(clips),
                 }
             )
@@ -601,22 +528,16 @@ def export_matter_bundle(
         clip_writer.writeheader()
         for clip in clip_inventory:
             clip_writer.writerow({key: _csv_safe(value) for key, value in clip.items()})
-        write_member(
-            "media/clip-inventory.csv",
-            ("\ufeff" + clip_output.getvalue()).encode("utf-8"),
-        )
+        write_member("media/clip-inventory.csv", ("\ufeff" + clip_output.getvalue()).encode("utf-8"))
         write_member(
             "media/media-work-product.json",
             json.dumps(
                 {
                     "schema": f"{LEGACY_STEM}-media-work-product-v2",
-                    "original_media_included": False,
-                    "overview_count": summary_count,
-                    "transcripts": media_manifest,
-                    "clips": clip_inventory,
+                    "original_media_included": False, "overview_count": summary_count,
+                    "transcripts": media_manifest, "clips": clip_inventory,
                 },
-                ensure_ascii=False,
-                indent=2,
+                ensure_ascii=False, indent=2,
             ).encode("utf-8"),
         )
         report_files: list[dict[str, object]] = []
@@ -668,16 +589,11 @@ def export_matter_bundle(
                 raise ExportProblem("Additional work product could not be packaged safely.")
             seen_additional_paths.add(path.casefold())
             write_member(path, body)
-            additional_manifest.append(
-                {"kind": kind, "path": path, "bytes": len(body)}
-            )
+            additional_manifest.append({"kind": kind, "path": path, "bytes": len(body)})
         manifest = {
             "schema": f"{LEGACY_STEM}-work-product-bundle-v1",
             "exported_at": created,
-            "matter": {
-                "name": matter.display_name,
-                "description": matter.descriptor,
-            },
+            "matter": {"name": matter.display_name, "description": matter.descriptor},
             "original_source_files_included": False,
             "source_count": len(sources),
             "conversation_count": len(conversations),
@@ -699,8 +615,7 @@ def export_matter_bundle(
             "conversations.json",
             json.dumps(
                 {"schema": f"{LEGACY_STEM}-conversations-v1", "conversations": portable_conversations},
-                ensure_ascii=False,
-                indent=2,
+                ensure_ascii=False, indent=2,
             ).encode("utf-8"),
         )
     if output.tell() > MAX_BUNDLE_UNCOMPRESSED_BYTES:
@@ -708,7 +623,6 @@ def export_matter_bundle(
             "This bundle is too large to prepare at once. Export the conversations individually."
         )
     return ExportArtifact(
-        output.getvalue(),
-        ZIP_MEDIA_TYPE,
+        output.getvalue(), ZIP_MEDIA_TYPE,
         safe_file_stem(f"{matter.display_name}-work-product") + ".zip",
     )

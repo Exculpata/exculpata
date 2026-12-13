@@ -305,7 +305,6 @@ def verify_proof_bundle(bundle: Mapping, originals: Mapping[str, Original], *,
 # Keep saved v1 answers replayable and expose the same v2 implementation
 # that is delivered to recipients without the application or any dependencies.
 from .portable_proof import (
-    disclose_evidence as disclose_evidence,
-    merkle_evidence as merkle_evidence,
+    disclose_evidence as disclose_evidence, merkle_evidence as merkle_evidence,
     verify_disclosure as verify_disclosure,
 )

@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import logging
 import threading
@@ -34,12 +32,9 @@ class BrowserPlaybackCoordinator:
     """Serialize compatibility renditions and stop safely before matter purge."""
 
     def __init__(
-        self,
-        *,
-        resolve_matter: Callable[[str], MatterRecord],
+        self, *, resolve_matter: Callable[[str], MatterRecord],
         resolve_store: Callable[[MatterRecord], PilotStore],
-        reserve_capacity: Callable[[str, str, int], None],
-        release_capacity: Callable[[str, str], None],
+        reserve_capacity: Callable[[str, str, int], None], release_capacity: Callable[[str, str], None],
         admit_matter: Callable[[MatterRecord], bool],
     ) -> None:
         self.resolve_matter = resolve_matter
@@ -63,35 +58,23 @@ class BrowserPlaybackCoordinator:
         self._thread.start()
 
     def ensure(
-        self,
-        matter: MatterRecord,
-        document: PilotDocument,
-        *,
-        retry: bool = False,
+        self, matter: MatterRecord, document: PilotDocument,
+        *, retry: bool = False,
     ) -> PilotDocument:
         store = self.resolve_store(matter)
         with store.mutation_guard():
             if not self.admit_matter(matter):
-                raise UploadProblem(
-                    "This matter is closing and cannot start playback preparation.",
-                    409,
-                )
+                raise UploadProblem("This matter is closing and cannot start playback preparation.", 409)
             force_full = retry and document.playback_state in {"original", "ready"}
             queued = store.queue_browser_playback(document.document_id, retry=retry)
             if queued.playback_state != "queued":
                 return queued
-            task = PlaybackTask(
-                matter.matter_id,
-                queued.document_id,
-                queued.version_id,
-                force_full,
-            )
+            task = PlaybackTask(matter.matter_id, queued.document_id, queued.version_id, force_full)
             with self._condition:
                 if (
                     not self._stop
                     and matter.matter_id not in self._cancelled_matters
-                    and (matter.matter_id, queued.document_id)
-                    not in self._cancelled_documents
+                    and (matter.matter_id, queued.document_id) not in self._cancelled_documents
                     and task not in self._pending
                     and task != self._active
                 ):
@@ -145,12 +128,8 @@ class BrowserPlaybackCoordinator:
                 self.reserve_capacity(task.matter_id, task.document_id, requested)
                 reserved = True
                 store.prepare_browser_playback(
-                    task.document_id,
-                    task.source_version_id,
-                    maximum_output_bytes=requested,
-                    cancelled=lambda task=task: self._cancelled(
-                        task.matter_id, task.document_id
-                    ),
+                    task.document_id, task.source_version_id, maximum_output_bytes=requested,
+                    cancelled=lambda task=task: self._cancelled(task.matter_id, task.document_id),
                     force_full=task.force_full,
                 )
             except PlaybackChildStuck:
@@ -199,9 +178,7 @@ class BrowserPlaybackCoordinator:
                 self._condition.wait(timeout=remaining)
         return self._stuck is None or self._stuck.matter_id != matter_id
 
-    def cancel_document(
-        self, matter_id: str, document_id: str, *, timeout: float = 5.0
-    ) -> bool:
+    def cancel_document(self, matter_id: str, document_id: str, *, timeout: float = 5.0) -> bool:
         key = (matter_id, document_id)
         with self._condition:
             self._cancelled_documents.add(key)
@@ -217,16 +194,12 @@ class BrowserPlaybackCoordinator:
             }
             self._condition.notify_all()
             deadline = time.monotonic() + max(float(timeout), 0)
-            while self._active is not None and (
-                self._active.matter_id, self._active.document_id
-            ) == key:
+            while self._active is not None and (self._active.matter_id, self._active.document_id) == key:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return False
                 self._condition.wait(timeout=remaining)
-        return self._stuck is None or (
-            self._stuck.matter_id, self._stuck.document_id
-        ) != key
+        return self._stuck is None or (self._stuck.matter_id, self._stuck.document_id) != key
 
     def close(self) -> None:
         with self._condition:

@@ -27,17 +27,11 @@ def _attachment_candidate(matter, doc, att, idx: int, sec) -> tuple[Candidate, s
     sec_text = str(getattr(sec, "text", "") or "")
     sec_digest = hashlib.sha256(sec_text.encode("utf-8")).hexdigest()
     candidate = Candidate(
-        matter_id=matter.matter_id,
-        document_id=doc.document_id,
+        matter_id=matter.matter_id, document_id=doc.document_id,
         chunk_id=f"attachment-{att.part_index}-{idx}",
-        source_name=doc.display_name,
-        page_number=idx,
-        text=sec_text,
-        score=1.0,
-        source_version_id=doc.version_id,
-        excerpt_digest=sec_digest,
-        evidence_kind="attachment",
-        location_label=loc,
+        source_name=doc.display_name, page_number=idx, text=sec_text,
+        score=1.0, source_version_id=doc.version_id, excerpt_digest=sec_digest,
+        evidence_kind="attachment", location_label=loc,
     )
     return candidate, sec_digest
 
@@ -60,13 +54,7 @@ def _resolve_hybrid_attachment_citation(bench, matter, store, doc, lead, citatio
     att_name = str(getattr(lead, "attachment_name", "") or "").strip()
     part_index = int(getattr(lead, "attachment_part_index", 0) or 0)
     matched_att = (
-        resolve_email_attachment_for_review(
-            bench,
-            matter,
-            doc,
-            att_name,
-            attachment_part=part_index,
-        )
+        resolve_email_attachment_for_review(bench, matter, doc, att_name, attachment_part=part_index)
         if att_name
         else None
     )
@@ -143,14 +131,9 @@ def _resolve_hybrid_attachment_citation(bench, matter, store, doc, lead, citatio
 
 
 def hybrid_search_discovery(
-    bench,
-    matter,
-    query: str,
-    *,
-    limit: int,
-    offset: int,
-    document_ids: frozenset[str] | None,
-    remember_citation: Callable[[object], None],
+    bench, matter, query: str,
+    *, limit: int, offset: int,
+    document_ids: frozenset[str] | None, remember_citation: Callable[[object], None],
     unit_citation: Callable[[object, object, object, int, object], object] | None = None,
 ) -> SearchResponse:
     """Run hybrid evidence search (including attachments and multi-term queries) with fallback to bench.search."""
@@ -163,11 +146,8 @@ def hybrid_search_discovery(
     matter_search = getattr(bench, "matter_search", None)
     if matter_search is not None:
         search_res = run_evidence_search(
-            bench,
-            matter,
-            query,
-            limit=fetch_limit,
-            document_ids=document_ids,
+            bench, matter, query,
+            limit=fetch_limit, document_ids=document_ids,
         )
         store = bench.source_store(matter)
         citation_fn = getattr(bench, "_citation", None)
@@ -191,13 +171,9 @@ def hybrid_search_discovery(
                 remember_citation(wc)
                 result.append(
                     SearchHit(
-                        wc.document_id,
-                        wc.source_name,
-                        wc.location,
+                        wc.document_id, wc.source_name, wc.location,
                         lead.excerpt or wc.excerpt,
-                        float(lead.score),
-                        wc.source_version_id,
-                        wc.excerpt_digest,
+                        float(lead.score), wc.source_version_id, wc.excerpt_digest,
                         wc.evidence_kind,
                     )
                 )
@@ -207,14 +183,9 @@ def hybrid_search_discovery(
             remember_citation(wc)
             result.append(
                 SearchHit(
-                    wc.document_id,
-                    wc.source_name,
-                    wc.location,
-                    wc.excerpt,
-                    1.0,
-                    wc.source_version_id,
-                    wc.excerpt_digest,
-                    wc.evidence_kind,
+                    wc.document_id, wc.source_name, wc.location,
+                    wc.excerpt, 1.0, wc.source_version_id,
+                    wc.excerpt_digest, wc.evidence_kind,
                 )
             )
     sliced = tuple(result[offset : offset + limit])
@@ -244,14 +215,9 @@ def email_attachment_manifest(store, doc) -> list[dict[str, object]]:
 
 
 def read_email_attachment_source(
-    bench,
-    matter,
-    store,
-    doc,
-    attachment: str,
-    *,
-    start_page: int = 1,
-    end_page: int | None = None,
+    bench, matter, store,
+    doc, attachment: str, *,
+    start_page: int = 1, end_page: int | None = None,
     remember_citation: Callable[[object], None] | None = None,
 ) -> SourceReadResult:
     """Read extracted text sections from one named email attachment with anchored source citations."""
@@ -328,8 +294,7 @@ def current_attachment_workflow_citation(bench, matter, document, citation, stor
         and current.evidence_kind == citation.evidence_kind
     ):
         return replace(
-            current,
-            support_token=citation.support_token,
+            current, support_token=citation.support_token,
             href=f"/matters/{matter.slug}?support={citation.support_token}#support-pane",
         )
     return None
@@ -377,10 +342,8 @@ def find_attachment_support(bench, matter, store, token: str):
         for candidate in _attachment_candidates(matter, store, doc):
             if token in bench._support_tokens(candidate):
                 unit = PilotUnit(
-                    number=candidate.page_number,
-                    text=candidate.text,
-                    excerpt_digest=candidate.excerpt_digest,
-                    location_label=candidate.location_label,
+                    number=candidate.page_number, text=candidate.text,
+                    excerpt_digest=candidate.excerpt_digest, location_label=candidate.location_label,
                 )
                 return doc, (unit,), 0
     raise KeyError(token)

@@ -74,8 +74,7 @@ def install_assertion_routes(app, *, service_for, entities_for, authorized_matte
             'record_url': record_url, 'page_url': page_url, 'error': error, 'draft': draft,
             'found_dates': found_dates, 'found_total': found_total, 'found_ordered': found_ordered,
             'dates_page': dates_page, 'dates_page_url': dates_page_url, 'dates_page_size': 25,
-            'timeline_here': timeline_here,
-            'removed': removed, 'show_assistant_dock': False,
+            'timeline_here': timeline_here, 'removed': removed, 'show_assistant_dock': False,
         }, status_code=status_code, headers={'Cache-Control': 'no-store'})
         try:
             with service.repository.transaction(matter.matter_id, actor):

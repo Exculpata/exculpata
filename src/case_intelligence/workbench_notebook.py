@@ -64,9 +64,7 @@ class NotebookActions:
         }
 
     def available_notebook_support_tokens(
-        self,
-        matter: MatterRecord,
-        references: Sequence[NotebookReferenceRecord],
+        self, matter: MatterRecord, references: Sequence[NotebookReferenceRecord],
     ) -> frozenset[str]:
         store = self.source_store(matter)
         by_document: dict[str, list[NotebookReferenceRecord]] = {}
@@ -130,14 +128,9 @@ class NotebookActions:
         return (shortened or title[: maximum - 1]).rstrip() + "…"
 
     def save_answer_to_notebook(
-        self,
-        matter: MatterRecord,
-        actor_id: str,
-        conversation_id: str,
-        message_id: str,
-        claim_index: int,
-        *,
-        citation_index: int | None = None,
+        self, matter: MatterRecord, actor_id: str,
+        conversation_id: str, message_id: str, claim_index: int,
+        *, citation_index: int | None = None,
     ) -> tuple[NotebookItemRecord, bool]:
         self.workspace.membership(matter.matter_id, actor_id)
         with self.source_store(matter).mutation_guard(), self.workspace._lock:
@@ -284,14 +277,9 @@ class NotebookActions:
             notebook_preview=notebook_preview, source_navigation=source_navigation, source_windows=source_windows)
 
     def _save_answer_to_notebook(
-        self,
-        matter: MatterRecord,
-        actor_id: str,
-        conversation_id: str,
-        message_id: str,
-        claim_index: int,
-        *,
-        citation_index: int | None = None,
+        self, matter: MatterRecord, actor_id: str,
+        conversation_id: str, message_id: str, claim_index: int,
+        *, citation_index: int | None = None,
     ) -> tuple[NotebookItemRecord, bool]:
         claim = self._answer_claim(matter, conversation_id, message_id, claim_index)
         citations = claim.get("citations")
@@ -299,8 +287,7 @@ class NotebookActions:
             raise WorkspaceProblem("That answer passage no longer has source support.")
         if citation_index is None:
             selected_citations = citations[:12]
-            references = self._saved_answer_references(matter, selected_citations,
-                notebook_preview=True)
+            references = self._saved_answer_references(matter, selected_citations, notebook_preview=True)
             body = str(claim["text"])
             title = self._notebook_title(body)
             status = "suggested"
@@ -311,29 +298,19 @@ class NotebookActions:
             if not 0 <= citation_index < len(citations):
                 raise KeyError(str(citation_index))
             selected_citations = [citations[citation_index]]
-            references = self._saved_answer_references(matter, selected_citations,
-                notebook_preview=True)
+            references = self._saved_answer_references(matter, selected_citations, notebook_preview=True)
             reference = references[0]
             body = str(reference["excerpt"])
-            title = self._notebook_title(
-                f"{reference['source_name']} · {reference['location']}"
-            )
+            title = self._notebook_title(f"{reference['source_name']} · {reference['location']}")
             status = "needs_review"
             origin = "citation"
             dedupe = f"citation:{message_id}:{claim_index}:{citation_index}"
             item_type = "note"
         return self.workspace.create_notebook_item(
-            matter.matter_id,
-            actor_id,
-            item_type=item_type,
-            status=status,
-            title=title,
-            body=body,
-            origin=origin,
-            source_conversation_id=conversation_id,
-            source_message_id=message_id,
-            dedupe_key=dedupe,
-            references=references,
+            matter.matter_id, actor_id, item_type=item_type,
+            status=status, title=title, body=body,
+            origin=origin, source_conversation_id=conversation_id, source_message_id=message_id,
+            dedupe_key=dedupe, references=references,
         )
 
     @staticmethod
@@ -400,15 +377,10 @@ class NotebookActions:
     ) -> tuple[NotebookItemRecord, bool]:
         reference = self.notebook_reference_from_support(matter, token)
         return self.workspace.create_notebook_item(
-            matter.matter_id,
-            actor_id,
-            item_type="note",
+            matter.matter_id, actor_id, item_type="note",
             status="needs_review",
-            title=self._notebook_title(
-                f"{reference['source_name']} · {reference['location']}"
-            ),
-            body=str(reference["excerpt"]),
-            origin="citation",
+            title=self._notebook_title(f"{reference['source_name']} · {reference['location']}"),
+            body=str(reference["excerpt"]), origin="citation",
             dedupe_key=f"support:{token}",
             references=(reference,),
         )
@@ -427,11 +399,8 @@ class NotebookActions:
         return context
 
     def suggest_notebook_references(
-        self,
-        matter: MatterRecord,
-        actor_id: str,
-        *,
-        source_set_id: str | None = None,
+        self, matter: MatterRecord, actor_id: str,
+        *, source_set_id: str | None = None,
         maximum: int = 75,
         candidates_override: Sequence[Candidate] | None = None,
     ) -> dict[str, int | bool]:
@@ -482,16 +451,11 @@ class NotebookActions:
                 seen.add(dedupe)
                 matched_count += 1
                 _, created = self.workspace.create_notebook_item(
-                    matter.matter_id,
-                    actor_id,
-                    item_type=item_type,
-                    status="suggested",
-                    title=self._notebook_title(title),
+                    matter.matter_id, actor_id, item_type=item_type,
+                    status="suggested", title=self._notebook_title(title),
                     body=self._suggestion_context(text, match.start(), match.end()),
                     date_label=title if item_type == "date" else "",
-                    origin="extraction",
-                    dedupe_key=dedupe,
-                    references=(reference,),
+                    origin="extraction", dedupe_key=dedupe, references=(reference,),
                 )
                 if created:
                     created_count += 1
@@ -505,39 +469,24 @@ class NotebookActions:
             "capped": capped,
         }
 
-    def run_review_analysis(
-        self, matter: MatterRecord, actor_id: str
-    ):
+    def run_review_analysis(self, matter: MatterRecord, actor_id: str):
         run = self.workspace.start_analysis_run(matter.matter_id, actor_id)
         try:
-            candidates = self._candidates(
-                matter, maximum=MAX_ANALYSIS_UNITS + 1
-            )
-            result = analyze_candidates(
-                candidates,
-                support_token=self._support_token,
-            )
+            candidates = self._candidates(matter, maximum=MAX_ANALYSIS_UNITS + 1)
+            result = analyze_candidates(candidates, support_token=self._support_token)
             suggestions = self.suggest_notebook_references(
-                matter,
-                actor_id,
-                maximum=250,
-                candidates_override=candidates[:MAX_ANALYSIS_UNITS],
+                matter, actor_id,
+                maximum=250, candidates_override=candidates[:MAX_ANALYSIS_UNITS],
             )
             completed = self.workspace.complete_analysis_run(
-                run.analysis_id,
-                matter.matter_id,
-                actor_id,
-                source_count=result.source_count,
-                unit_count=result.unit_count,
+                run.analysis_id, matter.matter_id, actor_id,
+                source_count=result.source_count, unit_count=result.unit_count,
                 entity_count=result.entity_count,
                 capped=bool(result.capped or suggestions["capped"]),
                 findings=tuple(
                     {
-                        "kind": finding.kind,
-                        "signature": finding.signature,
-                        "title": finding.title,
-                        "summary": finding.summary,
-                        "references": finding.references,
+                        "kind": finding.kind, "signature": finding.signature, "title": finding.title,
+                        "summary": finding.summary, "references": finding.references,
                     }
                     for finding in result.findings
                 ),
@@ -545,8 +494,7 @@ class NotebookActions:
             return completed
         except Exception:
             self.workspace.fail_analysis_run(
-                run.analysis_id,
-                matter.matter_id,
+                run.analysis_id, matter.matter_id,
                 "The bounded review scan did not finish. No prior review decisions were removed.",
             )
             raise

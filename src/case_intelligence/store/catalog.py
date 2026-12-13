@@ -12,20 +12,11 @@ from ..contracts import validate_relative_path
 from ..source_admission import LOAD_FILE_MEDIA_TYPE, LOAD_FILE_SUFFIXES
 from . import _IDENTIFIER
 from ..store_records import (
-    MatterReadinessRecord,
-    SourceCatalogPageRecord,
-    SourceCatalogRecord,
-    SourceCollectionRecord,
-    SourceFolderPageRecord,
-    SourceFolderRecord,
-    SourceOrganizationRecord,
-    SourceSetRecord,
-    WorkspaceProblem,
+    MatterReadinessRecord, SourceCatalogPageRecord, SourceCatalogRecord,
+    SourceCollectionRecord, SourceFolderPageRecord, SourceFolderRecord,
+    SourceOrganizationRecord, SourceSetRecord, WorkspaceProblem,
 )
-from .constraints import (
-    _SOURCE_COLLECTION,
-    _SOURCE_SET,
-)
+from .constraints import _SOURCE_COLLECTION, _SOURCE_SET
 
 
 class CatalogStoreMixin:
@@ -62,12 +53,8 @@ class CatalogStoreMixin:
         raise WorkspaceProblem("A unique name could not be created.")
 
     def _create_source_collection_locked(
-        self,
-        matter_id: str,
-        requested_name: str,
-        kind: str,
-        actor_id: str | None,
-        now: str,
+        self, matter_id: str, requested_name: str,
+        kind: str, actor_id: str | None, now: str,
     ) -> SourceCollectionRecord:
         if kind not in {"upload", "registered", "migrated"}:
             raise ValueError("invalid source collection kind")
@@ -92,22 +79,15 @@ class CatalogStoreMixin:
         now = self._now()
         with self._member_write(matter_id, actor):
             self._active_matter_locked(matter_id)
-            return self._create_source_collection_locked(
-                matter_id, name, kind, actor, now
-            )
+            return self._create_source_collection_locked(matter_id, name, kind, actor, now)
 
     def _prepare_source_catalog_rows(
         self, matter_id: str, sources: Sequence[Mapping[str, object]]
     ) -> list[tuple[object, ...]]:
         allowed_kinds = {
-            "PDF",
-            "DOCX",
-            "TXT",
-            "AUDIO",
-            "VIDEO",
-            "IMAGE",
-            "EMAIL",
-            "SPREADSHEET",
+            "PDF", "DOCX", "TXT",
+            "AUDIO", "VIDEO", "IMAGE",
+            "EMAIL", "SPREADSHEET",
         }
         prepared: list[tuple[object, ...]] = []
         seen: set[str] = set()
@@ -124,58 +104,36 @@ class CatalogStoreMixin:
             ):
                 raise ValueError("invalid source catalog version")
             display_name = self._safe_text(
-                str(source.get("display_name", "")),
-                label="Source display name",
-                maximum=2_048,
+                str(source.get("display_name", "")), label="Source display name", maximum=2_048,
             )
             relative_path = self._safe_text(
-                str(source.get("relative_path", "")),
-                label="Source relative path",
-                maximum=2_048,
+                str(source.get("relative_path", "")), label="Source relative path", maximum=2_048,
             )
             media_type = self._safe_text(
-                str(source.get("media_type", "")),
-                label="Source media type",
-                maximum=120,
+                str(source.get("media_type", "")), label="Source media type", maximum=120,
             )
             kind = str(source.get("kind", ""))
             tone = str(source.get("tone", ""))
             origin = str(source.get("origin", ""))
             if kind not in allowed_kinds or tone not in {
-                "ready",
-                "processing",
-                "attention",
+                "ready", "processing", "attention",
             } or origin not in {"upload", "registered"}:
                 raise ValueError("invalid source catalog classification")
             source_state = self._safe_text(
-                str(source.get("source_state", "")),
-                label="Source state",
-                maximum=80,
+                str(source.get("source_state", "")), label="Source state", maximum=80,
             )
             state_label = self._safe_text(
-                str(source.get("state_label", "")),
-                label="Source state label",
-                maximum=500,
+                str(source.get("state_label", "")), label="Source state label", maximum=500,
             )
             count_label = self._safe_text(
-                str(source.get("count_label", "")),
-                label="Source count label",
-                maximum=100,
+                str(source.get("count_label", "")), label="Source count label", maximum=100,
             )
             processing_stage = self._safe_text(
-                str(source.get("processing_stage", "")),
-                label="Source processing stage",
-                maximum=160,
-                required=False,
+                str(source.get("processing_stage", "")), label="Source processing stage",
+                maximum=160, required=False,
             )
             integers: list[int] = []
-            for key in (
-                "completed_units",
-                "total_units",
-                "page_count",
-                "duration_ms",
-                "byte_size",
-            ):
+            for key in ("completed_units", "total_units", "page_count", "duration_ms", "byte_size"):
                 value = source.get(key, 0)
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                     raise ValueError("invalid source catalog count")
@@ -187,41 +145,24 @@ class CatalogStoreMixin:
                     raise ValueError("invalid source catalog flag")
                 booleans.append(int(value))
             content_basis_digest = str(source.get("content_basis_digest", ""))
-            if content_basis_digest and not re.fullmatch(
-                r"[0-9a-f]{64}", content_basis_digest
-            ):
+            if content_basis_digest and not re.fullmatch(r"[0-9a-f]{64}", content_basis_digest):
                 raise ValueError("invalid source content basis")
             search_key = f"{display_name}\n{relative_path}".casefold()
             prepared.append(
                 (
-                    matter_id,
-                    document_id,
-                    version_id,
-                    action_token,
-                    display_name,
-                    display_name.casefold(),
-                    relative_path,
-                    search_key,
-                    media_type,
-                    kind,
-                    source_state,
-                    tone,
-                    state_label,
-                    count_label,
-                    processing_stage,
-                    *integers,
-                    origin,
-                    *booleans,
-                    content_basis_digest,
-                    now,
+                    matter_id, document_id, version_id,
+                    action_token, display_name, display_name.casefold(),
+                    relative_path, search_key, media_type,
+                    kind, source_state, tone,
+                    state_label, count_label, processing_stage,
+                    *integers, origin, *booleans,
+                    content_basis_digest, now,
                     now,
                 )
             )
         return prepared
 
-    def _upsert_source_catalog_rows_locked(
-        self, prepared: Sequence[tuple[object, ...]]
-    ) -> None:
+    def _upsert_source_catalog_rows_locked(self, prepared: Sequence[tuple[object, ...]]) -> None:
         if not prepared:
             return
         self.connection.executemany(
@@ -244,8 +185,7 @@ class CatalogStoreMixin:
             "byte_size=excluded.byte_size,origin=excluded.origin,"
             "retryable=excluded.retryable,removable=excluded.removable,"
             "has_video=excluded.has_video,content_basis_digest=excluded.content_basis_digest,"
-            "updated_at=excluded.updated_at",
-            prepared,
+            "updated_at=excluded.updated_at", prepared,
         )
 
     def _sync_source_byte_matches_locked(
@@ -268,9 +208,7 @@ class CatalogStoreMixin:
                 continue
             rows.append((matter_id, source["document_id"], source["version_id"],
                 digest, source["byte_size"]))
-        self.connection.executemany(
-            "INSERT INTO workbench_source_byte_match VALUES (?,?,?,?,?)", rows
-        )
+        self.connection.executemany("INSERT INTO workbench_source_byte_match VALUES (?,?,?,?,?)", rows)
 
     def source_byte_comparison_available(self, matter_id: str, token: str) -> bool:
         with self._lock:
@@ -280,9 +218,7 @@ class CatalogStoreMixin:
                 "WHERE matter_id=? AND action_token=? LIMIT 1", (matter_id, token)
             ).fetchone() is not None
 
-    def upsert_source_catalog(
-        self, matter_id: str, sources: Sequence[Mapping[str, object]]
-    ) -> int:
+    def upsert_source_catalog(self, matter_id: str, sources: Sequence[Mapping[str, object]]) -> int:
         """Project only committed source deltas without rebuilding a matter."""
 
         prepared = self._prepare_source_catalog_rows(matter_id, sources)
@@ -292,9 +228,7 @@ class CatalogStoreMixin:
             self._sync_source_byte_matches_locked(matter_id, sources)
         return len(prepared)
 
-    def delete_source_catalog(
-        self, matter_id: str, document_ids: Sequence[str]
-    ) -> int:
+    def delete_source_catalog(self, matter_id: str, document_ids: Sequence[str]) -> int:
         """Remove exact committed source identities from the query projection."""
 
         prepared = tuple(
@@ -308,9 +242,7 @@ class CatalogStoreMixin:
             )
             return removed.rowcount
 
-    def replace_source_catalog(
-        self, matter_id: str, sources: Sequence[Mapping[str, object]]
-    ) -> int:
+    def replace_source_catalog(self, matter_id: str, sources: Sequence[Mapping[str, object]]) -> int:
         """Repair the queryable projection from the transactional source registry.
 
         The per-matter registry and managed files remain the recovery boundary.
@@ -542,22 +474,12 @@ class CatalogStoreMixin:
         return int(row["position"]) if row is not None else None
 
     def source_catalog_page(
-        self,
-        matter_id: str,
-        *,
-        query_key: str = "",
-        tone: str = "",
-        actionable_only: bool = False,
-        kind: str = "",
-        review_state: str = "",
-        collection_id: str = "",
-        source_set_id: str = "",
-        folder: str = "",
-        same_content: str = "",
-        matching_only: bool = False,
-        sort: str = "newest",
-        limit: int = 50,
-        offset: int = 0,
+        self, matter_id: str, *,
+        query_key: str = "", tone: str = "", actionable_only: bool = False,
+        kind: str = "", review_state: str = "", collection_id: str = "",
+        source_set_id: str = "", folder: str = "", same_content: str = "",
+        matching_only: bool = False, sort: str = "newest",
+        limit: int = 50, offset: int = 0,
     ) -> SourceCatalogPageRecord:
         """Return one bounded source page and database-native library counts."""
 
@@ -596,14 +518,12 @@ class CatalogStoreMixin:
                 (matter_id,),
             )
             review_rows = self._rows(
-                "SELECT COALESCE(o.review_state,'unreviewed') AS state,COUNT(*) AS count"
-                + base_join
+                "SELECT COALESCE(o.review_state,'unreviewed') AS state,COUNT(*) AS count" + base_join
                 + " WHERE c.matter_id=? GROUP BY COALESCE(o.review_state,'unreviewed')",
                 (matter_id,),
             )
             total_row = self.connection.execute(
-                "SELECT COUNT(*) AS count" + base_join + predicate,
-                tuple(parameters),
+                "SELECT COUNT(*) AS count" + base_join + predicate, tuple(parameters),
             ).fetchone()
             rows = self._rows(
                 "WITH selected_page AS MATERIALIZED (SELECT c.*,COALESCE(o.collection_id,'') AS collection_id,"
@@ -637,9 +557,7 @@ class CatalogStoreMixin:
         return SourceCatalogPageRecord(
             tuple(self._source_catalog(row) for row in rows),
             int(total_row["count"] if total_row is not None else 0),
-            stats,
-            type_counts,
-            review_counts,
+            stats, type_counts, review_counts,
         )
 
     def matter_readiness(self, matter_id: str) -> MatterReadinessRecord:
@@ -655,9 +573,7 @@ class CatalogStoreMixin:
 
         with self._lock:
             self._active_matter_locked(matter_id)
-            data_version = int(
-                self.connection.execute("PRAGMA data_version").fetchone()[0]
-            )
+            data_version = int(self.connection.execute("PRAGMA data_version").fetchone()[0])
             cache_token = (self.connection.total_changes, data_version)
             cached = self._matter_readiness_cache.get(matter_id)
             if cached is not None and cached[0] == cache_token:
@@ -785,14 +701,10 @@ class CatalogStoreMixin:
             else:
                 state = "preparing"
             record = MatterReadinessRecord(
-                matter_id=matter_id,
-                state=state,
-                total_count=total,
+                matter_id=matter_id, state=state, total_count=total,
                 saved_count=min(int(row["saved_count"] or 0), total),
                 extracted_count=min(int(row["extracted_count"] or 0), total),
-                searchable_count=searchable,
-                processing_count=processing,
-                attention_count=attention,
+                searchable_count=searchable, processing_count=processing, attention_count=attention,
                 uploading_count=int(row["uploading_count"] or 0),
                 extracting_count=int(row["extracting_count"] or 0),
                 indexing_count=int(row["indexing_count"] or 0),
@@ -810,9 +722,7 @@ class CatalogStoreMixin:
             self._matter_readiness_cache[matter_id] = (cache_token, record)
             return record
 
-    def source_catalog_record(
-        self, matter_id: str, document_id: str
-    ) -> SourceCatalogRecord:
+    def source_catalog_record(self, matter_id: str, document_id: str) -> SourceCatalogRecord:
         """Resolve one current catalog source without rebuilding the manifest."""
 
         value = self._source_document_id(document_id)
@@ -881,9 +791,7 @@ class CatalogStoreMixin:
         return self._source_catalog(row) if row is not None else None
 
     def reconcile_source_organizations(
-        self,
-        matter_id: str,
-        sources: Sequence[tuple[str, str, str]],
+        self, matter_id: str, sources: Sequence[tuple[str, str, str]],
     ) -> int:
         """Attach manifest sources missing A8 metadata without changing source bytes."""
 
@@ -892,11 +800,7 @@ class CatalogStoreMixin:
             self._source_document_id(document_id)
             if origin not in {"upload", "registered"}:
                 raise ValueError("invalid source origin")
-            value = self._safe_text(
-                relative_path,
-                label="Source relative path",
-                maximum=2_048,
-            )
+            value = self._safe_text(relative_path, label="Source relative path", maximum=2_048)
             prepared.append((document_id, origin, value))
         now = self._now()
         inserted = 0
@@ -926,11 +830,8 @@ class CatalogStoreMixin:
                         self._source_collection(row)
                         if row is not None
                         else self._create_source_collection_locked(
-                            matter_id,
-                            requested,
-                            "migrated",
-                            matter["owner_id"],
-                            now,
+                            matter_id, requested, "migrated",
+                            matter["owner_id"], now,
                         )
                     )
                     collection_by_origin[origin] = collection
@@ -940,14 +841,9 @@ class CatalogStoreMixin:
                     "added_by,added_at,updated_by,updated_at) "
                     "VALUES (?,?,?,?,'unreviewed',?,?,?,?)",
                     (
-                        matter_id,
-                        document_id,
-                        collection.collection_id,
-                        relative_path,
-                        matter["owner_id"],
-                        now,
-                        matter["owner_id"],
-                        now,
+                        matter_id, document_id, collection.collection_id,
+                        relative_path, matter["owner_id"], now,
+                        matter["owner_id"], now,
                     ),
                 )
                 inserted += 1
@@ -958,9 +854,7 @@ class CatalogStoreMixin:
                 )
         return inserted
 
-    def source_organizations(
-        self, matter_id: str
-    ) -> tuple[SourceOrganizationRecord, ...]:
+    def source_organizations(self, matter_id: str) -> tuple[SourceOrganizationRecord, ...]:
         with self._lock:
             rows = self._rows(
                 "SELECT matter_id,document_id,collection_id,relative_path,review_state,"
@@ -1022,22 +916,14 @@ class CatalogStoreMixin:
                 (value, value.casefold(), now, matter_id, collection_id),
             )
         return SourceCollectionRecord(
-            current.collection_id,
-            current.matter_id,
-            value,
-            current.kind,
-            current.created_by,
-            current.created_at,
-            now,
-            current.source_count,
+            current.collection_id, current.matter_id, value,
+            current.kind, current.created_by, current.created_at,
+            now, current.source_count,
         )
 
     def register_source_organizations(
-        self,
-        matter_id: str,
-        collection_id: str,
-        sources: Sequence[tuple[str, str]],
-        actor_id: str,
+        self, matter_id: str, collection_id: str,
+        sources: Sequence[tuple[str, str]], actor_id: str,
     ) -> int:
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         prepared = [
@@ -1060,14 +946,9 @@ class CatalogStoreMixin:
                     "relative_path=excluded.relative_path,updated_by=excluded.updated_by,"
                     "updated_at=excluded.updated_at",
                     (
-                        matter_id,
-                        document_id,
-                        collection_id,
-                        relative_path,
-                        actor,
-                        now,
-                        actor,
-                        now,
+                        matter_id, document_id, collection_id,
+                        relative_path, actor, now,
+                        actor, now,
                     ),
                 )
             self.connection.execute(
@@ -1077,9 +958,7 @@ class CatalogStoreMixin:
             )
         return len(prepared)
 
-    def _require_sources_locked(
-        self, matter_id: str, document_ids: Sequence[str]
-    ) -> tuple[str, ...]:
+    def _require_sources_locked(self, matter_id: str, document_ids: Sequence[str]) -> tuple[str, ...]:
         values = tuple(dict.fromkeys(self._source_document_id(value) for value in document_ids))
         if not values:
             raise WorkspaceProblem("Select at least one source.")
@@ -1111,11 +990,8 @@ class CatalogStoreMixin:
         return changed
 
     def move_sources_to_collection(
-        self,
-        matter_id: str,
-        document_ids: Sequence[str],
-        collection_id: str,
-        actor_id: str,
+        self, matter_id: str, document_ids: Sequence[str],
+        collection_id: str, actor_id: str,
     ) -> int:
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         now = self._now()
@@ -1148,9 +1024,7 @@ class CatalogStoreMixin:
         self, matter_id: str, name: str, values: Sequence[str], actor: str
     ) -> SourceSetRecord:
         now = self._now()
-        final_name, name_key = self._unique_library_name_locked(
-            "workbench_source_set", matter_id, name
-        )
+        final_name, name_key = self._unique_library_name_locked("workbench_source_set", matter_id, name)
         source_set_id = f"source-set-{uuid.uuid4().hex}"
         self.connection.execute(
             "INSERT INTO workbench_source_set("
@@ -1194,11 +1068,8 @@ class CatalogStoreMixin:
             return self._insert_source_set_locked(matter_id, name, (value,), actor)
 
     def add_sources_to_set(
-        self,
-        matter_id: str,
-        source_set_id: str,
-        document_ids: Sequence[str],
-        actor_id: str,
+        self, matter_id: str, source_set_id: str,
+        document_ids: Sequence[str], actor_id: str,
     ) -> int:
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         now = self._now()

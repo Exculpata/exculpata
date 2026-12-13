@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import csv
 import io

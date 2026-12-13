@@ -157,10 +157,8 @@ def evaluation_adapters():
 
 
 def initialize_postgres_demo(
-    connection,
-    pages_by_matter: Mapping[str, Sequence[PdfPage]],
-    *,
-    embedder: EmbeddingAdapter | None = None,
+    connection, pages_by_matter: Mapping[str, Sequence[PdfPage]],
+    *, embedder: EmbeddingAdapter | None = None,
 ) -> None:
     """Apply the owned schema and idempotently seed only the generated demo pages."""
     transaction = connection.transaction() if connection.autocommit else nullcontext()

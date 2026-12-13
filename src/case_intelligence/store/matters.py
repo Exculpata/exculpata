@@ -37,17 +37,11 @@ class MatterStoreMixin:
         return set_preference(self, principal_id, "accent", accent)
 
     def create_matter(
-        self,
-        display_name: str,
-        descriptor: str,
-        owner_id: str,
-        *,
-        retention_days: int | None = None,
+        self, display_name: str, descriptor: str,
+        owner_id: str, *, retention_days: int | None = None,
     ) -> MatterRecord:
         name = self._safe_text(display_name, label="Matter name", maximum=140)
-        detail = self._safe_text(
-            descriptor, label="Matter description", maximum=240, required=False
-        )
+        detail = self._safe_text(descriptor, label="Matter description", maximum=240, required=False)
         owner = self._safe_text(owner_id, label="Owner identity", maximum=100)
         principal = self.get_principal(owner)
         if not principal.active:
@@ -80,12 +74,7 @@ class MatterStoreMixin:
                 "INSERT INTO workbench_case_policy(matter_id,mode,next_check_in_at,selected_by,created_at,updated_at) "
                 "VALUES (?,'ongoing',?,?,?,?)", (matter_id, next_check_in, owner, now, now),
             )
-            self._create_conversation_locked(
-                matter_id,
-                "Case review",
-                now=now,
-                actor_id=owner,
-            )
+            self._create_conversation_locked(matter_id, "Case review", now=now, actor_id=owner)
             self.connection.execute(
                 "INSERT INTO workbench_matter_membership("
                 "matter_id,principal_id,role,state,granted_by,created_at,updated_at,revoked_at) "
@@ -181,10 +170,8 @@ class MatterStoreMixin:
         return tuple(self._matter(row) for row in rows)
 
     def closure_recovery_matters(
-        self,
-        actor_id: str,
-        *,
-        administrator_override: bool = False,
+        self, actor_id: str,
+        *, administrator_override: bool = False,
     ) -> tuple[MatterRecord, ...]:
         """List failed closures without restoring ordinary matter access."""
 
@@ -303,12 +290,8 @@ class MatterStoreMixin:
         return self._retention(row) if row is not None else None
 
     def set_matter_retention(
-        self,
-        matter_id: str,
-        actor_id: str,
-        expires_at: datetime,
-        *,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        expires_at: datetime, *, administrator_override: bool = False,
     ) -> MatterRetentionRecord:
         raise WorkspaceProblem("End dates no longer schedule deletion. Use the matter check-in controls.")
 
@@ -343,11 +326,8 @@ class MatterStoreMixin:
         return str(row[0])
 
     def matter_for_closure(
-        self,
-        slug: str,
-        actor_id: str,
-        *,
-        administrator_override: bool = False,
+        self, slug: str, actor_id: str,
+        *, administrator_override: bool = False,
     ) -> tuple[MatterRecord, MatterLifecycleRecord]:
         if not _SLUG.fullmatch(slug):
             raise KeyError(slug)
@@ -383,42 +363,15 @@ class MatterStoreMixin:
         """
 
         queries = {
-            "ingestion": (
-                "workbench_ingest_job",
-                "state IN ('queued','running')",
-            ),
-            "answers": (
-                "workbench_answer_job",
-                "state IN ('queued','running')",
-            ),
-            "research": (
-                "workbench_research_job",
-                "state IN ('queued','running')",
-            ),
-            "reports": (
-                "workbench_report_compilation_job",
-                "state IN ('queued','running')",
-            ),
-            "reviews": (
-                "workbench_review_run",
-                "state IN ('queued','running')",
-            ),
-            "uploads": (
-                "workbench_upload_item",
-                "state IN ('pending','uploading','uploaded')",
-            ),
-            "media": (
-                "workbench_media_job",
-                ACTIVE_MEDIA_JOB,
-            ),
-            "overviews": (
-                "workbench_media_summary",
-                "state IN ('queued','running','stale')",
-            ),
-            "analysis": (
-                "workbench_analysis_run",
-                "state='running'",
-            ),
+            "ingestion": ("workbench_ingest_job", "state IN ('queued','running')"),
+            "answers": ("workbench_answer_job", "state IN ('queued','running')"),
+            "research": ("workbench_research_job", "state IN ('queued','running')"),
+            "reports": ("workbench_report_compilation_job", "state IN ('queued','running')"),
+            "reviews": ("workbench_review_run", "state IN ('queued','running')"),
+            "uploads": ("workbench_upload_item", "state IN ('pending','uploading','uploaded')"),
+            "media": ("workbench_media_job", ACTIVE_MEDIA_JOB),
+            "overviews": ("workbench_media_summary", "state IN ('queued','running','stale')"),
+            "analysis": ("workbench_analysis_run", "state='running'"),
         }
         return {
             name: int(
@@ -465,11 +418,7 @@ class MatterStoreMixin:
                     (matter_id,),
                 ).fetchone()[0]
             )
-        return {
-            "conversations": conversations,
-            "messages": messages,
-            "notebook_items": notebook_items,
-        }
+        return {"conversations": conversations, "messages": messages, "notebook_items": notebook_items}
 
     def recover_interrupted_matter_purges(self) -> int:
         """Make an interrupted synchronous purge explicitly retryable on startup."""
@@ -514,18 +463,11 @@ class MatterStoreMixin:
         """Dates never claim deletion, including retained legacy schedules."""
         return None
 
-    def fail_matter_purge(
-        self, matter_id: str, purge_id: str, error_code: str
-    ) -> MatterLifecycleRecord:
+    def fail_matter_purge(self, matter_id: str, purge_id: str, error_code: str) -> MatterLifecycleRecord:
         if error_code not in {
-            "projection",
-            "storage",
-            "control_store",
-            "media_playback",
-            "media_processing",
-            "clip_exports",
-            "authority",
-            "unknown",
+            "projection", "storage", "control_store",
+            "media_playback", "media_processing", "clip_exports",
+            "authority", "unknown",
         }:
             raise ValueError("invalid purge failure code")
         now = self._now()
@@ -581,9 +523,7 @@ class MatterStoreMixin:
         if principal is None or tuple(principal) != ("system", "automatic-discovery", 0) or member:
             raise KeyError(matter_id)
 
-    def complete_matter_purge(
-        self, matter_id: str, purge_id: str
-    ) -> MatterLifecycleRecord:
+    def complete_matter_purge(self, matter_id: str, purge_id: str) -> MatterLifecycleRecord:
         now = self._now()
         with self._lock, self.connection, self.case_lifecycle.purge_cleanup(matter_id, purge_id):
             self.connection.execute("BEGIN IMMEDIATE")
@@ -598,37 +538,21 @@ class MatterStoreMixin:
             self.connection.execute(
                 "DELETE FROM workbench_report_compilation_job WHERE matter_id=?", (matter_id,)
             )
-            self.connection.execute(
-                "DELETE FROM workbench_answer_job WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_research_job WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_review_run WHERE matter_id=?", (matter_id,)
-            )
+            self.connection.execute("DELETE FROM workbench_answer_job WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_research_job WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_review_run WHERE matter_id=?", (matter_id,))
             self.connection.execute(
                 "DELETE FROM workbench_review_criterion WHERE matter_id=?", (matter_id,)
             )
-            self.connection.execute(
-                "DELETE FROM workbench_media_clip WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_media_job WHERE matter_id=?", (matter_id,)
-            )
+            self.connection.execute("DELETE FROM workbench_media_clip WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_media_job WHERE matter_id=?", (matter_id,))
             self.connection.execute('DELETE FROM workbench_discovery_index_value WHERE matter_id=?', (matter_id,))
             self.connection.execute('DELETE FROM workbench_discovery_index_load_row WHERE matter_id=?', (matter_id,))
             self.connection.execute('DELETE FROM workbench_discovery_index_item WHERE matter_id=?', (matter_id,))
             self.connection.execute('DELETE FROM workbench_discovery_index_state WHERE matter_id=?', (matter_id,))
-            self.connection.execute(
-                "DELETE FROM workbench_report WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_review_finding WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_analysis_run WHERE matter_id=?", (matter_id,)
-            )
+            self.connection.execute("DELETE FROM workbench_report WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_review_finding WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_analysis_run WHERE matter_id=?", (matter_id,))
             for table in ('workbench_entity_discovery_seen', 'workbench_entity_discovery_unit',
                           'workbench_entity_auto_discovery_unit', 'workbench_entity_reconciliation'):
                 self.connection.execute(f"DELETE FROM {table} WHERE matter_id=?", (matter_id,))
@@ -645,45 +569,25 @@ class MatterStoreMixin:
             self.connection.execute('DELETE FROM workbench_discovery_opt_page WHERE matter_id=?', (matter_id,))
             self.connection.execute('DELETE FROM workbench_discovery_production WHERE matter_id=?', (matter_id,))
             self.connection.execute('DELETE FROM workbench_assertion WHERE matter_id=?', (matter_id,))
-            self.connection.execute(
-                "DELETE FROM workbench_entity WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_notebook_item WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_conversation WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_ingest_job WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_ingest_plan WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_intake_receipt WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_upload_session WHERE matter_id=?", (matter_id,)
-            )
-            self.connection.execute(
-                "DELETE FROM workbench_source_set WHERE matter_id=?", (matter_id,)
-            )
+            self.connection.execute("DELETE FROM workbench_entity WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_notebook_item WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_conversation WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_ingest_job WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_ingest_plan WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_intake_receipt WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_upload_session WHERE matter_id=?", (matter_id,))
+            self.connection.execute("DELETE FROM workbench_source_set WHERE matter_id=?", (matter_id,))
             self.connection.execute(
                 "DELETE FROM workbench_source_organization WHERE matter_id=?", (matter_id,)
             )
-            self.connection.execute(
-                "DELETE FROM workbench_source_catalog WHERE matter_id=?", (matter_id,)
-            )
+            self.connection.execute("DELETE FROM workbench_source_catalog WHERE matter_id=?", (matter_id,))
             self.connection.execute(
                 "DELETE FROM workbench_source_collection WHERE matter_id=?", (matter_id,)
             )
             self.connection.execute(
                 "DELETE FROM workbench_job_matter_schedule WHERE matter_id=?", (matter_id,)
             )
-            self.connection.execute(
-                "DELETE FROM workbench_matter_activity WHERE matter_id=?", (matter_id,)
-            )
+            self.connection.execute("DELETE FROM workbench_matter_activity WHERE matter_id=?", (matter_id,))
             self.connection.execute("DELETE FROM workbench_matter_model_grant WHERE matter_id=?", (matter_id,))
             self.connection.execute(
                 "DELETE FROM workbench_matter_group_grant WHERE matter_id=?", (matter_id,)
@@ -703,12 +607,8 @@ class MatterStoreMixin:
             from ..case_oidc import purge_records
             purge_records(self, matter_id)
             preserved_tables = {
-                "workbench_audit_event",
-                "workbench_matter",
-                "workbench_matter_lifecycle",
-                "workbench_matter_retention",
-                "workbench_case_policy",
-                "workbench_case_exit",
+                "workbench_audit_event", "workbench_matter", "workbench_matter_lifecycle",
+                "workbench_matter_retention", "workbench_case_policy", "workbench_case_exit",
             }
             tables = self._rows(
                 "SELECT name FROM sqlite_master "
@@ -720,9 +620,7 @@ class MatterStoreMixin:
                     raise RuntimeError("workbench content table identity is invalid")
                 columns = {
                     str(column[1])
-                    for column in self.connection.execute(
-                        f'PRAGMA table_info("{table}")'
-                    )
+                    for column in self.connection.execute(f'PRAGMA table_info("{table}")')
                 }
                 if "matter_id" not in columns or table in preserved_tables:
                     continue

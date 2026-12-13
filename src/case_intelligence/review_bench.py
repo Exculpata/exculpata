@@ -177,9 +177,7 @@ class ExtractiveAnswerProvider:
         normalized = re.sub(r"\s+", " ", value).strip()
         return tuple(
             chunk.strip(" •\t")
-            for chunk in re.split(
-                r"(?<=[.!?;])\s+(?=[A-Z0-9•])|\s+•\s*", normalized
-            )
+            for chunk in re.split(r"(?<=[.!?;])\s+(?=[A-Z0-9•])|\s+•\s*", normalized)
             if chunk.strip(" •\t")
         )
 
@@ -211,9 +209,7 @@ class ExtractiveAnswerProvider:
             sections.append((heading, cls._statement_chunks(section_text)))
         return tuple(sections)
 
-    def _duty_summary(
-        self, question: str, evidence: Sequence[Citation]
-    ) -> GroundedAnswer | None:
+    def _duty_summary(self, question: str, evidence: Sequence[Citation]) -> GroundedAnswer | None:
         question_tokens = self._tokens(question)
         if not self._duty_intent.intersection(question_tokens):
             return None
@@ -276,10 +272,8 @@ class ExtractiveAnswerProvider:
         for _score, _citation_rank, _chunk_rank, chunk, citation in sorted(ranked):
             fingerprint = " ".join(self._tokens(chunk))
             page_key = (
-                citation.matter_id,
-                citation.source_version_id,
-                citation.source_name,
-                citation.location,
+                citation.matter_id, citation.source_version_id,
+                citation.source_name, citation.location,
             )
             if fingerprint in seen or per_page.get(page_key, 0) >= 2:
                 continue
@@ -295,9 +289,7 @@ class ExtractiveAnswerProvider:
             )
         citations = tuple(dict.fromkeys(citation for _chunk, citation in selected))
         citation_numbers = {citation: index for index, citation in enumerate(citations, start=1)}
-        bullets = [
-            f"• {chunk} [{citation_numbers[citation]}]" for chunk, citation in selected
-        ]
+        bullets = [f"• {chunk} [{citation_numbers[citation]}]" for chunk, citation in selected]
         return GroundedAnswer(
             "The cited position description identifies these duties:\n" + "\n".join(bullets),
             citations,
@@ -372,9 +364,7 @@ class ReviewBench:
         self.registry = MatterStateRegistry(
             [
                 Matter(
-                    matter_id=details["matter_id"],
-                    display_name=details["name"],
-                    state=MatterState.ACTIVE,
+                    matter_id=details["matter_id"], display_name=details["name"], state=MatterState.ACTIVE,
                 )
                 for details in MATTERS.values()
             ]
@@ -385,25 +375,16 @@ class ReviewBench:
         )
         self.inventory = InventoryService(self.store, self.registry)
         self.jobs = JobService(self.store, self.registry)
-        self.tickets = TicketStore(
-            registry=self.registry, clock=lambda: datetime.now(timezone.utc)
-        )
-        self.retrieval = RetrievalService(
-            self.store, self.registry, self.access, self.tickets
-        )
+        self.tickets = TicketStore(registry=self.registry, clock=lambda: datetime.now(timezone.utc))
+        self.retrieval = RetrievalService(self.store, self.registry, self.access, self.tickets)
         self._seed()
         self._refresh_pilot_retrieval(index_postgres=True)
 
     @staticmethod
     def _load_transcripts() -> dict[str, tuple[TranscriptCue, ...]]:
-        raw = json.loads(
-            (PACKAGE_ROOT / "demo_data/transcripts.json").read_text(encoding="utf-8")
-        )
+        raw = json.loads((PACKAGE_ROOT / "demo_data/transcripts.json").read_text(encoding="utf-8"))
         return {
-            slug: tuple(
-                TranscriptCue(ordinal=index, **item)
-                for index, item in enumerate(items, start=1)
-            )
+            slug: tuple(TranscriptCue(ordinal=index, **item) for index, item in enumerate(items, start=1))
             for slug, items in raw.items()
         }
 
@@ -420,13 +401,10 @@ class ReviewBench:
             self.inventory.register_location(
                 matter_id,
                 f"location-{slug}",
-                "Synthetic review set",
-                source_root,
+                "Synthetic review set", source_root,
                 f"\\\\synthetic\\{slug}",
             )
-            self.inventory.inventory(
-                matter_id, f"location-{slug}", f"review-bench-{slug}"
-            )
+            self.inventory.inventory(matter_id, f"location-{slug}", f"review-bench-{slug}")
             while self.jobs.run_next(matter_id):
                 pass
 
@@ -456,9 +434,7 @@ class ReviewBench:
             self.matter(slug)
             return tuple(
                 StaffSource(
-                    item.display_name,
-                    "Document",
-                    item.message,
+                    item.display_name, "Document", item.message,
                     "ready" if item.state == "ready" else "waiting",
                     self.pilot.action_token(item),
                     item.state == "failed" and item.processing_stage != INPUT_BLOCKED_STAGE,
@@ -484,8 +460,7 @@ class ReviewBench:
                 projected.append(StaffSource(name, "Image", "Preview only", "waiting"))
         projected.append(
             StaffSource(
-                "Synthetic incident report.pdf",
-                "Document",
+                "Synthetic incident report.pdf", "Document",
                 f"{len(self.pdf_pages[slug])} pages ready",
                 "ready",
             )
@@ -511,8 +486,7 @@ class ReviewBench:
             details["actor_id"],
             SearchRequest(
                 run_id=f"review-{uuid.uuid4().hex}",
-                matter_id=details["matter_id"],
-                query=lexical_query,
+                matter_id=details["matter_id"], query=lexical_query,
                 top_k=8,
             ),
         )
@@ -537,12 +511,9 @@ class ReviewBench:
             if all(term in folded for term in terms):
                 results.append(
                     Citation(
-                        source_name="Recorded interview",
-                        location=cue.timestamp,
-                        excerpt=cue.text,
+                        source_name="Recorded interview", location=cue.timestamp, excerpt=cue.text,
                         href=f"/matters/{slug}?seek={cue.start:g}#{cue.anchor}",
-                        media_start=cue.start,
-                        cue_anchor=cue.anchor,
+                        media_start=cue.start, cue_anchor=cue.anchor,
                     )
                 )
         # Preserve the accepted Slice 1A shared-phrase result set while adding
@@ -566,12 +537,8 @@ class ReviewBench:
                 )
                 page_citations.append(
                     Citation(
-                        source_name=item.source_name,
-                        location=item.citation,
-                        excerpt=item.text,
-                        href=href,
-                        matter_id=item.matter_id,
-                        source_version_id=item.source_version_id,
+                        source_name=item.source_name, location=item.citation, excerpt=item.text,
+                        href=href, matter_id=item.matter_id, source_version_id=item.source_version_id,
                         excerpt_digest=item.excerpt_digest,
                     )
                 )
@@ -688,9 +655,7 @@ class ReviewBench:
             self.hybrid = self._fallback_hybrid
             return
         if index_postgres and self.postgres_connection is not None:
-            delete_postgres_matter_documents(
-                self.postgres_connection, matter_id="matter-pilot"
-            )
+            delete_postgres_matter_documents(self.postgres_connection, matter_id="matter-pilot")
             for document in tuple(self.pilot.ready_documents()):
                 self._index_pilot_postgres(document)
 
@@ -699,18 +664,11 @@ class ReviewBench:
             return
         try:
             upsert_postgres_document(
-                self.postgres_connection,
-                matter_id="matter-pilot",
-                matter_name="Pilot Matter",
-                document_id=document.document_id,
-                display_name=document.display_name,
-                media_type=document.media_type,
-                units=document.parsed_units(),
-                embedder=self.embedding,
-                source_version_id=document.version_id,
-                content_digest=document.digest,
-                byte_size=document.size,
-                storage_key=document.stored_name,
+                self.postgres_connection, matter_id="matter-pilot", matter_name="Pilot Matter",
+                document_id=document.document_id, display_name=document.display_name,
+                media_type=document.media_type, units=document.parsed_units(), embedder=self.embedding,
+                source_version_id=document.version_id, content_digest=document.digest,
+                byte_size=document.size, storage_key=document.stored_name,
             )
         except Exception as exc:
             self.postgres_connection.rollback()
@@ -724,9 +682,7 @@ class ReviewBench:
         if self.postgres_connection is None or not self.postgres_ready:
             return
         delete_postgres_document(
-            self.postgres_connection,
-            matter_id="matter-pilot",
-            document_id=document_id,
+            self.postgres_connection, matter_id="matter-pilot", document_id=document_id,
         )
 
     def index_pilot_document(self, document_id: str) -> None:
@@ -798,13 +754,9 @@ def create_app(runtime_dir: Path) -> FastAPI:
 
     @app.get("/matters/{slug}", response_class=HTMLResponse)
     def workspace(
-        request: Request,
-        slug: str,
-        q: str = Query("", max_length=512),
-        question: str = Query("", max_length=512),
-        seek: float | None = Query(None, ge=0, le=8),
-        notice: str = Query("", max_length=240),
-        error: str = Query("", max_length=240),
+        request: Request, slug: str, q: str = Query("", max_length=512),
+        question: str = Query("", max_length=512), seek: float | None = Query(None, ge=0, le=8),
+        notice: str = Query("", max_length=240), error: str = Query("", max_length=240),
     ):
         try:
             matter = bench.matter(slug)
@@ -828,21 +780,12 @@ def create_app(runtime_dir: Path) -> FastAPI:
             except RetrievalUnavailable:
                 action_error = "Search could not run. Your sources are still saved; try again in a moment."
         return templates.TemplateResponse(
-            request=request,
-            name="review_fixture.html",
+            request=request, name="review_fixture.html",
             context={
-                "slug": slug,
-                "matter": matter,
-                "matters": MATTERS,
-                "sources": bench.sources(slug),
-                "cues": bench.transcripts.get(slug, ()),
-                "query": q,
-                "question": question,
-                "search_results": search_results,
-                "answer": answer,
-                "seek": seek,
-                "pilot_mode": slug == "pilot",
-                "notice": notice,
+                "slug": slug, "matter": matter, "matters": MATTERS,
+                "sources": bench.sources(slug), "cues": bench.transcripts.get(slug, ()), "query": q,
+                "question": question, "search_results": search_results, "answer": answer,
+                "seek": seek, "pilot_mode": slug == "pilot", "notice": notice,
                 "error": action_error,
             },
         )
@@ -950,12 +893,7 @@ def create_app(runtime_dir: Path) -> FastAPI:
         return {
             "matter": slug,
             "cues": [
-                {
-                    "start": cue.start,
-                    "end": cue.end,
-                    "speaker": cue.speaker,
-                    "text": cue.text,
-                }
+                {"start": cue.start, "end": cue.end, "speaker": cue.speaker, "text": cue.text}
                 for cue in bench.transcripts.get(slug, ())
             ],
         }

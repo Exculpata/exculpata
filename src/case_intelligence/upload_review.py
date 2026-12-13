@@ -9,9 +9,7 @@ def install_upload_review(app, *, bench, authorized_matter, auth_context, templa
         actor = auth_context(request).principal_id
         try:
             matter = authorized_matter(request, slug)
-            item = bench.workspace._review_upload_item(
-                matter.matter_id, actor, session_id, item_id,
-            )
+            item = bench.workspace._review_upload_item(matter.matter_id, actor, session_id, item_id)
         except KeyError as exc:
             raise HTTPException(404, "Upload item not found") from exc
         return templates.TemplateResponse(request=request, name="workbench_upload_review.html",

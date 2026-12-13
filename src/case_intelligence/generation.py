@@ -12,10 +12,7 @@ import urllib.request
 from typing import Callable, Mapping, Protocol, Sequence
 from urllib.parse import urlparse
 
-from .saved_notices import (
-    GENERATED_ANSWER_INTRODUCTION,
-    GENERATED_TRANSCRIPT_INTRODUCTION,
-)
+from .saved_notices import GENERATED_ANSWER_INTRODUCTION, GENERATED_TRANSCRIPT_INTRODUCTION
 from .review_budget import DEFAULT_REVIEW_BUDGET
 from .question_generation import (
     QuestionGenerationProfile, generate_question_draft, question_profile_from_environment,
@@ -25,22 +22,16 @@ from .external_generator import DestinationRejected
 from .generator_config import generator_server as _generator_server, validate_generator_environment
 from .service_endpoints import open_service_request
 from .generator_completion import (
-    complete_structured as _complete_structured,
-    generator_api_key as _generator_api_key,
+    complete_structured as _complete_structured, generator_api_key as _generator_api_key,
     initialize_schema, effective_thinking, expected_request_settings, schema_refused,
-    openai_message as _openai_message,
-    parse_model_content as _parse_model_content,
-    request_thinking as _request_thinking,
-    observe_request as _observe_request,
-    probe_generator as _probe_generator,
-    refresh_generator_schema,
-    repair_message as _repair_message,
+    openai_message as _openai_message, parse_model_content as _parse_model_content,
+    request_thinking as _request_thinking, observe_request as _observe_request,
+    probe_generator as _probe_generator, refresh_generator_schema, repair_message as _repair_message,
 )
 from .generation_errors import (
     GenerationUnavailable, GenerationSchemaRejected as GenerationSchemaRejected,
     GenerationInvalidContent as GenerationInvalidContent,
-    GenerationRejected, GenerationGroundingRejected,
-    fail_generator_request, note_availability_failure,
+    GenerationRejected, GenerationGroundingRejected, fail_generator_request, note_availability_failure,
 )
 from .generation_matter import _evaluation_request_options, require_generation_grant
 from .generator_schema import openai_wire_dialect, refuse_tool_request
@@ -73,24 +64,16 @@ class GeneratorClient(Protocol):
     def available(self) -> bool: ...
 
     def generate(
-        self,
-        *,
-        question: str,
-        evidence: Sequence[EvidenceItem],
-        history: Sequence[tuple[str, str]] = (),
-        working_context: str = "",
-        grounding_repair: bool = False,
+        self, *, question: str,
+        evidence: Sequence[EvidenceItem], history: Sequence[tuple[str, str]] = (),
+        working_context: str = "", grounding_repair: bool = False,
         thinking: bool | None = None,
     ) -> Mapping[str, object]: ...
 
     def classify_source(
-        self,
-        *,
-        criterion: str,
-        include_guidance: str,
-        exclude_guidance: str,
-        evidence: Sequence[EvidenceItem],
-        output_tokens: int = 400,
+        self, *, criterion: str,
+        include_guidance: str, exclude_guidance: str,
+        evidence: Sequence[EvidenceItem], output_tokens: int = 400,
         thinking: bool | None = None,
     ) -> Mapping[str, object]: ...
 
@@ -123,15 +106,11 @@ ANSWER_SCHEMA: dict[str, object] = {
             "anyOf": [
                 {"type": "null"},
                 {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "required": ["text", "evidence_ids"],
+                    "type": "object", "additionalProperties": False, "required": ["text", "evidence_ids"],
                     "properties": {
                         "text": {"type": "string", "minLength": 1, "maxLength": 800},
                         "evidence_ids": {
-                            "type": "array",
-                            "minItems": 1,
-                            "maxItems": 4,
+                            "type": "array", "minItems": 1, "maxItems": 4,
                             "items": {"type": "string", "pattern": "^S(?:[1-9]|1[0-2])$"},
                         },
                     },
@@ -237,17 +216,11 @@ def _bounded_json_get(
 
 
 def _prompt(
-    question: str,
-    evidence: Sequence[EvidenceItem],
-    history: Sequence[tuple[str, str]],
-    working_context: str = "",
-    *,
-    grounding_repair: bool = False,
-    recorded_context: bool = False,
+    question: str, evidence: Sequence[EvidenceItem], history: Sequence[tuple[str, str]],
+    working_context: str = "", *,
+    grounding_repair: bool = False, recorded_context: bool = False,
 ) -> tuple[str, str]:
-    has_transcript = any(
-        item.evidence_kind == TRANSCRIPT_EVIDENCE_KIND for item in evidence
-    )
+    has_transcript = any(item.evidence_kind == TRANSCRIPT_EVIDENCE_KIND for item in evidence)
     intent = classify_question(question)
     required_evidence_kinds = intent.required_evidence_kinds
     excluded_evidence_kinds = intent.excluded_evidence_kinds
@@ -289,9 +262,7 @@ def _prompt(
         )
     elif required_evidence_kinds:
         requested = (
-            "written document"
-            if required_evidence_kinds == ("document",)
-            else "machine transcript"
+            "written document" if required_evidence_kinds == ("document",) else "machine transcript"
         )
         system += (
             f" The user expressly requested {requested} support. Use only that requested "
@@ -347,11 +318,7 @@ def _prompt(
         history_used += len(line)
     evidence_lines = []
     for item in evidence:
-        label = (
-            "MACHINE TRANSCRIPT"
-            if item.evidence_kind == TRANSCRIPT_EVIDENCE_KIND
-            else "DOCUMENT"
-        )
+        label = ("MACHINE TRANSCRIPT" if item.evidence_kind == TRANSCRIPT_EVIDENCE_KIND else "DOCUMENT")
         evidence_lines.append(
             f"[{item.evidence_id}] [{label}] {item.source_name} · {item.location}\n{item.excerpt}"
         )
@@ -405,10 +372,8 @@ def _prompt(
 
 
 def _review_prompt(
-    criterion: str,
-    include_guidance: str,
-    exclude_guidance: str,
-    evidence: Sequence[EvidenceItem],
+    criterion: str, include_guidance: str,
+    exclude_guidance: str, evidence: Sequence[EvidenceItem],
 ) -> tuple[str, str]:
     system = (
         "You are applying one saved document-review criterion inside a criminal-defense "
@@ -446,12 +411,10 @@ def _review_prompt(
 class OllamaGenerator:
     def __init__(
         self, endpoint: str, model: str, *, timeout: float = DEFAULT_TIMEOUT_SECONDS,
-        api_key: str = "",
-        disable_thinking: bool | None = None,
+        api_key: str = "", disable_thinking: bool | None = None,
         opener: urllib.request.OpenerDirector | None = None,
         question_profile: QuestionGenerationProfile | None = None,
-        schema_server: str = "ollama",
-        schema_mode: str = "unprobed",
+        schema_server: str = "ollama", schema_mode: str = "unprobed",
     ) -> None:
         self.endpoint = _validate_endpoint(endpoint)
         self.model = model.strip()
@@ -481,41 +444,29 @@ class OllamaGenerator:
 
 
     def generate(
-        self,
-        *,
-        question: str,
-        evidence: Sequence[EvidenceItem],
-        history: Sequence[tuple[str, str]] = (),
-        working_context: str = "",
-        grounding_repair: bool = False,
-        thinking: bool | None = None,
+        self, *, question: str,
+        evidence: Sequence[EvidenceItem], history: Sequence[tuple[str, str]] = (),
+        working_context: str = "", grounding_repair: bool = False, thinking: bool | None = None,
     ) -> Mapping[str, object]:
         thinking = _request_thinking(self, thinking, default=True)
         system, user = _prompt(
             question, evidence, history, working_context, grounding_repair=grounding_repair,
         )
-        messages = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ]
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
         def send(attempt: int) -> Mapping[str, object]:
             return _bounded_json_request(
                 f"{self.endpoint}/api/chat",
                 _observe_request({
-                    "model": self.model,
-                    "stream": False,
-                    "think": thinking,
-                    "format": ANSWER_SCHEMA,
-                    "messages": _repair_message(messages, attempt),
+                    "model": self.model, "stream": False, "think": thinking,
+                    "format": ANSWER_SCHEMA, "messages": _repair_message(messages, attempt),
                     "options": {
                         "temperature": 0.1, "num_ctx": 8192,
                         "num_predict": _completion_token_limit(DEFAULT_REVIEW_BUDGET.output_tokens, thinking),
                     },
                     "keep_alive": "5m",
                 }),
-                timeout=self.timeout, headers=self._headers,
-                **_evaluation_request_options(self),
+                timeout=self.timeout, headers=self._headers, **_evaluation_request_options(self),
                 **({"opener": self._opener} if self._opener is not None else {}),
             )
 
@@ -532,33 +483,20 @@ class OllamaGenerator:
                                        request_json=_bounded_json_request)
 
     def classify_source(
-        self,
-        *,
-        criterion: str,
-        include_guidance: str,
-        exclude_guidance: str,
-        evidence: Sequence[EvidenceItem],
-        output_tokens: int = 400,
-        thinking: bool | None = None,
+        self, *, criterion: str,
+        include_guidance: str, exclude_guidance: str, evidence: Sequence[EvidenceItem],
+        output_tokens: int = 400, thinking: bool | None = None,
     ) -> Mapping[str, object]:
         thinking = False
-        system, user = _review_prompt(
-            criterion, include_guidance, exclude_guidance, evidence
-        )
-        messages = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ]
+        system, user = _review_prompt(criterion, include_guidance, exclude_guidance, evidence)
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
         def send(attempt: int) -> Mapping[str, object]:
             return _bounded_json_request(
                 f"{self.endpoint}/api/chat",
                 {
-                    "model": self.model,
-                    "stream": False,
-                    "think": thinking,
-                    "format": REVIEW_SCHEMA,
-                    "messages": _repair_message(messages, attempt),
+                    "model": self.model, "stream": False, "think": thinking,
+                    "format": REVIEW_SCHEMA, "messages": _repair_message(messages, attempt),
                     "options": {
                         "temperature": 0.0, "num_ctx": 8192,
                         "num_predict": _completion_token_limit(_classification_token_limit(output_tokens), thinking),
@@ -580,17 +518,11 @@ class OllamaGenerator:
 
 class OpenAICompatibleGenerator:
     def __init__(
-        self,
-        endpoint: str,
-        model: str,
-        *,
-        timeout: float = DEFAULT_TIMEOUT_SECONDS,
-        api_key: str = "",
-        disable_thinking: bool | None = None,
-        opener: urllib.request.OpenerDirector | None = None,
+        self, endpoint: str, model: str,
+        *, timeout: float = DEFAULT_TIMEOUT_SECONDS, api_key: str = "",
+        disable_thinking: bool | None = None, opener: urllib.request.OpenerDirector | None = None,
         question_profile: QuestionGenerationProfile | None = None,
-        schema_server: str = "vllm",
-        schema_mode: str = "unprobed",
+        schema_server: str = "vllm", schema_mode: str = "unprobed",
     ) -> None:
         self.endpoint = _validate_endpoint(endpoint)
         self.model = model.strip()
@@ -624,15 +556,10 @@ class OpenAICompatibleGenerator:
 
 
     def generate(
-        self,
-        *,
-        question: str,
-        evidence: Sequence[EvidenceItem],
-        history: Sequence[tuple[str, str]] = (),
-        working_context: str = "",
-        grounding_repair: bool = False,
-        thinking: bool | None = None,
-        recorded_dispatch=None,
+        self, *, question: str,
+        evidence: Sequence[EvidenceItem], history: Sequence[tuple[str, str]] = (),
+        working_context: str = "", grounding_repair: bool = False,
+        thinking: bool | None = None, recorded_dispatch=None,
     ) -> Mapping[str, object]:
         from .generator_responses import (
             build_openai_structured_request, parse_responses_message, uses_openai_responses,
@@ -681,14 +608,9 @@ class OpenAICompatibleGenerator:
         return _complete_structured(self, send, parser, ANSWER_SCHEMA, thinking=thinking)
 
     def classify_source(
-        self,
-        *,
-        criterion: str,
-        include_guidance: str,
-        exclude_guidance: str,
-        evidence: Sequence[EvidenceItem],
-        output_tokens: int = 400,
-        thinking: bool | None = None,
+        self, *, criterion: str,
+        include_guidance: str, exclude_guidance: str, evidence: Sequence[EvidenceItem],
+        output_tokens: int = 400, thinking: bool | None = None,
     ) -> Mapping[str, object]:
         from .generator_responses import (
             build_openai_structured_request, parse_responses_message, uses_openai_responses,
@@ -851,14 +773,9 @@ class GroundedGenerationService:
         return self.client.available
 
     def answer(
-        self,
-        question: str,
-        evidence: Sequence[EvidenceItem],
-        *,
-        history: Sequence[tuple[str, str]] = (),
-        working_context: str = "",
-        stage_callback: Callable[[str], None] | None = None,
-        recorded_dispatch=None,
+        self, question: str, evidence: Sequence[EvidenceItem],
+        *, history: Sequence[tuple[str, str]] = (), working_context: str = "",
+        stage_callback: Callable[[str], None] | None = None, recorded_dispatch=None,
     ) -> VerifiedAnswer:
         question = " ".join((question or "").split()).strip()
         if not question or len(question) > MAX_QUESTION_CHARS:
@@ -886,8 +803,7 @@ class GroundedGenerationService:
                 None,
                 "I could not find support for that question in this matter's searchable sources.",
                 (),
-                False,
-                0,
+                False, 0,
             )
         if len({item.evidence_id for item in bounded}) != len(bounded):
             raise ValueError("evidence identifiers must be unique")
@@ -913,12 +829,8 @@ class GroundedGenerationService:
             stage_callback("generating")
         started = time.monotonic()
         raw = self._generate_once(
-            question,
-            bounded,
-            history=history,
-            working_context=working_context,
-            grounding_repair=False,
-            recorded_dispatch=recorded_dispatch,
+            question, bounded, history=history,
+            working_context=working_context, grounding_repair=False, recorded_dispatch=recorded_dispatch,
         )
         elapsed_ms = round((time.monotonic() - started) * 1000)
         if stage_callback is not None:
@@ -929,20 +841,14 @@ class GroundedGenerationService:
             if stage_callback is not None:
                 stage_callback("repairing")
             repaired = self._generate_once(
-                question,
-                bounded,
-                history=history,
-                working_context=working_context,
-                grounding_repair=True,
-                recorded_dispatch=recorded_dispatch,
+                question, bounded, history=history,
+                working_context=working_context, grounding_repair=True, recorded_dispatch=recorded_dispatch,
             )
             elapsed_ms = round((time.monotonic() - started) * 1000)
             if stage_callback is not None:
                 stage_callback("verifying")
             repaired_answer = self._verify(repaired, bounded, elapsed_ms, strict_originals=recorded_dispatch is not None)
-            if repaired_answer.answerable and not answer_advances_objective(
-                question, repaired_answer.text
-            ):
+            if repaired_answer.answerable and not answer_advances_objective(question, repaired_answer.text):
                 raise GenerationGroundingRejected(
                     "The generated answer did not address the question's exact objective."
                 )
@@ -980,9 +886,7 @@ class GroundedGenerationService:
         needs_grounding_repair = bool(
             first.answerable
             and first.omitted_claims
-            and any(
-                item.evidence_kind == TRANSCRIPT_EVIDENCE_KIND for item in bounded
-            )
+            and any(item.evidence_kind == TRANSCRIPT_EVIDENCE_KIND for item in bounded)
         )
         available_sources = {source_key(item) for item in bounded}
         broad_source_target = min(3, len(available_sources))
@@ -995,22 +899,15 @@ class GroundedGenerationService:
         first_advances_objective = answer_advances_objective(question, first.text)
         needs_objective_repair = first.answerable and not first_advances_objective
         if not (
-            needs_modality_repair
-            or needs_grounding_repair
-            or needs_broad_repair
-            or needs_objective_repair
+            needs_modality_repair or needs_grounding_repair or needs_broad_repair or needs_objective_repair
         ):
             return first
         if stage_callback is not None:
             stage_callback("repairing")
         try:
             repaired = self._generate_once(
-                question,
-                bounded,
-                history=history,
-                working_context=working_context,
-                grounding_repair=True,
-                recorded_dispatch=recorded_dispatch,
+                question, bounded, history=history,
+                working_context=working_context, grounding_repair=True, recorded_dispatch=recorded_dispatch,
             )
             elapsed_ms = round((time.monotonic() - started) * 1000)
             if stage_callback is not None:
@@ -1048,8 +945,7 @@ class GroundedGenerationService:
             or second_required > first_required
             or (needs_broad_repair and second_sources > first_sources)
             or (
-                second_required == first_required
-                and second.omitted_claims < first.omitted_claims
+                second_required == first_required and second.omitted_claims < first.omitted_claims
             )
             or (
                 second_required == first_required
@@ -1061,13 +957,9 @@ class GroundedGenerationService:
         return first
 
     def classify_source(
-        self,
-        *,
-        criterion: str,
-        include_guidance: str,
-        exclude_guidance: str,
-        evidence: Sequence[EvidenceItem],
-        output_tokens: int | None = None,
+        self, *, criterion: str,
+        include_guidance: str, exclude_guidance: str,
+        evidence: Sequence[EvidenceItem], output_tokens: int | None = None,
     ) -> VerifiedReviewDecision:
         """Apply a dedicated review contract; never infer relevance from Q&A answerability."""
 
@@ -1084,8 +976,7 @@ class GroundedGenerationService:
                 "not_identified",
                 "No searchable passage was available for this source.",
                 (),
-                False,
-                0,
+                False, 0,
             )
         total = 0
         identifiers: set[str] = set()
@@ -1123,16 +1014,12 @@ class GroundedGenerationService:
                     "not_identified",
                     "No explicit match was identified in the retrieved passages.",
                     (),
-                    answer.model_called,
-                    answer.elapsed_ms,
+                    answer.model_called, answer.elapsed_ms,
                 )
             rationale = " ".join(claim.text for claim in answer.claims)[:800]
             return VerifiedReviewDecision(
-                "include",
-                rationale,
-                answer.used_evidence_ids,
-                answer.model_called,
-                answer.elapsed_ms,
+                "include", rationale, answer.used_evidence_ids,
+                answer.model_called, answer.elapsed_ms,
             )
         started = time.monotonic()
         if not self._admission.acquire(timeout=30):
@@ -1141,9 +1028,7 @@ class GroundedGenerationService:
             with self._counter_lock:
                 self.requests_started += 1
             raw = classify(
-                criterion=rule,
-                include_guidance=include,
-                exclude_guidance=exclude,
+                criterion=rule, include_guidance=include, exclude_guidance=exclude,
                 evidence=bounded,
                 **({"output_tokens": output_tokens} if output_tokens is not None else {}),
             )
@@ -1172,8 +1057,7 @@ class GroundedGenerationService:
                 "not_identified",
                 "No explicit match was identified in the retrieved passages.",
                 (),
-                True,
-                elapsed_ms,
+                True, elapsed_ms,
             )
         evidence_map = {item.evidence_id: item for item in bounded}
         cleaned_rationale = _EVIDENCE_MARKER.sub("", rationale)
@@ -1185,8 +1069,7 @@ class GroundedGenerationService:
         exact_ids = [
             identifier
             for identifier in evidence_ids
-            if cleaned_rationale.casefold()
-            in " ".join(evidence_map[identifier].excerpt.split()).casefold()
+            if cleaned_rationale.casefold() in " ".join(evidence_map[identifier].excerpt.split()).casefold()
         ]
         verified = (
             VerifiedClaim(cleaned_rationale, tuple(exact_ids))
@@ -1206,23 +1089,12 @@ class GroundedGenerationService:
             raise GenerationGroundingRejected(
                 "The inclusion rationale did not have independently verifiable source support."
             )
-        return VerifiedReviewDecision(
-            "include",
-            verified.text,
-            verified.evidence_ids,
-            True,
-            elapsed_ms,
-        )
+        return VerifiedReviewDecision("include", verified.text, verified.evidence_ids, True, elapsed_ms)
 
     def _generate_once(
-        self,
-        question: str,
-        evidence: Sequence[EvidenceItem],
-        *,
-        history: Sequence[tuple[str, str]],
-        working_context: str,
-        grounding_repair: bool,
-        recorded_dispatch=None,
+        self, question: str, evidence: Sequence[EvidenceItem],
+        *, history: Sequence[tuple[str, str]], working_context: str,
+        grounding_repair: bool, recorded_dispatch=None,
     ) -> Mapping[str, object]:
         if not self._admission.acquire(timeout=30):
             raise GenerationUnavailable("The answer queue is full. Try again in a moment.")
@@ -1230,11 +1102,8 @@ class GroundedGenerationService:
             with self._counter_lock:
                 self.requests_started += 1
             raw = self.client.generate(
-                question=question,
-                evidence=evidence,
-                history=history,
-                working_context=working_context,
-                grounding_repair=grounding_repair,
+                question=question, evidence=evidence, history=history,
+                working_context=working_context, grounding_repair=grounding_repair,
                 **({"recorded_dispatch": recorded_dispatch} if recorded_dispatch is not None else {}),
             )
             with self._counter_lock:
@@ -1263,9 +1132,7 @@ class GroundedGenerationService:
                 None,
                 "I could not find enough support in this matter's searchable sources.",
                 (),
-                True,
-                elapsed_ms,
-                generator_answerable=False,
+                True, elapsed_ms, generator_answerable=False,
             )
         accepted: list[VerifiedClaim] = []
         accepted_keys: set[tuple[str, frozenset[str]]] = set()
@@ -1294,9 +1161,7 @@ class GroundedGenerationService:
                 omitted += 1
             else:
                 limitation = _verify_text(
-                    limitation_value.get("text"),
-                    limitation_value.get("evidence_ids"),
-                    evidence_map,
+                    limitation_value.get("text"), limitation_value.get("evidence_ids"), evidence_map,
                 )
                 if strict_originals:
                     limitation = _exact_original_span(limitation, evidence_map)
@@ -1323,34 +1188,24 @@ class GroundedGenerationService:
             for claim in accepted
         )
         introduction = (
-            GENERATED_TRANSCRIPT_INTRODUCTION
-            if transcript_only_claims
-            else GENERATED_ANSWER_INTRODUCTION
+            GENERATED_TRANSCRIPT_INTRODUCTION if transcript_only_claims else GENERATED_ANSWER_INTRODUCTION
         )
         source_limitation = limitation
         verification_notice = ""
         if omitted and not transcript_only_claims:
             verification_notice = VERIFICATION_OMISSION_NOTICE
-            generated_notice = VerifiedClaim(
-                verification_notice,
-                (),
-            )
+            generated_notice = VerifiedClaim(verification_notice, ())
             limitation = generated_notice if limitation is None else VerifiedClaim(
                 f"{limitation.text} {verification_notice}",
                 limitation.evidence_ids,
             )
         return VerifiedAnswer(
-            True,
-            introduction,
-            tuple(accepted),
+            True, introduction, tuple(accepted),
             limitation,
             "",
-            tuple(used),
-            True,
-            elapsed_ms,
+            tuple(used), True, elapsed_ms,
             omitted,
             MEDIA_TRANSCRIPT_NOTICE if media_used else "",
-            duplicate_claims=duplicates,
-            source_limitation=source_limitation,
+            duplicate_claims=duplicates, source_limitation=source_limitation,
             verification_notice=verification_notice,
         )

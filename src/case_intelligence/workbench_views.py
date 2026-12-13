@@ -46,9 +46,7 @@ def _backup_status_projection() -> dict[str, object]:
     try:
         metadata = path.stat(follow_symlinks=False)
         if (
-            path.is_symlink()
-            or not stat.S_ISREG(metadata.st_mode)
-            or metadata.st_size > 65_536
+            path.is_symlink() or not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 65_536
         ):
             return fallback
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -72,9 +70,7 @@ def _backup_status_projection() -> dict[str, object]:
         except ValueError:
             stale = True
     snapshot_id = payload.get("snapshot_id")
-    if not isinstance(snapshot_id, str) or not re.fullmatch(
-        r"[0-9a-f]{0,64}", snapshot_id
-    ):
+    if not isinstance(snapshot_id, str) or not re.fullmatch(r"[0-9a-f]{0,64}", snapshot_id):
         snapshot_id = ""
     retention = payload.get("retention")
     if not isinstance(retention, str) or not re.fullmatch(r"[0-9]{1,3}d", retention):
@@ -103,9 +99,7 @@ def _backup_status_projection() -> dict[str, object]:
         "state": state,
         "tone": "ready" if state == "succeeded" and not stale else "attention",
         "headline": (
-            "Protected and current"
-            if state == "succeeded" and not stale
-            else "Backup needs attention"
+            "Protected and current" if state == "succeeded" and not stale else "Backup needs attention"
         ),
         "message": message,
         "completed_at": completed_at,
@@ -205,9 +199,7 @@ class MediaSummaryFailureView:
     recovery: str
 
 
-def _media_summary_failure_view(
-    summary: MediaSummaryRecord | None,
-) -> MediaSummaryFailureView | None:
+def _media_summary_failure_view(summary: MediaSummaryRecord | None) -> MediaSummaryFailureView | None:
     if summary is None or summary.state != "failed":
         return None
     message = summary.message.casefold()
@@ -266,11 +258,8 @@ def _media_summary_failure_view(
             f"{'s' if remaining != 1 else ''} remain."
         )
     return MediaSummaryFailureView(
-        category=category,
-        explanation=explanation,
-        attempt_label=attempt_label,
-        retry_status=retry_status,
-        recovery=recovery,
+        category=category, explanation=explanation, attempt_label=attempt_label,
+        retry_status=retry_status, recovery=recovery,
     )
 
 
@@ -394,8 +383,7 @@ def _workspace_citation_href(
     if re.fullmatch(r"[0-9a-f]{40}", token):
         return _query_url(
             f"/matters/{matter_slug}",
-            support=token,
-            conversation=conversation_id,
+            support=token, conversation=conversation_id,
             play="1" if citation_value("evidence_kind") == "transcript" else "",
             entity_return_to=entity_return_to,
         ) + "#support-pane"

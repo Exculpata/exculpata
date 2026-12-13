@@ -206,16 +206,13 @@ def summarize(data, since, until, report_zone=timezone.utc):
                     durations.append(duration)
                     workflows.setdefault(run["name"], []).append(duration)
         weeks.append({
-            "week_start": monday.date().isoformat(),
-            "window_start": start.isoformat(),
+            "week_start": monday.date().isoformat(), "window_start": start.isoformat(),
             "window_end": end.isoformat(),
             "partial": start != monday_utc or end != next_monday_utc or end == until,
             "merged_prs": len(merged),
             "open_to_merge_hours_median": median([(timestamp(p["merged_at"]) - timestamp(p["created_at"])).total_seconds() / 3600 for p in merged]),
-            "commits_tested_per_pr": tested,
-            "review_comments_per_pr": comments,
-            "green_to_queue_minutes_median": median(gaps),
-            "green_to_queue_samples": len(gaps),
+            "commits_tested_per_pr": tested, "review_comments_per_pr": comments,
+            "green_to_queue_minutes_median": median(gaps), "green_to_queue_samples": len(gaps),
             **duration_metrics(durations),
             "ci_duration_minutes_by_workflow": {name: duration_metrics(values) for name, values in sorted(workflows.items())},
             "dependency_bot_runs": duration_metrics(dependency_durations),

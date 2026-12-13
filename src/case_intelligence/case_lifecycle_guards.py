@@ -1,8 +1,6 @@
 """Database fences for frozen content, including writers with stale UI reads."""
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import re
 
 # These records describe authority or the exit itself; permission revocation and

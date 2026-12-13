@@ -14,28 +14,13 @@ import threading
 
 from .local_tools import resolve_binary, safe_subprocess_env
 from .modules.discovery_review.tiff_preview import (
-    MAX_TIFF_BYTES,
-    TiffPreviewError,
-    _check_frame_bounds,
-    _open_tiff,
-    _to_preview_mode,
+    MAX_TIFF_BYTES, TiffPreviewError, _check_frame_bounds,
+    _open_tiff, _to_preview_mode,
 )
 from .workbench_assistant_vision import _load_verified_original_bytes
 
-VISUAL_MEDIA_TYPES = frozenset(
-    {
-        "application/pdf",
-        "image/png",
-        "image/jpeg",
-        "image/webp",
-        "image/tiff",
-    }
-)
-_IMAGE_SUFFIXES = {
-    "image/png": ".png",
-    "image/jpeg": ".jpg",
-    "image/webp": ".webp",
-}
+VISUAL_MEDIA_TYPES = frozenset({"application/pdf", "image/png", "image/jpeg", "image/webp", "image/tiff"})
+_IMAGE_SUFFIXES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 MAX_VISUAL_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_PHOTO_READ_BYTES = 16 * 1024 * 1024
 MAX_PDF_SOURCE_BYTES = 50 * 1024 * 1024
@@ -156,22 +141,13 @@ def _render_pdf_page(pdf_bytes: bytes, *, page: int, max_edge: int) -> tuple[byt
                         pass
                     proc = subprocess.run(
                         [
-                            pdftoppm_bin,
-                            "-png",
-                            "-f",
-                            str(page),
-                            "-l",
-                            str(page),
-                            "-scale-to",
-                            str(edge),
-                            "-singlefile",
-                            str(tmp_pdf),
-                            str(out_prefix),
+                            pdftoppm_bin, "-png", "-f",
+                            str(page), "-l", str(page),
+                            "-scale-to", str(edge), "-singlefile",
+                            str(tmp_pdf), str(out_prefix),
                         ],
-                        capture_output=True,
-                        check=False,
-                        timeout=_RENDER_TIMEOUT_SECONDS,
-                        env=safe_subprocess_env(),
+                        capture_output=True, check=False,
+                        timeout=_RENDER_TIMEOUT_SECONDS, env=safe_subprocess_env(),
                     )
                     if proc.returncode != 0 or not out_png.is_file():
                         if attempt == 0:
@@ -275,22 +251,13 @@ def _render_image_via_ffmpeg(raw: bytes, *, media_type: str, max_edge: int) -> t
             tmp_in.write_bytes(raw)
             probe = subprocess.run(
                 [
-                    ffprobe_bin,
-                    "-v",
-                    "error",
-                    "-select_streams",
-                    "v:0",
-                    "-show_entries",
-                    "stream=width,height",
-                    "-of",
-                    "csv=p=0:s=x",
+                    ffprobe_bin, "-v", "error",
+                    "-select_streams", "v:0", "-show_entries",
+                    "stream=width,height", "-of", "csv=p=0:s=x",
                     str(tmp_in),
                 ],
-                capture_output=True,
-                check=False,
-                text=True,
-                timeout=_RENDER_TIMEOUT_SECONDS,
-                env=safe_subprocess_env(),
+                capture_output=True, check=False, text=True,
+                timeout=_RENDER_TIMEOUT_SECONDS, env=safe_subprocess_env(),
             )
             dims_line = next((line.strip() for line in (probe.stdout or "").splitlines() if line.strip()), "")
             parts = dims_line.split("x")
@@ -308,25 +275,15 @@ def _render_image_via_ffmpeg(raw: bytes, *, media_type: str, max_edge: int) -> t
                     pass
                 proc = subprocess.run(
                     [
-                        ffmpeg_bin,
-                        "-y",
-                        "-v",
-                        "error",
-                        "-nostdin",
-                        "-i",
-                        str(tmp_in),
-                        "-map_metadata",
-                        "-1",
+                        ffmpeg_bin, "-y", "-v",
+                        "error", "-nostdin", "-i",
+                        str(tmp_in), "-map_metadata", "-1",
                         "-vf",
                         f"scale=min({edge}\\,iw):min({edge}\\,ih):force_original_aspect_ratio=decrease",
-                        "-frames:v",
-                        "1",
-                        str(out_png),
+                        "-frames:v", "1", str(out_png),
                     ],
-                    capture_output=True,
-                    check=False,
-                    timeout=_RENDER_TIMEOUT_SECONDS,
-                    env=safe_subprocess_env(),
+                    capture_output=True, check=False,
+                    timeout=_RENDER_TIMEOUT_SECONDS, env=safe_subprocess_env(),
                 )
                 if proc.returncode != 0 or not out_png.is_file():
                     raise VisualEvidenceUnavailable(422, "Source image could not be decoded safely.")
@@ -344,11 +301,8 @@ def _render_image_via_ffmpeg(raw: bytes, *, media_type: str, max_edge: int) -> t
 
 
 def _render_standard_image(
-    raw: bytes,
-    *,
-    page: int,
-    max_edge: int,
-    media_type: str = "image/png",
+    raw: bytes, *, page: int,
+    max_edge: int, media_type: str = "image/png",
 ) -> tuple[bytes, int, int, int]:
     if page != 1:
         raise VisualEvidenceUnavailable(404, f"Single-image source has no page {page}.")
@@ -373,14 +327,9 @@ def _render_standard_image(
 
 
 def render_document_page(
-    bench,
-    matter,
-    store,
-    document,
-    *,
-    page: int = 1,
-    max_edge: int = 1800,
-    excerpt: str = "",
+    bench, matter, store,
+    document, *, page: int = 1,
+    max_edge: int = 1800, excerpt: str = "",
 ) -> RenderedPage:
     """Render one 1-indexed page or frame of a digest-verified visual source to bounded PNG bytes."""
     if type(page) is not int or page < 1 or page > _MAX_PAGES:
@@ -420,14 +369,7 @@ def render_document_page(
         box, basis = measure_excerpt_bbox(pdf, rendered, excerpt)
         return replace(rendered, bbox=box, bbox_basis=basis)
 
-    cache_key = (
-        matter_id,
-        document_id,
-        version_id,
-        digest,
-        page,
-        clamped_edge,
-    )
+    cache_key = (matter_id, document_id, version_id, digest, page, clamped_edge)
     cached = _cache_get(cache_key)
     if cached is not None:
         return locate(cached)
@@ -443,13 +385,9 @@ def render_document_page(
         )
 
     rendered = RenderedPage(
-        content=out_bytes,
-        media_type="image/png",
-        page_number=page,
-        page_count=page_count,
-        width=width,
-        height=height,
-        source_digest=digest,
+        content=out_bytes, media_type="image/png", page_number=page,
+        page_count=page_count, width=width,
+        height=height, source_digest=digest,
     )
     _cache_put(cache_key, rendered)
     return locate(rendered)

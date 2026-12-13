@@ -23,9 +23,7 @@ class SourceIndex:
         """Incrementally reconcile derived search rows without a startup rebuild."""
 
         matters = self.workspace.all_matters()
-        postgres_reconciliation_ready = bool(
-            self.postgres_ready and self.postgres_connection is not None
-        )
+        postgres_reconciliation_ready = bool(self.postgres_ready and self.postgres_connection is not None)
         if postgres_reconciliation_ready:
             try:
                 retain_postgres_workbench_matters(
@@ -56,9 +54,7 @@ class SourceIndex:
                     ready = {item.document_id: item for item in store.ready_documents()}
                     for document_id in indexed.keys() - ready.keys():
                         delete_postgres_document(
-                            self.postgres_connection,
-                            matter_id=matter.matter_id,
-                            document_id=document_id,
+                            self.postgres_connection, matter_id=matter.matter_id, document_id=document_id,
                         )
                     for document in ready.values():
                         if indexed.get(document.document_id) != document.version_id:
@@ -81,16 +77,10 @@ class SourceIndex:
 
         def project(embedder):
             upsert_postgres_document(
-                self.postgres_connection,
-                matter_id=matter.matter_id,
-                matter_name=matter.display_name,
-                document_id=document.document_id,
-                display_name=document.display_name,
-                media_type=document.media_type,
-                units=units,
-                embedder=embedder,
-                source_version_id=document.version_id,
-                content_digest=document.digest,
+                self.postgres_connection, matter_id=matter.matter_id, matter_name=matter.display_name,
+                document_id=document.document_id, display_name=document.display_name,
+                media_type=document.media_type, units=units, embedder=embedder,
+                source_version_id=document.version_id, content_digest=document.digest,
                 byte_size=document.size,
                 storage_key=(
                     document.stored_name
@@ -115,30 +105,21 @@ class SourceIndex:
                 self._record_embedding_projection(embedder is not None)
 
     def _project_media_transcript(
-        self,
-        matter: MatterRecord,
-        document: PilotDocument,
-        segments: Sequence[TranscriptSegmentRecord],
-        degraded: bool,
+        self, matter: MatterRecord, document: PilotDocument,
+        segments: Sequence[TranscriptSegmentRecord], degraded: bool,
     ) -> None:
         transcript_search.project_transcript(self, matter, document, degraded)
 
     def _summarize_media_transcript(
-        self,
-        document: PilotDocument,
-        segments: Sequence[TranscriptSegmentRecord],
+        self, document: PilotDocument, segments: Sequence[TranscriptSegmentRecord],
     ) -> TranscriptSummaryResult:
         windows = transcript_summary_windows(segments)
         if not windows:
             raise GenerationRejected("The transcript does not contain summary material.")
         packet = tuple(
             EvidenceItem(
-                window.evidence_id,
-                document.display_name,
-                window.location,
-                window.excerpt,
-                "transcript",
-                document_id=document.document_id,
+                window.evidence_id, document.display_name, window.location,
+                window.excerpt, "transcript", document_id=document.document_id,
             )
             for window in windows
         )
@@ -182,12 +163,10 @@ class SourceIndex:
                 "claims": claims,
                 "coverage": {
                     "mode": "full" if covered == total else "representative",
-                    "covered_segment_count": covered,
-                    "total_segment_count": total,
+                    "covered_segment_count": covered, "total_segment_count": total,
                 },
             },
-            basis_digest=transcript_summary_basis(segments),
-            covered_segment_count=covered,
+            basis_digest=transcript_summary_basis(segments), covered_segment_count=covered,
             total_segment_count=total,
         )
 
@@ -211,26 +190,19 @@ class SourceIndex:
                 document.processing_stage = INPUT_BLOCKED_STAGE
             store._save()
 
-    def retry_document(
-        self, matter: MatterRecord, token: str, actor_id: str | None = None
-    ) -> None:
+    def retry_document(self, matter: MatterRecord, token: str, actor_id: str | None = None) -> None:
         store = self.source_store(matter)
         with store.mutation_guard():
             return self._retry_document_locked(matter, token, actor_id, store)
 
     def _retry_document_locked(
-        self,
-        matter: MatterRecord,
-        token: str,
-        actor_id: str | None,
-        store: PilotStore,
+        self, matter: MatterRecord, token: str,
+        actor_id: str | None, store: PilotStore,
     ) -> None:
         document = store.get_by_action_token(token)
         if document.processing_stage == INPUT_BLOCKED_STAGE:
             raise UploadProblem(document.message, 409)
-        media_job = self.workspace.media_job(
-            matter.matter_id, document.document_id, document.version_id
-        )
+        media_job = self.workspace.media_job(matter.matter_id, document.document_id, document.version_id)
         if media_job is not None:
             if media_job.state != "failed":
                 raise UploadProblem("This source cannot be retried right now.", 409)
@@ -241,18 +213,13 @@ class SourceIndex:
             document.total_units = 0
             store._save()
             self.workspace.retry_media_job(
-                matter.matter_id,
-                document.document_id,
+                matter.matter_id, document.document_id,
                 actor_id or media_job.requested_by,
             )
             if self.media is not None:
                 self.media.notify()
             if self.playback is not None and document.has_video:
-                self.playback.ensure(
-                    matter,
-                    document,
-                    retry=document.playback_state == "failed",
-                )
+                self.playback.ensure(matter, document, retry=document.playback_state == "failed")
             return
         job = self.workspace.ingest_job(matter.matter_id, document.document_id)
         if job is not None:
@@ -274,13 +241,9 @@ class SourceIndex:
         with store.mutation_guard():
             self._remove_document_locked(matter, token, store)
 
-    def _remove_document_locked(
-        self, matter: MatterRecord, token: str, store: PilotStore
-    ) -> None:
+    def _remove_document_locked(self, matter: MatterRecord, token: str, store: PilotStore) -> None:
         document = store.get_by_action_token(token)
-        media_job = self.workspace.media_job(
-            matter.matter_id, document.document_id, document.version_id
-        )
+        media_job = self.workspace.media_job(matter.matter_id, document.document_id, document.version_id)
         if media_job is not None and media_job.state == "running":
             raise UploadProblem("This source is being processed and cannot be removed yet.", 409)
         media_summary = self.workspace.media_summary(
@@ -294,9 +257,7 @@ class SourceIndex:
         job = self.workspace.ingest_job(matter.matter_id, document.document_id)
         if job is not None and job.state == "running":
             raise UploadProblem("This source is being processed and cannot be removed yet.", 409)
-        if media_job is not None and (
-            self.media is None or not self.media.cancel_external(media_job)
-        ):
+        if media_job is not None and (self.media is None or not self.media.cancel_external(media_job)):
             raise UploadProblem(
                 "Temporary transcription files could not be removed yet. Try removing this source again shortly.",
                 409,
@@ -313,15 +274,9 @@ class SourceIndex:
         if self.postgres_connection is not None and self.postgres_ready:
             with self._postgres_lock:
                 delete_postgres_document(
-                    self.postgres_connection,
-                    matter_id=matter.matter_id,
-                    document_id=document.document_id,
+                    self.postgres_connection, matter_id=matter.matter_id, document_id=document.document_id,
                 )
         if media_job is not None:
-            self.workspace.remove_media_document(
-                matter.matter_id, document.document_id
-            )
+            self.workspace.remove_media_document(matter.matter_id, document.document_id)
         store.remove(document.document_id)
-        self.workspace.remove_source_organization(
-            matter.matter_id, document.document_id
-        )
+        self.workspace.remove_source_organization(matter.matter_id, document.document_id)

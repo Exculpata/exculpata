@@ -11,21 +11,14 @@ import re
 from typing import Mapping, Sequence
 
 from .case_assistant_calculations import (
-    AssistantAccessError,
-    AssistantToolError,
-    CalculationInput,
-    CalculationReceipt,
-    SourceRef,
-    run_calculation,
+    AssistantAccessError, AssistantToolError, CalculationInput,
+    CalculationReceipt, SourceRef, run_calculation,
 )
 from .case_assistant_verification import is_directive
 from .flow_ledger import graph_with_receipts
 from .case_assistant_table_ops import (
-    format_exact_decimal_value,
-    ledger_rows,
-    parse_decimal_value,
-    parse_extracted_cells,
-    parse_table_sections,
+    format_exact_decimal_value, ledger_rows, parse_decimal_value,
+    parse_extracted_cells, parse_table_sections,
 )
 
 
@@ -52,10 +45,8 @@ def _input(raw: str, name: str, ref: SourceRef) -> CalculationInput | None:
 
 
 def _collect(
-    spans: Sequence[Mapping[str, str]],
-    account: str,
-    gaps: list[str],
-    invalid_wires: set[str],
+    spans: Sequence[Mapping[str, str]], account: str,
+    gaps: list[str], invalid_wires: set[str],
 ) -> dict[tuple[str, str, str], list[_Entry]]:
     groups = defaultdict(list)
     for _, group in groupby(spans, key=lambda span: span["document_id"]):
@@ -76,11 +67,8 @@ def _collect(
                 gaps.append("Instruction-like ledger row was excluded. Verify the original.")
                 continue
             ref = SourceRef(
-                page["document_id"],
-                page["source_name"],
-                page["location"],
-                page["source_version_id"],
-                page["excerpt_digest"],
+                page["document_id"], page["source_name"], page["location"],
+                page["source_version_id"], page["excerpt_digest"],
             )
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw.get("date", "")):
                 gaps.append("Ledger row has no unambiguous ISO date. Excluded from totals.")
@@ -101,14 +89,9 @@ def _collect(
                 ]
             elif raw.get("account"):
                 for field in (
-                    "position",
-                    "shares",
-                    "outstanding",
-                    "split",
-                    "amount",
-                    "debit",
-                    "credit",
-                    "balance",
+                    "position", "shares", "outstanding",
+                    "split", "amount", "debit",
+                    "credit", "balance",
                 ):
                     if raw.get(field):
                         entries.append((raw["account"], field, raw[field]))
@@ -172,10 +155,8 @@ def _month_gaps(first: date, last: date) -> list[str]:
 
 
 def ledger_from_spans(
-    spans: Sequence[Mapping[str, str]],
-    *,
-    account: str = "",
-    first_receipt: int = 1,
+    spans: Sequence[Mapping[str, str]], *,
+    account: str = "", first_receipt: int = 1,
 ) -> tuple[list[dict], list[str], list[CalculationReceipt]]:
     """Replay the same dated rows, graph dependencies and caveats used in live review."""
     series, gaps, receipts, _ = _ledger_results(spans, account, first_receipt)
@@ -273,11 +254,8 @@ def _ledger_results(spans, account, first_receipt):
                     gaps.append(f"Ownership on {day} cannot be established from the selected rows.")
             series.append(
                 {
-                    "date": day.isoformat(),
-                    "account": owner,
-                    "category": category,
-                    "unit": asset,
-                    "needs_snapshot": unresolved,
+                    "date": day.isoformat(), "account": owner, "category": category,
+                    "unit": asset, "needs_snapshot": unresolved,
                     "balance": balance.value if balance else None,
                     "balance_id": balance.receipt_id if balance else "",
                     "outstanding": outstanding.value if outstanding else None,
@@ -381,13 +359,9 @@ def verified_solver_spans(backend, matter_id, actor_id, document_ids, allowed_do
 
 
 def reconcile_ledger(
-    backend,
-    matter_id: str,
-    actor_id: str,
-    args: Mapping[str, object],
-    allowed_document_ids: frozenset[str] | None,
-    *,
-    first_receipt: int,
+    backend, matter_id: str, actor_id: str,
+    args: Mapping[str, object], allowed_document_ids: frozenset[str] | None,
+    *, first_receipt: int,
 ) -> tuple[dict, list[SourceRef], list[CalculationReceipt], dict]:
     """Read an explicit selection through the live authority and publish only after revalidation."""
     if set(args) - {"document_ids", "account"}:

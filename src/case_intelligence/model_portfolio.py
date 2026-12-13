@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 from typing import Mapping, Protocol
 from urllib.parse import urlparse
@@ -37,9 +35,7 @@ APPROVED_GENERATOR_PROFILES = {
 }
 APPROVED_EMBEDDING_REVISION = DEFAULT_EMBEDDING_REVISION
 APPROVED_RERANKER_REVISION = DEFAULT_RERANKER_REVISION
-DISCOVERY_GOLD_FINGERPRINT = (
-    "6c098ca86a6b268b1b8894f5db42df2b22f1cdc083766eca3b283fd367ed4796"
-)
+DISCOVERY_GOLD_FINGERPRINT = ("6c098ca86a6b268b1b8894f5db42df2b22f1cdc083766eca3b283fd367ed4796")
 
 
 class GenerationStatus(Protocol):
@@ -59,22 +55,13 @@ def _loopback_endpoint(value: object) -> bool:
         parsed = urlparse(str(value or ""))
     except ValueError:
         return False
-    return parsed.scheme == "http" and parsed.hostname in {
-        "127.0.0.1",
-        "localhost",
-        "::1",
-    }
+    return parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
 
 
 def model_portfolio_projection(
-    generator: GenerationStatus,
-    *,
-    learned_retrieval: bool,
-    answer_workers: int,
-    research_workers: int,
-    review_workers: int,
-    review_source_concurrency: int,
-    media_ready: bool,
+    generator: GenerationStatus, *, learned_retrieval: bool,
+    answer_workers: int, research_workers: int, review_workers: int,
+    review_source_concurrency: int, media_ready: bool,
 ) -> Mapping[str, object]:
     """Describe active services without implying unverified quality claims."""
 
@@ -85,8 +72,7 @@ def model_portfolio_projection(
     schema_enforcement = {
         "verified": "verified",
         "validate_and_retry": "not enforced / validated locally",
-        "refused": "refused",
-        "unreachable": "not checked",
+        "refused": "refused", "unreachable": "not checked",
     }.get(schema_mode, "not checked")
     model_qualification = str(getattr(client, "model_notice", "") or "") or (
         unattested_model_notice(model_id)
@@ -94,41 +80,33 @@ def model_portfolio_projection(
     generator_ready = _available(generator)
     generator_profile = APPROVED_GENERATOR_PROFILES.get(model_id)
     approved_generator = bool(
-        generator_ready
-        and generator_profile is not None
-        and _loopback_endpoint(endpoint)
+        generator_ready and generator_profile is not None and _loopback_endpoint(endpoint)
     )
     retrieval_ready = bool(learned_retrieval)
     ready = bool(approved_generator and retrieval_ready)
-    generation_concurrency = min(
-        max(int(getattr(generator, "maximum_active", 1)), 1), 4
-    )
+    generation_concurrency = min(max(int(getattr(generator, "maximum_active", 1)), 1), 4)
 
     lanes = (
         {
-            "name": "Find & order",
-            "engine": "Evidence search",
+            "name": "Find & order", "engine": "Evidence search",
             "detail": "Finds matching passages and orders the strongest support before an answer is drafted.",
             "capacity": "Bounded source packet",
             "tone": "ready" if retrieval_ready else "attention",
         },
         {
-            "name": "Focused answer",
-            "engine": "Focused cited response",
+            "name": "Focused answer", "engine": "Focused cited response",
             "detail": "Drafts from the selected passages and checks every displayed claim against its citations.",
             "capacity": "Durable answer queue",
             "tone": "ready" if approved_generator else "attention",
         },
         {
-            "name": "Broader investigation",
-            "engine": "Broader saved investigation",
+            "name": "Broader investigation", "engine": "Broader saved investigation",
             "detail": "Runs several focused searches, saves progress, and synthesizes only retained support.",
             "capacity": "Durable investigation queue",
             "tone": "ready" if approved_generator and retrieval_ready else "attention",
         },
         {
-            "name": "Every-source check",
-            "engine": "Source-by-source check",
+            "name": "Every-source check", "engine": "Source-by-source check",
             "detail": "Checks every eligible source independently; one source problem does not stop the saved run.",
             "capacity": "Saved progress and per-source decisions",
             "tone": "ready" if approved_generator else "attention",
@@ -140,27 +118,19 @@ def model_portfolio_projection(
         "portfolio_id": PORTFOLIO_ID,
         "ready": ready,
         "headline": (
-            "Configured local AI services ready"
-            if ready
-            else "Local AI portfolio needs attention"
+            "Configured local AI services ready" if ready else "Local AI portfolio needs attention"
         ),
         "generator": {
             "ready": approved_generator,
             "configured_model": model_id or "Unavailable",
             "profile": (
-                str(generator_profile["profile"])
-                if generator_profile is not None
-                else "unreviewed"
+                str(generator_profile["profile"]) if generator_profile is not None else "unreviewed"
             ),
             "repository": (
-                str(generator_profile["repository"])
-                if generator_profile is not None
-                else "Unreviewed"
+                str(generator_profile["repository"]) if generator_profile is not None else "Unreviewed"
             ),
             "revision": (
-                str(generator_profile["revision"])
-                if generator_profile is not None
-                else "Unreviewed"
+                str(generator_profile["revision"]) if generator_profile is not None else "Unreviewed"
             ),
             "runtime": "vLLM 0.22.0",
             "mode": "Direct structured generation",
@@ -178,10 +148,7 @@ def model_portfolio_projection(
             "reranker_revision": APPROVED_RERANKER_REVISION,
         },
         "media_ready": bool(media_ready),
-        "evidence": {
-            "maximum_items": MAX_EVIDENCE_ITEMS,
-            "maximum_characters": MAX_EVIDENCE_CHARS,
-        },
+        "evidence": {"maximum_items": MAX_EVIDENCE_ITEMS, "maximum_characters": MAX_EVIDENCE_CHARS},
         "lanes": lanes,
         "evaluation": {
             "suite_fingerprint": DISCOVERY_GOLD_FINGERPRINT,

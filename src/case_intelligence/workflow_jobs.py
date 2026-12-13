@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import logging
 import threading
@@ -27,12 +25,8 @@ class _WorkflowCancelled(RuntimeError):
     pass
 
 
-ResearchProcessor = Callable[
-    [ResearchJobRecord, Callable[[], bool]], Mapping[str, object]
-]
-ResearchFinisher = Callable[
-    [ResearchJobRecord, Mapping[str, object]], ResearchJobRecord
-]
+ResearchProcessor = Callable[[ResearchJobRecord, Callable[[], bool]], Mapping[str, object]]
+ResearchFinisher = Callable[[ResearchJobRecord, Mapping[str, object]], ResearchJobRecord]
 
 
 @dataclass(frozen=True)
@@ -46,9 +40,7 @@ class ReviewDecisionResult:
 ReviewProcessor = Callable[
     [ReviewRunRecord, ReviewDecisionRecord, Callable[[], bool]], ReviewDecisionResult
 ]
-ReviewRecorder = Callable[
-    [ReviewRunRecord, ReviewDecisionRecord, ReviewDecisionResult], ReviewRunRecord
-]
+ReviewRecorder = Callable[[ReviewRunRecord, ReviewDecisionRecord, ReviewDecisionResult], ReviewRunRecord]
 ReviewFinisher = Callable[[ReviewRunRecord], ReviewRunRecord]
 
 
@@ -56,18 +48,12 @@ class ResearchCoordinator:
     """Fairly claim durable research jobs outside request threads."""
 
     def __init__(
-        self,
-        workspace: WorkspaceStore,
-        *,
-        process: ResearchProcessor,
-        finish: ResearchFinisher | None = None,
-        workers: int = 1,
+        self, workspace: WorkspaceStore, *,
+        process: ResearchProcessor, finish: ResearchFinisher | None = None, workers: int = 1,
     ) -> None:
         self.workspace = workspace
         self.process = process
-        self.finish = finish or (
-            lambda job, result: self.workspace.finish_research_job(job.job_id, result)
-        )
+        self.finish = finish or (lambda job, result: self.workspace.finish_research_job(job.job_id, result))
         self.worker_count = min(max(int(workers), 1), 2)
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -132,26 +118,17 @@ class ReviewCoordinator:
     """Review frozen populations with bounded batching and per-source isolation."""
 
     def __init__(
-        self,
-        workspace: WorkspaceStore,
-        *,
-        process: ReviewProcessor,
-        record: ReviewRecorder | None = None,
-        finish: ReviewFinisher | None = None,
-        workers: int = 1,
-        source_concurrency: int = 2,
+        self, workspace: WorkspaceStore, *,
+        process: ReviewProcessor, record: ReviewRecorder | None = None,
+        finish: ReviewFinisher | None = None, workers: int = 1, source_concurrency: int = 2,
     ) -> None:
         self.workspace = workspace
         self.process = process
         self.record = record or (
             lambda run, item, result: self.workspace.record_review_decision(
-                run.run_id,
-                item.document_id,
-                decision=result.decision,
-                rationale=result.rationale,
-                citations=result.citations,
-                error_message=result.error_message,
-                expected_attempt=run.attempts,
+                run.run_id, item.document_id, decision=result.decision,
+                rationale=result.rationale, citations=result.citations,
+                error_message=result.error_message, expected_attempt=run.attempts,
             )
         )
         self.finish = finish or (
@@ -194,8 +171,7 @@ class ReviewCoordinator:
 
     def _process_run(self, run: ReviewRunRecord) -> None:
         cancelled = lambda: (
-            self._stop.is_set()
-            or self.workspace.review_cancellation_requested(run.run_id)
+            self._stop.is_set() or self.workspace.review_cancellation_requested(run.run_id)
         )
         try:
             with ThreadPoolExecutor(

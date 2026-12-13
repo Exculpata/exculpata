@@ -274,13 +274,9 @@ def _sse_job_payload(bench, matter, principal_id: str, job) -> tuple[dict[str, o
 
 
 def install_evidence_studio_routes(
-    app,
-    *,
-    bench,
-    authorized_matter,
-    auth_context,
-    templates,
-    audit,
+    app, *, bench,
+    authorized_matter, auth_context,
+    templates, audit,
 ) -> None:
     """Register Evidence Studio partials, visual page rendering, compare, triage, re-OCR, and SSE."""
     app_ctx = app.state.app_context
@@ -296,20 +292,15 @@ def install_evidence_studio_routes(
 
     @app.get("/matters/{slug}/support/{support_token}", response_class=HTMLResponse, dependencies=lease_deps)
     def evidence_studio_support_partial(
-        request: Request,
-        slug: str,
-        support_token: str,
-        conversation: str = "",
-        play: bool = False,
-        entity_return_to: str = "",
-        focus: str = Query("", max_length=MAX_FIND_CHARS),
+        request: Request, slug: str, support_token: str,
+        conversation: str = "", play: bool = False,
+        entity_return_to: str = "", focus: str = Query("", max_length=MAX_FIND_CHARS),
     ):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
         try:
             support_view = bench.support(
-                matter,
-                support_token,
+                matter, support_token,
                 conversation_id=conversation or None,
                 autoplay=play,
             )
@@ -347,31 +338,18 @@ def install_evidence_studio_routes(
             if secondary and secondary.evidence_kind == "attachment":
                 compare_href = _query_href(f"/matters/{matter.slug}/compare", left=source_token, left_support=support_token)
         authorized_matter(request, slug)
-        audit(
-            request,
-            "evidence_studio_support_open",
-            "success",
-            context=context,
-            matter=matter,
-        )
+        audit(request, "evidence_studio_support_open", "success", context=context, matter=matter)
         close_href = f"/matters/{matter.slug}" + (f"?conversation={conversation}" if conversation else "")
         support_query = f"support={support_token}" + (f"&conversation={conversation}" if conversation else "")
         support_return_to = f"/matters/{matter.slug}?{support_query}#support-pane"
         response = templates.TemplateResponse(
-            request,
-            "workbench_support_pane.html",
+            request, "workbench_support_pane.html",
             {
-                "request": request,
-                "matter": matter,
-                "support": support_view,
-                "csrf_token": _csrf_value(context),
-                "entity_return_to": entity_return_to,
-                "support_close_href": close_href,
-                "support_return_to": support_return_to,
-                "visual_page_href": visual_page_href,
-                "compare_href": compare_href,
-                "source_token": source_token,
-                "unit_number": unit_number,
+                "request": request, "matter": matter, "support": support_view,
+                "csrf_token": _csrf_value(context), "entity_return_to": entity_return_to,
+                "support_close_href": close_href, "support_return_to": support_return_to,
+                "visual_page_href": visual_page_href, "compare_href": compare_href,
+                "source_token": source_token, "unit_number": unit_number,
                 "pin_digest": unit.excerpt_digest if can_pin else "",
                 "focus": focus if _focus_excerpt(unit.text, focus) else "",
             },
@@ -452,18 +430,11 @@ def install_evidence_studio_routes(
 
     @app.get("/matters/{slug}/compare", response_class=HTMLResponse, dependencies=lease_deps)
     def compare_sources_page(
-        request: Request,
-        slug: str,
-        left: str = "",
-        left_support: str = Query("", max_length=40),
-        right_support: str = Query("", max_length=40),
-        left_unit: int = Query(1, ge=1, le=5000),
-        right: str = "",
-        right_unit: int = Query(1, ge=1, le=5000),
-        left_q: str = "",
-        right_q: str = "",
-        notice: str = "",
-        error: str = "",
+        request: Request, slug: str, left: str = "",
+        left_support: str = Query("", max_length=40), right_support: str = Query("", max_length=40),
+        left_unit: int = Query(1, ge=1, le=5000), right: str = "",
+        right_unit: int = Query(1, ge=1, le=5000), left_q: str = "", right_q: str = "",
+        notice: str = "", error: str = "",
     ):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
@@ -531,21 +502,12 @@ def install_evidence_studio_routes(
         authorized_matter(request, slug)
         audit(request, "evidence_studio_compare_open", "success", context=context, matter=matter)
         response = templates.TemplateResponse(
-            request,
-            "workbench_compare.html",
+            request, "workbench_compare.html",
             {
-                **_base(request, matter),
-                "request": request,
-                "matter": matter,
-                "source_options": source_options,
-                "left_pane": left_pane,
-                "right_pane": right_pane,
-                "clock": clock,
-                "left_token": left,
-                "right_token": right,
-                "left_q": left_q,
-                "right_q": right_q,
-                "notice": notice,
+                **_base(request, matter), "request": request, "matter": matter,
+                "source_options": source_options, "left_pane": left_pane, "right_pane": right_pane,
+                "clock": clock, "left_token": left, "right_token": right,
+                "left_q": left_q, "right_q": right_q, "notice": notice,
                 "error": error,
             },
         )
@@ -593,19 +555,12 @@ def install_evidence_studio_routes(
 
     @app.post("/matters/{slug}/compare/note", dependencies=csrf_deps)
     def save_compare_note(
-        request: Request,
-        slug: str,
-        left_token: str = Form("", max_length=64),
-        left_unit: int = Form(1, ge=1, le=5000),
-        left_version_id: str = Form("", max_length=128),
-        left_source_basis: str = Form("", max_length=64),
-        right_token: str = Form("", max_length=64),
-        right_unit: int = Form(1, ge=1, le=5000),
-        right_version_id: str = Form("", max_length=128),
-        right_source_basis: str = Form("", max_length=64),
-        title: str = Form(..., max_length=160),
-        body: str = Form(..., max_length=20_000),
-        left_q: str = Form("", max_length=240),
+        request: Request, slug: str, left_token: str = Form("", max_length=64),
+        left_unit: int = Form(1, ge=1, le=5000), left_version_id: str = Form("", max_length=128),
+        left_source_basis: str = Form("", max_length=64), right_token: str = Form("", max_length=64),
+        right_unit: int = Form(1, ge=1, le=5000), right_version_id: str = Form("", max_length=128),
+        right_source_basis: str = Form("", max_length=64), title: str = Form(..., max_length=160),
+        body: str = Form(..., max_length=20_000), left_q: str = Form("", max_length=240),
         right_q: str = Form("", max_length=240),
     ):
         context = auth_context(request)
@@ -649,60 +604,37 @@ def install_evidence_studio_routes(
                         seen_tokens.add(str(ref["support_token"]))
                         refs.append(ref)
                 item, _created = bench.workspace.create_notebook_item(
-                    matter.matter_id,
-                    context.principal_id,
-                    item_type="note",
-                    status="needs_review",
-                    title=title,
-                    body=body,
-                    origin="manual",
-                    references=refs,
+                    matter.matter_id, context.principal_id, item_type="note",
+                    status="needs_review", title=title, body=body,
+                    origin="manual", references=refs,
                 )
         except WorkspaceProblem as exc:
             dest = _query_href(
                 f"/matters/{matter.slug}/compare",
-                left=left_token,
-                left_unit=left_unit,
-                right=right_token,
-                right_unit=right_unit,
-                left_q=left_q,
-                right_q=right_q,
-                error=str(exc),
+                left=left_token, left_unit=left_unit, right=right_token,
+                right_unit=right_unit, left_q=left_q,
+                right_q=right_q, error=str(exc),
             )
             return RedirectResponse(dest, status_code=303)
         audit(
-            request,
-            "compare.note_create",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
+            request, "compare.note_create", "success",
+            context=context, matter=matter, object_type="notebook_item",
             object_id=item.item_id,
             details={"source_count": len(refs)},
         )
         dest = _query_href(
             f"/matters/{matter.slug}/compare",
-            left=left_token,
-            left_unit=left_unit,
-            right=right_token,
-            right_unit=right_unit,
-            left_q=left_q,
-            right_q=right_q,
-            notice="Comparison note saved to case notes.",
+            left=left_token, left_unit=left_unit, right=right_token,
+            right_unit=right_unit, left_q=left_q,
+            right_q=right_q, notice="Comparison note saved to case notes.",
         )
         return RedirectResponse(dest, status_code=303)
 
     @app.get("/matters/{slug}/sources/{token}/transcript-segments", response_class=HTMLResponse)
     def source_transcript_segments_partial(
-        request: Request,
-        slug: str,
-        token: str,
-        page: int = Query(1, ge=1, le=5000),
-        q: str = "",
-        speaker: str = "",
-        flag: str = "",
-        browse: str = "",
-        entity_return_to: str = "",
+        request: Request, slug: str, token: str,
+        page: int = Query(1, ge=1, le=5000), q: str = "", speaker: str = "",
+        flag: str = "", browse: str = "", entity_return_to: str = "",
     ):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
@@ -719,9 +651,7 @@ def install_evidence_studio_routes(
                 not query_key
                 or query_key in item.current_text.casefold()
                 or query_key
-                in speaker_labels.get(
-                    item.speaker_cluster, item.speaker_display_name
-                ).casefold()
+                in speaker_labels.get(item.speaker_cluster, item.speaker_display_name).casefold()
             )
             and (not speaker or item.speaker_cluster == speaker)
             and (
@@ -737,24 +667,15 @@ def install_evidence_studio_routes(
         offset = (clamped_page - 1) * page_size
         page_segments = selected[offset : offset + page_size]
         response = templates.TemplateResponse(
-            request,
-            "workbench_transcript_segments_partial.html",
+            request, "workbench_transcript_segments_partial.html",
             {
-                "request": request,
-                "matter": matter,
-                "media": media,
-                "csrf_token": _csrf_value(context),
-                "segments": page_segments,
+                "request": request, "matter": matter, "media": media,
+                "csrf_token": _csrf_value(context), "segments": page_segments,
                 "segment_total": len(selected),
                 "segment_first": offset + 1 if selected else 0,
-                "segment_last": offset + len(page_segments),
-                "segment_page": clamped_page,
-                "segment_pages": total_pages,
-                "transcript_query": q,
-                "transcript_speaker": speaker,
-                "transcript_flag": flag,
-                "speaker_labels": speaker_labels,
-                "browse": browse,
+                "segment_last": offset + len(page_segments), "segment_page": clamped_page,
+                "segment_pages": total_pages, "transcript_query": q, "transcript_speaker": speaker,
+                "transcript_flag": flag, "speaker_labels": speaker_labels, "browse": browse,
                 "entity_return_to": matter_return_path(matter.slug, entity_return_to),
                 "format_timestamp": format_timestamp,
             },
@@ -763,12 +684,7 @@ def install_evidence_studio_routes(
         return response
 
     @app.post("/matters/{slug}/sources/{token}/re-ocr", dependencies=csrf_deps)
-    def re_ocr_source(
-        request: Request,
-        slug: str,
-        token: str,
-        return_to: str = Form("", max_length=2048),
-    ):
+    def re_ocr_source(request: Request, slug: str, token: str, return_to: str = Form("", max_length=2048)):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
         store = bench.source_store(matter)
@@ -781,17 +697,10 @@ def install_evidence_studio_routes(
             updated = store.reprocess_pdf_with_ocr(document.document_id)
             bench.index_document(matter, updated.document_id)
         except (UploadProblem, KeyError) as exc:
-            return RedirectResponse(
-                _query_href(safe_return, error=str(exc)),
-                status_code=303,
-            )
+            return RedirectResponse(_query_href(safe_return, error=str(exc)), status_code=303)
         audit(
-            request,
-            "source.re_ocr",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source",
+            request, "source.re_ocr", "success",
+            context=context, matter=matter, object_type="source",
             object_id=updated.document_id,
             details={"state": updated.state},
         )
@@ -802,12 +711,8 @@ def install_evidence_studio_routes(
 
     @app.get("/matters/{slug}/triage", response_class=HTMLResponse)
     def discovery_triage_page(
-        request: Request,
-        slug: str,
-        notice: str = "",
-        error: str = "",
-        offset: int = Query(0, ge=0),
-        ocr_offset: int = Query(0, ge=0),
+        request: Request, slug: str, notice: str = "",
+        error: str = "", offset: int = Query(0, ge=0), ocr_offset: int = Query(0, ge=0),
     ):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
@@ -835,11 +740,8 @@ def install_evidence_studio_routes(
                     continue
                 tok = store.action_token(doc)
                 ocr_candidates.append({
-                    "action_token": tok,
-                    "document_id": doc.document_id,
-                    "display_name": doc.display_name,
-                    "state": doc.state,
-                    "text_chars": text_chars,
+                    "action_token": tok, "document_id": doc.document_id, "display_name": doc.display_name,
+                    "state": doc.state, "text_chars": text_chars,
                     "message": doc.message or "Low or missing extracted text; run OCR to extract scanned pages.",
                     "can_re_ocr": doc.origin == "upload",
                     "source_href": f"/matters/{matter.slug}/sources/{tok}",
@@ -875,14 +777,9 @@ def install_evidence_studio_routes(
                 })
             compare_href = _query_href(f"/matters/{matter.slug}/compare", **comparison) if comparison else ""
             enriched_proposals.append({
-                "proposal_id": prop.proposal_id,
-                "category": prop.category,
-                "label": prop.label,
-                "title": prop.title,
-                "detail": prop.detail,
-                "disclosure_note": prop.disclosure_note,
-                "citations": cite_views,
-                "compare_href": compare_href,
+                "proposal_id": prop.proposal_id, "category": prop.category, "label": prop.label,
+                "title": prop.title, "detail": prop.detail, "disclosure_note": prop.disclosure_note,
+                "citations": cite_views, "compare_href": compare_href,
                 "already_saved": f"triage:{prop.proposal_id}" in saved_keys,
                 "receipt": prop.receipt,
                 "search_href": _query_href(f"/matters/{matter.slug}/exact-search", search=1, advanced=1,
@@ -891,17 +788,12 @@ def install_evidence_studio_routes(
 
         audit(request, "evidence_studio_triage_open", "success", context=context, matter=matter)
         response = templates.TemplateResponse(
-            request,
-            "workbench_triage.html",
+            request, "workbench_triage.html",
             {
-                **_base(request, matter),
-                "request": request,
-                "matter": matter,
-                "briefing": briefing,
-                "proposals": enriched_proposals,
+                **_base(request, matter), "request": request, "matter": matter,
+                "briefing": briefing, "proposals": enriched_proposals,
                 "ocr_candidates": ocr_candidates, "ocr_count": ocr_count, "ocr_offset": ocr_offset,
-                "notice": notice,
-                "error": error,
+                "notice": notice, "error": error,
             },
         )
         response.headers["Cache-Control"] = "no-store"
@@ -909,10 +801,8 @@ def install_evidence_studio_routes(
 
     @app.post("/matters/{slug}/triage/save", dependencies=csrf_deps)
     def save_triage_proposal(
-        request: Request,
-        slug: str,
-        proposal_id: str = Form(..., max_length=64),
-        offset: int = Form(0, ge=0),
+        request: Request, slug: str,
+        proposal_id: str = Form(..., max_length=64), offset: int = Form(0, ge=0),
     ):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
@@ -943,12 +833,8 @@ def install_evidence_studio_routes(
                         refs.append(ref)
                 item_type = "issue" if matched.category in {"discovery_demand", "disclosure_review"} else "note"
                 item, created = bench.workspace.create_notebook_item(
-                    matter.matter_id,
-                    context.principal_id,
-                    item_type=item_type,
-                    status="needs_review",
-                    title=matched.title[:160],
-                    body=matched.detail,
+                    matter.matter_id, context.principal_id, item_type=item_type,
+                    status="needs_review", title=matched.title[:160], body=matched.detail,
                     origin="manual",
                     dedupe_key=f"triage:{matched.proposal_id}",
                     references=refs,
@@ -959,12 +845,8 @@ def install_evidence_studio_routes(
                 status_code=303,
             )
         audit(
-            request,
-            "triage.proposal_save",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
+            request, "triage.proposal_save", "success",
+            context=context, matter=matter, object_type="notebook_item",
             object_id=item.item_id,
             details={"created": created},
         )
@@ -981,9 +863,7 @@ def install_evidence_studio_routes(
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            initial_job = bench.workspace.get_answer_job(
-                matter.matter_id, context.principal_id, job_id
-            )
+            initial_job = bench.workspace.get_answer_job(matter.matter_id, context.principal_id, job_id)
         except KeyError as exc:
             raise HTTPException(404, "Answer request not found") from exc
 
@@ -1015,15 +895,10 @@ def install_evidence_studio_routes(
                     except (HTTPException, KeyError, WorkspaceProblem):
                         break
                 first_iteration = False
-                payload, event_count = _sse_job_payload(
-                    bench, live_matter, context.principal_id, current
-                )
+                payload, event_count = _sse_job_payload(bench, live_matter, context.principal_id, current)
                 sig = (
-                    payload["state"],
-                    payload["stage"],
-                    payload["message"],
-                    payload["queue_position"],
-                    event_count,
+                    payload["state"], payload["stage"], payload["message"],
+                    payload["queue_position"], event_count,
                 )
                 if sig != last_signature:
                     last_signature = sig
@@ -1043,10 +918,6 @@ def install_evidence_studio_routes(
                 await asyncio.sleep(0.35)
 
         return StreamingResponse(
-            event_stream(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-store",
-                "X-Accel-Buffering": "no",
-            },
+            event_stream(), media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )

@@ -1,8 +1,6 @@
 """Manual events and assertions: attributed original accounts, independent review."""
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 from datetime import date
 import json
 import re

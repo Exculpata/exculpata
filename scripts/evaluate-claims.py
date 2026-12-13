@@ -13,9 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from case_intelligence import claim_evaluation as evaluation
-from case_intelligence.generation import (
-    OllamaGenerator, OpenAICompatibleGenerator, _bounded_json_get,
-)
+from case_intelligence.generation import OllamaGenerator, OpenAICompatibleGenerator, _bounded_json_get
 
 
 class IdentityError(RuntimeError):

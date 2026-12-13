@@ -24,11 +24,7 @@ from .upload_contracts import CHUNK_BYTES, DOCX_MEDIA_TYPE
 
 _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW
 _LOCATION_ID = re.compile(r"^[a-z][a-z0-9-]{2,63}$")
-_MEDIA_TYPES = {
-    ".pdf": "application/pdf",
-    ".docx": DOCX_MEDIA_TYPE,
-    ".txt": "text/plain",
-}
+_MEDIA_TYPES = {".pdf": "application/pdf", ".docx": DOCX_MEDIA_TYPE, ".txt": "text/plain"}
 
 
 class SourceLocationProblem(ValueError):
@@ -77,8 +73,7 @@ class SourceLocationRegistry:
     def __init__(
         self,
         locations: Mapping[str, RegisteredSourceLocation] | tuple[RegisteredSourceLocation, ...] = (),
-        *,
-        limits: SourceScanLimits = SourceScanLimits(),
+        *, limits: SourceScanLimits = SourceScanLimits(),
     ) -> None:
         values = locations.values() if isinstance(locations, Mapping) else locations
         prepared: dict[str, RegisteredSourceLocation] = {}
@@ -99,11 +94,7 @@ class SourceLocationRegistry:
             _, parent_fd = _open_directory_path(
                 config.parent, label="source location configuration directory"
             )
-            descriptor = os.open(
-                config.name,
-                os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW,
-                dir_fd=parent_fd,
-            )
+            descriptor = os.open(config.name, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=parent_fd)
             details = os.fstat(descriptor)
             if not stat.S_ISREG(details.st_mode) or details.st_size > 1024 * 1024:
                 raise RuntimeError("source location configuration is not a bounded regular file")
@@ -119,9 +110,7 @@ class SourceLocationRegistry:
                 raise ValueError
             locations = tuple(
                 RegisteredSourceLocation(
-                    source_location_id=item["id"],
-                    label=item["label"],
-                    root=Path(item["root"]),
+                    source_location_id=item["id"], label=item["label"], root=Path(item["root"]),
                 )
                 for item in raw_locations
                 if isinstance(item, dict) and set(item) == {"id", "label", "root"}
@@ -209,12 +198,8 @@ class SourceLocationRegistry:
             if total_bytes > self.limits.max_aggregate_bytes:
                 raise SourceLocationProblem("That folder is too large for one import plan.")
             return SourcePreflight(
-                source_location_id,
-                location.label,
-                folder,
-                tuple(supported),
-                counts[1],
-                total_bytes,
+                source_location_id, location.label, folder,
+                tuple(supported), counts[1], total_bytes,
             )
         finally:
             if scan_fd >= 0:
@@ -222,12 +207,8 @@ class SourceLocationRegistry:
             os.close(root_fd)
 
     def _enumerate(
-        self,
-        directory_fd: int,
-        prefix: str,
-        depth: int,
-        supported: list[SourceScanItem],
-        counts: list[int],
+        self, directory_fd: int, prefix: str,
+        depth: int, supported: list[SourceScanItem], counts: list[int],
     ) -> None:
         if depth > self.limits.max_depth:
             raise SourceLocationProblem("That folder is nested too deeply for one import plan.")
@@ -274,12 +255,8 @@ class SourceLocationRegistry:
                 continue
             supported.append(
                 SourceScanItem(
-                    relative,
-                    entry.name,
-                    media_type,
-                    details.st_size,
-                    details.st_dev,
-                    details.st_ino,
+                    relative, entry.name, media_type,
+                    details.st_size, details.st_dev, details.st_ino,
                     details.st_mtime_ns,
                 )
             )
@@ -308,12 +285,7 @@ class SourceLocationRegistry:
             except (OSError, RuntimeError) as exc:
                 raise SourceLocationProblem("A queued source is no longer available.") from exc
             before = os.fstat(source_fd)
-            expected = (
-                item.stable_device,
-                item.stable_inode,
-                item.byte_size,
-                item.stable_mtime_ns,
-            )
+            expected = (item.stable_device, item.stable_inode, item.byte_size, item.stable_mtime_ns)
             observed = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
             if not stat.S_ISREG(before.st_mode) or observed != expected:
                 raise SourceLocationProblem("A queued source changed after review; review the folder again.")

@@ -6,13 +6,9 @@ import uuid
 from typing import Mapping
 from . import _IDENTIFIER
 from ..store_records import (
-    ConversationDeletionRecord,
-    ConversationOrganizationRecord,
-    ConversationRecord,
-    ConversationSummaryRecord,
-    MessageRecord,
-    SharedEditConflict,
-    WorkspaceProblem,
+    ConversationDeletionRecord, ConversationOrganizationRecord, ConversationRecord,
+    ConversationSummaryRecord, MessageRecord,
+    SharedEditConflict, WorkspaceProblem,
 )
 
 
@@ -38,9 +34,7 @@ class ConversationsStoreMixin:
             )
         return tuple(self._conversation(row) for row in rows)
 
-    def conversation_summaries(
-        self, matter_id: str
-    ) -> tuple[ConversationSummaryRecord, ...]:
+    def conversation_summaries(self, matter_id: str) -> tuple[ConversationSummaryRecord, ...]:
         if not _IDENTIFIER.fullmatch(matter_id):
             raise KeyError(matter_id)
         with self._lock:
@@ -60,22 +54,14 @@ class ConversationsStoreMixin:
             )
         return tuple(
             ConversationSummaryRecord(
-                row["conversation_id"],
-                row["matter_id"],
-                row["title"],
-                row["created_at"],
-                row["updated_at"],
-                int(row["message_count"]),
-                row["state"],
-                int(row["is_pinned"]),
-                row["archived_at"],
+                row["conversation_id"], row["matter_id"], row["title"],
+                row["created_at"], row["updated_at"], int(row["message_count"]),
+                row["state"], int(row["is_pinned"]), row["archived_at"],
             )
             for row in rows
         )
 
-    def conversation_summary(
-        self, matter_id: str, conversation_id: str
-    ) -> ConversationSummaryRecord:
+    def conversation_summary(self, matter_id: str, conversation_id: str) -> ConversationSummaryRecord:
         matched = next(
             (
                 item
@@ -88,9 +74,7 @@ class ConversationsStoreMixin:
             raise KeyError(conversation_id)
         return matched
 
-    def conversation_content_counts(
-        self, matter_id: str, conversation_id: str
-    ) -> dict[str, int]:
+    def conversation_content_counts(self, matter_id: str, conversation_id: str) -> dict[str, int]:
         self.get_conversation_any(matter_id, conversation_id)
         with self._lock:
             row = self.connection.execute(
@@ -122,9 +106,7 @@ class ConversationsStoreMixin:
             "active_research": int(row["active_research"]),
         }
 
-    def conversation_organization(
-        self, conversation_id: str
-    ) -> ConversationOrganizationRecord:
+    def conversation_organization(self, conversation_id: str) -> ConversationOrganizationRecord:
         if not _IDENTIFIER.fullmatch(conversation_id):
             raise KeyError(conversation_id)
         with self._lock:
@@ -139,12 +121,8 @@ class ConversationsStoreMixin:
         return self._conversation_organization(row)
 
     def _create_conversation_locked(
-        self,
-        matter_id: str,
-        title: str,
-        *,
-        now: str,
-        actor_id: str | None,
+        self, matter_id: str, title: str,
+        *, now: str, actor_id: str | None,
     ) -> ConversationRecord:
         conversation_id = f"conversation-{uuid.uuid4().hex}"
         self.connection.execute(
@@ -161,11 +139,8 @@ class ConversationsStoreMixin:
         return ConversationRecord(conversation_id, matter_id, title, now, now)
 
     def create_conversation(
-        self,
-        matter_id: str,
-        title: str = "New conversation",
-        *,
-        actor_id: str | None = None,
+        self, matter_id: str, title: str = "New conversation",
+        *, actor_id: str | None = None,
     ) -> ConversationRecord:
         value = self._safe_text(title, label="Conversation title", maximum=120)
         now = self._now()
@@ -179,12 +154,7 @@ class ConversationsStoreMixin:
             ).fetchone()
             if exists is None:
                 raise KeyError(matter_id)
-            conversation = self._create_conversation_locked(
-                matter_id,
-                value,
-                now=now,
-                actor_id=actor,
-            )
+            conversation = self._create_conversation_locked(matter_id, value, now=now, actor_id=actor)
             self.connection.execute(
                 "UPDATE workbench_matter SET updated_at=? WHERE matter_id=?", (now, matter_id)
             )
@@ -266,9 +236,7 @@ class ConversationsStoreMixin:
             raise KeyError(conversation_id)
         return matched
 
-    def get_conversation_any(
-        self, matter_id: str, conversation_id: str
-    ) -> ConversationRecord:
+    def get_conversation_any(self, matter_id: str, conversation_id: str) -> ConversationRecord:
         matched = next(
             (
                 item
@@ -282,11 +250,8 @@ class ConversationsStoreMixin:
         return matched
 
     def set_conversation_pinned(
-        self,
-        matter_id: str,
-        conversation_id: str,
-        actor_id: str,
-        pinned: bool,
+        self, matter_id: str, conversation_id: str,
+        actor_id: str, pinned: bool,
     ) -> ConversationSummaryRecord:
         now = self._now()
         with self._lock, self.connection:
@@ -341,12 +306,7 @@ class ConversationsStoreMixin:
         if row is not None:
             return self._conversation(row), False
         return (
-            self._create_conversation_locked(
-                matter_id,
-                "New conversation",
-                now=now,
-                actor_id=actor_id,
-            ),
+            self._create_conversation_locked(matter_id, "New conversation", now=now, actor_id=actor_id),
             True,
         )
 
@@ -425,22 +385,14 @@ class ConversationsStoreMixin:
         return self._conversation(conversation)
 
     def delete_conversation(
-        self,
-        matter_id: str,
-        conversation_id: str,
-        actor_id: str,
-        *,
-        confirmed_title: str,
-        acknowledged: bool,
+        self, matter_id: str, conversation_id: str,
+        actor_id: str, *,
+        confirmed_title: str, acknowledged: bool,
     ) -> ConversationDeletionRecord:
         if not acknowledged:
-            raise WorkspaceProblem(
-                "Confirm that you understand this deletion cannot be undone."
-            )
+            raise WorkspaceProblem("Confirm that you understand this deletion cannot be undone.")
         confirmation = self._safe_text(
-            confirmed_title,
-            label="Conversation title confirmation",
-            maximum=120,
+            confirmed_title, label="Conversation title confirmation", maximum=120,
         )
         now = self._now()
         with self._lock, self.connection:
@@ -499,37 +451,25 @@ class ConversationsStoreMixin:
                 (matter_id, conversation_id),
             )
             next_conversation, created = self._ensure_active_conversation_locked(
-                matter_id,
-                actor_id=membership.principal_id,
-                now=now,
+                matter_id, actor_id=membership.principal_id, now=now,
             )
             self.connection.execute(
                 "UPDATE workbench_matter SET updated_at=? WHERE matter_id=?",
                 (now, matter_id),
             )
         return ConversationDeletionRecord(
-            conversation_id,
-            message_count,
-            answer_job_count,
-            research_job_count,
-            next_conversation.conversation_id,
-            created,
+            conversation_id, message_count, answer_job_count,
+            research_job_count, next_conversation.conversation_id, created,
         )
 
     def append_message(
-        self,
-        matter_id: str,
-        conversation_id: str,
-        role: str,
-        content: str,
-        payload: Mapping[str, object] | None = None,
+        self, matter_id: str, conversation_id: str,
+        role: str, content: str, payload: Mapping[str, object] | None = None,
     ) -> MessageRecord:
         if role not in {"user", "assistant"}:
             raise ValueError("invalid message role")
         validator = self._derived_text if role == "assistant" else self._safe_text
-        value = validator(
-            content, label="Message", maximum=20_000, multiline=True
-        )
+        value = validator(content, label="Message", maximum=20_000, multiline=True)
         encoded = json.dumps(dict(payload or {}), ensure_ascii=False, separators=(",", ":"))
         if len(encoded) > 100_000:
             raise WorkspaceProblem(

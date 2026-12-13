@@ -29,9 +29,7 @@ def nearest_xterm(hex_color: str) -> int:
 
 
 class C:
-    cyan, green, amber, black, white, muted = (
-        f"\033[38;5;{nearest_xterm(BRAND[name])}m" for name in BRAND
-    )
+    cyan, green, amber, black, white, muted = (f"\033[38;5;{nearest_xterm(BRAND[name])}m" for name in BRAND)
     dim = muted
     bold = "\033[1m"
     reset = "\033[0m"

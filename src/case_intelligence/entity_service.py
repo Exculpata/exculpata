@@ -1,8 +1,6 @@
 """Manual entity workflows with explicit source and workspace authority."""
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 from dataclasses import asdict
 import json
 

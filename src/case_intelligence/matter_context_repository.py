@@ -4,9 +4,7 @@ The caller owns the source guard and authorized transaction. No implicit commit.
 """
 
 from .sqlite_store import read_rows
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import json
 
 from .store_records import WorkspaceProblem

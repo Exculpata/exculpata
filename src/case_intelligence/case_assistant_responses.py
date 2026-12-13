@@ -55,8 +55,7 @@ def _serialize_responses_input(
         if role == "tool":
             call_id = str(msg.get("tool_call_id") or "").strip()
             items.append({
-                "type": "function_call_output",
-                "call_id": call_id,
+                "type": "function_call_output", "call_id": call_id,
                 "output": str(msg.get("content") or ""),
             })
             image_att = msg.get("_image_attachment")
@@ -87,8 +86,7 @@ def _serialize_responses_input(
             text = str(msg.get("content") or "")
             if text:
                 items.append({
-                    "type": "message",
-                    "role": "assistant",
+                    "type": "message", "role": "assistant",
                     "content": [{"type": "output_text", "text": text}],
                 })
             for call in (msg.get("tool_calls") or ()):
@@ -116,15 +114,9 @@ class OpenAIResponsesAssistantClient:
     available = True
 
     def __init__(
-        self,
-        endpoint: str,
-        model: str,
-        *,
-        timeout: float = DEFAULT_TIMEOUT_SECONDS,
-        api_key: str = "",
-        opener=None,
-        schema_server: str = "openai",
-        prompt_cache_key: str = "",
+        self, endpoint: str, model: str,
+        *, timeout: float = DEFAULT_TIMEOUT_SECONDS, api_key: str = "",
+        opener=None, schema_server: str = "openai", prompt_cache_key: str = "",
     ) -> None:
         self.endpoint = _validate_endpoint(endpoint)
         self.model = model.strip()
@@ -137,16 +129,12 @@ class OpenAIResponsesAssistantClient:
         self.prompt_cache_key = prompt_cache_key.strip()[:64]
 
     def complete_turn(
-        self,
-        messages: Sequence[Mapping[str, object]],
-        *,
-        tools: Sequence[Mapping[str, object]],
+        self, messages: Sequence[Mapping[str, object]],
+        *, tools: Sequence[Mapping[str, object]],
     ):
         from .case_assistant import (
-            ASSISTANT_FINAL_SCHEMA,
-            AssistantModelCall,
-            AssistantTurn,
-            validate_assistant_tool_payload,
+            ASSISTANT_FINAL_SCHEMA, AssistantModelCall,
+            AssistantTurn, validate_assistant_tool_payload,
         )
 
         instructions, input_items = _serialize_responses_input(messages)
@@ -170,11 +158,8 @@ class OpenAIResponsesAssistantClient:
 
         response = _bounded_assistant_request(
             f"{self.endpoint}/v1/responses",
-            payload,
-            timeout=self.timeout,
-            payload_validator=validate_assistant_tool_payload,
-            headers=self._headers,
-            opener=self._opener,
+            payload, timeout=self.timeout, payload_validator=validate_assistant_tool_payload,
+            headers=self._headers, opener=self._opener,
         )
         raw_output = response.get("output")
         if not isinstance(raw_output, list):
@@ -217,12 +202,9 @@ class OpenAIResponsesAssistantClient:
             text_chunks.append(response["output_text"])
 
         provider_state = (
-            {"provider": "openai_responses", "output": preserved_output}
-            if preserved_output
-            else None
+            {"provider": "openai_responses", "output": preserved_output} if preserved_output else None
         )
         return AssistantTurn(
             content="\n".join(c for c in text_chunks if c),
-            tool_calls=tuple(calls),
-            provider_state=provider_state,
+            tool_calls=tuple(calls), provider_state=provider_state,
         )

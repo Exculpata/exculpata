@@ -24,14 +24,9 @@ _CATEGORY_LABELS: Mapping[str, str] = {
 }
 _DETAIL_CODES = frozenset({
     "",
-    "timeout",
-    "tunnel_rejected",
-    "tls_error",
-    "destination_rejected",
-    "network_error",
-    "schema_refused",
-    "model_not_listed",
-    "oversized_response",
+    "timeout", "tunnel_rejected", "tls_error",
+    "destination_rejected", "network_error", "schema_refused",
+    "model_not_listed", "oversized_response",
 })
 
 
@@ -144,8 +139,7 @@ def record_availability_diagnostic(diagnostic: GeneratorFailureDiagnostic) -> No
 def log_generator_diagnostic(operation: str, diagnostic: GeneratorFailureDiagnostic) -> None:
     _GENERATOR_LOG.warning(
         "Generator %s failed: category=%s detail=%s status=%s request_id=%s",
-        operation,
-        diagnostic.category,
+        operation, diagnostic.category,
         diagnostic.detail_code or "-",
         diagnostic.status_code if diagnostic.status_code is not None else "-",
         diagnostic.request_id or "-",
@@ -160,11 +154,8 @@ def http_error_diagnostic(exc: urllib.error.HTTPError) -> GeneratorFailureDiagno
 
 
 def fail_generator_request(
-    message: str,
-    *,
-    category: str = "gateway_transport",
-    http_error: urllib.error.HTTPError | None = None,
-    detail_code: str = "",
+    message: str, *, category: str = "gateway_transport",
+    http_error: urllib.error.HTTPError | None = None, detail_code: str = "",
     transport_error: BaseException | None = None,
 ) -> GenerationUnavailable:
     resolved_detail = detail_code or (classify_transport_error(transport_error) if transport_error is not None else "")
@@ -178,12 +169,8 @@ def fail_generator_request(
 
 
 def note_availability_failure(
-    *,
-    category: str = "gateway_transport",
-    http_error: urllib.error.HTTPError | None = None,
-    detail_code: str = "",
-    transport_error: BaseException | None = None,
-    log: bool = True,
+    *, category: str = "gateway_transport", http_error: urllib.error.HTTPError | None = None,
+    detail_code: str = "", transport_error: BaseException | None = None, log: bool = True,
 ) -> dict[str, object]:
     resolved_detail = detail_code or (classify_transport_error(transport_error) if transport_error is not None else "")
     diagnostic = (

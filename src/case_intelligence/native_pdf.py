@@ -25,14 +25,8 @@ def extract_pdf_pages(path: Path) -> tuple[PdfPage, ...]:
         raise ValueError("PDF source must be a regular, non-symlink file")
     try:
         completed = subprocess.run(
-            [
-                sys.executable,
-                str(Path(__file__).with_name("pdf_extract_helper.py")),
-                str(source),
-            ],
-            capture_output=True,
-            check=False,
-            timeout=15,
+            [sys.executable, str(Path(__file__).with_name("pdf_extract_helper.py")), str(source)],
+            capture_output=True, check=False, timeout=15,
         )
     except subprocess.TimeoutExpired as exc:
         raise ValueError("PDF extraction timed out") from exc

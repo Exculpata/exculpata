@@ -51,8 +51,7 @@ def decode(binary: str, args: list[str], data: bytes | None, *, limit: int, time
             process = subprocess.run(
                 [sys.executable, "-I", "-S", __file__, str(limit + 1), exe, *args],
                 input=data, stdin=subprocess.DEVNULL if data is None else None,
-                stdout=output, stderr=diagnostics,
-                timeout=timeout, env=safe_subprocess_env(),
+                stdout=output, stderr=diagnostics, timeout=timeout, env=safe_subprocess_env(),
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ValueError("Local decoder unavailable") from exc

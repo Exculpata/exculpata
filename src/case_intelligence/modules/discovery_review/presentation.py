@@ -57,8 +57,7 @@ def cell(definition: Definition, chosen: Field, item: Item) -> dict:
         return {"value": note, "state": item.metadata_state, "note": note}
     if not applies(definition, chosen, item):
         return {"value": "", "state": "na", "note": f"Shown only for {chosen.applies_to or 'matching'} items"}
-    if (item.production_state != 'complete' and not chosen.computed
-            and not item.value(chosen.key)):
+    if (item.production_state != 'complete' and not chosen.computed and not item.value(chosen.key)):
         return {'value': '', 'state': item.production_state,
                 'note': 'Production metadata is not currently available.'}
     if not item.has(chosen.key):

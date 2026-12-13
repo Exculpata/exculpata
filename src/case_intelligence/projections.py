@@ -1,12 +1,8 @@
 from __future__ import annotations
 
 from .contracts import (
-    SourceReference,
-    SourceVersion,
-    StaffReferenceProjection,
-    StaffRetrievalProjection,
-    StaffSourceProjection,
-    TicketLaunchProjection,
+    SourceReference, SourceVersion, StaffReferenceProjection,
+    StaffRetrievalProjection, StaffSourceProjection, TicketLaunchProjection,
 )
 
 
@@ -22,11 +18,8 @@ def project_reference(source: SourceVersion, reference: SourceReference) -> Staf
         source_name=source.display_name, page=locator.page, printed_page=locator.printed_page,
         bates_start=locator.bates_start, bates_end=locator.bates_end,
         timestamp_start_ms=locator.timestamp_start_ms, timestamp_end_ms=locator.timestamp_end_ms,
-        image_region=locator.image_region,
-        character_start=locator.character_start,
-        character_end=locator.character_end,
-        line_start=locator.line_start,
-        line_end=locator.line_end,
+        image_region=locator.image_region, character_start=locator.character_start,
+        character_end=locator.character_end, line_start=locator.line_start, line_end=locator.line_end,
         representation_navigation_id=locator.representation_id,
         segment_navigation_id=locator.segment_id,
     )

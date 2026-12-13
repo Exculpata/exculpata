@@ -25,10 +25,8 @@ class MatterMaintenanceCoordinator:
     """Run bounded lifecycle maintenance without tying it to an HTTP request."""
 
     def __init__(
-        self,
-        run_once: Callable[[], Mapping[str, int]],
-        *,
-        interval_seconds: float = 900.0,
+        self, run_once: Callable[[], Mapping[str, int]],
+        *, interval_seconds: float = 900.0,
     ) -> None:
         self._run_once = run_once
         self._interval = max(float(interval_seconds), 30.0)
@@ -58,15 +56,11 @@ class MatterMaintenanceCoordinator:
                         "matters_purged": int(result.get("matters_purged", 0)),
                         "matters_deferred": int(result.get("matters_deferred", 0)),
                     }
-                    self._last_run_at = datetime.now(timezone.utc).isoformat().replace(
-                        "+00:00", "Z"
-                    )
+                    self._last_run_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                     self._last_error = ""
             except Exception:
                 with self._lock:
-                    self._last_run_at = datetime.now(timezone.utc).isoformat().replace(
-                        "+00:00", "Z"
-                    )
+                    self._last_run_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                     self._last_error = "Maintenance needs administrator attention."
             if self._stop.wait(self._interval):
                 return
@@ -86,17 +80,13 @@ class MatterMaintenanceCoordinator:
 
 
 class MatterLifecycle:
-    def matters(
-        self, actor_id: str, *, administrator: bool = False
-    ) -> tuple[MatterRecord, ...]:
+    def matters(self, actor_id: str, *, administrator: bool = False) -> tuple[MatterRecord, ...]:
         if administrator:
             self.workspace.get_principal(actor_id)
             return self.workspace.all_matters()
         return self.workspace.list_matters(actor_id)
 
-    def matter(
-        self, slug: str, actor_id: str, *, administrator: bool = False
-    ) -> MatterRecord:
+    def matter(self, slug: str, actor_id: str, *, administrator: bool = False) -> MatterRecord:
         if administrator:
             self.workspace.get_principal(actor_id)
             return self.workspace.get_active_matter(slug)
@@ -106,27 +96,16 @@ class MatterLifecycle:
         return self.workspace.get_matter_by_id(matter_id)
 
     def create_matter(
-        self,
-        name: str,
-        descriptor: str,
-        actor_id: str,
-        *,
-        retention_days: int | None = None,
+        self, name: str, descriptor: str,
+        actor_id: str, *, retention_days: int | None = None,
     ) -> MatterRecord:
-        matter = self.workspace.create_matter(
-            name,
-            descriptor,
-            actor_id,
-            retention_days=retention_days,
-        )
+        matter = self.workspace.create_matter(name, descriptor, actor_id, retention_days=retention_days)
         self.source_store(matter)
         return matter
 
     @staticmethod
     def _parse_utc(value: str) -> datetime:
-        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(
-            timezone.utc
-        )
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
 
     def retention_projection(self, matter: MatterRecord) -> dict[str, object]:
         from .case_lifecycle_support import retention_projection
@@ -166,12 +145,8 @@ class MatterLifecycle:
         }
 
     def upload_preflight_capacity_projection(
-        self,
-        matter: MatterRecord,
-        actor_id: str,
-        *,
-        checkpoint_session_id: str = "",
-        checkpoint_collection_id: str = "",
+        self, matter: MatterRecord, actor_id: str,
+        *, checkpoint_session_id: str = "", checkpoint_collection_id: str = "",
     ) -> dict[str, int]:
         """Return a matter-scoped capacity snapshot without reserving bytes."""
 
@@ -221,9 +196,7 @@ class MatterLifecycle:
 
     def storage_capacity_projection(self, *, include_managed_usage: bool) -> dict[str, object]:
         try:
-            capacity = self.storage.capacity(
-                include_managed_usage=include_managed_usage
-            )
+            capacity = self.storage.capacity(include_managed_usage=include_managed_usage)
         except (OSError, RuntimeError):
             return {
                 "ready": False,
@@ -248,22 +221,14 @@ class MatterLifecycle:
             "reserve_label": format_bytes(capacity.reserve_bytes),
             "available_label": format_bytes(capacity.available_bytes),
             "managed_label": (
-                format_bytes(capacity.managed_bytes)
-                if capacity.managed_bytes >= 0
-                else "Not calculated"
+                format_bytes(capacity.managed_bytes) if capacity.managed_bytes >= 0 else "Not calculated"
             ),
         }
 
     def create_upload_session(
-        self,
-        matter: MatterRecord,
-        actor_id: str,
-        collection_name: str,
-        files: Sequence[Mapping[str, object]],
-        *,
-        collection_id: str = "",
-        intake_receipt_id: str = "",
-        intake_ordinals: Sequence[int] = (),
+        self, matter: MatterRecord, actor_id: str,
+        collection_name: str, files: Sequence[Mapping[str, object]], *,
+        collection_id: str = "", intake_receipt_id: str = "", intake_ordinals: Sequence[int] = (),
     ):
         requested = sum(int(item.get("expected_size") or 0) for item in files)
         with self._storage_reservation_lock:
@@ -279,20 +244,14 @@ class MatterLifecycle:
                 matter.matter_id
             ) + self._playback_reserved_bytes(matter.matter_id)
             if used + matter_reserved + requested > self.storage_policy.matter_quota_bytes:
-                remaining = max(
-                    self.storage_policy.matter_quota_bytes - used - matter_reserved,
-                    0,
-                )
+                remaining = max(self.storage_policy.matter_quota_bytes - used - matter_reserved, 0)
                 raise UploadProblem(
                     "This matter has "
                     f"{format_bytes(remaining)} of upload capacity remaining. "
                     "Remove unneeded sources or split the review into another matter.",
                     413,
                 )
-            global_reserved = (
-                self.workspace.pending_upload_bytes()
-                + self._playback_reserved_bytes()
-            )
+            global_reserved = (self.workspace.pending_upload_bytes() + self._playback_reserved_bytes())
             try:
                 self.storage.ensure_capacity(global_reserved + requested)
             except RuntimeError as exc:
@@ -302,21 +261,16 @@ class MatterLifecycle:
                     507,
                 ) from exc
             return self.workspace.create_upload_session(
-                matter.matter_id,
-                actor_id,
-                collection_name,
-                files,
-                collection_id=collection_id,
-                intake_receipt_id=intake_receipt_id,
-                intake_ordinals=intake_ordinals,
+                matter.matter_id, actor_id, collection_name,
+                files, collection_id=collection_id,
+                intake_receipt_id=intake_receipt_id, intake_ordinals=intake_ordinals,
             )
 
     def ensure_upload_write_capacity(self) -> None:
         with self._storage_reservation_lock:
             try:
                 self.storage.ensure_capacity(
-                    self.workspace.pending_upload_bytes()
-                    + self._playback_reserved_bytes()
+                    self.workspace.pending_upload_bytes() + self._playback_reserved_bytes()
                 )
             except RuntimeError as exc:
                 raise UploadProblem(
@@ -337,9 +291,7 @@ class MatterLifecycle:
                 raise UploadProblem("This matter does not have enough upload capacity remaining.", 413)
             try:
                 self.storage.ensure_capacity(
-                    self.workspace.pending_upload_bytes()
-                    + self._playback_reserved_bytes()
-                    + requested
+                    self.workspace.pending_upload_bytes() + self._playback_reserved_bytes() + requested
                 )
             except RuntimeError as exc:
                 raise UploadProblem(
@@ -364,8 +316,7 @@ class MatterLifecycle:
             used = self.storage.matter_payload_usage_bytes(matter_id)
             pending_uploads = self.workspace.pending_upload_bytes(matter_id)
             if (
-                used + pending_uploads + matter_reserved + amount
-                > self.storage_policy.matter_quota_bytes
+                used + pending_uploads + matter_reserved + amount > self.storage_policy.matter_quota_bytes
             ):
                 raise UploadProblem(
                     f"This matter does not have enough temporary capacity for {purpose}.",
@@ -373,9 +324,7 @@ class MatterLifecycle:
                 )
             all_reserved = self._playback_reserved_bytes()
             try:
-                self.storage.ensure_capacity(
-                    self.workspace.pending_upload_bytes() + all_reserved + amount
-                )
+                self.storage.ensure_capacity(self.workspace.pending_upload_bytes() + all_reserved + amount)
             except RuntimeError as exc:
                 raise UploadProblem(
                     f"Managed matter storage does not have enough protected capacity for {purpose}.",
@@ -406,9 +355,7 @@ class MatterLifecycle:
 
         legacy_root = self.runtime_dir / "clip-exports"
         if legacy_root.exists() or legacy_root.is_symlink():
-            securely_delete_owned_tree(
-                legacy_root, allowed_parent=self.runtime_dir
-            )
+            securely_delete_owned_tree(legacy_root, allowed_parent=self.runtime_dir)
         with os.scandir(self.storage.matters) as entries:
             matter_roots = tuple(
                 Path(entry.path)
@@ -428,9 +375,7 @@ class MatterLifecycle:
         lock = self._matter_source_locks.setdefault(matter_id, threading.RLock())
         with lock:
             if self.workspace.matter_lifecycle(matter_id).state != "active":
-                raise WorkspaceProblem(
-                    "This matter is closing and cannot start another clip download."
-                )
+                raise WorkspaceProblem("This matter is closing and cannot start another clip download.")
             matter_root = self.storage.matters / matter_id
             if matter_root.is_symlink() or not matter_root.is_dir():
                 raise WorkspaceProblem("Clip export storage is unavailable.")
@@ -476,8 +421,7 @@ class MatterLifecycle:
             return len(self._clip_exports.get(matter_id, ()))
 
     def begin_matter_response(
-        self,
-        matter: MatterRecord,
+        self, matter: MatterRecord,
         *,
         allowed_states: frozenset[str] = frozenset({"active"}),
     ) -> str:
@@ -489,9 +433,7 @@ class MatterLifecycle:
         lock = self._matter_source_locks.setdefault(matter_id, threading.RLock())
         with lock:
             if self.workspace.matter_lifecycle(matter_id).state not in allowed_states:
-                raise WorkspaceProblem(
-                    "This matter is closing and cannot start another download."
-                )
+                raise WorkspaceProblem("This matter is closing and cannot start another download.")
             lease_id = f"response-{uuid.uuid4().hex}"
             with self._response_lease_lock:
                 self._response_leases.setdefault(matter_id, set()).add(lease_id)
@@ -525,16 +467,11 @@ class MatterLifecycle:
             securely_delete_owned_tree(clip_root, allowed_parent=matter_root)
 
     def matter_for_closure(
-        self,
-        slug: str,
-        actor_id: str,
-        *,
-        administrator_override: bool = False,
+        self, slug: str, actor_id: str,
+        *, administrator_override: bool = False,
     ) -> tuple[MatterRecord, MatterLifecycleRecord]:
         return self.workspace.matter_for_closure(
-            slug,
-            actor_id,
-            administrator_override=administrator_override,
+            slug, actor_id, administrator_override=administrator_override,
         )
 
     def matter_active_work_counts(self, matter_id: str) -> dict[str, int]:
@@ -549,8 +486,7 @@ class MatterLifecycle:
             **active,
             "playback": int(playback_active),
             "exports": (
-                self._active_clip_export_count(matter_id)
-                + self._active_matter_response_count(matter_id)
+                self._active_clip_export_count(matter_id) + self._active_matter_response_count(matter_id)
             ),
         }
 
@@ -588,20 +524,14 @@ class MatterLifecycle:
         if not self.artifact_inspection.cancel_matter(matter.matter_id):
             self.workspace.fail_matter_purge(matter.matter_id, purge_id, "storage")
             raise WorkspaceProblem("Matter deletion is waiting for inspection to stop. Try again shortly.")
-        if self.playback is not None and not self.playback.cancel_matter(
-            matter.matter_id
-        ):
-            self.workspace.fail_matter_purge(
-                matter.matter_id, purge_id, "media_playback"
-            )
+        if self.playback is not None and not self.playback.cancel_matter(matter.matter_id):
+            self.workspace.fail_matter_purge(matter.matter_id, purge_id, "media_playback")
             raise WorkspaceProblem(
                 "Matter deletion is waiting for browser playback preparation to stop. Try the deletion again shortly."
             )
 
         if self.media is not None and not self.media.cancel_matter(matter.matter_id):
-            self.workspace.fail_matter_purge(
-                matter.matter_id, purge_id, "media_processing"
-            )
+            self.workspace.fail_matter_purge(matter.matter_id, purge_id, "media_processing")
             raise WorkspaceProblem(
                 "Matter deletion is waiting for an active media transfer to stop. Try the deletion again shortly."
             )
@@ -610,9 +540,7 @@ class MatterLifecycle:
             current_authority()
             self._cleanup_matter_clip_exports(matter.matter_id)
         except Exception as exc:
-            self.workspace.fail_matter_purge(
-                matter.matter_id, purge_id, "clip_exports"
-            )
+            self.workspace.fail_matter_purge(matter.matter_id, purge_id, "clip_exports")
             raise WorkspaceProblem(
                 "Matter deletion stopped while removing temporary work-product files. Try the deletion again."
             ) from exc
@@ -637,9 +565,7 @@ class MatterLifecycle:
                 from .case_lifecycle_support import quarantine_sources
                 quarantine_sources(self, matter, purge_id, quarantine)
         except Exception as exc:
-            self.workspace.fail_matter_purge(
-                matter.matter_id, purge_id, "storage"
-            )
+            self.workspace.fail_matter_purge(matter.matter_id, purge_id, "storage")
             raise WorkspaceProblem(
                 "Matter deletion stopped before completion. No ordinary access was restored; try the deletion again."
             ) from exc
@@ -650,13 +576,9 @@ class MatterLifecycle:
                 if self.postgres_connection is None or not self.postgres_ready:
                     raise RuntimeError("derived search projection is unavailable")
                 with self._postgres_lock:
-                    delete_postgres_matter(
-                        self.postgres_connection, matter_id=matter.matter_id
-                    )
+                    delete_postgres_matter(self.postgres_connection, matter_id=matter.matter_id)
         except Exception as exc:
-            self.workspace.fail_matter_purge(
-                matter.matter_id, purge_id, "projection"
-            )
+            self.workspace.fail_matter_purge(matter.matter_id, purge_id, "projection")
             raise WorkspaceProblem(
                 "Matter deletion stopped because derived search data could not be verified. Try again when search is available."
             ) from exc
@@ -673,9 +595,7 @@ class MatterLifecycle:
                 matter_root.rmdir()
                 PilotStore._fsync_directory(matters_root)
         except Exception as exc:
-            self.workspace.fail_matter_purge(
-                matter.matter_id, purge_id, "storage"
-            )
+            self.workspace.fail_matter_purge(matter.matter_id, purge_id, "storage")
             raise WorkspaceProblem(
                 "Matter deletion stopped while removing processing files. Try the deletion again."
             ) from exc
@@ -687,9 +607,7 @@ class MatterLifecycle:
             current_authority()
             return self.workspace.complete_matter_purge(matter.matter_id, purge_id)
         except Exception as exc:
-            self.workspace.fail_matter_purge(
-                matter.matter_id, purge_id, "control_store"
-            )
+            self.workspace.fail_matter_purge(matter.matter_id, purge_id, "control_store")
             raise WorkspaceProblem(
                 "Matter files were removed, but the closure record still needs attention. Try the deletion again."
             ) from exc
@@ -698,27 +616,19 @@ class MatterLifecycle:
         """Cancel old open sessions through the normal store and staging APIs."""
 
         cleaned = 0
-        for session in self.workspace.abandoned_upload_sessions(
-            maximum_age_hours=maximum_age_hours
-        ):
+        for session in self.workspace.abandoned_upload_sessions(maximum_age_hours=maximum_age_hours):
             try:
                 matter = self.workspace.get_matter_by_id(session.matter_id)
                 cancelled = self.workspace.cancel_upload_session(
-                    session.matter_id,
-                    session.actor_id,
-                    session.upload_session_id,
+                    session.matter_id, session.actor_id, session.upload_session_id,
                 )
                 store = self.source_store(matter)
                 for item in cancelled:
                     store.discard_resumable_upload(item.upload_item_id)
                 self.workspace.append_audit_event(
-                    actor_principal_id=None,
-                    session_id=None,
-                    matter_id=session.matter_id,
+                    actor_principal_id=None, session_id=None, matter_id=session.matter_id,
                     request_id=f"maintenance-{uuid.uuid4().hex}",
-                    action="upload.cleanup",
-                    outcome="success",
-                    object_type="upload_session",
+                    action="upload.cleanup", outcome="success", object_type="upload_session",
                     object_id=session.upload_session_id,
                     details={"count": len(cancelled), "state": "cancelled"},
                 )
@@ -726,13 +636,9 @@ class MatterLifecycle:
             except Exception:
                 try:
                     self.workspace.append_audit_event(
-                        actor_principal_id=None,
-                        session_id=None,
-                        matter_id=session.matter_id,
+                        actor_principal_id=None, session_id=None, matter_id=session.matter_id,
                         request_id=f"maintenance-{uuid.uuid4().hex}",
-                        action="upload.cleanup",
-                        outcome="failure",
-                        object_type="upload_session",
+                        action="upload.cleanup", outcome="failure", object_type="upload_session",
                         object_id=session.upload_session_id,
                         details={"state": "failed"},
                     )

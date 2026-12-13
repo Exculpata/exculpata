@@ -21,9 +21,7 @@ import httpx
 
 from .generation_matter import generation_matter_scope
 from .media_preflight import (
-    MESSAGES as PREFLIGHT_MESSAGES,
-    REVISION as PREFLIGHT_REVISION,
-    inspect_recording,
+    MESSAGES as PREFLIGHT_MESSAGES, REVISION as PREFLIGHT_REVISION, inspect_recording,
 )
 from .media_processor_errors import MediaProcessorError, MediaProcessorNotFound, TranscriptionApprovalRequired
 from .external_model_grants import model_destination
@@ -89,9 +87,7 @@ def transcript_summary_basis(segments: Sequence[TranscriptSegmentRecord]) -> str
         for item in segments
     ]
     return hashlib.sha256(
-        json.dumps(
-            payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True
-        ).encode("utf-8")
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
     ).hexdigest()
 
 
@@ -127,8 +123,7 @@ def transcript_summary_windows(
             selected_indices.update(
                 index
                 for index in range(len(groups))
-                if index not in selected_indices
-                and len(selected_indices) < MAX_SUMMARY_WINDOWS
+                if index not in selected_indices and len(selected_indices) < MAX_SUMMARY_WINDOWS
             )
         selected = [groups[index] for index in sorted(selected_indices)]
     else:
@@ -142,12 +137,8 @@ def transcript_summary_windows(
             TranscriptSummaryWindow(
                 evidence_id=f"S{index}",
                 excerpt="\n".join(line for _segment, line in group),
-                location=(
-                    f"{format_timestamp(first.start_ms)}–{format_timestamp(last.end_ms)}"
-                ),
-                start_ms=first.start_ms,
-                end_ms=last.end_ms,
-                first_ordinal=first.ordinal,
+                location=(f"{format_timestamp(first.start_ms)}–{format_timestamp(last.end_ms)}"),
+                start_ms=first.start_ms, end_ms=last.end_ms, first_ordinal=first.ordinal,
                 segment_count=len(group),
             )
         )
@@ -179,8 +170,7 @@ def _safe_endpoint(value: str) -> str:
     return validate_service_endpoint(
         value,
         environment_name="CASE_INTELLIGENCE_TRANSCRIPTION_ALLOWED_HOSTS",
-        label="transcription endpoint",
-        origin_only=True,
+        label="transcription endpoint", origin_only=True,
     )
 
 
@@ -221,15 +211,11 @@ class TranscriptionV2Client:
         if not self.available:
             raise MediaProcessorError("The local transcription service is not configured.")
         try:
-            descriptor = os.open(
-                self.token_file, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW
-            )
+            descriptor = os.open(self.token_file, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
             with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
                 token = stream.read(4_097).strip()
         except (OSError, UnicodeDecodeError) as exc:
-            raise MediaProcessorError(
-                "The local transcription service is not configured."
-            ) from exc
+            raise MediaProcessorError("The local transcription service is not configured.") from exc
         if not token or len(token) > 4_096:
             raise MediaProcessorError("The local transcription service is not configured.")
         return token
@@ -241,13 +227,9 @@ class TranscriptionV2Client:
         return value
 
     def _request(
-        self,
-        method: str,
-        path: str,
-        *,
-        owner: str,
-        files=None,
-        data=None,
+        self, method: str, path: str,
+        *, owner: str,
+        files=None, data=None,
     ) -> Mapping[str, object]:
         headers = {
             "Authorization": f"Bearer {self._token()}",
@@ -257,11 +239,8 @@ class TranscriptionV2Client:
         timeout = httpx.Timeout(connect=5, read=3_600, write=3_600, pool=5)
         try:
             with httpx.Client(
-                base_url=self.endpoint,
-                headers=headers,
-                timeout=timeout,
-                follow_redirects=False,
-                trust_env=False,
+                base_url=self.endpoint, headers=headers, timeout=timeout,
+                follow_redirects=False, trust_env=False,
             ) as client:
                 response = client.request(method, path, files=files, data=data)
             if response.status_code >= 400:
@@ -273,17 +252,13 @@ class TranscriptionV2Client:
                 except (ValueError, json.JSONDecodeError):
                     pass
                 if response.status_code == 404:
-                    raise MediaProcessorNotFound(
-                        "The temporary transcription job expired."
-                    )
+                    raise MediaProcessorNotFound("The temporary transcription job expired.")
                 if response.status_code in {429, 507}:
                     raise MediaProcessorError(
                         "The local transcription service is at capacity. Try again later."
                     )
                 if response.status_code == 413:
-                    raise MediaProcessorError(
-                        "The recording exceeds the transcription service limit."
-                    )
+                    raise MediaProcessorError("The recording exceeds the transcription service limit.")
                 raise MediaProcessorError(
                     "The local transcription service could not accept this job."
                     + (f" ({code})" if code else "")
@@ -313,9 +288,7 @@ class TranscriptionV2Client:
         except MediaProcessorError:
             return False
 
-    def find_job(
-        self, owner: str, source_sha256: str, byte_size: int
-    ) -> Mapping[str, object] | None:
+    def find_job(self, owner: str, source_sha256: str, byte_size: int) -> Mapping[str, object] | None:
         payload = self._request("GET", "/v1/jobs?limit=20", owner=owner)
         jobs = payload.get("jobs")
         if not isinstance(jobs, list):
@@ -334,55 +307,36 @@ class TranscriptionV2Client:
     @staticmethod
     def _safe_suffix(media_type: str) -> str:
         return {
-            "audio/wav": ".wav",
-            "audio/mpeg": ".mp3",
-            "audio/mp4": ".m4a",
-            "audio/ogg": ".ogg",
-            "video/mp4": ".mp4",
-            "video/quicktime": ".mov",
-            "video/webm": ".webm",
+            "audio/wav": ".wav", "audio/mpeg": ".mp3", "audio/mp4": ".m4a",
+            "audio/ogg": ".ogg", "video/mp4": ".mp4",
+            "video/quicktime": ".mov", "video/webm": ".webm",
         }.get(media_type, ".media")
 
-    def submit(
-        self, owner: str, source: Path, media_type: str, source_sha256: str
-    ) -> Mapping[str, object]:
+    def submit(self, owner: str, source: Path, media_type: str, source_sha256: str) -> Mapping[str, object]:
         if self.history_only:
             raise MediaProcessorError("The private service only retains past jobs. Configure the transcription API.")
         if not source.is_file() or source.is_symlink():
             raise MediaProcessorError("The stored recording is unavailable.")
         options = json.dumps(
             {
-                "profile": "high_accuracy",
-                "source_language": "auto",
+                "profile": "high_accuracy", "source_language": "auto",
                 "diarize_speakers": not bool(os.getenv("CASE_INTELLIGENCE_DIARIZATION_URL", "").strip()),
-                "translate_to_english": False,
-                "retention_hours": 4,
+                "translate_to_english": False, "retention_hours": 4,
             },
-            separators=(",", ":"),
-            sort_keys=True,
+            separators=(",", ":"), sort_keys=True,
         )
         try:
             descriptor = os.open(source, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
             with os.fdopen(descriptor, "rb") as stream:
                 try:
                     payload = self._request(
-                        "POST",
-                        "/v1/jobs",
-                        owner=owner,
-                        files={
-                            "files": (
-                                "source" + self._safe_suffix(media_type),
-                                stream,
-                                media_type,
-                            )
-                        },
+                        "POST", "/v1/jobs", owner=owner,
+                        files={"files": ("source" + self._safe_suffix(media_type), stream, media_type)},
                         data={"options": options},
                     )
                 except MediaProcessorError as submission_error:
                     try:
-                        reconciled = self.find_job(
-                            owner, source_sha256, source.stat().st_size
-                        )
+                        reconciled = self.find_job(owner, source_sha256, source.stat().st_size)
                     except MediaProcessorError:
                         reconciled = None
                     if reconciled is not None:
@@ -404,9 +358,7 @@ class TranscriptionV2Client:
         return self._request("GET", f"/v1/jobs/{external_job_id}", owner=owner)
 
     def transcript(self, owner: str, external_job_id: str) -> Mapping[str, object]:
-        return self._request(
-            "GET", f"/v1/jobs/{external_job_id}/transcript", owner=owner
-        )
+        return self._request("GET", f"/v1/jobs/{external_job_id}/transcript", owner=owner)
 
     def delete(self, owner: str, external_job_id: str) -> None:
         self._request("DELETE", f"/v1/jobs/{external_job_id}", owner=owner)
@@ -420,9 +372,7 @@ class TranscriptionV2Client:
 
 
 
-ProjectTranscript = Callable[
-    [MatterRecord, PilotDocument, Sequence[TranscriptSegmentRecord], bool], None
-]
+ProjectTranscript = Callable[[MatterRecord, PilotDocument, Sequence[TranscriptSegmentRecord], bool], None]
 
 
 class MediaCoordinator:
@@ -432,15 +382,10 @@ class MediaCoordinator:
     TERMINAL_FAILED = {"failed", "canceled"}
 
     def __init__(
-        self,
-        workspace: WorkspaceStore,
-        processor: MediaProcessor | None,
-        *,
-        resolve_matter: Callable[[str], MatterRecord],
-        resolve_store: Callable[[MatterRecord], PilotStore],
-        project_transcript: ProjectTranscript,
-        transcribe_recording: Callable,
-        enrich_transcript: Callable,
+        self, workspace: WorkspaceStore, processor: MediaProcessor | None,
+        *, resolve_matter: Callable[[str], MatterRecord],
+        resolve_store: Callable[[MatterRecord], PilotStore], project_transcript: ProjectTranscript,
+        transcribe_recording: Callable, enrich_transcript: Callable,
         summarize_transcript: Callable[
             [PilotDocument, Sequence[TranscriptSegmentRecord]], TranscriptSummaryResult
         ]
@@ -466,15 +411,9 @@ class MediaCoordinator:
         self.workspace.recover_running_media_jobs()
         self.workspace.recover_running_media_summaries()
         self.workspace.ensure_media_summary_queue()
-        self._thread = threading.Thread(
-            target=self._run,
-            name="case-media-1",
-            daemon=True,
-        )
+        self._thread = threading.Thread(target=self._run, name="case-media-1", daemon=True)
         self._summary_thread = threading.Thread(
-            target=self._run_summaries,
-            name="case-media-summary-1",
-            daemon=True,
+            target=self._run_summaries, name="case-media-summary-1", daemon=True,
         )
         self._thread.start()
         self._summary_thread.start()
@@ -553,9 +492,7 @@ class MediaCoordinator:
             except (TypeError, ValueError):
                 progress = 0.1
         self.workspace.update_media_job(
-            job.media_job_id,
-            stage=label,
-            progress=progress,
+            job.media_job_id, stage=label, progress=progress,
             external_job_id=str(view.get("job_id") or view.get("id") or "") or None,
             message=str(view.get("user_message") or "")[:240],
         )
@@ -592,49 +529,33 @@ class MediaCoordinator:
             matter = self.resolve_matter(summary.matter_id)
             document = self.resolve_store(matter).get(summary.document_id)
             if document.version_id != summary.source_version_id:
-                raise MediaProcessorError(
-                    "The source version changed before its overview was created."
-                )
+                raise MediaProcessorError("The source version changed before its overview was created.")
             segments = self.workspace.transcript_segments(
                 summary.matter_id, summary.document_id, summary.source_version_id
             )
             if not segments:
-                raise MediaProcessorError(
-                    "The transcript does not contain passages for an overview."
-                )
+                raise MediaProcessorError("The transcript does not contain passages for an overview.")
             with generation_matter_scope(self.workspace, summary.matter_id):
                 result = self.summarize_transcript(document, segments)
             finished = self.workspace.finish_media_summary(
-                summary.transcript_id,
-                payload=result.payload,
-                basis_digest=result.basis_digest,
+                summary.transcript_id, payload=result.payload, basis_digest=result.basis_digest,
                 covered_segment_count=result.covered_segment_count,
                 total_segment_count=result.total_segment_count,
             )
             try:
                 self.workspace.append_audit_event(
-                    actor_principal_id=None,
-                    session_id=None,
-                    matter_id=finished.matter_id,
+                    actor_principal_id=None, session_id=None, matter_id=finished.matter_id,
                     request_id=f"media-summary-{finished.transcript_id[-32:]}",
-                    action="transcript.summary_automatic",
-                    outcome="success",
-                    object_type="transcript_summary",
-                    object_id=finished.transcript_id,
+                    action="transcript.summary_automatic", outcome="success",
+                    object_type="transcript_summary", object_id=finished.transcript_id,
                     details={"state": finished.state},
                 )
             except Exception as audit_exc:
                 LOGGER.debug("Automatic transcript summary audit skipped (%s)", type(audit_exc).__name__)
         except GenerationUnavailable:
-            self._fail_summary(
-                summary,
-                "Local answering is unavailable for this optional overview.",
-            )
+            self._fail_summary(summary, "Local answering is unavailable for this optional overview.")
         except GenerationRejected:
-            self._fail_summary(
-                summary,
-                "The overview did not have enough cited transcript support.",
-            )
+            self._fail_summary(summary, "The overview did not have enough cited transcript support.")
         except MediaProcessorError as exc:
             message = str(exc)
             if "version changed" in message.casefold():
@@ -645,14 +566,9 @@ class MediaCoordinator:
                 message = "The current transcript could not be prepared for an overview."
             self._fail_summary(summary, message)
         except Exception:
-            self._fail_summary(
-                summary,
-                "The optional overview encountered an unexpected local error.",
-            )
+            self._fail_summary(summary, "The optional overview encountered an unexpected local error.")
 
-    def _fail_summary(
-        self, summary: MediaSummaryRecord, message: str
-    ) -> MediaSummaryRecord | None:
+    def _fail_summary(self, summary: MediaSummaryRecord, message: str) -> MediaSummaryRecord | None:
         """Persist a content-free, staff-readable optional-overview failure."""
 
         try:
@@ -661,13 +577,9 @@ class MediaCoordinator:
             return None
         try:
             self.workspace.append_audit_event(
-                actor_principal_id=None,
-                session_id=None,
-                matter_id=failed.matter_id,
+                actor_principal_id=None, session_id=None, matter_id=failed.matter_id,
                 request_id=f"media-summary-{failed.transcript_id[-32:]}",
-                action="transcript.summary_automatic",
-                outcome="failure",
-                object_type="transcript_summary",
+                action="transcript.summary_automatic", outcome="failure", object_type="transcript_summary",
                 object_id=failed.transcript_id,
                 details={"state": failed.state},
             )
@@ -702,34 +614,18 @@ class MediaCoordinator:
             self.workspace, job, store.source_path(job.document_id), payload, check_access=check_access,
         )
         degraded = degraded or bool(payload.get("degraded"))
-        normalized = normalize_transcript_payload(
-            payload, duration_ms=job.duration_ms
-        )
-        self.workspace.update_media_job(
-            job.media_job_id, stage="Importing transcript", progress=0.98
-        )
+        normalized = normalize_transcript_payload(payload, duration_ms=job.duration_ms)
+        self.workspace.update_media_job(job.media_job_id, stage="Importing transcript", progress=0.98)
         with store.mutation_guard():
             check_access()
             store.source_path(job.document_id, verify_digest=True)
             transcript = self.workspace.import_media_transcript(
-                job.media_job_id,
-                segments=normalized,
-                transcription_destination=transcription_destination,
+                job.media_job_id, segments=normalized, transcription_destination=transcription_destination,
                 degraded=degraded,
-                warnings=(
-                    payload.get("warnings")
-                    if isinstance(payload.get("warnings"), list)
-                    else []
-                ),
-                quality=(
-                    payload.get("quality")
-                    if isinstance(payload.get("quality"), dict)
-                    else {}
-                ),
+                warnings=(payload.get("warnings") if isinstance(payload.get("warnings"), list) else []),
+                quality=(payload.get("quality") if isinstance(payload.get("quality"), dict) else {}),
                 provenance=(
-                    payload.get("provenance")
-                    if isinstance(payload.get("provenance"), dict)
-                    else {}
+                    payload.get("provenance") if isinstance(payload.get("provenance"), dict) else {}
                 ),
             )
             segments = self.workspace.transcript_segments(
@@ -743,12 +639,8 @@ class MediaCoordinator:
             except MediaProcessorError:
                 cleanup_message = " Transcript ready; temporary processor scratch will expire automatically."
         self.workspace.finish_media_job(
-            job.media_job_id,
-            degraded=degraded,
-            message=(document.message + cleanup_message)[:240],
-            warnings=transcript.warnings,
-            quality=transcript.quality,
-            provenance=transcript.provenance,
+            job.media_job_id, degraded=degraded, message=(document.message + cleanup_message)[:240],
+            warnings=transcript.warnings, quality=transcript.quality, provenance=transcript.provenance,
         )
 
     def _process(self, claimed: MediaJobRecord) -> None:
@@ -771,11 +663,8 @@ class MediaCoordinator:
             transcript = self._project_existing(job, matter, document)
             if transcript is not None:
                 self.workspace.finish_media_job(
-                    job.media_job_id,
-                    degraded=bool(job.degraded),
-                    message=document.message,
-                    warnings=transcript.warnings,
-                    quality=transcript.quality,
+                    job.media_job_id, degraded=bool(job.degraded), message=document.message,
+                    warnings=transcript.warnings, quality=transcript.quality,
                     provenance=transcript.provenance,
                 )
                 self.cancel_external(job)
@@ -881,22 +770,17 @@ class MediaCoordinator:
             source = store.source_path(job.document_id)
             store.mark_media_processing(job.document_id, stage="Preparing transcription")
             if not external_id:
-                reconciled = self.processor.find_job(
-                    owner, job.source_sha256, job.byte_size
-                )
+                reconciled = self.processor.find_job(owner, job.source_sha256, job.byte_size)
                 if reconciled is None:
                     self.workspace.update_media_job(
                         job.media_job_id, stage="Submitting recording", progress=0.02, dispatch_kind="private",
                     )
-                    reconciled = self.processor.submit(
-                        owner, source, job.media_type, job.source_sha256
-                    )
+                    reconciled = self.processor.submit(owner, source, job.media_type, job.source_sha256)
                 external_id = _matched_external_id(reconciled, job)
                 job = self.workspace.update_media_job(
                     job.media_job_id,
                     stage="Queued for transcription",
-                    progress=0.03,
-                    external_job_id=external_id,
+                    progress=0.03, external_job_id=external_id,
                 )
             if self._matter_cancelled(job.matter_id):
                 self.cancel_external(job)
@@ -905,30 +789,21 @@ class MediaCoordinator:
             while not self._stop.is_set():
                 if self._matter_cancelled(job.matter_id):
                     self.cancel_external(job)
-                    raise MediaProcessorError(
-                        "Transcription cancelled because the matter is closing."
-                    )
+                    raise MediaProcessorError("Transcription cancelled because the matter is closing.")
                 self._require_job_access(job)
                 view = self.processor.job(owner, external_id)
                 status = str(view.get("status") or "")
                 stage_view = view.get("stage")
-                stage_label = (
-                    str(stage_view.get("label") or "")
-                    if isinstance(stage_view, dict)
-                    else ""
-                )
+                stage_label = (str(stage_view.get("label") or "") if isinstance(stage_view, dict) else "")
                 try:
                     stage_progress = (
-                        float(stage_view.get("progress") or 0.1)
-                        if isinstance(stage_view, dict)
-                        else 0.1
+                        float(stage_view.get("progress") or 0.1) if isinstance(stage_view, dict) else 0.1
                     )
                 except (TypeError, ValueError):
                     stage_progress = 0.1
                 stage_progress = max(0.0, min(stage_progress, 1.0))
                 projection = (
-                    stage_label,
-                    status,
+                    stage_label, status,
                     round(stage_progress, 4),
                     str(view.get("user_message") or "")[:240],
                 )
@@ -942,9 +817,7 @@ class MediaCoordinator:
                     last_projection = projection
                 if status in self.TERMINAL_FAILED:
                     message = str(view.get("user_message") or "")[:240]
-                    raise MediaProcessorError(
-                        message or "Transcription did not finish. Choose Try again."
-                    )
+                    raise MediaProcessorError(message or "Transcription did not finish. Choose Try again.")
                 if status in self.TERMINAL_READY:
                     degraded = status == "degraded" or bool(view.get("degraded"))
                     payload = self.processor.transcript(owner, external_id)
@@ -1026,11 +899,9 @@ class MediaCoordinator:
         deadline = time.monotonic() + max(float(timeout), 0)
         with self._state_condition:
             while (
-                self._active_job is not None
-                and self._active_job.matter_id == matter_id
+                self._active_job is not None and self._active_job.matter_id == matter_id
             ) or (
-                self._active_summary is not None
-                and self._active_summary.matter_id == matter_id
+                self._active_summary is not None and self._active_summary.matter_id == matter_id
             ):
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -1089,9 +960,7 @@ def _portable_transcript_segments(
         # A staff-confirmed label is authoritative even when its wording happens
         # to resemble a processor cluster. Only unconfirmed machine labels are
         # anonymized for portable exports.
-        confirmed_name = item.speaker_identity_state == "confirmed" and bool(
-            display_name
-        )
+        confirmed_name = item.speaker_identity_state == "confirmed" and bool(display_name)
         if confirmed_name:
             speaker = speaker_labels[item.speaker_cluster]
             speaker_status = "Confirmed"
@@ -1100,11 +969,8 @@ def _portable_transcript_segments(
             speaker_status = "Unconfirmed"
         result.append(
             _PortableTranscriptSegment(
-                ordinal=item.ordinal,
-                start_ms=item.start_ms,
-                end_ms=item.end_ms,
-                speaker=speaker,
-                speaker_status=speaker_status,
+                ordinal=item.ordinal, start_ms=item.start_ms, end_ms=item.end_ms,
+                speaker=speaker, speaker_status=speaker_status,
                 text=item.current_text,
             )
         )
@@ -1119,18 +985,15 @@ def _portable_csv_value(value: object) -> str:
 
 
 def export_media_summary(
-    source_name: str,
-    summary: MediaSummaryRecord,
-    segments: Sequence[TranscriptSegmentRecord],
-    format_name: str,
+    source_name: str, summary: MediaSummaryRecord,
+    segments: Sequence[TranscriptSegmentRecord], format_name: str,
 ) -> MediaExport:
     if summary.state != "ready":
         raise ValueError("transcript overview is not ready")
     if (
         not segments
         or any(
-            segment.matter_id != summary.matter_id
-            or segment.transcript_id != summary.transcript_id
+            segment.matter_id != summary.matter_id or segment.transcript_id != summary.transcript_id
             for segment in segments
         )
         or summary.basis_digest != transcript_summary_basis(segments)
@@ -1143,9 +1006,7 @@ def export_media_summary(
     claims = summary.payload.get("claims")
     if not isinstance(claims, list) or not claims:
         raise ValueError("transcript overview is empty")
-    created = summary.finished_at or datetime.now(timezone.utc).isoformat().replace(
-        "+00:00", "Z"
-    )
+    created = summary.finished_at or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     blocks: list[ExportBlock] = [
         ExportBlock(f"Transcript overview — {source_name}", "title"),
         ExportBlock(f"Generated by {PRODUCT_NAME} at {created}.", "metadata"),
@@ -1208,18 +1069,11 @@ def export_media_summary(
     )
     kind = format_name.strip().casefold()
     if kind == "markdown":
-        return MediaExport(
-            blocks_to_markdown(blocks), "text/markdown; charset=utf-8", ".md"
-        )
+        return MediaExport(blocks_to_markdown(blocks), "text/markdown; charset=utf-8", ".md")
     if kind == "docx":
         return MediaExport(
-            blocks_to_docx(
-                blocks,
-                title=f"Transcript overview — {source_name}",
-                created_at=created,
-            ),
-            DOCX_MEDIA_TYPE,
-            ".docx",
+            blocks_to_docx(blocks, title=f"Transcript overview — {source_name}", created_at=created),
+            DOCX_MEDIA_TYPE, ".docx",
         )
     raise ValueError("unsupported transcript overview export")
 
@@ -1252,11 +1106,8 @@ def transcript_processing_notices(transcript: MediaTranscriptRecord | None) -> t
 
 
 def export_transcript(
-    source_name: str,
-    segments: Sequence[TranscriptSegmentRecord],
-    format_name: str,
-    *,
-    notices: Sequence[str] = (),
+    source_name: str, segments: Sequence[TranscriptSegmentRecord], format_name: str,
+    *, notices: Sequence[str] = (),
 ) -> MediaExport:
     if not segments:
         raise ValueError("transcript is empty")
@@ -1292,9 +1143,7 @@ def export_transcript(
         created = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         blocks: list[ExportBlock] = [
             ExportBlock(f"Transcript — {source_name}", "title"),
-            ExportBlock(
-                f"Exported from {PRODUCT_NAME} at {created}.", "metadata"
-            ),
+            ExportBlock(f"Exported from {PRODUCT_NAME} at {created}.", "metadata"),
         ]
         blocks.extend(ExportBlock(f"Processing notice: {notice}") for notice in notices)
         for item in portable_segments:
@@ -1309,15 +1158,11 @@ def export_transcript(
                 )
             )
         blocks.append(
-            ExportBlock(
-                "Review this transcript against the recording before relying on it.",
-                "footer",
-            )
+            ExportBlock("Review this transcript against the recording before relying on it.", "footer")
         )
         return MediaExport(
             blocks_to_docx(blocks, title=f"Transcript — {source_name}", created_at=created),
-            DOCX_MEDIA_TYPE,
-            ".docx",
+            DOCX_MEDIA_TYPE, ".docx",
         )
     if kind in {"srt", "vtt"}:
         blocks: list[str] = []
@@ -1341,27 +1186,17 @@ def export_transcript(
         writer = csv.writer(output)
         writer.writerow(
             [
-                "Source",
-                "Type",
-                "Ordinal",
-                "Start",
-                "End",
-                "Speaker",
-                "Speaker status",
-                "Text",
+                "Source", "Type", "Ordinal",
+                "Start", "End", "Speaker",
+                "Speaker status", "Text",
             ]
         )
         for item in portable_segments:
             writer.writerow(
                 [
-                    _portable_csv_value(source_name),
-                    "Transcript",
-                    item.ordinal,
-                    item.start,
-                    item.end,
-                    _portable_csv_value(item.speaker),
-                    item.speaker_status,
-                    _portable_csv_value(item.text),
+                    _portable_csv_value(source_name), "Transcript", item.ordinal,
+                    item.start, item.end, _portable_csv_value(item.speaker),
+                    item.speaker_status, _portable_csv_value(item.text),
                 ]
             )
         return MediaExport(output.getvalue().encode("utf-8-sig"), "text/csv; charset=utf-8", ".csv")
@@ -1390,8 +1225,7 @@ def export_transcript(
             payload["processing_notices"] = list(notices)
         return MediaExport(
             (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
-            "application/json",
-            ".json",
+            "application/json", ".json",
         )
     raise ValueError("unsupported transcript export")
 
@@ -1410,54 +1244,32 @@ def render_clip(source: Path, clip: MediaClipRecord, *, has_video: bool, output:
     ffmpeg_bin = resolve_binary("ffmpeg") or "/usr/bin/ffmpeg"
     if has_video:
         command = [
-            ffmpeg_bin,
-            "-nostdin",
-            "-v",
-            "error",
-            "-i",
-            str(source),
+            ffmpeg_bin, "-nostdin", "-v",
+            "error", "-i", str(source),
             "-ss",
             f"{start:.3f}",
             "-t",
             f"{duration:.3f}",
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a:0?",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "20",
-            "-c:a",
-            "aac",
-            "-movflags",
-            "+faststart",
-            str(output),
+            "-map", "0:v:0", "-map",
+            "0:a:0?", "-c:v", "libx264",
+            "-preset", "veryfast", "-crf",
+            "20", "-c:a", "aac",
+            "-movflags", "+faststart", str(output),
         ]
     else:
         command = [
-            ffmpeg_bin,
-            "-nostdin",
-            "-v",
-            "error",
-            "-i",
-            str(source),
+            ffmpeg_bin, "-nostdin", "-v",
+            "error", "-i", str(source),
             "-ss",
             f"{start:.3f}",
             "-t",
             f"{duration:.3f}",
-            "-vn",
-            "-c:a",
-            "pcm_s16le",
-            str(output),
+            "-vn", "-c:a",
+            "pcm_s16le", str(output),
         ]
     try:
         completed = subprocess.run(
-            command,
-            capture_output=True,
-            check=False,
+            command, capture_output=True, check=False,
             timeout=900,
             env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"},
         )

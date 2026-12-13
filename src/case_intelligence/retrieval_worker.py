@@ -3,9 +3,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_ENV_PREFIX,
-)
+from case_intelligence.legacy_names import LEGACY_ENV_PREFIX
 
 import argparse
 from contextlib import asynccontextmanager
@@ -116,11 +114,8 @@ def _embedding_model():
         from sentence_transformers import SentenceTransformer
 
         _embedding = SentenceTransformer(
-            EMBEDDING_MODEL,
-            revision=EMBEDDING_REVISION,
-            device=_model_device(),
-            local_files_only=True,
-            trust_remote_code=False,
+            EMBEDDING_MODEL, revision=EMBEDDING_REVISION, device=_model_device(),
+            local_files_only=True, trust_remote_code=False,
         )
     return _embedding
 
@@ -131,11 +126,8 @@ def _reranker_model():
         from sentence_transformers import CrossEncoder
 
         _reranker = CrossEncoder(
-            RERANKER_MODEL,
-            revision=RERANKER_REVISION,
-            device=_model_device(),
-            local_files_only=True,
-            trust_remote_code=False,
+            RERANKER_MODEL, revision=RERANKER_REVISION, device=_model_device(),
+            local_files_only=True, trust_remote_code=False,
         )
     return _reranker
 
@@ -176,12 +168,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8767)
     args = parser.parse_args()
     if args.host != "127.0.0.1" and not (
-        args.host == "0.0.0.0"
-        and env(f"{LEGACY_ENV_PREFIX}ALLOW_CONTAINER_BIND", "") == "1"
+        args.host == "0.0.0.0" and env(f"{LEGACY_ENV_PREFIX}ALLOW_CONTAINER_BIND", "") == "1"
     ):
-        parser.error(
-            "non-loopback binding is allowed only in the isolated container profile"
-        )
+        parser.error("non-loopback binding is allowed only in the isolated container profile")
     uvicorn.run(app, host=args.host, port=args.port, access_log=False)
 
 

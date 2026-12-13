@@ -27,11 +27,8 @@ SCHEMA = "exculpata.proof.v1"
 
 def canonical(value: object) -> bytes:
     return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
+        value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
     ).encode("utf-8")
 
 
@@ -69,9 +66,7 @@ def unpack_proof(data):
         raise ValueError("Unsupported proof encoding.")
     try:
         reader = zlib.decompressobj()
-        raw = reader.decompress(
-            base64.b64decode(data["data"], validate=True), _MAX_REPLAY_BYTES
-        )
+        raw = reader.decompress(base64.b64decode(data["data"], validate=True), _MAX_REPLAY_BYTES)
         if not reader.eof or reader.unused_data or reader.unconsumed_tail:
             raise ValueError("Invalid proof length.")
         proof = json.loads(raw)

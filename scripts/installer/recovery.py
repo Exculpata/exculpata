@@ -48,9 +48,7 @@ def _schedule_backup(console: Console, root: Path, *, dry_run: bool) -> None:
         for kind in ("service", "timer"):
             template_name = name_value("backup_template", names, kind=kind)
             destination_name = name_value("backup_unit", names, node_id=node_id, kind=kind)
-            text = (release / "deploy" / "systemd" / template_name).read_text(
-                encoding="utf-8"
-            )
+            text = (release / "deploy" / "systemd" / template_name).read_text(encoding="utf-8")
             for marker, value in replacements.items():
                 text = text.replace(marker, value)
             if "@" in text:
@@ -66,9 +64,7 @@ def _schedule_backup(console: Console, root: Path, *, dry_run: bool) -> None:
             root / "state" / "backup-unit.json",
             json.dumps(
                 {
-                    "format_version": 1,
-                    "service": service_name,
-                    "timer": timer_name,
+                    "format_version": 1, "service": service_name, "timer": timer_name,
                     "release_path": str(release),
                 },
                 indent=2,
@@ -86,25 +82,18 @@ def _backup(console: Console, args: argparse.Namespace, root: Path) -> None:
         if args.repository is None or args.recovery_key_output is None:
             raise RuntimeError("backup initialization needs both --repository and --recovery-key-output")
         command = [
-            sys.executable,
-            str(tool),
-            "initialize",
-            "--node-root",
-            str(root),
-            "--repository",
+            sys.executable, str(tool), "initialize",
+            "--node-root", str(root), "--repository",
             str(args.repository.expanduser().resolve(strict=False)),
             "--recovery-key-output",
             str(args.recovery_key_output.expanduser().resolve(strict=False)),
-            "--retention",
-            args.retention,
+            "--retention", args.retention,
         ]
         if args.allow_local_backup:
             command.append("--allow-local-repository")
         commands._run(console, command, dry_run=args.dry_run)
     elif not config.is_file():
-        raise RuntimeError(
-            "backup is not initialized; provide --repository and --recovery-key-output"
-        )
+        raise RuntimeError("backup is not initialized; provide --repository and --recovery-key-output")
     console.phase(2, "BACKUP", "Running the backup command for this node")
     command = [sys.executable, str(tool), "backup", "--node-root", str(root)]
     if args.dry_run:
@@ -124,15 +113,10 @@ def _restore(console: Console, args: argparse.Namespace, root: Path) -> None:
     commands._run(
         console,
         [
-            sys.executable,
-            str(tool),
-            "restore",
-            "--node-root",
-            str(root),
-            "--target",
+            sys.executable, str(tool), "restore",
+            "--node-root", str(root), "--target",
             str(args.restore_target.expanduser().resolve(strict=False)),
-            "--snapshot",
-            args.snapshot,
+            "--snapshot", args.snapshot,
         ],
         dry_run=args.dry_run,
     )

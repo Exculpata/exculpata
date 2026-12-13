@@ -5,8 +5,7 @@ import struct
 
 
 PROBES = (
-    "A synthetic bicycle has a silver bell.",
-    "Rain filled the synthetic garden pond.",
+    "A synthetic bicycle has a silver bell.", "Rain filled the synthetic garden pond.",
     "The synthetic ledger records seven boxes.",
 )
 MISMATCH = "The synthetic embedding fingerprint changed. Rebuild the embedding index to resume meaning search."

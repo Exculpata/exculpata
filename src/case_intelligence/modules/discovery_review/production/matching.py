@@ -266,16 +266,10 @@ def attempt_dependencies_fresh(
     data_version_row = repository.execute("PRAGMA data_version").fetchone()
     data_version = data_version_row[0] if data_version_row else 0
     cache_key = (
-        store.source_changes.epoch,
-        store.revision,
-        repository.db.connection.total_changes,
-        data_version,
-        matter_id,
-        load_document_id,
-        load_version_id,
-        root_key,
-        input_revision,
-        updated_at,
+        store.source_changes.epoch, store.revision, repository.db.connection.total_changes,
+        data_version, matter_id, load_document_id,
+        load_version_id, root_key,
+        input_revision, updated_at,
     )
     with _FRESHNESS_CACHE_LOCK:
         cached = _FRESHNESS_CACHE.get(cache_key)

@@ -37,8 +37,7 @@ class JobService:
             )
             raise
         self.registry.perform_active(
-            matter_id, ContentOperation.INGEST,
-            lambda: self._succeed(job_id, attempt_id, record),
+            matter_id, ContentOperation.INGEST, lambda: self._succeed(job_id, attempt_id, record),
         )
         return job_id
 

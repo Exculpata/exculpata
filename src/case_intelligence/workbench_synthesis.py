@@ -185,10 +185,8 @@ class SourceReview:
                     "notice": input_notice(receipt)}}
 
     def _process_review_decision(
-        self,
-        run: ReviewRunRecord,
-        decision: ReviewDecisionRecord,
-        cancelled: Callable[[], bool],
+        self, run: ReviewRunRecord,
+        decision: ReviewDecisionRecord, cancelled: Callable[[], bool],
     ) -> ReviewDecisionResult:
         def authorize():
             try:
@@ -220,10 +218,8 @@ class SourceReview:
             )
             with generation_matter_scope(self.workspace, run.matter_id):
                 return self.generator.classify_source(
-                    criterion=version.instructions,
-                    include_guidance=version.include_guidance,
-                    exclude_guidance=version.exclude_guidance,
-                    evidence=packet,
+                    criterion=version.instructions, include_guidance=version.include_guidance,
+                    exclude_guidance=version.exclude_guidance, evidence=packet,
                 )
 
         return review_passages(
@@ -240,10 +236,8 @@ class SourceReview:
         )
 
     def _record_review_decision(
-        self,
-        run: ReviewRunRecord,
-        decision: ReviewDecisionRecord,
-        result: ReviewDecisionResult,
+        self, run: ReviewRunRecord,
+        decision: ReviewDecisionRecord, result: ReviewDecisionResult,
     ) -> ReviewRunRecord:
         matter = self._matter_by_id(run.matter_id)
         with self.source_store(matter).mutation_guard():
@@ -266,21 +260,16 @@ class SourceReview:
                             "The frozen source changed before its decision could be saved."
                         )
                     self._assert_current_payload_support(
-                        matter,
-                        result.citations,
+                        matter, result.citations,
                         failure=WorkflowFailure,
                         message="The frozen source changed before its decision could be saved.",
                     )
             except (WorkflowFailure, WorkspaceProblem, KeyError, TypeError, ValueError):
                 result = changed_source()
             return self.workspace.record_review_decision(
-                run.run_id,
-                decision.document_id,
-                decision=result.decision,
-                rationale=result.rationale,
-                citations=result.citations,
-                error_message=result.error_message,
-                expected_attempt=run.attempts,
+                run.run_id, decision.document_id, decision=result.decision,
+                rationale=result.rationale, citations=result.citations,
+                error_message=result.error_message, expected_attempt=run.attempts,
             )
 
     def _finish_review_run(self, run: ReviewRunRecord) -> ReviewRunRecord:
@@ -290,11 +279,8 @@ class SourceReview:
             after_ordinal = 0
             while True:
                 decisions = self.workspace.review_decisions_for_export(
-                    run.matter_id,
-                    run.actor_id,
-                    run.run_id,
-                    limit=1_000,
-                    after_ordinal=after_ordinal,
+                    run.matter_id, run.actor_id, run.run_id,
+                    limit=1_000, after_ordinal=after_ordinal,
                 )
                 if not decisions:
                     break
@@ -312,9 +298,7 @@ class SourceReview:
                                     source_versions={decision.document_id: decision.source_version_id})
                             else:
                                 citations_current = all(
-                                    self._current_workflow_citation(
-                                        matter, self._workflow_citation(value)
-                                    )
+                                    self._current_workflow_citation(matter, self._workflow_citation(value))
                                     is not None
                                     for value in decision.citations
                                 )

@@ -94,27 +94,18 @@ class SourceSupport:
         self, matter: MatterRecord, document: PilotDocument, unit: PilotUnit, ordinal: int
     ) -> Candidate:
         return Candidate(
-            matter.matter_id,
-            document.document_id,
+            matter.matter_id, document.document_id,
             f"chunk-{ordinal}",
-            document.display_name,
-            unit.number,
-            unit.text,
-            line_start=unit.line_start,
-            line_end=unit.line_end,
-            source_version_id=document.version_id,
+            document.display_name, unit.number, unit.text,
+            line_start=unit.line_start, line_end=unit.line_end, source_version_id=document.version_id,
             excerpt_digest=unit.excerpt_digest,
             location_label=unit.location_label or None,
-            evidence_kind=(
-                "transcript" if is_media_type(document.media_type) else "document"
-            ),
+            evidence_kind=("transcript" if is_media_type(document.media_type) else "document"),
         )
 
     def _candidates(
-        self,
-        matter: MatterRecord,
-        document_ids: frozenset[str] | None = None,
-        maximum: int | None = None,
+        self, matter: MatterRecord,
+        document_ids: frozenset[str] | None = None, maximum: int | None = None,
     ) -> tuple[Candidate, ...]:
         store = self.source_store(matter)
         candidates: list[Candidate] = []
@@ -129,32 +120,23 @@ class SourceSupport:
         return tuple(candidates)
 
     def _retriever(
-        self,
-        matter: MatterRecord,
-        document_ids: frozenset[str] | None = None,
+        self, matter: MatterRecord, document_ids: frozenset[str] | None = None,
     ) -> HybridRetriever:
         if self.learned_retrieval and self.postgres_ready and self.postgres_connection is not None:
             reranker = self._matter_retrieval_provider(self.reranker, matter.matter_id)
             return HybridRetriever(
                 PostgresHybridBackend(
-                    self.postgres_connection,
-                    lock=self._postgres_lock,
+                    self.postgres_connection, lock=self._postgres_lock,
                     pilot_store_factory=lambda: self.source_store(matter),
                     document_ids=document_ids,
                 ),
-                self._matter_embedding(matter.matter_id),
-                reranker,
-                minimum_dense_score=0.72,
+                self._matter_embedding(matter.matter_id), reranker, minimum_dense_score=0.72,
                 minimum_rerank_score=0.80 if reranker is not None else math.inf,
                 endpoint_failed=self._retrieval_endpoint_failed,
             )
         return HybridRetriever(
-            InMemoryHybridBackend(
-                self._candidates(matter, document_ids),
-                document_ids=document_ids,
-            ),
-            DeterministicEmbeddingAdapter(),
-            DeterministicReranker(),
+            InMemoryHybridBackend(self._candidates(matter, document_ids), document_ids=document_ids),
+            DeterministicEmbeddingAdapter(), DeterministicReranker(),
         )
 
     @classmethod
@@ -162,11 +144,8 @@ class SourceSupport:
         if candidate.evidence_kind == "transcript":
             material = "\x00".join(
                 (
-                    "case-intelligence-transcript-support-v2",
-                    candidate.matter_id,
-                    candidate.document_id,
-                    candidate.source_version_id,
-                    candidate.chunk_id,
+                    "case-intelligence-transcript-support-v2", candidate.matter_id, candidate.document_id,
+                    candidate.source_version_id, candidate.chunk_id,
                     str(candidate.line_start if candidate.line_start is not None else ""),
                     str(candidate.line_end if candidate.line_end is not None else ""),
                 )
@@ -178,11 +157,8 @@ class SourceSupport:
     def _legacy_support_token(candidate: Candidate) -> str:
         material = "\x00".join(
             (
-                "case-intelligence-support-v1",
-                candidate.matter_id,
-                candidate.document_id,
-                candidate.source_version_id,
-                candidate.chunk_id,
+                "case-intelligence-support-v1", candidate.matter_id, candidate.document_id,
+                candidate.source_version_id, candidate.chunk_id,
                 candidate.excerpt_digest,
             )
         )
@@ -192,9 +168,7 @@ class SourceSupport:
     def _support_tokens(cls, candidate: Candidate) -> frozenset[str]:
         """Return exact current tokens, including the pre-v2 transcript identity."""
 
-        return frozenset(
-            (cls._support_token(candidate), cls._legacy_support_token(candidate))
-        )
+        return frozenset((cls._support_token(candidate), cls._legacy_support_token(candidate)))
 
     def _citation(self, matter: MatterRecord, candidate: Candidate, store: PilotStore | None = None) -> WorkbenchCitation:
         evidence_kind, active_store = "document", (store if store is not None else self.source_store(matter))
@@ -229,9 +203,7 @@ class SourceSupport:
             candidate.line_start, candidate.line_end, evidence_kind, bates_label,
         )
 
-    def _validate_candidates(
-        self, matter: MatterRecord, candidates: Sequence[Candidate]
-    ) -> bool:
+    def _validate_candidates(self, matter: MatterRecord, candidates: Sequence[Candidate]) -> bool:
         store = self.source_store(matter)
         for candidate in candidates:
             if candidate.matter_id != matter.matter_id:
@@ -327,16 +299,10 @@ class SourceSupport:
         return document_ids, {"source_set_id": source_set_id, "source_fingerprint": fingerprint}
 
     def _answer_search(
-        self,
-        matter: MatterRecord,
-        question: str,
-        retrieval_query: str,
-        *,
-        stage_callback: Callable[[str], None] | None = None,
-        document_ids: frozenset[str] | None = None,
-        expand_broad_summary: bool = True,
-        primary_limit: int = 20,
-        retrieval_boundary: dict[str, str] | None = None,
+        self, matter: MatterRecord, question: str,
+        retrieval_query: str, *, stage_callback: Callable[[str], None] | None = None,
+        document_ids: frozenset[str] | None = None, expand_broad_summary: bool = True,
+        primary_limit: int = 20, retrieval_boundary: dict[str, str] | None = None,
     ) -> tuple[WorkbenchCitation, ...]:
         """Run bounded answer retrieval with explicit scope and modality policy."""
 
@@ -359,8 +325,7 @@ class SourceSupport:
         def extend(rows: Sequence[WorkbenchCitation]) -> None:
             for row in rows:
                 if (
-                    row.evidence_kind not in excluded_kinds
-                    and row.support_token not in seen
+                    row.evidence_kind not in excluded_kinds and row.support_token not in seen
                 ):
                     combined.append(row)
                     seen.add(row.support_token)
@@ -373,9 +338,7 @@ class SourceSupport:
             for index, query in enumerate(queries):
                 extend(
                     self.search(
-                        matter,
-                        query,
-                        limit=primary_limit,
+                        matter, query, limit=primary_limit,
                         stage_callback=stage_callback if index == 0 else None,
                         document_ids=document_ids,
                     )
@@ -409,8 +372,7 @@ class SourceSupport:
                             document_ids=scoped)
                         if long_query else
                         self.search(
-                            matter,
-                            retrieval_query,
+                            matter, retrieval_query,
                             limit=DEFAULT_REVIEW_BUDGET.supplemental_candidates_per_kind,
                             document_ids=scoped,
                         )
@@ -433,11 +395,8 @@ class SourceSupport:
             changed_since_retrieval=retrieval_boundary.get("source_fingerprint") != current)
 
     def _answer_evidence_citations(
-        self,
-        matter: MatterRecord,
-        citations: Sequence[WorkbenchCitation],
-        *,
-        maximum: int = 12,
+        self, matter: MatterRecord, citations: Sequence[WorkbenchCitation],
+        *, maximum: int = 12,
         required_kinds: Sequence[str] = (),
         candidate_callback: Callable[[WorkbenchCitation], None] | None = None,
     ) -> tuple[WorkbenchCitation, ...]:
@@ -446,9 +405,7 @@ class SourceSupport:
         limit = min(max(int(maximum), 1), 12)
         anchor_limit = min(limit, 8)
         ordered = prioritize_evidence_kinds(
-            citations,
-            maximum=len(citations),
-            required_kinds=required_kinds,
+            citations, maximum=len(citations), required_kinds=required_kinds,
         )
         anchors: list[WorkbenchCitation] = []
         document_counts: dict[str, int] = {}
@@ -456,9 +413,7 @@ class SourceSupport:
             if document_counts.get(citation.document_id, 0) >= 2:
                 continue
             anchors.append(citation)
-            document_counts[citation.document_id] = (
-                document_counts.get(citation.document_id, 0) + 1
-            )
+            document_counts[citation.document_id] = (document_counts.get(citation.document_id, 0) + 1)
             if len(anchors) >= anchor_limit:
                 break
         # A highly focused result can legitimately need more than two passages
@@ -513,12 +468,7 @@ class SourceSupport:
             for neighbor_index in (anchor_index - 1, anchor_index + 1):
                 if not 0 <= neighbor_index < len(units):
                     continue
-                candidate = self._candidate(
-                    matter,
-                    document,
-                    units[neighbor_index],
-                    neighbor_index + 1,
-                )
+                candidate = self._candidate(matter, document, units[neighbor_index], neighbor_index + 1)
                 neighbor = self._citation(matter, candidate)
                 if candidate_callback is not None:
                     candidate_callback(neighbor)
@@ -547,9 +497,7 @@ class SourceSupport:
             if not is_media_type(document.media_type):
                 continue
             history = self.workspace.transcript_support_history(
-                matter.matter_id,
-                document.document_id,
-                document.version_id,
+                matter.matter_id, document.document_id, document.version_id,
             )
             for ordinal, excerpts in history.items():
                 index = ordinal - 1
@@ -558,18 +506,11 @@ class SourceSupport:
                 candidate = self._candidate(matter, document, units[index], ordinal)
                 for excerpt in excerpts:
                     historical = Candidate(
-                        candidate.matter_id,
-                        candidate.document_id,
-                        candidate.chunk_id,
-                        candidate.source_name,
-                        candidate.page_number,
-                        excerpt,
-                        line_start=candidate.line_start,
-                        line_end=candidate.line_end,
+                        candidate.matter_id, candidate.document_id, candidate.chunk_id,
+                        candidate.source_name, candidate.page_number, excerpt,
+                        line_start=candidate.line_start, line_end=candidate.line_end,
                         source_version_id=candidate.source_version_id,
-                        excerpt_digest=hashlib.sha256(
-                            excerpt.encode("utf-8")
-                        ).hexdigest(),
+                        excerpt_digest=hashlib.sha256(excerpt.encode("utf-8")).hexdigest(),
                         evidence_kind="transcript",
                     )
                     if self._legacy_support_token(historical) == token:
@@ -578,12 +519,8 @@ class SourceSupport:
         return find_secondary_support(self, matter, store, token)
 
     def support(
-        self,
-        matter: MatterRecord,
-        token: str,
-        *,
-        conversation_id: str = "",
-        autoplay: bool = False,
+        self, matter: MatterRecord, token: str,
+        *, conversation_id: str = "", autoplay: bool = False,
     ) -> SupportView:
         document, units, index = self._find_support(matter, token)
         unit = units[index]
@@ -604,28 +541,21 @@ class SourceSupport:
                 matter.matter_id, document.document_id, document.version_id
             )
             if index < len(segments) and (
-                segments[index].current_revision
-                or segments[index].speaker_identity_state == "confirmed"
+                segments[index].current_revision or segments[index].speaker_identity_state == "confirmed"
             ):
                 position += " · current reviewed text"
             start_ms = max(int(unit.start_ms or unit.line_start or 0), 0)
             end_ms = max(int(unit.end_ms or unit.line_end or start_ms), start_ms)
             source_review_href = (
-                _query_url(
-                    f"/matters/{matter.slug}/sources/{action_token}",
-                    start_ms=str(start_ms),
-                )
+                _query_url(f"/matters/{matter.slug}/sources/{action_token}", start_ms=str(start_ms))
                 + f"#segment-{index + 1}"
             )
-            playback_href = (
-                f"/matters/{matter.slug}/sources/{action_token}/content"
-            )
+            playback_href = (f"/matters/{matter.slug}/sources/{action_token}/content")
             if self.playback is not None and document.has_video:
                 document = self.playback.ensure(matter, document)
             playback_media_type = (
                 document.playback_media_type
-                if document.playback_state in {"original", "ready"}
-                and document.playback_media_type
+                if document.playback_state in {"original", "ready"} and document.playback_media_type
                 else document.media_type
             )
             player_kind = "video" if document.has_video else "audio"
@@ -657,26 +587,16 @@ class SourceSupport:
             target = self._candidate(matter, document, units[target_index], target_index + 1)
             return _query_url(
                 f"/matters/{matter.slug}",
-                support=self._support_token(target),
-                conversation=conversation_id,
+                support=self._support_token(target), conversation=conversation_id,
                 play="1" if evidence_kind == "transcript" else "",
             ) + "#support-pane"
 
         return SupportView(
-            document.display_name,
-            self._kind(document),
-            location,
+            document.display_name, self._kind(document), location,
             position,
             tuple(unit.text.splitlines()) or (unit.text,),
-            adjacent(index - 1),
-            adjacent(index + 1),
-            token,
-            evidence_kind,
-            source_review_href,
-            playback_href,
-            playback_media_type,
-            player_kind,
-            start_ms,
-            end_ms,
-            bool(autoplay),
+            adjacent(index - 1), adjacent(index + 1), token,
+            evidence_kind, source_review_href, playback_href,
+            playback_media_type, player_kind, start_ms,
+            end_ms, bool(autoplay),
         )

@@ -3,10 +3,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_ENV_PREFIX,
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_ENV_PREFIX, LEGACY_STEM
 
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -44,9 +41,7 @@ PREVIEW_SUBJECT = "taylor-morgan"
 PREVIEW_NAME = "Taylor Morgan"
 ACTOR_ID = "development-taylor-morgan"
 FLAGS = (
-    "CASE_INTELLIGENCE_AUTOMATIC_DISCOVERY",
-    "CASE_INTELLIGENCE_ONE_BOX",
-    "CASE_INTELLIGENCE_BRIEFING",
+    "CASE_INTELLIGENCE_AUTOMATIC_DISCOVERY", "CASE_INTELLIGENCE_ONE_BOX", "CASE_INTELLIGENCE_BRIEFING",
 )
 
 

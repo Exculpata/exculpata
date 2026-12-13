@@ -7,9 +7,7 @@ this checkout, discovered automatically, backed up again and restored cleanly.
 The untouched pre-upgrade backup is then opened by the baseline reader.
 """
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import json
 import os
 from contextlib import nullcontext

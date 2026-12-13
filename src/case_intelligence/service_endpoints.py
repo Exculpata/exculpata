@@ -38,23 +38,16 @@ def configured_service_hosts(environment_name: str) -> frozenset[str]:
             ipaddress.ip_address(value)
         except ValueError:
             if _DNS_NAME.fullmatch(value) is None:
-                raise ValueError(
-                    f"{environment_name} contains an invalid service host"
-                )
+                raise ValueError(f"{environment_name} contains an invalid service host")
     return frozenset((*_LOOPBACK_HOSTS, *values))
 
 
 def service_host_allowed(hostname: str | None, environment_name: str) -> bool:
-    return bool(
-        hostname
-        and hostname.casefold() in configured_service_hosts(environment_name)
-    )
+    return bool(hostname and hostname.casefold() in configured_service_hosts(environment_name))
 
 
 def validate_service_endpoint(
-    endpoint: str,
-    *,
-    environment_name: str,
+    endpoint: str, *, environment_name: str,
     label: str,
     schemes: frozenset[str] = frozenset({"http", "https"}),
     origin_only: bool = False,
@@ -73,9 +66,7 @@ def validate_service_endpoint(
         or (origin_only and parsed.path not in {"", "/"})
         or any(part == ".." for part in parsed.path.split("/"))
     ):
-        raise ValueError(
-            f"{label} must use an exact host allowed by {environment_name}"
-        )
+        raise ValueError(f"{label} must use an exact host allowed by {environment_name}")
     return value
 
 

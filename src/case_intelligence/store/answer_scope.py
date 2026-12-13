@@ -60,8 +60,7 @@ class AnswerScopeMixin:
                 (matter_id, conversation_id, matter_id, conversation_id),
             ).fetchone()
             return AnswerInvestigationBasis(
-                question=row["question"], source_set_id=scope,
-                scope_available=scope_available,
+                question=row["question"], source_set_id=scope, scope_available=scope_available,
                 can_query=self.matter_readiness(matter_id).can_query,
                 has_active_work=active is not None,
             )

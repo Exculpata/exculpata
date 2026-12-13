@@ -10,17 +10,11 @@ from . import _MEDIA_CLIP
 from ..external_model_grants import ModelDestination
 from ..media_processor_errors import TranscriptionApprovalRequired
 from ..store_records import (
-    MediaClipRecord,
-    MediaJobRecord,
-    MediaSummaryRecord,
-    MediaTranscriptRecord,
-    SpeakerMappingRecord,
-    TranscriptSegmentRecord,
-    WorkspaceProblem,
+    MediaClipRecord, MediaJobRecord, MediaSummaryRecord,
+    MediaTranscriptRecord, SpeakerMappingRecord,
+    TranscriptSegmentRecord, WorkspaceProblem,
 )
-from .constraints import (
-    MAX_AUTOMATIC_MEDIA_SUMMARY_ATTEMPTS,
-)
+from .constraints import MAX_AUTOMATIC_MEDIA_SUMMARY_ATTEMPTS
 
 
 _TRANSCRIPT_SEGMENT = re.compile(r"^media-segment-[0-9a-f]{32}$")
@@ -36,9 +30,7 @@ class MediaStoreMixin:
         if not isinstance(value, expected):
             raise ValueError(f"invalid media {kind}")
         try:
-            encoded = json.dumps(
-                value, ensure_ascii=True, separators=(",", ":"), sort_keys=True
-            )
+            encoded = json.dumps(value, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"invalid media {kind}") from exc
         if len(encoded.encode("utf-8")) > 100_000:
@@ -46,22 +38,13 @@ class MediaStoreMixin:
         return encoded
 
     def queue_media_job(
-        self,
-        matter_id: str,
-        document_id: str,
-        source_version_id: str,
-        actor_id: str,
-        *,
-        source_sha256: str,
-        byte_size: int,
-        media_type: str,
-        duration_ms: int,
-        maximum_byte_size: int = 5 * 1024 * 1024 * 1024,
+        self, matter_id: str, document_id: str,
+        source_version_id: str, actor_id: str, *,
+        source_sha256: str, byte_size: int, media_type: str,
+        duration_ms: int, maximum_byte_size: int = 5 * 1024 * 1024 * 1024,
     ) -> MediaJobRecord:
         document = self._source_document_id(document_id)
-        version = self._safe_text(
-            source_version_id, label="Source version", maximum=100
-        )
+        version = self._safe_text(source_version_id, label="Source version", maximum=100)
         if not re.fullmatch(r"[0-9a-f]{32}", version):
             raise ValueError("invalid source version")
         if not re.fullmatch(r"[0-9a-f]{64}", source_sha256 or ""):
@@ -83,17 +66,10 @@ class MediaStoreMixin:
                 "source_sha256,byte_size,media_type,duration_ms,created_at,updated_at,dispatch_kind) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)",
                 (
-                    media_job_id,
-                    matter_id,
-                    document,
-                    version,
-                    actor_id,
-                    source_sha256,
-                    byte_size,
-                    media,
-                    duration_ms,
-                    now,
-                    now,
+                    media_job_id, matter_id, document,
+                    version, actor_id, source_sha256,
+                    byte_size, media, duration_ms,
+                    now, now,
                 ),
             )
             row = self.connection.execute(
@@ -149,29 +125,20 @@ class MediaStoreMixin:
         return self._media_job(claimed) if claimed is not None else None
 
     def update_media_job(
-        self,
-        media_job_id: str,
-        *,
-        stage: str,
-        progress: float,
-        external_job_id: str | None = None,
-        dispatch_kind: str | None = None,
-        message: str = "",
+        self, media_job_id: str, *,
+        stage: str, progress: float, external_job_id: str | None = None,
+        dispatch_kind: str | None = None, message: str = "",
     ) -> MediaJobRecord:
         if not _MEDIA_JOB.fullmatch(media_job_id or ""):
             raise ValueError("invalid media job")
         stage_value = self._safe_text(stage, label="Media stage", maximum=100)
-        message_value = self._safe_text(
-            message, label="Media message", maximum=240, required=False
-        )
+        message_value = self._safe_text(message, label="Media message", maximum=240, required=False)
         if not isinstance(progress, (int, float)) or isinstance(progress, bool):
             raise ValueError("invalid media progress")
         progress_value = min(max(float(progress), 0.0), 1.0)
         external = None
         if external_job_id is not None:
-            external = self._safe_text(
-                external_job_id, label="Processor job", maximum=100
-            )
+            external = self._safe_text(external_job_id, label="Processor job", maximum=100)
             if not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", external):
                 raise ValueError("invalid processor job")
         now = self._now()
@@ -181,12 +148,8 @@ class MediaStoreMixin:
                 "external_job_id=COALESCE(?,external_job_id),dispatch_kind=COALESCE(?,dispatch_kind),message=?,updated_at=? "
                 "WHERE media_job_id=? AND state='running'",
                 (
-                    stage_value,
-                    progress_value,
-                    external,
-                    dispatch_kind,
-                    message_value,
-                    now,
+                    stage_value, progress_value, external,
+                    dispatch_kind, message_value, now,
                     media_job_id,
                 ),
             ).rowcount
@@ -257,9 +220,7 @@ class MediaStoreMixin:
             )
             metadata = dict(job.preflight)
             metadata["continued"] = not retry
-            encoded = self._media_metadata_json(
-                {"preflight": metadata}, kind="quality"
-            )
+            encoded = self._media_metadata_json({"preflight": metadata}, kind="quality")
             changed = self.connection.execute(
                 "UPDATE workbench_media_job SET state='queued',stage=?,message='',"
                 "progress=0,quality_json=?,requested_by=?,dispatch_kind=NULL,started_at=NULL,finished_at=NULL,updated_at=? "
@@ -281,26 +242,17 @@ class MediaStoreMixin:
         return self._media_job(row)
 
     def finish_media_job(
-        self,
-        media_job_id: str,
-        *,
-        degraded: bool,
-        message: str,
-        warnings: Sequence[object] = (),
-        quality: Mapping[str, object] | None = None,
-        provenance: Mapping[str, object] | None = None,
+        self, media_job_id: str, *,
+        degraded: bool, message: str, warnings: Sequence[object] = (),
+        quality: Mapping[str, object] | None = None, provenance: Mapping[str, object] | None = None,
     ) -> MediaJobRecord:
         state = "degraded" if degraded else "succeeded"
         warning_json = self._media_metadata_json(list(warnings), kind="warnings")
         quality_values = dict(quality or {})
         quality_values.pop("preflight", None)
         quality_json = self._media_metadata_json(quality_values, kind="quality")
-        provenance_json = self._media_metadata_json(
-            dict(provenance or {}), kind="provenance"
-        )
-        message_value = self._safe_text(
-            message, label="Media message", maximum=240, required=False
-        )
+        provenance_json = self._media_metadata_json(dict(provenance or {}), kind="provenance")
+        message_value = self._safe_text(message, label="Media message", maximum=240, required=False)
         now = self._now()
         with self._lock, self.connection:
             existing = self.connection.execute(
@@ -318,14 +270,9 @@ class MediaStoreMixin:
                 "provenance_json=?,finished_at=?,updated_at=? "
                 "WHERE media_job_id=? AND state='running'",
                 (
-                    state,
-                    int(degraded),
-                    message_value,
-                    warning_json,
-                    quality_json,
-                    provenance_json,
-                    now,
-                    now,
+                    state, int(degraded), message_value,
+                    warning_json, quality_json, provenance_json,
+                    now, now,
                     media_job_id,
                 ),
             ).rowcount
@@ -340,8 +287,7 @@ class MediaStoreMixin:
     def fail_media_job(self, media_job_id: str, message: str) -> MediaJobRecord:
         value = self._safe_text(
             message or "Transcription did not finish. Choose Try again.",
-            label="Media message",
-            maximum=240,
+            label="Media message", maximum=240,
         )
         now = self._now()
         with self._lock, self.connection:
@@ -359,9 +305,7 @@ class MediaStoreMixin:
             raise KeyError(media_job_id)
         return self._media_job(row)
 
-    def retry_media_job(
-        self, matter_id: str, document_id: str, actor_id: str
-    ) -> MediaJobRecord:
+    def retry_media_job(self, matter_id: str, document_id: str, actor_id: str) -> MediaJobRecord:
         now = self._now()
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
@@ -397,9 +341,7 @@ class MediaStoreMixin:
 
     def media_job_counts(self) -> dict[str, int]:
         with self._lock:
-            rows = self._rows(
-                "SELECT state,COUNT(*) AS count FROM workbench_media_job GROUP BY state"
-            )
+            rows = self._rows("SELECT state,COUNT(*) AS count FROM workbench_media_job GROUP BY state")
         counts = {
             state: 0
             for state in ("queued", "running", "succeeded", "degraded", "failed", "cancelled")
@@ -428,14 +370,9 @@ class MediaStoreMixin:
         return self._media_transcript(row) if row is not None else None
 
     def import_media_transcript(
-        self,
-        media_job_id: str,
-        *,
-        segments: Sequence[Mapping[str, object]],
-        degraded: bool = False,
-        warnings: Sequence[object],
-        quality: Mapping[str, object],
-        provenance: Mapping[str, object],
+        self, media_job_id: str, *,
+        segments: Sequence[Mapping[str, object]], degraded: bool = False, warnings: Sequence[object],
+        quality: Mapping[str, object], provenance: Mapping[str, object],
         transcription_destination: ModelDestination | None = None,
     ) -> MediaTranscriptRecord:
         if not 0 < len(segments) <= 100_000:
@@ -452,9 +389,7 @@ class MediaStoreMixin:
             raise KeyError(media_job_id)
         job = self._media_job(job_row)
         self.membership(job.matter_id, job.requested_by)
-        existing = self.media_transcript(
-            job.matter_id, job.document_id, job.source_version_id
-        )
+        existing = self.media_transcript(job.matter_id, job.document_id, job.source_version_id)
         if existing is not None:
             return existing
         if job.state != "running":
@@ -470,8 +405,7 @@ class MediaStoreMixin:
                 raise ValueError("transcript segment is invalid")
             external = self._safe_text(
                 str(item.get("external_segment_id") or ""),
-                label="Processor segment",
-                maximum=100,
+                label="Processor segment", maximum=100,
             )
             if external in seen_external:
                 raise ValueError("transcript segment identity is duplicated")
@@ -488,9 +422,7 @@ class MediaStoreMixin:
             last_start = start_ms
             model_text = self._safe_text(
                 str(item.get("model_text") or ""),
-                label="Transcript text",
-                maximum=20_000,
-                multiline=True,
+                label="Transcript text", maximum=20_000, multiline=True,
             )
             total_text += len(model_text)
             if total_text > 20_000_000:
@@ -499,20 +431,16 @@ class MediaStoreMixin:
             translated = None
             if translated_value:
                 translated = self._safe_text(
-                    str(translated_value),
-                    label="Translated transcript text",
-                    maximum=20_000,
-                    multiline=True,
+                    str(translated_value), label="Translated transcript text",
+                    maximum=20_000, multiline=True,
                 )
             cluster = self._safe_text(
                 str(item.get("speaker_cluster") or "UNKNOWN"),
-                label="Speaker cluster",
-                maximum=100,
+                label="Speaker cluster", maximum=100,
             )
             display = self._safe_text(
                 str(item.get("speaker_display_name") or cluster),
-                label="Speaker label",
-                maximum=120,
+                label="Speaker label", maximum=120,
             )
             speakers.setdefault(cluster, display)
             confidence_value = item.get("confidence")
@@ -523,14 +451,9 @@ class MediaStoreMixin:
                     raise ValueError("transcript confidence is invalid")
             normalized.append(
                 {
-                    "ordinal": ordinal,
-                    "external_segment_id": external,
-                    "start_ms": start_ms,
-                    "end_ms": end_ms,
-                    "speaker_cluster": cluster,
-                    "model_text": model_text,
-                    "translated_text": translated,
-                    "confidence": confidence,
+                    "ordinal": ordinal, "external_segment_id": external, "start_ms": start_ms,
+                    "end_ms": end_ms, "speaker_cluster": cluster, "model_text": model_text,
+                    "translated_text": translated, "confidence": confidence,
                     "low_confidence": int(bool(item.get("low_confidence"))),
                     "overlap": int(bool(item.get("overlap"))),
                 }
@@ -572,20 +495,11 @@ class MediaStoreMixin:
                 "provenance_json,imported_by,imported_at,updated_at) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
-                    transcript_id,
-                    job.matter_id,
-                    job.document_id,
-                    job.source_version_id,
-                    job.media_job_id,
-                    job.duration_ms,
-                    len(normalized),
-                    transcript_digest,
-                    warning_json,
-                    quality_json,
-                    provenance_json,
-                    job.requested_by,
-                    now,
-                    now,
+                    transcript_id, job.matter_id, job.document_id,
+                    job.source_version_id, job.media_job_id, job.duration_ms,
+                    len(normalized), transcript_digest, warning_json,
+                    quality_json, provenance_json, job.requested_by,
+                    now, now,
                 ),
             )
             for item in normalized:
@@ -596,18 +510,10 @@ class MediaStoreMixin:
                     "overlap,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (
                         f"media-segment-{uuid.uuid4().hex}",
-                        transcript_id,
-                        job.matter_id,
-                        item["ordinal"],
-                        item["external_segment_id"],
-                        item["start_ms"],
-                        item["end_ms"],
-                        item["speaker_cluster"],
-                        item["model_text"],
-                        item["translated_text"],
-                        item["confidence"],
-                        item["low_confidence"],
-                        item["overlap"],
+                        transcript_id, job.matter_id, item["ordinal"],
+                        item["external_segment_id"], item["start_ms"], item["end_ms"],
+                        item["speaker_cluster"], item["model_text"], item["translated_text"],
+                        item["confidence"], item["low_confidence"], item["overlap"],
                         now,
                     ),
                 )
@@ -619,11 +525,8 @@ class MediaStoreMixin:
                     "VALUES (?,?,?,?,0,?,'cluster',?,?)",
                     (
                         f"speaker-mapping-{uuid.uuid4().hex}",
-                        transcript_id,
-                        job.matter_id,
-                        cluster,
-                        display,
-                        job.requested_by,
+                        transcript_id, job.matter_id, cluster,
+                        display, job.requested_by,
                         now,
                     ),
                 )
@@ -632,12 +535,8 @@ class MediaStoreMixin:
                 "transcript_id,matter_id,document_id,source_version_id,"
                 "total_segment_count,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
                 (
-                    transcript_id,
-                    job.matter_id,
-                    job.document_id,
-                    job.source_version_id,
-                    len(normalized),
-                    now,
+                    transcript_id, job.matter_id, job.document_id,
+                    job.source_version_id, len(normalized), now,
                     now,
                 ),
             )
@@ -733,9 +632,7 @@ class MediaStoreMixin:
             ).rowcount
             if changed != 1:
                 return None
-            self._advance_matter_schedule_locked(
-                "media_summary", row["matter_id"]
-            )
+            self._advance_matter_schedule_locked("media_summary", row["matter_id"])
             claimed = self.connection.execute(
                 "SELECT * FROM workbench_media_summary WHERE transcript_id=?",
                 (row["transcript_id"],),
@@ -744,16 +641,12 @@ class MediaStoreMixin:
 
     def media_summary_counts(self) -> dict[str, int]:
         with self._lock:
-            rows = self._rows(
-                "SELECT state,COUNT(*) AS count FROM workbench_media_summary GROUP BY state"
-            )
+            rows = self._rows("SELECT state,COUNT(*) AS count FROM workbench_media_summary GROUP BY state")
         counts = {state: 0 for state in ("queued", "running", "ready", "stale", "failed")}
         counts.update({str(row["state"]): int(row["count"]) for row in rows})
         return counts
 
-    def media_summaries_for_matter(
-        self, matter_id: str
-    ) -> tuple[MediaSummaryRecord, ...]:
+    def media_summaries_for_matter(self, matter_id: str) -> tuple[MediaSummaryRecord, ...]:
         with self._lock:
             rows = self._rows(
                 "SELECT * FROM workbench_media_summary WHERE matter_id=? "
@@ -772,11 +665,7 @@ class MediaStoreMixin:
                 "THEN 'The automatic overview recovery limit was reached.' "
                 "ELSE 'Resuming overview after restart.' END,updated_at=? "
                 "WHERE state='running' AND matter_id IN (SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active')",
-                (
-                    MAX_AUTOMATIC_MEDIA_SUMMARY_ATTEMPTS,
-                    MAX_AUTOMATIC_MEDIA_SUMMARY_ATTEMPTS,
-                    now,
-                ),
+                (MAX_AUTOMATIC_MEDIA_SUMMARY_ATTEMPTS, MAX_AUTOMATIC_MEDIA_SUMMARY_ATTEMPTS, now),
             ).rowcount
 
     def start_media_summary(self, transcript_id: str) -> MediaSummaryRecord:
@@ -800,13 +689,9 @@ class MediaStoreMixin:
         return self._media_summary(row)
 
     def finish_media_summary(
-        self,
-        transcript_id: str,
-        *,
-        payload: Mapping[str, object],
-        basis_digest: str,
-        covered_segment_count: int,
-        total_segment_count: int,
+        self, transcript_id: str, *,
+        payload: Mapping[str, object], basis_digest: str,
+        covered_segment_count: int, total_segment_count: int,
     ) -> MediaSummaryRecord:
         if not _TRANSCRIPT.fullmatch(transcript_id or ""):
             raise KeyError(transcript_id)
@@ -823,12 +708,8 @@ class MediaStoreMixin:
                 "message='',finished_at=?,updated_at=? "
                 "WHERE transcript_id=? AND state='running'",
                 (
-                    payload_json,
-                    basis_digest,
-                    covered_segment_count,
-                    total_segment_count,
-                    now,
-                    now,
+                    payload_json, basis_digest, covered_segment_count,
+                    total_segment_count, now, now,
                     transcript_id,
                 ),
             ).rowcount
@@ -845,8 +726,7 @@ class MediaStoreMixin:
             raise KeyError(transcript_id)
         value = self._safe_text(
             message or "The transcript overview could not be created. Try again.",
-            label="Media summary message",
-            maximum=240,
+            label="Media summary message", maximum=240,
         )
         now = self._now()
         with self._lock, self.connection:
@@ -888,12 +768,8 @@ class MediaStoreMixin:
                     "transcript_id,matter_id,document_id,source_version_id,"
                     "total_segment_count,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
                     (
-                        transcript["transcript_id"],
-                        matter_id,
-                        document_id,
-                        source_version_id,
-                        int(transcript["segment_count"]),
-                        now,
+                        transcript["transcript_id"], matter_id, document_id,
+                        source_version_id, int(transcript["segment_count"]), now,
                         now,
                     ),
                 )
@@ -915,10 +791,8 @@ class MediaStoreMixin:
         return self._media_summary(row)
 
     def transcript_segments(
-        self,
-        matter_id: str,
-        document_id: str,
-        source_version_id: str,
+        self, matter_id: str,
+        document_id: str, source_version_id: str,
     ) -> tuple[TranscriptSegmentRecord, ...]:
         with self._lock:
             rows = self._rows(
@@ -989,10 +863,8 @@ class MediaStoreMixin:
         return tuple(self._speaker_mapping(row) for row in rows)
 
     def transcript_support_history(
-        self,
-        matter_id: str,
-        document_id: str,
-        source_version_id: str,
+        self, matter_id: str,
+        document_id: str, source_version_id: str,
     ) -> dict[int, tuple[str, ...]]:
         """Return actual prior transcript excerpts for legacy citation lookup.
 
@@ -1058,10 +930,7 @@ class MediaStoreMixin:
             segment_id = str(row["segment_id"])
             cluster = str(row["speaker_cluster"])
             text = str(row["model_text"])
-            labels = {
-                speaker_initial.get(cluster, cluster),
-                staff_initial.get(cluster, cluster),
-            }
+            labels = {speaker_initial.get(cluster, cluster), staff_initial.get(cluster, cluster)}
             excerpts = [f"{label}: {text}" for label in sorted(labels)]
             events = [
                 (when, revision, "text", value)
@@ -1083,21 +952,13 @@ class MediaStoreMixin:
         return history
 
     def revise_transcript_segment(
-        self,
-        matter_id: str,
-        document_id: str,
-        source_version_id: str,
-        segment_id: str,
-        *,
-        expected_revision: int,
-        text: str,
-        actor_id: str,
+        self, matter_id: str, document_id: str,
+        source_version_id: str, segment_id: str, *,
+        expected_revision: int, text: str, actor_id: str,
     ) -> TranscriptSegmentRecord:
         if not _TRANSCRIPT_SEGMENT.fullmatch(segment_id or ""):
             raise KeyError(segment_id)
-        value = self._safe_text(
-            text, label="Transcript text", maximum=20_000, multiline=True
-        )
+        value = self._safe_text(text, label="Transcript text", maximum=20_000, multiline=True)
         now = self._now()
         with self._member_write(matter_id, actor_id) as editor:
             row = self.connection.execute(
@@ -1129,11 +990,8 @@ class MediaStoreMixin:
                     "VALUES (?,?,?,?,?,?,?)",
                     (
                         f"segment-revision-{uuid.uuid4().hex}",
-                        segment_id,
-                        matter_id,
-                        current_revision + 1,
-                        value,
-                        editor,
+                        segment_id, matter_id, current_revision + 1,
+                        value, editor,
                         now,
                     ),
                 )
@@ -1154,25 +1012,15 @@ class MediaStoreMixin:
             )
 
     def revise_speaker_mapping(
-        self,
-        matter_id: str,
-        document_id: str,
-        source_version_id: str,
-        speaker_cluster: str,
-        *,
-        expected_revision: int,
-        display_name: str,
-        identity_state: str,
-        actor_id: str,
+        self, matter_id: str, document_id: str,
+        source_version_id: str, speaker_cluster: str, *,
+        expected_revision: int, display_name: str,
+        identity_state: str, actor_id: str,
     ) -> SpeakerMappingRecord:
-        cluster = self._safe_text(
-            speaker_cluster, label="Speaker cluster", maximum=100
-        )
+        cluster = self._safe_text(speaker_cluster, label="Speaker cluster", maximum=100)
         if identity_state not in {"cluster", "confirmed"}:
             raise WorkspaceProblem("Speaker review state is invalid.")
-        label = self._safe_text(
-            display_name, label="Speaker label", maximum=120
-        )
+        label = self._safe_text(display_name, label="Speaker label", maximum=120)
         now = self._now()
         with self._member_write(matter_id, actor_id) as editor:
             row = self.connection.execute(
@@ -1200,14 +1048,9 @@ class MediaStoreMixin:
                     "VALUES (?,?,?,?,?,?,?,?,?)",
                     (
                         f"speaker-mapping-{uuid.uuid4().hex}",
-                        row["transcript_id"],
-                        matter_id,
-                        cluster,
-                        revision + 1,
-                        label,
-                        identity_state,
-                        editor,
-                        now,
+                        row["transcript_id"], matter_id, cluster,
+                        revision + 1, label, identity_state,
+                        editor, now,
                     ),
                 )
                 self.connection.execute(
@@ -1227,15 +1070,9 @@ class MediaStoreMixin:
             )
 
     def create_media_clip(
-        self,
-        matter_id: str,
-        document_id: str,
-        source_version_id: str,
-        *,
-        title: str,
-        start_ms: int,
-        end_ms: int,
-        actor_id: str,
+        self, matter_id: str, document_id: str,
+        source_version_id: str, *, title: str,
+        start_ms: int, end_ms: int, actor_id: str,
     ) -> MediaClipRecord:
         label = self._safe_text(title, label="Clip title", maximum=160)
         clip_id = f"media-clip-{uuid.uuid4().hex}"
@@ -1254,14 +1091,9 @@ class MediaStoreMixin:
                 "clip_id,matter_id,document_id,source_version_id,title,start_ms,end_ms,"
                 "created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
                 (
-                    clip_id,
-                    matter_id,
-                    document_id,
-                    source_version_id,
-                    label,
-                    start_ms,
-                    end_ms,
-                    creator,
+                    clip_id, matter_id, document_id,
+                    source_version_id, label, start_ms,
+                    end_ms, creator,
                     now,
                 ),
             )

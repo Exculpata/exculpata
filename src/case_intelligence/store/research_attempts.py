@@ -58,8 +58,7 @@ class ResearchAttemptMixin:
             self.membership(job.matter_id, job.actor_id)
 
     def checkpoint_research_job(
-        self, job_id: str, result: Mapping[str, object], *,
-        expected_job: ResearchJobRecord | None = None,
+        self, job_id: str, result: Mapping[str, object], *, expected_job: ResearchJobRecord | None = None,
         validate_locked: Callable[[], None] | None = None,
     ) -> ResearchJobRecord:
         """Persist resumable pass output without marking the run complete."""
@@ -201,28 +200,20 @@ class ResearchAttemptMixin:
                 payload = dict(answer) if isinstance(answer, Mapping) else {}
                 summary = self._derived_text(
                     str(result.get("summary") or "Investigation complete."),
-                    label="Research result",
-                    maximum=20_000,
-                    multiline=True,
+                    label="Research result", maximum=20_000, multiline=True,
                 )
                 if payload.get("kind") not in {"generated", "not-supported"}:
-                    payload = {
-                        "kind": "not-supported",
-                        "missing_information": summary,
-                    }
+                    payload = {"kind": "not-supported", "missing_information": summary}
                 payload.update(
                     {
-                        "workflow": "research",
-                        "research_job_id": job_id,
+                        "workflow": "research", "research_job_id": job_id,
                         "research_title": str(row["title"]),
                         "coverage": dict(result.get("coverage") or {})
                         if isinstance(result.get("coverage"), Mapping)
                         else {},
                     }
                 )
-                payload_json = json.dumps(
-                    payload, ensure_ascii=False, separators=(",", ":")
-                )
+                payload_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
                 if len(payload_json) > 100_000:
                     raise ValueError("research conversation payload is too large")
                 result_message_id = f"message-{uuid.uuid4().hex}"
@@ -237,11 +228,8 @@ class ResearchAttemptMixin:
                     "INSERT INTO workbench_message(message_id,conversation_id,ordinal,role,"
                     "content,payload_json,created_at) VALUES (?,?,?,'assistant',?,?,?)",
                     (
-                        result_message_id,
-                        conversation_id,
-                        ordinal,
-                        summary,
-                        payload_json,
+                        result_message_id, conversation_id, ordinal,
+                        summary, payload_json,
                         now,
                     ),
                 )
@@ -381,9 +369,7 @@ class ResearchAttemptMixin:
                         raise WorkspaceProblem("This investigation is already active with different extension details. Reload before adding more work.")
                 return self._research_job(current)
             if current["state"] not in {"failed", "cancelled", "succeeded"}:
-                raise WorkspaceProblem(
-                    "This completed research run does not need to be retried."
-                )
+                raise WorkspaceProblem("This completed research run does not need to be retried.")
             # Completed results remain immutable targets for conversation links.
             continuation_key = "continuation-" + job_id
             if current["state"] == "succeeded":
@@ -425,9 +411,7 @@ class ResearchAttemptMixin:
                     (conversation_id, matter_id, job_id),
                 ).fetchone()
                 if active_answer is not None or active_research is not None:
-                    raise WorkspaceProblem(
-                        "This conversation already has review work in progress."
-                    )
+                    raise WorkspaceProblem("This conversation already has review work in progress.")
             plan = json.loads(current["plan_json"])
             result = json.loads(current["result_json"])
             adaptive = plan.get("planner_version") == 1
@@ -516,9 +500,7 @@ class ResearchAttemptMixin:
 
     def research_counts(self) -> dict[str, int]:
         with self._lock:
-            rows = self._rows(
-                "SELECT state,COUNT(*) AS count FROM workbench_research_job GROUP BY state"
-            )
+            rows = self._rows("SELECT state,COUNT(*) AS count FROM workbench_research_job GROUP BY state")
         counts = {state: 0 for state in ("queued", "running", "succeeded", "failed", "cancelled")}
         counts.update({row["state"]: int(row["count"]) for row in rows})
         return counts

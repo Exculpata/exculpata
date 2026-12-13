@@ -10,13 +10,7 @@ import uuid
 from typing import Iterator
 from urllib.parse import parse_qs, urlencode, urlparse
 from fastapi import Depends, Form, Header, HTTPException, Query, Request
-from fastapi.responses import (
-    HTMLResponse,
-    JSONResponse,
-    RedirectResponse,
-    Response,
-    StreamingResponse,
-)
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from .compat_env import response_headers
 from .source_find import MAX_FIND_CHARS, find_in_source
 from .media_evidence import (
@@ -37,18 +31,11 @@ def install_source_review_routes(
     require_csrf, require_csrf_header, require_matter_response_lease, response_lease_matter,
     source_browser_projection, source_catalog_href, templates, transfer_matter_response_lease,
 ):
-    @app.post(
-        "/matters/{slug}/sources/bulk",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/bulk", dependencies=[Depends(require_csrf)])
     def organize_sources(
-        request: Request,
-        slug: str,
-        selected: list[str] = Form(default=[]),
-        action: str = Form(..., max_length=40),
-        collection_id: str = Form("", max_length=80),
-        source_set_id: str = Form("", max_length=80),
-        source_set_name: str = Form("", max_length=160),
+        request: Request, slug: str, selected: list[str] = Form(default=[]),
+        action: str = Form(..., max_length=40), collection_id: str = Form("", max_length=80),
+        source_set_id: str = Form("", max_length=80), source_set_name: str = Form("", max_length=160),
         return_query: str = Form("", max_length=8192),
     ):
         context = auth_context(request)
@@ -78,29 +65,23 @@ def install_source_review_routes(
                 audit_state = action
             elif action == "move":
                 changed = bench.workspace.move_sources_to_collection(
-                    matter.matter_id,
-                    documents,
-                    collection_id,
-                    context.principal_id,
+                    matter.matter_id, documents,
+                    collection_id, context.principal_id,
                 )
                 notice = f"{changed} source(s) moved"
                 audit_state = "completed"
             elif action == "create_set":
                 source_set_record = bench.workspace.create_source_set(
-                    matter.matter_id,
-                    source_set_name,
-                    documents,
-                    context.principal_id,
+                    matter.matter_id, source_set_name,
+                    documents, context.principal_id,
                 )
                 changed = source_set_record.source_count
                 notice = f"Source set “{source_set_record.name}” created"
                 audit_state = "completed"
             elif action == "add_to_set":
                 changed = bench.workspace.add_sources_to_set(
-                    matter.matter_id,
-                    source_set_id,
-                    documents,
-                    context.principal_id,
+                    matter.matter_id, source_set_id,
+                    documents, context.principal_id,
                 )
                 notice = f"{changed} new source(s) added to the set"
                 audit_state = "completed"
@@ -114,11 +95,8 @@ def install_source_review_routes(
                 status_code=303,
             )
         audit(
-            request,
-            "source.bulk_organize",
-            "success",
-            context=context,
-            matter=matter,
+            request, "source.bulk_organize", "success",
+            context=context, matter=matter,
             details={"count": changed, "state": audit_state},
         )
         return RedirectResponse(
@@ -126,15 +104,10 @@ def install_source_review_routes(
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/collections/{collection_id}/rename",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/collections/{collection_id}/rename", dependencies=[Depends(require_csrf)])
     def rename_source_collection(
-        request: Request,
-        slug: str,
-        collection_id: str,
-        name: str = Form(..., max_length=160),
+        request: Request, slug: str,
+        collection_id: str, name: str = Form(..., max_length=160),
     ):
         context = auth_context(request)
         try:
@@ -145,54 +118,38 @@ def install_source_review_routes(
         except KeyError as exc:
             raise HTTPException(404, "Source collection not found") from exc
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/setup", error=str(exc)), status_code=303
-            )
+            return RedirectResponse(_query_url(f"/matters/{slug}/setup", error=str(exc)), status_code=303)
         audit(
-            request,
-            "source.collection_rename",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source_collection",
+            request, "source.collection_rename", "success",
+            context=context, matter=matter, object_type="source_collection",
             object_id=collection.collection_id,
             details={"count": collection.source_count},
         )
         return RedirectResponse(
             _query_url(
                 f"/matters/{slug}/setup",
-                collection=collection.collection_id,
-                view="list",
-                notice="Collection renamed",
+                collection=collection.collection_id, view="list", notice="Collection renamed",
             ),
             status_code=303,
         )
 
     @app.get("/matters/{slug}/sources/{token}", response_class=HTMLResponse)
     def review_source(
-        request: Request,
-        slug: str,
-        token: str,
-        browse: str = Query("", max_length=8192),
-        unit: int | None = Query(None, ge=1, le=100_000),
-        start_ms: int = Query(0, ge=0, le=43_202_000),
-        segment: str = Query("", max_length=100),
-        q: str = Query("", max_length=240),
-        attachment: str = Query("", max_length=240),
-        attachment_part: int = Query(0, ge=0, le=1000),
-        speaker: str = Query("", max_length=100),
+        request: Request, slug: str, token: str,
+        browse: str = Query("", max_length=8192), unit: int | None = Query(None, ge=1, le=100_000),
+        start_ms: int = Query(0, ge=0, le=43_202_000), segment: str = Query("", max_length=100),
+        q: str = Query("", max_length=240), attachment: str = Query("", max_length=240),
+        attachment_part: int = Query(0, ge=0, le=1000), speaker: str = Query("", max_length=100),
         speaker_review: str = Query("", max_length=100),
         flag: str = Query("", pattern="^(|low|overlap|edited)$"),
-        page: int = Query(1, ge=1, le=100_000),
-        notice: str = Query("", max_length=240),
+        page: int = Query(1, ge=1, le=100_000), notice: str = Query("", max_length=240),
         error: str = Query("", max_length=240),
     ):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             document = bench.source_store(matter).get_by_action_token(token)
             source_sequence = source_browser_projection(
@@ -204,12 +161,7 @@ def install_source_review_routes(
             )
             if is_media_type(document.media_type):
                 with bench.source_store(matter).mutation_guard(), bench.workspace._lock:
-                    media = bench.media_review(
-                        matter,
-                        token,
-                        start_ms=start_ms,
-                        focus_segment_id=segment,
-                    )
+                    media = bench.media_review(matter, token, start_ms=start_ms, focus_segment_id=segment)
                     source_note_basis = bench.source_note_basis(media.document)
                 speaker_labels = transcript_speaker_labels(media.segments)
                 query_key = " ".join(q.split()).casefold()
@@ -220,9 +172,7 @@ def install_source_review_routes(
                         not query_key
                         or query_key in item.current_text.casefold()
                         or query_key
-                        in speaker_labels.get(
-                            item.speaker_cluster, item.speaker_display_name
-                        ).casefold()
+                        in speaker_labels.get(item.speaker_cluster, item.speaker_display_name).casefold()
                     )
                     and (not speaker or item.speaker_cluster == speaker)
                     and (
@@ -265,37 +215,22 @@ def install_source_review_routes(
                 )
                 if not administrator_override:
                     bench.workspace.record_matter_activity(
-                        matter.matter_id,
-                        context.principal_id,
-                        "source",
-                        document.document_id,
-                        locator=media.start_ms,
+                        matter.matter_id, context.principal_id, "source",
+                        document.document_id, locator=media.start_ms,
                     )
                 audit(
-                    request,
-                    "source.media_review_open",
-                    "success",
-                    matter=matter,
-                    object_type="source",
-                    object_id=document.document_id,
+                    request, "source.media_review_open", "success",
+                    matter=matter, object_type="source", object_id=document.document_id,
                 )
                 return templates.TemplateResponse(
-                    request=request,
-                    name="workbench_media_review.html",
+                    request=request, name="workbench_media_review.html",
                     context={
-                        **base_context(request, matter),
-                        "matter": matter,
-                        "media": media,
-                        "segments": page_segments,
-                        "segment_total": len(selected),
+                        **base_context(request, matter), "matter": matter, "media": media,
+                        "segments": page_segments, "segment_total": len(selected),
                         "segment_first": offset + 1 if selected else 0,
-                        "segment_last": offset + len(page_segments),
-                        "segment_page": page,
-                        "segment_pages": total_pages,
-                        "transcript_query": q,
-                        "transcript_speaker": speaker,
-                        "speaker_review": focused_speaker,
-                        "speaker_labels": speaker_labels,
+                        "segment_last": offset + len(page_segments), "segment_page": page,
+                        "segment_pages": total_pages, "transcript_query": q, "transcript_speaker": speaker,
+                        "speaker_review": focused_speaker, "speaker_labels": speaker_labels,
                         "transcript_flag": flag,
                         "summary_failure": _media_summary_failure_view(media.summary),
                         "transcript_notices": transcript_processing_notices(media.transcript),
@@ -304,10 +239,8 @@ def install_source_review_routes(
                         "source_sequence": source_sequence,
                         "source_note_request_key": getattr(request.state, "source_note_request_key", uuid.uuid4().hex),
                         "source_note_draft": getattr(request.state, "source_note_draft", ""),
-                        "source_note_basis": source_note_basis,
-                        "format_timestamp": format_timestamp,
-                        "notice": notice,
-                        "error": error,
+                        "source_note_basis": source_note_basis, "format_timestamp": format_timestamp,
+                        "notice": notice, "error": error,
                     },
                 )
             with bench.source_store(matter).mutation_guard(), bench.workspace._lock:
@@ -319,29 +252,18 @@ def install_source_review_routes(
                 )
             if not administrator_override:
                 bench.workspace.record_matter_activity(
-                    matter.matter_id,
-                    context.principal_id,
-                    "source",
-                    document.document_id,
-                    locator=source.unit_index,
+                    matter.matter_id, context.principal_id, "source",
+                    document.document_id, locator=source.unit_index,
                 )
         except (KeyError, StopIteration) as exc:
             raise HTTPException(404, "Source not found") from exc
         except WorkspaceProblem as exc:
             raise HTTPException(400, str(exc)) from exc
-        audit(
-            request,
-            "source.review_open",
-            "success",
-            matter=matter,
-        )
+        audit(request, "source.review_open", "success", matter=matter)
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_source_review.html",
+            request=request, name="workbench_source_review.html",
             context={
-                **base_context(request, matter),
-                "matter": matter,
-                "source": source,
+                **base_context(request, matter), "matter": matter, "source": source,
                 "email_attachment": email_attachment,
                 "entity_support_token": (
                     bench._citation(matter, bench._candidate(matter, source.document, source.unit, source.unit_index)).support_token
@@ -356,8 +278,7 @@ def install_source_review_routes(
                 "find_query": " ".join(q.split())[:MAX_FIND_CHARS],
                 "source_note_request_key": getattr(request.state, "source_note_request_key", uuid.uuid4().hex),
                 "source_note_draft": getattr(request.state, "source_note_draft", ""),
-                "source_note_basis": source_note_basis,
-                "notice": notice,
+                "source_note_basis": source_note_basis, "notice": notice,
                 "error": error,
             },
         )
@@ -365,14 +286,10 @@ def install_source_review_routes(
     @app.post("/matters/{slug}/sources/{token}/notes",
               dependencies=[Depends(require_csrf), Depends(require_matter_response_lease)])
     def create_source_note(
-        request: Request, slug: str, token: str,
-        body: str = Form(..., max_length=20_000),
-        source_version_id: str = Form(..., max_length=160),
-        source_basis: str = Form(..., max_length=64),
-        request_key: str = Form(..., max_length=80),
-        unit: int = Form(1, ge=1, le=100_000),
-        start_ms: int = Form(0, ge=0, le=43_200_000),
-        return_to: str = Form("", max_length=8192),
+        request: Request, slug: str, token: str, body: str = Form(..., max_length=20_000),
+        source_version_id: str = Form(..., max_length=160), source_basis: str = Form(..., max_length=64),
+        request_key: str = Form(..., max_length=80), unit: int = Form(1, ge=1, le=100_000),
+        start_ms: int = Form(0, ge=0, le=43_200_000), return_to: str = Form("", max_length=8192),
     ):
         def finish(response):
             response.headers["Cache-Control"] = "no-store"
@@ -413,8 +330,7 @@ def install_source_review_routes(
                 browse=query.get("browse", [""])[0], unit=unit, start_ms=start_ms,
                 segment=query.get("segment", [""])[0], q=query.get("q", [""])[0],
                 speaker=query.get("speaker", [""])[0], speaker_review=query.get("speaker_review", [""])[0],
-                flag=query.get("flag", [""])[0],
-                page=recovery_page,
+                flag=query.get("flag", [""])[0], page=recovery_page,
                 notice="", error=str(exc))
             response.status_code = 409
             return finish(response)
@@ -438,16 +354,12 @@ def install_source_review_routes(
             document = bench.source_store(matter).get_by_action_token(token)
             if not is_media_type(document.media_type):
                 raise KeyError(token)
-            job = bench.workspace.media_job(
-                matter.matter_id, document.document_id, document.version_id
-            )
+            job = bench.workspace.media_job(matter.matter_id, document.document_id, document.version_id)
             transcript = bench.workspace.media_transcript(
                 matter.matter_id, document.document_id, document.version_id
             )
             summary = (
-                bench.workspace.media_summary(
-                    matter.matter_id, document.document_id, document.version_id
-                )
+                bench.workspace.media_summary(matter.matter_id, document.document_id, document.version_id)
                 if transcript is not None
                 else None
             )
@@ -472,8 +384,7 @@ def install_source_review_routes(
 
     @app.post(
         "/matters/{slug}/sources/{token}/resume",
-        dependencies=[Depends(require_csrf_header)],
-        include_in_schema=False,
+        dependencies=[Depends(require_csrf_header)], include_in_schema=False,
     )
     async def save_media_resume(request: Request, slug: str, token: str):
         context = auth_context(request)
@@ -492,11 +403,8 @@ def install_source_review_routes(
                 raise KeyError(token)
             bounded = min(position_ms, max(document.duration_ms - 1, 0))
             activity = bench.workspace.record_matter_activity(
-                matter.matter_id,
-                context.principal_id,
-                "source",
-                document.document_id,
-                locator=bounded,
+                matter.matter_id, context.principal_id, "source",
+                document.document_id, locator=bounded,
             )
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise HTTPException(400, "Choose a valid playback position") from exc
@@ -507,10 +415,7 @@ def install_source_review_routes(
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/playback/retry",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/{token}/playback/retry", dependencies=[Depends(require_csrf)])
     def retry_browser_playback(request: Request, slug: str, token: str):
         context = auth_context(request)
         try:
@@ -522,27 +427,17 @@ def install_source_review_routes(
         except KeyError as exc:
             raise HTTPException(404, "Video source not found") from exc
         audit(
-            request,
-            "source.playback_retry",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source",
+            request, "source.playback_retry", "success",
+            context=context, matter=matter, object_type="source",
             object_id=document.document_id,
             details={"state": document.playback_state},
         )
         return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/sources/{token}",
-                notice="Browser playback preparation queued",
-            ),
+            _query_url(f"/matters/{slug}/sources/{token}", notice="Browser playback preparation queued"),
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/summary",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/{token}/summary", dependencies=[Depends(require_csrf)])
     def request_media_summary(request: Request, slug: str, token: str):
         context = auth_context(request)
         try:
@@ -551,10 +446,8 @@ def install_source_review_routes(
             if not is_media_type(document.media_type):
                 raise KeyError(token)
             summary = bench.workspace.queue_media_summary(
-                matter.matter_id,
-                document.document_id,
-                document.version_id,
-                context.principal_id,
+                matter.matter_id, document.document_id,
+                document.version_id, context.principal_id,
             )
             bench.media.notify()
         except KeyError as exc:
@@ -565,20 +458,13 @@ def install_source_review_routes(
                 status_code=303,
             )
         audit(
-            request,
-            "transcript.summary_request",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="transcript_summary",
+            request, "transcript.summary_request", "success",
+            context=context, matter=matter, object_type="transcript_summary",
             object_id=summary.transcript_id,
             details={"state": summary.state},
         )
         return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/sources/{token}",
-                notice="Transcript overview queued",
-            ),
+            _query_url(f"/matters/{slug}/sources/{token}", notice="Transcript overview queued"),
             status_code=303,
         )
 
@@ -604,12 +490,8 @@ def install_source_review_routes(
         dependencies=[Depends(require_csrf)],
     )
     def revise_media_segment(
-        request: Request,
-        slug: str,
-        token: str,
-        segment_id: str,
-        expected_revision: int = Form(..., ge=0),
-        text: str = Form(..., max_length=20_000),
+        request: Request, slug: str, token: str,
+        segment_id: str, expected_revision: int = Form(..., ge=0), text: str = Form(..., max_length=20_000),
     ):
         context = auth_context(request)
         try:
@@ -620,13 +502,9 @@ def install_source_review_routes(
                 if not is_media_type(document.media_type):
                     raise KeyError(token)
                 segment = bench.workspace.revise_transcript_segment(
-                    matter.matter_id,
-                    document.document_id,
-                    document.version_id,
-                    segment_id,
-                    expected_revision=expected_revision,
-                    text=text,
-                    actor_id=context.principal_id,
+                    matter.matter_id, document.document_id, document.version_id,
+                    segment_id, expected_revision=expected_revision,
+                    text=text, actor_id=context.principal_id,
                 )
                 search_refreshed = bench.refresh_media_projection(matter, document)
             if bench.media is not None:
@@ -635,49 +513,33 @@ def install_source_review_routes(
             raise HTTPException(404, "Transcript passage not found") from exc
         except WorkspaceProblem as exc:
             return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}/sources/{token}",
-                    error=str(exc),
-                ),
+                _query_url(f"/matters/{slug}/sources/{token}", error=str(exc)),
                 status_code=303,
             )
         audit(
-            request,
-            "transcript.segment_edit",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="transcript_segment",
+            request, "transcript.segment_edit", "success",
+            context=context, matter=matter, object_type="transcript_segment",
             object_id=segment.segment_id,
             details={"state": "reviewed"},
         )
         return RedirectResponse(
             _query_url(
                 f"/matters/{slug}/sources/{token}",
-                start_ms=str(segment.start_ms),
-                segment=segment.segment_id,
+                start_ms=str(segment.start_ms), segment=segment.segment_id,
                 notice=transcript_search.saved_notice("Transcript correction", search_refreshed),
             )
             + f"#segment-{segment.ordinal}",
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/speakers",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/{token}/speakers", dependencies=[Depends(require_csrf)])
     def revise_media_speaker(
-        request: Request,
-        slug: str,
-        token: str,
-        speaker_cluster: str = Form(..., max_length=100),
-        expected_revision: int = Form(..., ge=0),
+        request: Request, slug: str, token: str,
+        speaker_cluster: str = Form(..., max_length=100), expected_revision: int = Form(..., ge=0),
         display_name: str = Form(..., max_length=120),
         identity_state: str = Form(..., pattern="^(cluster|confirmed)$"),
-        return_start_ms: int = Form(0, ge=0, le=43_200_000),
-        return_page: int = Form(1, ge=1, le=100_000),
-        return_q: str = Form("", max_length=240),
-        return_speaker: str = Form("", max_length=100),
+        return_start_ms: int = Form(0, ge=0, le=43_200_000), return_page: int = Form(1, ge=1, le=100_000),
+        return_q: str = Form("", max_length=240), return_speaker: str = Form("", max_length=100),
         return_flag: str = Form("", pattern="^(|low|overlap|edited)$"),
         return_segment: str = Form("", max_length=100),
     ):
@@ -691,14 +553,9 @@ def install_source_review_routes(
                 if not is_media_type(document.media_type):
                     raise KeyError(token)
                 mapping = bench.workspace.revise_speaker_mapping(
-                    matter.matter_id,
-                    document.document_id,
-                    document.version_id,
-                    speaker_cluster,
-                    expected_revision=expected_revision,
-                    display_name=display_name,
-                    identity_state=identity_state,
-                    actor_id=context.principal_id,
+                    matter.matter_id, document.document_id, document.version_id,
+                    speaker_cluster, expected_revision=expected_revision, display_name=display_name,
+                    identity_state=identity_state, actor_id=context.principal_id,
                 )
                 search_refreshed = bench.refresh_media_projection(matter, document)
                 speaker_summary = bench.workspace.media_summary(
@@ -714,35 +571,24 @@ def install_source_review_routes(
             return RedirectResponse(
                 _query_url(
                     f"/matters/{slug}/sources/{token}",
-                    start_ms=str(return_start_ms),
-                    page=str(return_page),
-                    q=return_q,
-                    speaker=return_speaker,
-                    speaker_review=speaker_cluster,
-                    flag=return_flag,
-                    segment=return_segment,
-                    error=str(exc),
+                    start_ms=str(return_start_ms), page=str(return_page), q=return_q,
+                    speaker=return_speaker, speaker_review=speaker_cluster, flag=return_flag,
+                    segment=return_segment, error=str(exc),
                 )
                 + "#speaker-review",
                 status_code=303,
             )
         audit(
-            request,
-            "transcript.speaker_review",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="speaker_mapping",
+            request, "transcript.speaker_review", "success",
+            context=context, matter=matter, object_type="speaker_mapping",
             object_id=mapping.speaker_cluster,
             details={"state": "confirmed" if identity_state == "confirmed" else "review"},
         )
         if wants_json:
             return JSONResponse(
                 {
-                    "speaker_cluster": mapping.speaker_cluster,
-                    "display_name": mapping.display_name,
-                    "identity_state": mapping.identity_state,
-                    "revision": mapping.revision,
+                    "speaker_cluster": mapping.speaker_cluster, "display_name": mapping.display_name,
+                    "identity_state": mapping.identity_state, "revision": mapping.revision,
                     "segment_count": mapping.segment_count,
                     "message": "Speaker label saved across this transcript." if search_refreshed
                         else transcript_search.saved_notice("Speaker label", False),
@@ -755,12 +601,8 @@ def install_source_review_routes(
         return RedirectResponse(
             _query_url(
                 f"/matters/{slug}/sources/{token}",
-                start_ms=str(return_start_ms),
-                page=str(return_page),
-                q=return_q,
-                speaker=return_speaker,
-                speaker_review=mapping.speaker_cluster,
-                flag=return_flag,
+                start_ms=str(return_start_ms), page=str(return_page), q=return_q,
+                speaker=return_speaker, speaker_review=mapping.speaker_cluster, flag=return_flag,
                 segment=return_segment,
                 notice=transcript_search.saved_notice("Speaker label", search_refreshed),
             )
@@ -773,8 +615,7 @@ def install_source_review_routes(
         dependencies=[Depends(require_matter_response_lease)],
     )
     def download_media_summary(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         token: str,
         format_name: str = Query("docx", alias="format", pattern="^(docx|markdown)$"),
     ):
@@ -792,41 +633,28 @@ def install_source_review_routes(
             segments = bench.workspace.transcript_segments(
                 matter.matter_id, document.document_id, document.version_id
             )
-            artifact = export_media_summary(
-                document.display_name, summary, segments, format_name
-            )
+            artifact = export_media_summary(document.display_name, summary, segments, format_name)
         except KeyError as exc:
             raise HTTPException(404, "Transcript overview not found") from exc
         except ValueError as exc:
-            raise HTTPException(
-                409, "Transcript overview is not ready for export"
-            ) from exc
+            raise HTTPException(409, "Transcript overview is not ready for export") from exc
         filename = (
-            safe_file_stem(
-                f"{document.display_name}-transcript-overview",
-                "transcript-overview",
-            )
+            safe_file_stem(f"{document.display_name}-transcript-overview", "transcript-overview")
             + artifact.suffix
         )
         audit(
-            request,
-            "work_product.export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="transcript_summary",
+            request, "work_product.export", "success",
+            context=context, matter=matter, object_type="transcript_summary",
             object_id=summary.transcript_id,
             details={"kind": "transcript_summary", "format": format_name},
         )
         return transfer_matter_response_lease(
             request,
             Response(
-                content=artifact.body,
-                media_type=artifact.media_type,
+                content=artifact.body, media_type=artifact.media_type,
                 headers={
                     "Content-Disposition": f'attachment; filename="{filename}"',
-                    **response_headers("Export", "work-product"),
-                    "Cache-Control": "no-store",
+                    **response_headers("Export", "work-product"), "Cache-Control": "no-store",
                 },
             ),
         )
@@ -836,8 +664,7 @@ def install_source_review_routes(
         dependencies=[Depends(require_matter_response_lease)],
     )
     def download_media_transcript(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         token: str,
         format_name: str = Query("docx", alias="format", pattern="^(docx|txt|markdown|srt|vtt|csv|json)$"),
     ):
@@ -861,45 +688,28 @@ def install_source_review_routes(
             raise HTTPException(404, "Transcript not found") from exc
         except ValueError as exc:
             raise HTTPException(409, "Transcript is not ready for export") from exc
-        filename = (
-            safe_file_stem(
-                f"{document.display_name}-transcript", "transcript"
-            )
-            + artifact.suffix
-        )
+        filename = (safe_file_stem(f"{document.display_name}-transcript", "transcript") + artifact.suffix)
         audit(
-            request,
-            "transcript.export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="transcript",
+            request, "transcript.export", "success",
+            context=context, matter=matter, object_type="transcript",
             object_id=document.document_id,
             details={"format": format_name},
         )
         return transfer_matter_response_lease(
             request,
             Response(
-                content=artifact.body,
-                media_type=artifact.media_type,
+                content=artifact.body, media_type=artifact.media_type,
                 headers={
                     "Content-Disposition": f'attachment; filename="{filename}"',
-                    **response_headers("Export", "work-product"),
-                    "Cache-Control": "no-store",
+                    **response_headers("Export", "work-product"), "Cache-Control": "no-store",
                 },
             ),
         )
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/clips",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/{token}/clips", dependencies=[Depends(require_csrf)])
     def create_media_clip(
-        request: Request,
-        slug: str,
-        token: str,
-        title: str = Form(..., max_length=160),
-        start_ms: int = Form(..., ge=0, le=43_200_000),
+        request: Request, slug: str, token: str,
+        title: str = Form(..., max_length=160), start_ms: int = Form(..., ge=0, le=43_200_000),
         end_ms: int = Form(..., ge=1, le=43_200_000),
     ):
         context = auth_context(request)
@@ -909,13 +719,9 @@ def install_source_review_routes(
             if not is_media_type(document.media_type):
                 raise KeyError(token)
             clip = bench.workspace.create_media_clip(
-                matter.matter_id,
-                document.document_id,
-                document.version_id,
-                title=title,
-                start_ms=start_ms,
-                end_ms=end_ms,
-                actor_id=context.principal_id,
+                matter.matter_id, document.document_id, document.version_id,
+                title=title, start_ms=start_ms,
+                end_ms=end_ms, actor_id=context.principal_id,
             )
         except KeyError as exc:
             raise HTTPException(404, "Media source not found") from exc
@@ -925,20 +731,15 @@ def install_source_review_routes(
                 status_code=303,
             )
         audit(
-            request,
-            "media.clip_create",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="media_clip",
+            request, "media.clip_create", "success",
+            context=context, matter=matter, object_type="media_clip",
             object_id=clip.clip_id,
             details={"created": True},
         )
         return RedirectResponse(
             _query_url(
                 f"/matters/{slug}/sources/{token}",
-                start_ms=str(start_ms),
-                notice="Clip saved as exportable work product",
+                start_ms=str(start_ms), notice="Clip saved as exportable work product",
             )
             + "#media-clips",
             status_code=303,
@@ -948,9 +749,7 @@ def install_source_review_routes(
         "/matters/{slug}/sources/{token}/clips/{clip_id}/delete",
         dependencies=[Depends(require_csrf)],
     )
-    def delete_media_clip(
-        request: Request, slug: str, token: str, clip_id: str
-    ):
+    def delete_media_clip(request: Request, slug: str, token: str, clip_id: str):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
@@ -958,33 +757,22 @@ def install_source_review_routes(
             clip = bench.workspace.media_clip(matter.matter_id, clip_id)
             if clip.document_id != document.document_id or clip.source_version_id != document.version_id:
                 raise KeyError(clip_id)
-            bench.workspace.delete_media_clip(
-                matter.matter_id, clip_id, context.principal_id
-            )
+            bench.workspace.delete_media_clip(matter.matter_id, clip_id, context.principal_id)
         except KeyError as exc:
             raise HTTPException(404, "Media clip not found") from exc
         audit(
-            request,
-            "media.clip_delete",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="media_clip",
+            request, "media.clip_delete", "success",
+            context=context, matter=matter, object_type="media_clip",
             object_id=clip_id,
             details={"state": "deleted"},
         )
         return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/sources/{token}", notice="Clip deleted"
-            )
-            + "#media-clips",
+            _query_url(f"/matters/{slug}/sources/{token}", notice="Clip deleted") + "#media-clips",
             status_code=303,
         )
 
     @app.get("/matters/{slug}/sources/{token}/clips/{clip_id}/download")
-    def download_media_clip(
-        request: Request, slug: str, token: str, clip_id: str
-    ):
+    def download_media_clip(request: Request, slug: str, token: str, clip_id: str):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
@@ -1006,9 +794,7 @@ def install_source_review_routes(
                 source = store.source_path(document.document_id)
                 suffix = ".mp4" if document.has_video else ".wav"
                 output = directory / f"clip-{clip.clip_id[-12:]}{suffix}"
-                render_clip(
-                    source, clip, has_video=document.has_video, output=output
-                )
+                render_clip(source, clip, has_video=document.has_video, output=output)
         except KeyError as exc:
             raise HTTPException(404, "Media clip not found") from exc
         except (RuntimeError, ValueError, WorkspaceProblem) as exc:
@@ -1018,37 +804,24 @@ def install_source_review_routes(
             output,
             media_type="video/mp4" if document.has_video else "audio/wav",
             filename=f"media-clip-{clip.clip_id[-12:]}{suffix}",
-            headers={
-                **response_headers("Export", "work-product"),
-                "Cache-Control": "no-store",
-            },
+            headers={**response_headers("Export", "work-product"), "Cache-Control": "no-store"},
         )
         # Recheck live authority after rendering and response construction, at
         # the last practical boundary before returning the admitted download.
         with bench.workspace._lock:
             refresh_context_authority(request, slug, context, administrator_override)
             audit(
-                request,
-                "media.clip_export",
-                "success",
-                context=context,
-                matter=matter,
-                object_type="media_clip",
+                request, "media.clip_export", "success",
+                context=context, matter=matter, object_type="media_clip",
                 object_id=clip.clip_id,
                 details={"format": "mp4" if document.has_video else "wav"},
             )
             return response
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/review-state",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/{token}/review-state", dependencies=[Depends(require_csrf)])
     def update_source_review_state(
-        request: Request,
-        slug: str,
-        token: str,
-        state: str = Form(..., max_length=20),
-        browse: str = Query("", max_length=8192),
+        request: Request, slug: str, token: str,
+        state: str = Form(..., max_length=20), browse: str = Query("", max_length=8192),
     ):
         origin = _source_review_return_href(slug, request.query_params.get("entity_return_to", ""))
         context = auth_context(request)
@@ -1058,8 +831,7 @@ def install_source_review_routes(
             bench.workspace.update_source_review_state(
                 matter.matter_id,
                 (document.document_id,),
-                state,
-                context.principal_id,
+                state, context.principal_id,
             )
         except KeyError as exc:
             raise HTTPException(404, "Source not found") from exc
@@ -1072,11 +844,8 @@ def install_source_review_routes(
                 status_code=303,
             )
         audit(
-            request,
-            "source.review_state",
-            "success",
-            context=context,
-            matter=matter,
+            request, "source.review_state", "success",
+            context=context, matter=matter,
             details={"count": 1, "state": state},
         )
         return RedirectResponse(
@@ -1088,10 +857,7 @@ def install_source_review_routes(
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/review-next",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/{token}/review-next", dependencies=[Depends(require_csrf)])
     def review_source_and_continue(request: Request, slug: str, token: str,
                                    browse: str = Query("", max_length=8192)):
         context = auth_context(request)
@@ -1104,15 +870,11 @@ def install_source_review_routes(
             bench.workspace.update_source_review_state(
                 matter.matter_id,
                 (document.document_id,),
-                "reviewed",
-                context.principal_id,
+                "reviewed", context.principal_id,
             )
             remaining = bench.workspace.source_catalog_page(
-                matter.matter_id,
-                tone="ready",
-                review_state="unreviewed",
-                sort="oldest",
-                limit=1,
+                matter.matter_id, tone="ready", review_state="unreviewed",
+                sort="oldest", limit=1,
             )
         except KeyError as exc:
             raise HTTPException(404, "Source not found") from exc
@@ -1122,12 +884,8 @@ def install_source_review_routes(
                 status_code=303,
             )
         audit(
-            request,
-            "source.review_continue",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source",
+            request, "source.review_continue", "success",
+            context=context, matter=matter, object_type="source",
             object_id=document.document_id,
             details={"count": 1, "state": "reviewed"},
         )
@@ -1148,17 +906,11 @@ def install_source_review_routes(
         if origin:
             return RedirectResponse(origin, status_code=303)
         return RedirectResponse(
-            _query_url(
-                f"/matters/{matter.slug}/home",
-                notice="Review queue complete",
-            ),
+            _query_url(f"/matters/{matter.slug}/home", notice="Review queue complete"),
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/ask",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/{token}/ask", dependencies=[Depends(require_csrf)])
     def ask_using_source(request: Request, slug: str, token: str):
         context = auth_context(request)
         wants_json = "application/json" in request.headers.get("accept", "")
@@ -1173,10 +925,8 @@ def install_source_review_routes(
                     )
                 label = f"Only · {document.display_name}"
                 source_set = bench.workspace.singleton_source_set(
-                    matter.matter_id,
-                    document.document_id,
-                    label[:160],
-                    context.principal_id,
+                    matter.matter_id, document.document_id,
+                    label[:160], context.principal_id,
                 )
         except KeyError as exc:
             raise HTTPException(404, "Source not found") from exc
@@ -1188,12 +938,8 @@ def install_source_review_routes(
                 status_code=303,
             )
         audit(
-            request,
-            "source.ask_scope",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="source_set",
+            request, "source.ask_scope", "success",
+            context=context, matter=matter, object_type="source_set",
             object_id=source_set.source_set_id,
             details={"count": 1},
         )
@@ -1203,8 +949,7 @@ def install_source_review_routes(
         return RedirectResponse(
             _query_url(
                 f"/matters/{slug}",
-                source_set=source_set.source_set_id,
-                notice="Answer scope limited to this source",
+                source_set=source_set.source_set_id, notice="Answer scope limited to this source",
                 entity_return_to=_source_review_return_href(slug, request.query_params.get("entity_return_to", "")),
             )
             + "#matter-question",
@@ -1220,10 +965,8 @@ def install_source_review_routes(
         dependencies=[Depends(require_matter_response_lease)],
     )
     def source_content(
-        request: Request,
-        slug: str,
-        token: str,
-        range_header: str = Header("", alias="Range"),
+        request: Request, slug: str,
+        token: str, range_header: str = Header("", alias="Range"),
     ):
         try:
             matter = response_lease_matter(request, slug)
@@ -1262,10 +1005,7 @@ def install_source_review_routes(
                 or len(match.group(1)) > 20
                 or len(match.group(2)) > 20
             ):
-                return Response(
-                    status_code=416,
-                    headers={"Content-Range": f"bytes */{expected_size}"},
-                )
+                return Response(status_code=416, headers={"Content-Range": f"bytes */{expected_size}"})
             parsed_range = (
                 int(match.group(1)) if match.group(1) else None,
                 int(match.group(2)) if match.group(2) else None,
@@ -1327,18 +1067,12 @@ def install_source_review_routes(
             os.close(descriptor)
             return transfer_matter_response_lease(
                 request,
-                Response(
-                    status_code=status_code,
-                    media_type=response_media_type,
-                    headers=headers,
-                ),
+                Response(status_code=status_code, media_type=response_media_type, headers=headers),
             )
         return transfer_matter_response_lease(
             request,
             StreamingResponse(
-                stream(),
-                status_code=status_code,
-                media_type=response_media_type,
+                stream(), status_code=status_code, media_type=response_media_type,
                 headers=headers,
             ),
         )

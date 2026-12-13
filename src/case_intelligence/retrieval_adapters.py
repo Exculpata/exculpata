@@ -152,6 +152,4 @@ class RemoteRerankerAdapter(_RemoteRetrievalAdapter):
             replace(candidate, score=float(score))
             for candidate, score in zip(candidates, scores, strict=True)
         ]
-        return tuple(
-            sorted(ranked, key=lambda item: (-item.score, item.page_number, item.chunk_id))
-        )
+        return tuple(sorted(ranked, key=lambda item: (-item.score, item.page_number, item.chunk_id)))

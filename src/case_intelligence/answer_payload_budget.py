@@ -38,36 +38,22 @@ def measure_payload_sections(payload: Mapping[str, object]) -> dict[str, int]:
     counts: dict[str, int] = {}
     ca = payload.get("case_assistant")
     known_top = {
-        "claims",
-        "search_leads",
-        "source_matches",
-        "source_coverage",
-        "search_coverage",
-        "search_subqueries",
-        "review_scope",
-        "limitation",
-        "source_limitation",
-        "case_assistant",
+        "claims", "search_leads", "source_matches",
+        "source_coverage", "search_coverage", "search_subqueries",
+        "review_scope", "limitation",
+        "source_limitation", "case_assistant",
     }
     for key in (
-        "claims",
-        "search_leads",
-        "source_matches",
-        "source_coverage",
-        "search_coverage",
-        "search_subqueries",
-        "review_scope",
+        "claims", "search_leads", "source_matches",
+        "source_coverage", "search_coverage",
+        "search_subqueries", "review_scope",
     ):
         if key in payload and payload[key] is not None:
             counts[key] = serialized_char_count(payload[key])
     if isinstance(ca, Mapping):
         for subkey in (
-            "receipts",
-            "proposals",
-            "trace",
-            "gaps",
-            "competing_accounts",
-            "verification_diagnostics",
+            "receipts", "proposals", "trace",
+            "gaps", "competing_accounts", "verification_diagnostics",
         ):
             if subkey in ca and ca[subkey] is not None:
                 counts[f"case_assistant.{subkey}"] = serialized_char_count(ca[subkey])
@@ -79,11 +65,8 @@ def measure_payload_sections(payload: Mapping[str, object]) -> dict[str, int]:
 
 
 def log_payload_section_counts(
-    counts: Mapping[str, int],
-    *,
-    compacted: bool = False,
-    trimmed_sections: Sequence[str] = (),
-    outcome: str = "saved",
+    counts: Mapping[str, int], *, compacted: bool = False,
+    trimmed_sections: Sequence[str] = (), outcome: str = "saved",
 ) -> None:
     """Log serialized character counts by section only (never evidence, prompts, keys, or filenames)."""
     parts = [
@@ -94,8 +77,7 @@ def log_payload_section_counts(
     trimmed = ",".join(trimmed_sections) if trimmed_sections else "none"
     _LOGGER.info(
         "Answer payload size (%s): total=%d compacted=%s trimmed=%s sections=[%s]",
-        outcome,
-        int(counts.get("total", 0)),
+        outcome, int(counts.get("total", 0)),
         "true" if compacted else "false",
         trimmed,
         " ".join(parts) if parts else "empty",
@@ -103,10 +85,8 @@ def log_payload_section_counts(
 
 
 def deduplicate_leads(
-    leads: Sequence[Mapping[str, object]],
-    *,
-    max_leads: int = 25,
-    max_excerpt_chars: int = MAX_LEAD_EXCERPT_CHARS,
+    leads: Sequence[Mapping[str, object]], *,
+    max_leads: int = 25, max_excerpt_chars: int = MAX_LEAD_EXCERPT_CHARS,
 ) -> list[dict[str, object]]:
     """Deduplicate retrieved leads and store bounded short excerpts + source links."""
     out: list[dict[str, object]] = []
@@ -253,9 +233,7 @@ def _compact_coverage(coverage: Mapping[str, object] | None, *, max_unsearched: 
 
 
 def compact_answer_payload(
-    content: str,
-    payload: Mapping[str, object],
-    *,
+    content: str, payload: Mapping[str, object], *,
     fallback_leads: Sequence[Mapping[str, object]] = (),
     fallback_coverage: Mapping[str, object] | None = None,
     fallback_subqueries: Sequence[Mapping[str, object]] = (),
@@ -400,14 +378,12 @@ def compact_answer_payload(
         counts = measure_payload_sections(working)
 
     log_payload_section_counts(
-        counts,
-        compacted=compacted,
+        counts, compacted=compacted,
         trimmed_sections=tuple(dict.fromkeys(trimmed_sections)),
         outcome="fallback_leads" if synthesis_overflowed else ("compacted" if compacted else "within_budget"),
     )
     return safe_content, working, {
-        "compacted": compacted,
-        "synthesis_fallback": synthesis_overflowed,
+        "compacted": compacted, "synthesis_fallback": synthesis_overflowed,
         "trimmed_sections": list(dict.fromkeys(trimmed_sections)),
         "section_chars": counts,
     }

@@ -147,8 +147,7 @@ def _verify_text(text: object, evidence_ids: object, evidence: Mapping[str, Evid
     transcript_only = cited_kinds == {TRANSCRIPT_EVIDENCE_KIND}
     attribution = _TRANSCRIPT_ATTRIBUTION.match(normalized)
     if (
-        _TRANSCRIPT_ATTRIBUTION_REFERENCE.search(normalized) is not None
-        and not transcript_only
+        _TRANSCRIPT_ATTRIBUTION_REFERENCE.search(normalized) is not None and not transcript_only
     ):
         return None
     coverage_text = normalized
@@ -175,10 +174,7 @@ def _verify_text(text: object, evidence_ids: object, evidence: Mapping[str, Evid
         coverage_ratio = 0.45 if transcript_only else 0.60
         required = min(
             len(claim_terms),
-            max(
-                2 if len(claim_terms) >= 2 else 1,
-                math.ceil(len(claim_terms) * coverage_ratio),
-            ),
+            max(2 if len(claim_terms) >= 2 else 1, math.ceil(len(claim_terms) * coverage_ratio)),
         )
         if overlap < required:
             return None

@@ -8,9 +8,7 @@ pre-upgrade backup or a forward correction.
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import argparse
 import json

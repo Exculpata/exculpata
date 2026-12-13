@@ -40,9 +40,7 @@ class ReviewStoreMixin:
     ) -> tuple[ReviewCriterionRecord, ReviewCriterionVersionRecord]:
         actor = self.membership(matter_id, actor_id).principal_id
         heading = self._safe_text(title, label="Criterion title", maximum=160)
-        rule = self._safe_text(
-            instructions, label="Review instructions", maximum=8_000, multiline=True
-        )
+        rule = self._safe_text(instructions, label="Review instructions", maximum=8_000, multiline=True)
         include = self._safe_text(
             include_guidance, label="Include guidance", maximum=4_000,
             required=False, multiline=True,
@@ -81,9 +79,7 @@ class ReviewStoreMixin:
         if not _REVIEW_CRITERION.fullmatch(criterion_id or ""):
             raise KeyError(criterion_id)
         heading = self._safe_text(title, label="Criterion title", maximum=160)
-        rule = self._safe_text(
-            instructions, label="Review instructions", maximum=8_000, multiline=True
-        )
+        rule = self._safe_text(instructions, label="Review instructions", maximum=8_000, multiline=True)
         include = self._safe_text(
             include_guidance, label="Include guidance", maximum=4_000,
             required=False, multiline=True,
@@ -279,9 +275,7 @@ class ReviewStoreMixin:
                 # unpredictable before the run, reproducible afterward, and
                 # is not biased toward filename/document-id intervals.
                 sample_ordinals = set(
-                    random.Random(run_id).sample(
-                        range(1, snapshot_count + 1), sample_size
-                    )
+                    random.Random(run_id).sample(range(1, snapshot_count + 1), sample_size)
                 )
                 self.connection.executemany(
                     "UPDATE workbench_review_decision SET validation_sample=1 WHERE run_id=? AND ordinal=?",
@@ -305,19 +299,11 @@ class ReviewStoreMixin:
         return self._review_run(row)
 
     def review_run(
-        self,
-        matter_id: str,
-        actor_id: str,
-        run_id: str,
-        *,
-        administrator_override: bool = False,
-        _snapshot: sqlite3.Connection | None = None,
+        self, matter_id: str, actor_id: str,
+        run_id: str, *,
+        administrator_override: bool = False, _snapshot: sqlite3.Connection | None = None,
     ) -> ReviewRunRecord:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
+        self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
         if not _REVIEW_RUN.fullmatch(run_id or ""):
             raise KeyError(run_id)
         with self._lock:
@@ -330,18 +316,10 @@ class ReviewStoreMixin:
         return self._review_run(row)
 
     def review_runs(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        limit: int = 100,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        *, limit: int = 100, administrator_override: bool = False,
     ) -> tuple[ReviewRunRecord, ...]:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
+        self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
         bounded = min(max(int(limit), 1), 500)
         with self._lock:
             rows = self._rows(
@@ -351,20 +329,12 @@ class ReviewStoreMixin:
         return tuple(self._review_run(row) for row in rows)
 
     def review_runs_for_final_bundle(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        maximum: int,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        *, maximum: int, administrator_override: bool = False,
     ) -> tuple[ReviewRunRecord, ...]:
         """Return at most one over the explicit final-bundle ledger bound."""
 
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
+        self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
         bounded = int(maximum)
         if bounded < 1 or bounded > 500:
             raise ValueError("final-bundle every-source-check bound is invalid")
@@ -376,9 +346,7 @@ class ReviewStoreMixin:
             )
         return tuple(self._review_run(row) for row in rows)
 
-    def review_runs_for_actor(
-        self, actor_id: str, *, limit: int = 150
-    ) -> tuple[ReviewRunRecord, ...]:
+    def review_runs_for_actor(self, actor_id: str, *, limit: int = 150) -> tuple[ReviewRunRecord, ...]:
         """Return recent shared full-review work across active memberships."""
 
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
@@ -471,9 +439,7 @@ class ReviewStoreMixin:
         pending = self.pending_review_decisions(run_id, limit=1)
         return pending[0] if pending else None
 
-    def pending_review_decisions(
-        self, run_id: str, *, limit: int = 2
-    ) -> tuple[ReviewDecisionRecord, ...]:
+    def pending_review_decisions(self, run_id: str, *, limit: int = 2) -> tuple[ReviewDecisionRecord, ...]:
         if not _REVIEW_RUN.fullmatch(run_id or ""):
             raise KeyError(run_id)
         bounded_limit = min(max(int(limit), 1), 8)
@@ -668,21 +634,12 @@ class ReviewStoreMixin:
         return self._review_decision(row)
 
     def review_decisions_for_export(
-        self,
-        matter_id: str,
-        actor_id: str,
-        run_id: str,
-        *,
-        limit: int = 100_000,
-        after_ordinal: int = 0,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        run_id: str, *, limit: int = 100_000,
+        after_ordinal: int = 0, administrator_override: bool = False,
         _snapshot: sqlite3.Connection | None = None,
     ) -> tuple[ReviewDecisionRecord, ...]:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
+        self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
         if not _REVIEW_RUN.fullmatch(run_id or ""):
             raise KeyError(run_id)
         bounded = min(max(int(limit), 1), 100_000)
@@ -733,19 +690,11 @@ class ReviewStoreMixin:
             return self.review_decision(matter_id, actor, run_id, current.document_id)
 
     def review_validation_metrics(
-        self,
-        matter_id: str,
-        actor_id: str,
-        run_id: str,
-        *,
-        administrator_override: bool = False,
-        _snapshot: sqlite3.Connection | None = None,
+        self, matter_id: str, actor_id: str,
+        run_id: str, *,
+        administrator_override: bool = False, _snapshot: sqlite3.Connection | None = None,
     ) -> Mapping[str, object]:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
+        self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
         if not _REVIEW_RUN.fullmatch(run_id or ""):
             raise KeyError(run_id)
         with self._lock:
@@ -803,9 +752,7 @@ class ReviewStoreMixin:
 
     def review_counts(self) -> dict[str, int]:
         with self._lock:
-            rows = self._rows(
-                "SELECT state,COUNT(*) AS count FROM workbench_review_run GROUP BY state"
-            )
+            rows = self._rows("SELECT state,COUNT(*) AS count FROM workbench_review_run GROUP BY state")
         counts = {state: 0 for state in ("queued", "running", "succeeded", "failed", "cancelled")}
         counts.update({row["state"]: int(row["count"]) for row in rows})
         return counts

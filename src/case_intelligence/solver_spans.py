@@ -13,9 +13,7 @@ from .case_assistant_table_ops import parse_extracted_cells, parse_table_section
 from .case_assistant_verification import is_directive
 
 
-def checked_pages(
-    spans: Sequence[Mapping[str, str]],
-) -> dict[str, list[tuple[SourceRef, str]]]:
+def checked_pages(spans: Sequence[Mapping[str, str]]) -> dict[str, list[tuple[SourceRef, str]]]:
     pages = defaultdict(list)
     seen = {}
     versions = {}
@@ -25,28 +23,20 @@ def checked_pages(
             isinstance(span.get(k), str) and span[k].strip()
             for k in SourceRef.__annotations__
         ):
-            raise AssistantToolError(
-                "Missing source version, location or excerpt digest."
-            )
+            raise AssistantToolError("Missing source version, location or excerpt digest.")
         text = span["text"]
         if (
-            not isinstance(text, str)
-            or sha256(text.encode()).hexdigest() != ref.excerpt_digest
+            not isinstance(text, str) or sha256(text.encode()).hexdigest() != ref.excerpt_digest
         ):
             raise AssistantToolError("Excerpt digest mismatch. Re-read the original.")
         if (
-            versions.setdefault(ref.document_id, ref.source_version_id)
-            != ref.source_version_id
+            versions.setdefault(ref.document_id, ref.source_version_id) != ref.source_version_id
         ):
-            raise AssistantToolError(
-                "Conflicting source versions. Re-read the original."
-            )
+            raise AssistantToolError("Conflicting source versions. Re-read the original.")
         key = ref.document_id, ref.location
         if key in seen:
             if seen[key] != ref:
-                raise AssistantToolError(
-                    "Conflicting references at one source location."
-                )
+                raise AssistantToolError("Conflicting references at one source location.")
             continue
         seen[key] = ref
         pages[ref.document_id].append((ref, text))
@@ -86,14 +76,9 @@ def table_rows(pages, columns: set[str], gaps: list[str], *, alternative: set[st
         try:
             _check_frame(lines)
             names, rows = parse_table_sections(
-                [
-                    (str(i), ref.source_version_id, text)
-                    for i, (ref, text) in enumerate(group)
-                ]
+                [(str(i), ref.source_version_id, text) for i, (ref, text) in enumerate(group)]
             )
-            normalized = [
-                re.sub(r"[- ]+", "_", col.strip().casefold()) for col in names
-            ]
+            normalized = [re.sub(r"[- ]+", "_", col.strip().casefold()) for col in names]
             if len(set(normalized)) != len(normalized):
                 raise ValueError("Ambiguous columns.")
         except (csv.Error, ValueError):
@@ -103,8 +88,6 @@ def table_rows(pages, columns: set[str], gaps: list[str], *, alternative: set[st
             continue
         for row, loc, _ in rows:
             if any(is_directive(value) for value in row.values()):
-                gaps.append(
-                    f"{key}: instruction-like row omitted. Review the original."
-                )
+                gaps.append(f"{key}: instruction-like row omitted. Review the original.")
                 continue
             yield {k: row[col] for k, col in zip(normalized, names, strict=True)}, group[int(loc)][0]

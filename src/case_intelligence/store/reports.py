@@ -9,19 +9,12 @@ from datetime import datetime, timedelta
 from typing import Mapping, Sequence
 
 from . import (
-    MAX_REPORT_CITATION_EXCERPT_CHARS,
-    MAX_REPORT_SECTION_CITATIONS,
-    _MEDIA_CLIP,
-    _REPORT,
-    _REPORT_SECTION,
-    _SOURCE_DOCUMENT,
+    MAX_REPORT_CITATION_EXCERPT_CHARS, MAX_REPORT_SECTION_CITATIONS, _MEDIA_CLIP,
+    _REPORT, _REPORT_SECTION, _SOURCE_DOCUMENT,
 )
 from ..store_records import (
-    ReportCitationRecord,
-    ReportEditConflict,
-    ReportRecord,
-    ReportSectionRecord,
-    WorkspaceProblem,
+    ReportCitationRecord, ReportEditConflict, ReportRecord,
+    ReportSectionRecord, WorkspaceProblem,
 )
 
 
@@ -47,17 +40,12 @@ class ReportsStoreMixin:
             values[name] = int(values[name])
         return ReportCitationRecord(**values)
 
-    def create_report(
-        self, matter_id: str, actor_id: str, title: str, purpose: str = ""
-    ) -> ReportRecord:
+    def create_report(self, matter_id: str, actor_id: str, title: str, purpose: str = "") -> ReportRecord:
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         heading = self._derived_text(title, label="Report title", maximum=200)
         description = self._derived_text(
-            purpose,
-            label="Report purpose",
-            maximum=2_000,
-            required=False,
-            multiline=True,
+            purpose, label="Report purpose", maximum=2_000,
+            required=False, multiline=True,
         )
         report_id = f"report-{uuid.uuid4().hex}"
         now = self._now()
@@ -71,15 +59,9 @@ class ReportsStoreMixin:
         return self.report(matter_id, report_id)
 
     def create_report_from_sections(
-        self,
-        matter_id: str,
-        actor_id: str,
-        title: str,
-        purpose: str,
-        *,
-        origin_id: str,
-        sections: Sequence[Mapping[str, object]],
-        transaction_owned: bool = False,
+        self, matter_id: str, actor_id: str,
+        title: str, purpose: str, *,
+        origin_id: str, sections: Sequence[Mapping[str, object]], transaction_owned: bool = False,
     ) -> ReportRecord:
         """Save a complete converted review atomically, or leave no new Report."""
 
@@ -158,17 +140,10 @@ class ReportsStoreMixin:
         return report
 
     def reports(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        *, administrator_override: bool = False,
     ) -> tuple[ReportRecord, ...]:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
+        self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
         with self._lock:
             rows = self._rows(
                 "SELECT report.*,COUNT(section.section_id) AS section_count "
@@ -181,19 +156,11 @@ class ReportsStoreMixin:
         return tuple(self._report(row) for row in rows)
 
     def reports_for_final_bundle(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        maximum: int,
-        maximum_rows: int,
-        maximum_bytes: int,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        *, maximum: int, maximum_rows: int,
+        maximum_bytes: int, administrator_override: bool = False,
     ) -> tuple[
-        tuple[
-            ReportRecord,
-            tuple[tuple[ReportSectionRecord, tuple[ReportCitationRecord, ...]], ...],
-        ],
+        tuple[ReportRecord, tuple[tuple[ReportSectionRecord, tuple[ReportCitationRecord, ...]], ...],],
         ...,
     ]:
         """Take one bounded SQLite read snapshot of all saved Report work.
@@ -206,9 +173,7 @@ class ReportsStoreMixin:
             self.connection.execute("SAVEPOINT reports_final_bundle")
             try:
                 self._authorize_export_read(
-                    matter_id,
-                    actor_id,
-                    administrator_override=administrator_override,
+                    matter_id, actor_id, administrator_override=administrator_override,
                 )
                 counts: list[int] = []
                 total_bytes = 0
@@ -218,9 +183,7 @@ class ReportsStoreMixin:
                     ("workbench_report_citation", ("source_name", "location", "excerpt")),
                 ):
                     # Table/column names are fixed above, never request input.
-                    lengths = "+".join(
-                        f"length(CAST({column} AS BLOB))" for column in columns
-                    )
+                    lengths = "+".join(f"length(CAST({column} AS BLOB))" for column in columns)
                     row = self.connection.execute(
                         f"SELECT COUNT(*),COALESCE(SUM({lengths}),0) "
                         f"FROM {table} WHERE matter_id=?",
@@ -229,26 +192,20 @@ class ReportsStoreMixin:
                     counts.append(row[0])
                     total_bytes += row[1]
                 if (
-                    counts[0] > maximum
-                    or sum(counts) > maximum_rows
-                    or total_bytes > maximum_bytes
+                    counts[0] > maximum or sum(counts) > maximum_rows or total_bytes > maximum_bytes
                 ):
                     raise WorkspaceProblem(
                         "No complete bundle was created because saved Reports exceed "
                         "the export limit. Download Reports individually before closing this matter."
                     )
-                reports = self.reports(
-                    matter_id, actor_id, administrator_override=administrator_override
-                )
+                reports = self.reports(matter_id, actor_id, administrator_override=administrator_override)
                 snapshot = tuple(
                     (
                         report,
                         tuple(
                             (
                                 section,
-                                self.report_citations(
-                                    matter_id, report.report_id, section.section_id
-                                ),
+                                self.report_citations(matter_id, report.report_id, section.section_id),
                             )
                             for section in self.report_sections(matter_id, report.report_id)
                         ),
@@ -345,9 +302,7 @@ class ReportsStoreMixin:
             )
             return self.report(matter_id, report_id)
 
-    def _prepare_report_citation(
-        self, value: Mapping[str, object]
-    ) -> tuple[object, ...]:
+    def _prepare_report_citation(self, value: Mapping[str, object]) -> tuple[object, ...]:
         kind = str(value.get("kind", "source"))
         if kind not in {"source", "transcript", "media_clip"}:
             raise ValueError("invalid report citation kind")
@@ -381,62 +336,34 @@ class ReportsStoreMixin:
         ):
             raise ValueError("invalid report source citation")
         return (
-            kind,
-            document_id,
-            source_version_id,
+            kind, document_id, source_version_id,
             self._safe_text(
-                str(value.get("source_name", "")),
-                label="Report citation source",
-                maximum=2_048,
+                str(value.get("source_name", "")), label="Report citation source", maximum=2_048,
             ),
-            self._safe_text(
-                str(value.get("location", "")),
-                label="Report citation location",
-                maximum=200,
-            ),
+            self._safe_text(str(value.get("location", "")), label="Report citation location", maximum=200),
             support_token,
             self._source_text(
-                str(value.get("excerpt", "")),
-                label="Report citation excerpt",
-                maximum=MAX_REPORT_CITATION_EXCERPT_CHARS,
-                required=False,
-                multiline=True,
+                str(value.get("excerpt", "")), label="Report citation excerpt",
+                maximum=MAX_REPORT_CITATION_EXCERPT_CHARS, required=False, multiline=True,
             ),
-            media_clip_id,
-            start_ms,
-            end_ms,
+            media_clip_id, start_ms, end_ms,
         )
 
     def add_report_section(
-        self,
-        matter_id: str,
-        report_id: str,
-        actor_id: str,
-        *,
-        expected_status: str,
-        heading: str,
-        body: str,
-        origin: str = "manual",
-        origin_id: str = "",
-        citations: Sequence[Mapping[str, object]] = (),
+        self, matter_id: str, report_id: str,
+        actor_id: str, *, expected_status: str,
+        heading: str, body: str, origin: str = "manual",
+        origin_id: str = "", citations: Sequence[Mapping[str, object]] = (),
     ) -> ReportSectionRecord:
         if origin not in {"manual", "notebook", "answer", "finding", "media_clip"}:
             raise ValueError("invalid report section origin")
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         title = self._derived_text(heading, label="Section heading", maximum=200)
         content = self._derived_text(
-            body,
-            label="Section text",
-            maximum=50_000,
-            required=False,
-            multiline=True,
+            body, label="Section text", maximum=50_000,
+            required=False, multiline=True,
         )
-        source_id = self._safe_text(
-            origin_id,
-            label="Section origin",
-            maximum=120,
-            required=False,
-        )
+        source_id = self._safe_text(origin_id, label="Section origin", maximum=120, required=False)
         prepared = tuple(self._prepare_report_citation(item) for item in citations)
         if len(prepared) > 100:
             raise WorkspaceProblem("A report section can cite up to 100 passages.")
@@ -460,17 +387,10 @@ class ReportsStoreMixin:
                 "section_id,report_id,matter_id,ordinal,heading,body,origin,origin_id,"
                 "created_by,created_at,updated_by,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
-                    section_id,
-                    report_id,
-                    matter_id,
-                    ordinal,
-                    title,
-                    content,
-                    origin,
-                    source_id,
-                    actor,
-                    now,
-                    actor,
+                    section_id, report_id, matter_id,
+                    ordinal, title, content,
+                    origin, source_id, actor,
+                    now, actor,
                     now,
                 ),
             )
@@ -482,12 +402,8 @@ class ReportsStoreMixin:
                 [
                     (
                         f"report-citation-{uuid.uuid4().hex}",
-                        section_id,
-                        report_id,
-                        matter_id,
-                        citation_ordinal,
-                        *citation,
-                        now,
+                        section_id, report_id, matter_id,
+                        citation_ordinal, *citation, now,
                     )
                     for citation_ordinal, citation in enumerate(prepared, 1)
                 ],
@@ -505,9 +421,7 @@ class ReportsStoreMixin:
             raise RuntimeError("report section creation did not persist")
         return self._report_section(row)
 
-    def report_sections(
-        self, matter_id: str, report_id: str
-    ) -> tuple[ReportSectionRecord, ...]:
+    def report_sections(self, matter_id: str, report_id: str) -> tuple[ReportSectionRecord, ...]:
         self.report(matter_id, report_id)
         with self._lock:
             rows = self._rows(
@@ -531,27 +445,18 @@ class ReportsStoreMixin:
         return tuple(self._report_citation(row) for row in rows)
 
     def update_report_section(
-        self,
-        matter_id: str,
-        report_id: str,
-        section_id: str,
-        actor_id: str,
-        *,
-        expected_updated_at: str,
-        expected_status: str,
-        heading: str,
-        body: str,
+        self, matter_id: str, report_id: str,
+        section_id: str, actor_id: str, *,
+        expected_updated_at: str, expected_status: str,
+        heading: str, body: str,
     ) -> ReportSectionRecord:
         if not _REPORT_SECTION.fullmatch(section_id or ""):
             raise KeyError(section_id)
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         title = self._derived_text(heading, label="Section heading", maximum=200)
         content = self._derived_text(
-            body,
-            label="Section text",
-            maximum=50_000,
-            required=False,
-            multiline=True,
+            body, label="Section text", maximum=50_000,
+            required=False, multiline=True,
         )
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
@@ -587,11 +492,8 @@ class ReportsStoreMixin:
         return self._report_section(row)
 
     def move_report_section(
-        self,
-        matter_id: str,
-        report_id: str,
-        section_id: str,
-        actor_id: str,
+        self, matter_id: str, report_id: str,
+        section_id: str, actor_id: str,
         direction: str,
         *, expected_updated_at: str,
     ) -> ReportSectionRecord:

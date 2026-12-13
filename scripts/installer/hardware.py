@@ -33,9 +33,7 @@ class GpuPlan:
         return {
             f"{LEGACY_ENV_PREFIX}GPU_LAYOUT": self.layout,
             f"{LEGACY_ENV_PREFIX}GENERATOR_GPU": ",".join(self.generator_gpus),
-            f"{LEGACY_ENV_PREFIX}GENERATOR_TENSOR_PARALLEL": str(
-                max(len(self.generator_gpus), 1)
-            ),
+            f"{LEGACY_ENV_PREFIX}GENERATOR_TENSOR_PARALLEL": str(max(len(self.generator_gpus), 1)),
             f"{LEGACY_ENV_PREFIX}TRANSCRIPTION_GPU": self.transcription_gpu,
             f"{LEGACY_ENV_PREFIX}RETRIEVAL_DEVICE": self.retrieval_device,
             f"{LEGACY_ENV_PREFIX}RETRIEVAL_GPU": self.retrieval_gpu,
@@ -87,15 +85,10 @@ def _parse_gpu_inventory(value: str) -> tuple[GpuDevice, ...]:
         try:
             if parse_vram_bytes(row[2].strip(), 1024 ** 2) is None:
                 raise GpuInventoryError("nvidia-smi returned an unreadable GPU inventory row")
-            compute_capability = (
-                float(row[4].strip()) if len(row) == 5 else None
-            )
+            compute_capability = (float(row[4].strip()) if len(row) == 5 else None)
             device = GpuDevice(
-                index=row[0].strip(),
-                name=row[1].strip(),
-                total_mib=int(row[2].strip()),
-                free_mib=int(row[3].strip()),
-                compute_capability=compute_capability,
+                index=row[0].strip(), name=row[1].strip(), total_mib=int(row[2].strip()),
+                free_mib=int(row[3].strip()), compute_capability=compute_capability,
             )
         except (ValueError, OverflowError) as error:
             raise GpuInventoryError("nvidia-smi returned an unreadable GPU inventory row") from error
@@ -104,8 +97,7 @@ def _parse_gpu_inventory(value: str) -> tuple[GpuDevice, ...]:
             or device.total_mib <= 0
             or device.free_mib < 0
             or (
-                device.compute_capability is not None
-                and device.compute_capability <= 0
+                device.compute_capability is not None and device.compute_capability <= 0
             )
         ):
             raise GpuInventoryError("nvidia-smi returned an unreadable GPU inventory row")
@@ -125,14 +117,9 @@ def _gpu_selection(value: str | None) -> tuple[str, ...]:
 
 
 def _gpu_plan(
-    models: str,
-    devices: tuple[GpuDevice, ...],
-    *,
-    layout: str = "auto",
-    generator_gpus: str | None = None,
-    transcription_gpu: str | None = None,
-    retrieval_device: str = "auto",
-    retrieval_gpu: str | None = None,
+    models: str, devices: tuple[GpuDevice, ...], *,
+    layout: str = "auto", generator_gpus: str | None = None, transcription_gpu: str | None = None,
+    retrieval_device: str = "auto", retrieval_gpu: str | None = None,
 ) -> GpuPlan:
     required = _required_gpu_count(models)
     if layout not in {"auto", "shared", "split"}:
@@ -156,9 +143,7 @@ def _gpu_plan(
                 -device.free_mib,
                 -device.total_mib,
                 (
-                    (0, int(device.index))
-                    if device.index.isdigit()
-                    else (1, device.index)
+                    (0, int(device.index)) if device.index.isdigit() else (1, device.index)
                 ),
             ),
         )
@@ -184,21 +169,13 @@ def _gpu_plan(
         selected_transcription = indices[0]
 
     if (
-        layout == "split"
-        and models == "all"
-        and selected_transcription in generator_set
+        layout == "split" and models == "all" and selected_transcription in generator_set
     ):
-        raise RuntimeError(
-            "the split full profile requires distinct generator and transcription GPUs"
-        )
+        raise RuntimeError("the split full profile requires distinct generator and transcription GPUs")
     if (
-        layout == "shared"
-        and models == "all"
-        and selected_transcription not in generator_set
+        layout == "shared" and models == "all" and selected_transcription not in generator_set
     ):
-        raise RuntimeError(
-            "the shared full profile requires transcription on a generator GPU"
-        )
+        raise RuntimeError("the shared full profile requires transcription on a generator GPU")
 
     selected_retrieval_device = retrieval_device
     occupied = set(selected_generator) if models in {"review", "all"} else set()
@@ -208,8 +185,7 @@ def _gpu_plan(
     if selected_retrieval_device == "auto":
         selected_retrieval_device = (
             "cuda"
-            if retrieval_gpu
-            or (models in {"review", "all"} and remaining and layout != "shared")
+            if retrieval_gpu or (models in {"review", "all"} and remaining and layout != "shared")
             else "cpu"
         )
     if retrieval_gpu and selected_retrieval_device == "cpu":
@@ -222,13 +198,9 @@ def _gpu_plan(
         selected_retrieval = indices[0]
 
     if (
-        layout == "split"
-        and selected_retrieval_device == "cuda"
-        and selected_retrieval in occupied
+        layout == "split" and selected_retrieval_device == "cuda" and selected_retrieval in occupied
     ):
-        raise RuntimeError(
-            "the split profile requires a distinct retrieval GPU or CPU retrieval"
-        )
+        raise RuntimeError("the split profile requires a distinct retrieval GPU or CPU retrieval")
 
     used = {*selected_generator}
     if models in {"transcription", "all"}:
@@ -241,35 +213,24 @@ def _gpu_plan(
 
     effective_layout = layout
     if layout == "auto":
-        separated_transcription = bool(
-            models == "all" and selected_transcription not in generator_set
-        )
+        separated_transcription = bool(models == "all" and selected_transcription not in generator_set)
         separated_retrieval = bool(
             models in {"review", "all"}
             and selected_retrieval_device == "cuda"
             and selected_retrieval not in generator_set
         )
-        effective_layout = (
-            "split" if separated_transcription or separated_retrieval else "shared"
-        )
+        effective_layout = ("split" if separated_transcription or separated_retrieval else "shared")
     return GpuPlan(
-        layout=effective_layout,
-        generator_gpus=selected_generator,
-        transcription_gpu=selected_transcription,
-        retrieval_device=selected_retrieval_device,
+        layout=effective_layout, generator_gpus=selected_generator,
+        transcription_gpu=selected_transcription, retrieval_device=selected_retrieval_device,
         retrieval_gpu=selected_retrieval,
     )
 
 
 def _review_model_plan(
-    models: str,
-    devices: tuple[GpuDevice, ...],
-    gpu_plan: GpuPlan,
-    *,
-    requested_profile: str = "auto",
-    requested_dtype: str | None = None,
-    gpu_utilization: float | None = None,
-    transcription_min_free_vram_mib: int | None = None,
+    models: str, devices: tuple[GpuDevice, ...], gpu_plan: GpuPlan,
+    *, requested_profile: str = "auto", requested_dtype: str | None = None,
+    gpu_utilization: float | None = None, transcription_min_free_vram_mib: int | None = None,
 ) -> ReviewModelPlan:
     if requested_profile not in {"auto", "portable", "quality"}:
         raise RuntimeError("review model profile is invalid")
@@ -279,27 +240,19 @@ def _review_model_plan(
         for index in gpu_plan.generator_gpus
         if index in device_map
     ]
-    minimum_total_mib = min(
-        (device.total_mib for device in generator_devices), default=0
-    )
+    minimum_total_mib = min((device.total_mib for device in generator_devices), default=0)
     tensor_parallel_size = max(len(generator_devices), 1)
     shared_with_transcription = bool(
-        models == "all"
-        and gpu_plan.transcription_gpu in set(gpu_plan.generator_gpus)
+        models == "all" and gpu_plan.transcription_gpu in set(gpu_plan.generator_gpus)
     )
     profile = requested_profile
     if profile == "auto":
         profile = "quality" if minimum_total_mib >= 40_000 else "portable"
 
     definitions = {
-        "portable": (
-            "Qwen/Qwen3.5-4B",
-            "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
-            "exculpata-qwen35-4b",
-        ),
+        "portable": ("Qwen/Qwen3.5-4B", "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a", "exculpata-qwen35-4b"),
         "quality": (
-            "Qwen/Qwen3.5-9B",
-            "c202236235762e1c871ad0ccb60c8ee5ba337b9a",
+            "Qwen/Qwen3.5-9B", "c202236235762e1c871ad0ccb60c8ee5ba337b9a",
             f"{LEGACY_STEM}-qwen35-9b",
         ),
     }
@@ -350,9 +303,7 @@ def _review_model_plan(
         if transcription_device is not None:
             required_free = minimum_free + 1_024
             if gpu_plan.transcription_gpu in set(gpu_plan.generator_gpus):
-                required_free += int(
-                    transcription_device.total_mib * utilization
-                )
+                required_free += int(transcription_device.total_mib * utilization)
             if transcription_device.free_mib < required_free:
                 raise RuntimeError(
                     f"transcription GPU {transcription_device.index} currently "
@@ -360,18 +311,13 @@ def _review_model_plan(
                     f"needs approximately {required_free} MiB before startup. "
                     "Stop competing workloads or select another device."
                 )
-    max_sequences = (
-        4 if profile == "portable" or shared_with_transcription else 8
-    )
-    generation_concurrency = (
-        2 if profile == "portable" or shared_with_transcription else 4
-    )
+    max_sequences = (4 if profile == "portable" or shared_with_transcription else 8)
+    generation_concurrency = (2 if profile == "portable" or shared_with_transcription else 4)
     dtype = (
         "bfloat16"
         if generator_devices
         and all(
-            device.compute_capability is not None
-            and device.compute_capability >= 8.0
+            device.compute_capability is not None and device.compute_capability >= 8.0
             for device in generator_devices
         )
         else "half"
@@ -387,22 +333,15 @@ def _review_model_plan(
             )
         dtype = requested_dtype
     return ReviewModelPlan(
-        profile=profile,
-        model_id=model_id,
-        revision=revision,
-        served_name=served_name,
-        dtype=dtype,
-        gpu_utilization=utilization,
-        max_sequences=max_sequences,
-        generation_concurrency=generation_concurrency,
+        profile=profile, model_id=model_id, revision=revision,
+        served_name=served_name, dtype=dtype, gpu_utilization=utilization,
+        max_sequences=max_sequences, generation_concurrency=generation_concurrency,
         transcription_min_free_vram_mib=minimum_free,
     )
 
 
 def _resolve_gpu_plans(
-    args: argparse.Namespace,
-    models: str,
-    devices: tuple[GpuDevice, ...],
+    args: argparse.Namespace, models: str, devices: tuple[GpuDevice, ...],
 ) -> tuple[GpuPlan, ReviewModelPlan]:
     explicit_topology = bool(
         args.gpu_layout != "auto"
@@ -417,34 +356,22 @@ def _resolve_gpu_plans(
     if args.review_model_profile == "auto" and models in {"review", "all"}:
         profiles = ("quality", "portable")
     else:
-        profiles = (
-            "portable"
-            if args.review_model_profile == "auto"
-            else args.review_model_profile,
-        )
+        profiles = ("portable" if args.review_model_profile == "auto" else args.review_model_profile,)
     failures: list[str] = []
     for profile in profiles:
         for layout in {layout: None for layout in layouts}:
             try:
                 gpu_plan = _gpu_plan(
-                    models,
-                    devices,
-                    layout=layout,
-                    generator_gpus=args.generator_gpus,
-                    transcription_gpu=args.transcription_gpu,
-                    retrieval_device=args.retrieval_device,
-                    retrieval_gpu=args.retrieval_gpu,
+                    models, devices, layout=layout,
+                    generator_gpus=args.generator_gpus, transcription_gpu=args.transcription_gpu,
+                    retrieval_device=args.retrieval_device, retrieval_gpu=args.retrieval_gpu,
                 )
                 review_model = _review_model_plan(
-                    models,
-                    devices,
-                    gpu_plan,
+                    models, devices, gpu_plan,
                     requested_profile=profile,
                     requested_dtype=getattr(args, "generator_dtype", None),
                     gpu_utilization=args.generator_gpu_utilization,
-                    transcription_min_free_vram_mib=(
-                        args.transcription_min_free_vram_mib
-                    ),
+                    transcription_min_free_vram_mib=(args.transcription_min_free_vram_mib),
                 )
                 return gpu_plan, review_model
             except RuntimeError as exc:
@@ -465,10 +392,8 @@ def _transcription_languages(value: str) -> tuple[str, ...]:
 
 
 def _model_stage_groups(
-    models: str,
-    *,
-    transcription_languages: tuple[str, ...],
-    diarization: bool,
+    models: str, *,
+    transcription_languages: tuple[str, ...], diarization: bool,
 ) -> tuple[str, ...]:
     _required_gpu_count(models)
     groups: list[str] = []
@@ -476,10 +401,7 @@ def _model_stage_groups(
         groups.append("review")
     if models in {"transcription", "all"}:
         groups.append("transcription-asr")
-        groups.extend(
-            f"transcription-alignment-{language}"
-            for language in transcription_languages
-        )
+        groups.extend(f"transcription-alignment-{language}" for language in transcription_languages)
         if diarization:
             groups.append("transcription-diarization")
     elif diarization:

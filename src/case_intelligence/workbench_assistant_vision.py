@@ -14,9 +14,7 @@ from typing import Mapping
 from .case_assistant_tools import AssistantAccessError, AssistantToolError
 from .local_tools import resolve_binary, safe_subprocess_env
 from .modules.discovery_review.tiff_preview import (
-    MAX_TIFF_BYTES,
-    TiffPreviewError,
-    render_tiff_frame_bytes,
+    MAX_TIFF_BYTES, TiffPreviewError, render_tiff_frame_bytes,
 )
 from .pilot_records import PilotUnit
 from .retrieval_candidates import Candidate
@@ -46,15 +44,11 @@ def _visual_location(doc, page: int) -> str:
 def _visual_candidate(matter, doc, page: int) -> Candidate:
     location = _visual_location(doc, page)
     return Candidate(
-        matter_id=matter.matter_id,
-        document_id=doc.document_id,
+        matter_id=matter.matter_id, document_id=doc.document_id,
         chunk_id=f"img-p{page}",
-        source_name=doc.display_name,
-        page_number=page,
+        source_name=doc.display_name, page_number=page,
         text=f"[Visual inspection of {doc.display_name} ({location})]",
-        score=1.0,
-        line_start=None,
-        line_end=None,
+        score=1.0, line_start=None, line_end=None,
         source_version_id=str(getattr(doc, "version_id", "") or ""),
         excerpt_digest=str(getattr(doc, "digest", "") or ""),
         location_label=location,
@@ -79,8 +73,7 @@ def current_visual_workflow_citation(bench, matter, document, citation, store):
         and current.evidence_kind == citation.evidence_kind
     ):
         return replace(
-            current,
-            support_token=citation.support_token,
+            current, support_token=citation.support_token,
             href=f"/matters/{matter.slug}?support={citation.support_token}#support-pane",
         )
     return None
@@ -102,10 +95,8 @@ def find_visual_support(bench, matter, store, token: str):
             candidate = _visual_candidate(matter, document, page)
             if token in bench._support_tokens(candidate):
                 unit = PilotUnit(
-                    number=page,
-                    text=candidate.text,
-                    excerpt_digest=candidate.excerpt_digest,
-                    location_label=candidate.location_label,
+                    number=page, text=candidate.text,
+                    excerpt_digest=candidate.excerpt_digest, location_label=candidate.location_label,
                 )
                 return document, (unit,), 0
     raise KeyError(token)
@@ -128,13 +119,9 @@ def _load_verified_original_bytes(bench, store, doc, *, max_bytes: int) -> tuple
         from .source_locations import SourceScanItem
 
         item = SourceScanItem(
-            doc.relative_path,
-            Path(doc.relative_path).name,
-            doc.media_type,
-            doc.size,
-            doc.stable_device,
-            doc.stable_inode,
-            doc.stable_mtime_ns,
+            doc.relative_path, Path(doc.relative_path).name, doc.media_type,
+            doc.size, doc.stable_device,
+            doc.stable_inode, doc.stable_mtime_ns,
         )
         try:
             with tempfile.TemporaryDirectory(prefix="ci-vision-stage-") as tmp_dir:
@@ -208,22 +195,13 @@ def _render_pdf_page_png_from_bytes(pdf_bytes: bytes, page: int) -> tuple[bytes 
                 tmp_pdf.write_bytes(pdf_bytes)
                 proc = subprocess.run(
                     [
-                        pdftoppm_bin,
-                        "-png",
-                        "-f",
-                        str(page),
-                        "-l",
-                        str(page),
-                        "-scale-to",
-                        "1800",
-                        "-singlefile",
-                        str(tmp_pdf),
-                        str(out_prefix),
+                        pdftoppm_bin, "-png", "-f",
+                        str(page), "-l", str(page),
+                        "-scale-to", "1800", "-singlefile",
+                        str(tmp_pdf), str(out_prefix),
                     ],
-                    capture_output=True,
-                    check=False,
-                    timeout=_PDF_RENDER_TIMEOUT_SECONDS,
-                    env=safe_subprocess_env(),
+                    capture_output=True, check=False,
+                    timeout=_PDF_RENDER_TIMEOUT_SECONDS, env=safe_subprocess_env(),
                 )
                 out_png = out_prefix.with_suffix(".png")
                 if proc.returncode != 0 or not out_png.is_file():
@@ -266,13 +244,9 @@ def _render_pdf_page_png_from_bytes(pdf_bytes: bytes, page: int) -> tuple[bytes 
 
 
 def inspect_page_image(
-    backend,
-    matter_id: str,
-    *,
-    document_id: str,
-    page: int = 1,
-    focus: str = "",
-    document_ids: frozenset[str] | None = None,
+    backend, matter_id: str, *,
+    document_id: str, page: int = 1,
+    focus: str = "", document_ids: frozenset[str] | None = None,
 ) -> Mapping[str, object]:
     """Verify original digest and return bounded image payload + SourceRef for visual inspection."""
     doc_id = str(document_id or "").strip()

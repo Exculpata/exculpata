@@ -20,9 +20,7 @@ def answer_followup(request, matter, message, *, auth_context, lookup, available
         return None
     actor = auth_context(request).principal_id
     try:
-        basis = lookup(
-            matter.matter_id, actor, message.conversation_id, message.message_id,
-        )
+        basis = lookup(matter.matter_id, actor, message.conversation_id, message.message_id)
     except KeyError:
         return None
     if basis is None or (message.payload.get("source_scope") and not basis.source_set_id):
@@ -80,20 +78,13 @@ def install_answer_routes(
         except KeyError as exc:
             raise HTTPException(404, 'Answer context is unavailable') from exc
 
-    @app.post(
-        "/matters/{slug}/ask",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/ask", dependencies=[Depends(require_csrf)])
     def ask_question(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         question: str = Form(..., max_length=MAX_QUESTION_CHARS),
-        conversation: str = Form("", max_length=80),
-        request_key: str = Form("", max_length=47),
-        source_set: str = Form("", max_length=80),
-        notebook_mode: str = Form("", max_length=24),
-        notebook_item: list[str] = Form(default=[]),
-        use_saved_context: bool = Form(False),
+        conversation: str = Form("", max_length=80), request_key: str = Form("", max_length=47),
+        source_set: str = Form("", max_length=80), notebook_mode: str = Form("", max_length=24),
+        notebook_item: list[str] = Form(default=[]), use_saved_context: bool = Form(False),
         expected_selection_revision: int | None = Form(None),
         review_task: str = Form("answer", pattern="^(answer|research)$"),
     ):
@@ -110,9 +101,7 @@ def install_answer_routes(
                 try:
                     bench.workspace.source_set(matter.matter_id, source_set)
                 except KeyError as exc:
-                    raise WorkspaceProblem(
-                        "That source set is empty or no longer available."
-                    ) from exc
+                    raise WorkspaceProblem("That source set is empty or no longer available.") from exc
             readiness = bench.workspace.matter_readiness(matter.matter_id)
             if not readiness.can_query:
                 if readiness.state == "empty":
@@ -139,36 +128,25 @@ def install_answer_routes(
                     raise WorkspaceProblem(
                         "Broader investigation is unavailable while local answering is offline."
                     )
-                research_conversation = active or bench.workspace.get_conversation(
-                    matter.matter_id
-                )
+                research_conversation = active or bench.workspace.get_conversation(matter.matter_id)
                 match = re.fullmatch(r"answer-request-([0-9a-f]{32})", key)
                 research_key = (
                     f"research-request-{match.group(1)}"
                     if match
                     else f"research-request-{uuid.uuid4().hex}"
                 )
-                research_title = WorkspaceStore._automatic_conversation_title(
-                    question, maximum=120
-                )
+                research_title = WorkspaceStore._automatic_conversation_title(question, maximum=120)
                 research, created = bench.workspace.queue_research_job(
-                    matter.matter_id,
-                    context.principal_id,
-                    question,
-                    research_title,
-                    research_key,
+                    matter.matter_id, context.principal_id, question,
+                    research_title, research_key,
                     source_set or None,
                     conversation_id=research_conversation.conversation_id,
                 )
                 if bench.research is not None:
                     bench.research.notify()
                 audit(
-                    request,
-                    "research.create",
-                    "success",
-                    context=context,
-                    matter=matter,
-                    object_type="research_job",
+                    request, "research.create", "success",
+                    context=context, matter=matter, object_type="research_job",
                     object_id=research.job_id,
                     details={"created": created, "state": research.state},
                 )
@@ -188,11 +166,8 @@ def install_answer_routes(
                     )
                 return RedirectResponse(workspace_url, status_code=303)
             if active is not None and any(
-                item.conversation_id == active.conversation_id
-                and item.state in {"queued", "running"}
-                for item in bench.workspace.research_jobs(
-                    matter.matter_id, context.principal_id
-                )
+                item.conversation_id == active.conversation_id and item.state in {"queued", "running"}
+                for item in bench.workspace.research_jobs(matter.matter_id, context.principal_id)
             ):
                 raise WorkspaceProblem(
                     "A broader investigation is still working in this conversation. "
@@ -201,47 +176,28 @@ def install_answer_routes(
             selected_notebook_items = tuple(
                 item_id for item_id in notebook_item if item_id.strip()
             )
-            selected_notebook_mode = (
-                "selected" if selected_notebook_items else notebook_mode or None
-            )
+            selected_notebook_mode = ("selected" if selected_notebook_items else notebook_mode or None)
             job, created = bench.queue_answer(
-                matter,
-                active,
-                question,
-                key,
-                context.principal_id,
+                matter, active, question,
+                key, context.principal_id,
                 source_set or None,
-                selected_notebook_mode,
-                selected_notebook_items,
-                use_saved_context=use_saved_context,
+                selected_notebook_mode, selected_notebook_items, use_saved_context=use_saved_context,
                 expected_selection_revision=expected_selection_revision,
                 check_authority=lambda: refresh_context_authority(request, slug, context, False),
             )
             projected = answer_projection(request, matter, job)
             if active is None and created:
                 audit(
-                    request,
-                    "conversation.create",
-                    "success",
-                    context=context,
-                    matter=matter,
-                    object_type="conversation",
+                    request, "conversation.create", "success",
+                    context=context, matter=matter, object_type="conversation",
                     object_id=job.conversation_id,
                     details={"state": "active"},
                 )
             audit(
-                request,
-                "answer.submit",
-                "success",
-                context=context,
-                matter=matter,
-                object_type="answer_job",
+                request, "answer.submit", "success",
+                context=context, matter=matter, object_type="answer_job",
                 object_id=job.job_id,
-                details={
-                    "created": created,
-                    "state": job.state,
-                    "count": len(selected_notebook_items),
-                },
+                details={"created": created, "state": job.state, "count": len(selected_notebook_items)},
             )
             if wants_json:
                 return JSONResponse(projected, status_code=202 if created else 200)
@@ -261,9 +217,7 @@ def install_answer_routes(
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            job = bench.workspace.get_answer_job(
-                matter.matter_id, context.principal_id, job_id
-            )
+            job = bench.workspace.get_answer_job(matter.matter_id, context.principal_id, job_id)
         except KeyError as exc:
             raise HTTPException(404, "Answer request not found") from exc
         return answer_projection(request, matter, job)
@@ -273,66 +227,48 @@ def install_answer_routes(
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            job = bench.workspace.get_answer_job(
-                matter.matter_id, context.principal_id, job_id
-            )
+            job = bench.workspace.get_answer_job(matter.matter_id, context.principal_id, job_id)
             projected = answer_projection(request, matter, job)
         except KeyError as exc:
             raise HTTPException(404, "Answer request not found") from exc
         if job.state != "succeeded":
             return JSONResponse(
                 {
-                    "message": "This answer is not ready yet.",
-                    "state": job.state,
+                    "message": "This answer is not ready yet.", "state": job.state,
                     "status_url": projected["status_url"],
                 },
                 status_code=409,
                 headers={"Cache-Control": "no-store"},
             )
         return RedirectResponse(
-            projected["workspace_url"],
-            status_code=303,
+            projected["workspace_url"], status_code=303,
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.post(
-        "/matters/{slug}/answer-jobs/{job_id}/cancel",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/answer-jobs/{job_id}/cancel", dependencies=[Depends(require_csrf)])
     def cancel_answer_job(request: Request, slug: str, job_id: str):
         wants_json = "application/json" in request.headers.get("accept", "")
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            job = bench.workspace.cancel_answer_job(
-                matter.matter_id, context.principal_id, job_id
-            )
+            job = bench.workspace.cancel_answer_job(matter.matter_id, context.principal_id, job_id)
             projected = answer_projection(request, matter, job)
         except KeyError as exc:
             raise HTTPException(404, "Answer request not found") from exc
         except WorkspaceProblem as exc:
             if wants_json:
                 return JSONResponse({"message": str(exc)}, status_code=409)
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}", error=str(exc)), status_code=303
-            )
+            return RedirectResponse(_query_url(f"/matters/{slug}", error=str(exc)), status_code=303)
         audit(
-            request,
-            "answer.cancel",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="answer_job",
+            request, "answer.cancel", "success",
+            context=context, matter=matter, object_type="answer_job",
             object_id=job.job_id,
             details={"state": job.state},
         )
         if wants_json:
             return JSONResponse(projected)
         return RedirectResponse(projected["workspace_url"], status_code=303)
-    @app.post(
-        "/matters/{slug}/answer-jobs/{job_id}/retry",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/answer-jobs/{job_id}/retry", dependencies=[Depends(require_csrf)])
     def retry_answer_job(request: Request, slug: str, job_id: str):
         wants_json = "application/json" in request.headers.get("accept", "")
         context = auth_context(request)
@@ -349,9 +285,7 @@ def install_answer_routes(
                     "No source is searchable yet. Retry or remove an affected "
                     "source before retrying this answer."
                 )
-            job = bench.workspace.retry_answer_job(
-                matter.matter_id, context.principal_id, job_id
-            )
+            job = bench.workspace.retry_answer_job(matter.matter_id, context.principal_id, job_id)
             if bench.answers is not None:
                 bench.answers.notify()
             projected = answer_projection(request, matter, job)
@@ -360,16 +294,10 @@ def install_answer_routes(
         except WorkspaceProblem as exc:
             if wants_json:
                 return JSONResponse({"message": str(exc)}, status_code=409)
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}", error=str(exc)), status_code=303
-            )
+            return RedirectResponse(_query_url(f"/matters/{slug}", error=str(exc)), status_code=303)
         audit(
-            request,
-            "answer.retry",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="answer_job",
+            request, "answer.retry", "success",
+            context=context, matter=matter, object_type="answer_job",
             object_id=job.job_id,
             details={"state": job.state},
         )

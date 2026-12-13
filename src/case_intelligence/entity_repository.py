@@ -5,9 +5,7 @@ The service owns the source guard; this repository owns the workspace transactio
 """
 
 from .sqlite_store import read_rows
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 from contextlib import contextmanager
 import hashlib
 import json

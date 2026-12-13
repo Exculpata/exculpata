@@ -56,12 +56,10 @@ class ModuleContext:
 
 class RouteHook(Protocol):
     def __call__(
-        self, app: Any, *, context: ModuleContext,
-        authorized_matter: Callable[[Any, str], Any],
+        self, app: Any, *, context: ModuleContext, authorized_matter: Callable[[Any, str], Any],
         auth_context: Callable[[Any], Any],
         require_csrf: Callable[..., Any], require_csrf_header: Callable[..., Any],
-        templates: Any, audit: Callable[..., None],
-        base_context: Callable[..., dict[str, Any]],
+        templates: Any, audit: Callable[..., None], base_context: Callable[..., dict[str, Any]],
         require_response_lease: Callable[..., Iterator[None]],
         transfer_response_lease: Callable[..., Any],
     ) -> None: ...

@@ -69,9 +69,7 @@ class PlaybackChild:
         helper_path = Path(__file__).parent / "playback_process_helper.py"
         self.process = subprocess.Popen(
             [sys.executable, "-I", "-S", str(helper_path), *command],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
             env={
                 "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",

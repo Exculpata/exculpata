@@ -41,8 +41,7 @@ def valid_search_counts(step: Mapping, *, allow_repeated: bool = False) -> bool:
     if outcome == "unavailable":
         return (hits is None and candidates == selected == sources == 0
                 and status == "retrieval_unavailable" and "answer" not in step)
-    if (type(hits) is not int or hits != candidates or selected > hits
-            or bool(hits) != bool(sources)):
+    if (type(hits) is not int or hits != candidates or selected > hits or bool(hits) != bool(sources)):
         return False
     if not hits:
         return outcome == "zero_hits" and status == "gap" and "answer" not in step

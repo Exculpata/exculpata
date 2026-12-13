@@ -172,8 +172,7 @@ def project_production_item(definition: Definition, item: Item, projection: Mapp
                    production_diagnostics=diagnostics)
 
 
-def production_order_components(definition: Definition, item: Item, parent: Item | None,
-                                sort: str) -> dict:
+def production_order_components(definition: Definition, item: Item, parent: Item | None, sort: str) -> dict:
     """Separate parent group sort from member order for persisted direction keys."""
     family = item.family
     root = str(family.get('root', ''))
@@ -188,8 +187,7 @@ def production_order_components(definition: Definition, item: Item, parent: Item
     if not isinstance(order, (str, int)) or isinstance(order, bool):
         raise MetadataUnavailable('Family member order is not current.')
     return {'root': root, 'group': sort_key(chosen, parent),
-            'member': (0 if item.document_id == root else 1, natural_key(str(order)),
-                       item.document_id),
+            'member': (0 if item.document_id == root else 1, natural_key(str(order)), item.document_id),
             'context': {'document_id': root, 'token': parent.token,
                         'name': parent.values.get('name', ''),
                         'parent': item.document_id == root}}

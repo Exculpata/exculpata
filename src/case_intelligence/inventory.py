@@ -54,9 +54,7 @@ def _id(prefix: str, *parts: str) -> str:
 
 class InventoryService:
     def __init__(
-        self,
-        store: SQLiteStore,
-        registry: MatterStateRegistry,
+        self, store: SQLiteStore, registry: MatterStateRegistry,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         _test_hook: Callable[[str], None] | None = None,
@@ -67,15 +65,9 @@ class InventoryService:
         self._test_hook = _test_hook
 
     def register_location(
-        self,
-        matter_id: str,
-        source_location_id: str,
-        display_name: str,
-        synthetic_root: Path,
-        synthetic_unc_root: str,
-        *,
-        binding_revision: int = 1,
-        mapping_revision: int = 1,
+        self, matter_id: str, source_location_id: str,
+        display_name: str, synthetic_root: Path, synthetic_unc_root: str,
+        *, binding_revision: int = 1, mapping_revision: int = 1,
     ) -> None:
         root = Path(synthetic_root).resolve(strict=True)
         if root == Path("/mnt") or Path("/mnt") in root.parents:

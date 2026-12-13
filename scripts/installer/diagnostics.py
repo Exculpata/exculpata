@@ -146,8 +146,7 @@ def _doctor_generator(console: Console, root: Path, *, dry_run: bool) -> None:
     revision = compose_env.get(name_value("environment", suffix="EMBEDDING_REVISION")) or compose_env.get(name_value("environment", LEGACY_STEM, suffix="EMBEDDING_REVISION")) or DEFAULT_EMBEDDING_REVISION
     index_warning = embedding_change_warning(
         load_embedding_index(root / "state" / ("embedding-index" + ".json")),
-        model=embedding,
-        revision=revision,
+        model=embedding, revision=revision,
     )
     if index_warning and not app_env.get("CASE_INTELLIGENCE_EMBEDDING_URL"):
         console.warn(index_warning)

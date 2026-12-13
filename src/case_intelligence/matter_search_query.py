@@ -51,8 +51,7 @@ NON_DISTINGUISHING_MODIFIERS = frozenset({
 })
 
 QUERY_INSTRUCTION_TERMS = frozenset({
-    "bring", "bringing", "confirm", "confirming",
-    "contain", "contained", "containing", "contains",
+    "bring", "bringing", "confirm", "confirming", "contain", "contained", "containing", "contains",
     "describe", "describing", "discovery", "display", "displaying",
     "examine", "examining", "exist", "existed", "existing", "exists",
     "explain", "explaining", "fetch", "fetched", "fetching",
@@ -64,11 +63,9 @@ QUERY_INSTRUCTION_TERMS = frozenset({
     "mention", "mentioned", "mentioning", "mentions",
     "need", "needed", "needing", "obtain", "obtained", "obtaining",
     "outline", "please", "provide", "provided", "providing",
-    "pull", "pulled", "pulling", "read", "reading",
-    "retrieve", "retrieved", "retrieving", "reviewing",
+    "pull", "pulled", "pulling", "read", "reading", "retrieve", "retrieved", "retrieving", "reviewing",
     "searching", "seeing", "showing", "summarize", "summarizing",
-    "surface", "surfacing", "telling", "trying",
-    "uncover", "uncovering", "verify", "verifying",
+    "surface", "surfacing", "telling", "trying", "uncover", "uncovering", "verify", "verifying",
     "view", "viewing", "want", "wanting",
 })
 
@@ -361,9 +358,7 @@ def split_compound_clauses(cleaned: str) -> tuple[str, ...]:
         if not part or not has_searchable_content(part):
             continue
         if (
-            merged_spans
-            and not is_meaningful_clause(part)
-            and _ANAPHORIC_PRONOUN_RE.search(part)
+            merged_spans and not is_meaningful_clause(part) and _ANAPHORIC_PRONOUN_RE.search(part)
         ):
             prev_start, _ = merged_spans[-1]
             combined = cleaned[prev_start:end].strip(" ,;:-?.!")
@@ -381,8 +376,7 @@ def split_compound_clauses(cleaned: str) -> tuple[str, ...]:
         has_sentence_break = bool(re.search(r"[?;]\s*\S", cleaned))
         non_meaningful = [part for part in parts if not is_meaningful_clause(part)]
         if not (
-            has_sentence_break
-            and all(not _ANAPHORIC_PRONOUN_RE.search(part) for part in non_meaningful)
+            has_sentence_break and all(not _ANAPHORIC_PRONOUN_RE.search(part) for part in non_meaningful)
         ):
             return ()
     deduped: list[str] = []
@@ -467,8 +461,7 @@ def decompose_query(
     # If a comparative question names multiple evidence facets (e.g., emails, bank records, witness statements)
     if len(subqueries) < budget and re.search(
         r"\b(?:compare|contradict|impeach|reconcile|cross[- ]check|discrepancy)\b",
-        cleaned,
-        re.IGNORECASE,
+        cleaned, re.IGNORECASE,
     ):
         proper = sorted(query_proper_nouns(cleaned))
         if proper and len(proper) >= 2:
@@ -478,10 +471,8 @@ def decompose_query(
 
 
 def short_excerpt(
-    text: str,
-    query: str,
-    exact_targets: Sequence[str],
-    limit: int = MAX_EXCERPT_SNIPPET_CHARS,
+    text: str, query: str,
+    exact_targets: Sequence[str], limit: int = MAX_EXCERPT_SNIPPET_CHARS,
 ) -> str:
     """Return a concise excerpt centered on the strongest exact key or query-term hit."""
     cleaned = " ".join((text or "").split()).strip()
@@ -507,11 +498,7 @@ def short_excerpt(
         if re.fullmatch(r"\d+\.\d{2}", target):
             whole, frac = target.split(".")
             with_commas = f"{int(whole):,}"
-            candidates.extend((
-                f"${with_commas}.{frac}",
-                f"{with_commas}.{frac}",
-                f"${with_commas}",
-            ))
+            candidates.extend((f"${with_commas}.{frac}", f"{with_commas}.{frac}", f"${with_commas}"))
             if int(whole) >= 1:
                 candidates.extend((with_commas, whole))
         for cand in candidates:
@@ -549,10 +536,8 @@ def short_excerpt(
 
 
 def default_find_hint(
-    passage_find_hint: str,
-    passage_exact_ids: Iterable[str],
-    passage_text: str,
-    query: str,
+    passage_find_hint: str, passage_exact_ids: Iterable[str],
+    passage_text: str, query: str,
 ) -> str:
     if passage_find_hint:
         return passage_find_hint

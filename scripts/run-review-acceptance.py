@@ -17,8 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from benchmarks.review_acceptance.integrity import (  # noqa: E402
-    PackIntegrityError,
-    verify_pack_integrity,
+    PackIntegrityError, verify_pack_integrity,
 )
 
 
@@ -66,14 +65,11 @@ def main() -> int:
         print(f"\n[{case['category']}] {case['case_id']}", flush=True)
         completed = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", *case["node_ids"]],
-            cwd=ROOT,
-            env=environment,
-            check=False,
+            cwd=ROOT, env=environment, check=False,
         )
         results.append(
             {
-                "case_id": case["case_id"],
-                "category": case["category"],
+                "case_id": case["case_id"], "category": case["category"],
                 "passed": completed.returncode == 0,
                 "elapsed_seconds": round(time.monotonic() - started, 3),
             }
@@ -88,9 +84,7 @@ def main() -> int:
     }
     print(json.dumps(report, indent=2))
     if args.json_output:
-        args.json_output.write_text(
-            json.dumps(report, indent=2) + "\n", encoding="utf-8"
-        )
+        args.json_output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return 0 if report["passed"] else 1
 
 

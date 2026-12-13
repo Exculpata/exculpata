@@ -78,8 +78,7 @@ def run_synthesis(question, passes, evidence, generator, checkpoint: Callable,
                     f"S{spec['support_tokens'].index(token) + 1}" for token in claim["support_tokens"]]}
                 for claim in claims]}, ensure_ascii=False)
             try:
-                answer = generator.answer(
-                    question, tuple(packet), working_context=context)
+                answer = generator.answer(question, tuple(packet), working_context=context)
             except GenerationGroundingRejected:
                 answer = None
             boundary()

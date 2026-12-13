@@ -15,9 +15,7 @@ def _processing(readiness):
 
 def install_briefing_home(templates, *, bench, auth_context, readiness_for):
     """Install template helpers only; no new route, persistence or generation."""
-    enabled = os.getenv("CASE_INTELLIGENCE_BRIEFING", "").strip().casefold() in {
-        "1", "true", "yes", "on",
-    }
+    enabled = os.getenv("CASE_INTELLIGENCE_BRIEFING", "").strip().casefold() in {"1", "true", "yes", "on"}
 
     def home_briefing(request, matter):
         if not enabled or matter is None or request.url.path != f"/matters/{matter.slug}/home":

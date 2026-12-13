@@ -8,18 +8,10 @@ from enum import StrEnum
 from typing import Iterable, TypeVar
 
 from .contracts import (
-    AvailabilityState,
-    ContentOperation,
-    LocatorMetadata,
-    Matter,
-    MatterState,
-    Representation,
-    RetrievalResult,
-    RetrievalRun,
-    Segment,
-    SourceLocator,
-    SourceReference,
-    SourceVersion,
+    AvailabilityState, ContentOperation, LocatorMetadata,
+    Matter, MatterState, Representation,
+    RetrievalResult, RetrievalRun, Segment,
+    SourceLocator, SourceReference, SourceVersion,
 )
 
 
@@ -50,21 +42,14 @@ class MatterStateRegistry:
             except KeyError as exc:
                 raise AuthorizationError("unknown matter") from exc
 
-    def perform_active(
-        self,
-        matter_id: str,
-        operation: ContentOperation,
-        action: Callable[[], _T],
-    ) -> _T:
+    def perform_active(self, matter_id: str, operation: ContentOperation, action: Callable[[], _T]) -> _T:
         """Check and execute under the same lock used by lifecycle fencing."""
         with self._lock:
             matter = self._matters.get(matter_id)
             if matter is None:
                 raise AuthorizationError("unknown matter")
             if matter.state is not MatterState.ACTIVE:
-                raise AuthorizationError(
-                    f"{operation.value} denied for non-active matter"
-                )
+                raise AuthorizationError(f"{operation.value} denied for non-active matter")
             return action()
 
     def require_active(self, matter_id: str, operation: ContentOperation) -> None:
@@ -79,10 +64,7 @@ class MatterStateRegistry:
                 raise ValueError("matter already has a closure lifecycle")
             closing = Matter.model_validate(
                 current.model_dump()
-                | {
-                    "state": MatterState.CLOSING,
-                    "active_closure_run_id": closure_run_id,
-                }
+                | {"state": MatterState.CLOSING, "active_closure_run_id": closure_run_id}
             )
             self._matters[matter_id] = closing
             # Callbacks run while the state lock is held. Ticket operations acquire
@@ -102,8 +84,7 @@ class MatterStateRegistry:
             ):
                 raise ValueError("matter is not in this closure run")
             active = Matter.model_validate(
-                current.model_dump()
-                | {"state": MatterState.ACTIVE, "active_closure_run_id": None}
+                current.model_dump() | {"state": MatterState.ACTIVE, "active_closure_run_id": None}
             )
             self._matters[matter_id] = active
             return active
@@ -118,8 +99,7 @@ class MatterStateRegistry:
             ):
                 raise ValueError("matter is not in this closure run")
             closed = Matter.model_validate(
-                current.model_dump()
-                | {"state": MatterState.CLOSED, "active_closure_run_id": None}
+                current.model_dump() | {"state": MatterState.CLOSED, "active_closure_run_id": None}
             )
             self._matters[matter_id] = closed
             return closed
@@ -142,15 +122,11 @@ class ReferenceResolution:
 
 class MatterAccess:
     def __init__(self, grants: dict[str, set[str]]) -> None:
-        self._grants = {
-            actor: frozenset(matters) for actor, matters in grants.items()
-        }
+        self._grants = {actor: frozenset(matters) for actor, matters in grants.items()}
 
     def require(self, actor_id: str, matter_id: str) -> None:
         if (
-            not actor_id
-            or not matter_id
-            or matter_id not in self._grants.get(actor_id, ())
+            not actor_id or not matter_id or matter_id not in self._grants.get(actor_id, ())
         ):
             raise AuthorizationError("matter is not authorized")
 
@@ -164,10 +140,8 @@ class SearchHit:
 
 class Catalog:
     def __init__(
-        self,
-        registry: MatterStateRegistry,
-        sources: Iterable[SourceVersion],
-        search_hits: Iterable[SearchHit] = (),
+        self, registry: MatterStateRegistry,
+        sources: Iterable[SourceVersion], search_hits: Iterable[SearchHit] = (),
     ) -> None:
         self._registry = registry
         self._sources: dict[tuple[str, str], SourceVersion] = {}
@@ -193,18 +167,12 @@ class Catalog:
     def from_fixture(cls, fixture: dict) -> "Catalog":
         matters = [
             Matter(
-                matter_id=item["matter_id"],
-                display_name=item["display_name"],
-                state=MatterState.ACTIVE,
+                matter_id=item["matter_id"], display_name=item["display_name"], state=MatterState.ACTIVE,
             )
             for item in fixture["matters"]
         ]
         hits = [
-            SearchHit(
-                item["matter_id"],
-                source["source_version_id"],
-                source["searchable_text"],
-            )
+            SearchHit(item["matter_id"], source["source_version_id"], source["searchable_text"])
             for item in fixture["matters"]
             for source in item["sources"]
         ]
@@ -215,11 +183,8 @@ class Catalog:
         return self._registry
 
     def source_for_actor(
-        self,
-        access: MatterAccess,
-        actor_id: str,
-        matter_id: str,
-        source_version_id: str,
+        self, access: MatterAccess, actor_id: str,
+        matter_id: str, source_version_id: str,
     ) -> SourceVersion:
         access.require(actor_id, matter_id)
 
@@ -227,13 +192,9 @@ class Catalog:
             self.lookup_count += 1
             return self._sources[(matter_id, source_version_id)]
 
-        return self._registry.perform_active(
-            matter_id, ContentOperation.RESOLVE_SOURCE, lookup
-        )
+        return self._registry.perform_active(matter_id, ContentOperation.RESOLVE_SOURCE, lookup)
 
-    def search(
-        self, access: MatterAccess, actor_id: str, matter_id: str, query: str
-    ) -> list[SearchHit]:
+    def search(self, access: MatterAccess, actor_id: str, matter_id: str, query: str) -> list[SearchHit]:
         access.require(actor_id, matter_id)
 
         def retrieve() -> list[SearchHit]:
@@ -245,9 +206,7 @@ class Catalog:
                 and all(word in hit.text.casefold() for word in words)
             ]
 
-        return self._registry.perform_active(
-            matter_id, ContentOperation.RETRIEVE, retrieve
-        )
+        return self._registry.perform_active(matter_id, ContentOperation.RETRIEVE, retrieve)
 
     @staticmethod
     def cache_key(matter_id: str, query: str) -> str:
@@ -275,19 +234,13 @@ def validate_retrieval_results(
 
 
 def resolve_reference(
-    registry: MatterStateRegistry,
-    authorized_matter_id: str,
-    reference: SourceReference,
-    source: SourceVersion,
-    *,
-    representation: Representation | None = None,
-    segment: Segment | None = None,
-    excerpt_sha256: str | None = None,
+    registry: MatterStateRegistry, authorized_matter_id: str, reference: SourceReference,
+    source: SourceVersion, *, representation: Representation | None = None,
+    segment: Segment | None = None, excerpt_sha256: str | None = None,
 ) -> ReferenceResolution:
     registry.require_active(authorized_matter_id, ContentOperation.RESOLVE_SOURCE)
     if (
-        reference.matter_id != authorized_matter_id
-        or source.matter_id != authorized_matter_id
+        reference.matter_id != authorized_matter_id or source.matter_id != authorized_matter_id
     ):
         return ReferenceResolution(ReferenceResolutionStatus.UNAUTHORIZED)
     if reference.source_version_id != source.source_version_id:
@@ -304,8 +257,7 @@ def resolve_reference(
             representation.representation_id != locator.representation_id
             or representation.matter_id != authorized_matter_id
             or representation.source_version_id != source.source_version_id
-            or representation.representation_id
-            not in source.locator_metadata.representation_ids
+            or representation.representation_id not in source.locator_metadata.representation_ids
             or not _locator_within(representation.locator_metadata, locator)
         ):
             return ReferenceResolution(ReferenceResolutionStatus.INVALID_REFERENCE)
@@ -362,8 +314,7 @@ def _locator_within(metadata: LocatorMetadata, locator: SourceLocator) -> bool:
             metadata.duration_ms is None
             or locator.timestamp_start_ms >= metadata.duration_ms
             or (
-                locator.timestamp_end_ms is not None
-                and locator.timestamp_end_ms > metadata.duration_ms
+                locator.timestamp_end_ms is not None and locator.timestamp_end_ms > metadata.duration_ms
             )
         ):
             return False
@@ -374,8 +325,7 @@ def _locator_within(metadata: LocatorMetadata, locator: SourceLocator) -> bool:
             metadata.character_count is None
             or locator.character_start >= metadata.character_count
             or (
-                locator.character_end is not None
-                and locator.character_end > metadata.character_count
+                locator.character_end is not None and locator.character_end > metadata.character_count
             )
         ):
             return False
@@ -384,8 +334,7 @@ def _locator_within(metadata: LocatorMetadata, locator: SourceLocator) -> bool:
             metadata.line_count is None
             or locator.line_start > metadata.line_count
             or (
-                locator.line_end is not None
-                and locator.line_end > metadata.line_count
+                locator.line_end is not None and locator.line_end > metadata.line_count
             )
         ):
             return False

@@ -89,17 +89,13 @@ def run_child(product: Path, evaluator: Path, retriever: str, output: Path) -> i
         with disposable_database() if retriever == "postgres" else nullcontext() as database:
             if database:
                 os.environ["CASE_REVIEW_POSTGRES_TEST_DSN"] = database[1]
-            result = module.main(["--mode", "stub", "--retriever", retriever,
-                                  "--output-dir", str(output)])
+            result = module.main(["--mode", "stub", "--retriever", retriever, "--output-dir", str(output)])
     finally:
         write_json(output / "provenance.json", {
-            "product_root": str(product),
-            "product_sha": product_sha,
-            "interpreter": sys.executable,
+            "product_root": str(product), "product_sha": product_sha, "interpreter": sys.executable,
             "database": database[0] if database else None,
             "evaluator_sha256": hashlib.sha256(evaluator.read_bytes()).hexdigest(),
-            "fingerprint": suite.fingerprint,
-            "imports": imported_product(product, evaluator),
+            "fingerprint": suite.fingerprint, "imports": imported_product(product, evaluator),
         })
     return result
 
@@ -226,8 +222,7 @@ def run_comparison(candidate: Path, output: Path, work_root: Path,
         "This measures product retrieval with a reference stub, not real-model quality; "
         "it does not compare historical evaluator versions. Score deltas are informational.\n\n"
         + module.compare_scorecards(
-            output / "main-postgres" / "scorecard.json",
-            output / "candidate-postgres" / "scorecard.json",
+            output / "main-postgres" / "scorecard.json", output / "candidate-postgres" / "scorecard.json",
         )
     )
     (output / "comparison").with_suffix(".md").write_text(report)

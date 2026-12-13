@@ -1,8 +1,6 @@
 """Exact application requests and runtime tokenizer admission for the vLLM profile."""
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import hashlib
 import json
 

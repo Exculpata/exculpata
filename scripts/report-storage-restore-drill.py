@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Synthetic-only SQLite upgrade/backup rollback evidence; never opens an installed node."""
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import argparse, json, os, pathlib, sqlite3, subprocess, sys, tarfile, tempfile
 repo=pathlib.Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser(description="Verify synthetic Report migration and pre-upgrade backup rollback with the baseline reader.")

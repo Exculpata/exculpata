@@ -25,38 +25,28 @@ def install_matter_management_routes(
         context = auth_context(request)
         if context.is_administrator and not bench.matters(context.principal_id):
             return RedirectResponse("/admin/setup", status_code=303)
-        matters = bench.matters(
-            context.principal_id,
-            administrator=context.is_administrator,
-        )
+        matters = bench.matters(context.principal_id, administrator=context.is_administrator)
         return RedirectResponse(
             f"/matters/{matters[0].slug}/home" if matters else "/matters/new",
             status_code=303,
         )
 
     @app.get("/activity", response_class=HTMLResponse, include_in_schema=False)
-    def workspace_activity(
-        request: Request,
-        matter: str = Query("", max_length=80),
-    ):
+    def workspace_activity(request: Request, matter: str = Query("", max_length=80)):
         context = auth_context(request)
         activity = activity_center_projection(context, active_slug=matter)
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_activity_center.html",
+            request=request, name="workbench_activity_center.html",
             context={"activity": activity},
             headers={"Cache-Control": "no-store"},
         )
 
     @app.get("/matters/new", response_class=HTMLResponse)
     def new_matter(
-        request: Request,
-        error: str = Query("", max_length=240),
-        notice: str = Query("", max_length=240),
+        request: Request, error: str = Query("", max_length=240), notice: str = Query("", max_length=240),
     ):
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_new_matter.html",
+            request=request, name="workbench_new_matter.html",
             context={**base_context(request), "error": error, "notice": notice},
         )
 
@@ -64,16 +54,11 @@ def install_matter_management_routes(
     def manage_matters(request: Request):
         from .case_lifecycle_notices import can_manage_closure
         context = auth_context(request)
-        matters = bench.matters(
-            context.principal_id,
-            administrator=context.is_administrator,
-        )
+        matters = bench.matters(context.principal_id, administrator=context.is_administrator)
         rows: list[dict[str, object]] = []
         for matter in matters:
             try:
-                membership = bench.workspace.membership(
-                    matter.matter_id, context.principal_id
-                )
+                membership = bench.workspace.membership(matter.matter_id, context.principal_id)
             except KeyError:
                 membership = None
             owner = bench.workspace.get_principal(matter.owner_id)
@@ -86,9 +71,7 @@ def install_matter_management_routes(
                 authority_label = "Case team access"
             rows.append(
                 {
-                    "matter": matter,
-                    "owner_name": owner.display_name,
-                    "authority_label": authority_label,
+                    "matter": matter, "owner_name": owner.display_name, "authority_label": authority_label,
                     "retention": bench.retention_projection(matter),
                     "can_close": is_owner or context.is_administrator,
                 }
@@ -104,32 +87,26 @@ def install_matter_management_routes(
             can_close = can_manage_closure(bench.workspace, matter.matter_id, context)
             closure_recoveries.append(
                 {
-                    "matter": matter,
-                    "owner_name": owner.display_name,
+                    "matter": matter, "owner_name": owner.display_name,
                     "state": bench.workspace.matter_lifecycle(matter.matter_id).state,
                     "can_close": can_close,
                     "authority_label": ("Administrator oversight" if context.is_administrator
                         and matter.owner_id != context.principal_id else "You own this matter"
                         if can_close and matter.owner_id == context.principal_id else "Case team access"),
                     "administrator_override": bool(
-                        context.is_administrator
-                        and matter.owner_id != context.principal_id
+                        context.is_administrator and matter.owner_id != context.principal_id
                     ),
                 }
             )
         audit(
-            request,
-            "matter.manage",
-            "success",
+            request, "matter.manage", "success",
             context=context,
             details={"count": len(rows) + len(closure_recoveries)},
         )
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_manage_matters.html",
+            request=request, name="workbench_manage_matters.html",
             context={
-                **base_context(request),
-                "managed_matters": tuple(rows),
+                **base_context(request), "managed_matters": tuple(rows),
                 "closure_recoveries": tuple(closure_recoveries),
             },
             headers={"Cache-Control": "no-store"},
@@ -137,49 +114,33 @@ def install_matter_management_routes(
 
     @app.post("/matters", dependencies=[Depends(require_csrf)])
     def create_matter(
-        request: Request,
-        name: str = Form(..., max_length=140),
-        descriptor: str = Form("", max_length=240),
-        retention_days: int | None = Form(None),
+        request: Request, name: str = Form(..., max_length=140),
+        descriptor: str = Form("", max_length=240), retention_days: int | None = Form(None),
     ):
         context = auth_context(request)
         if retention_days not in {None, 7, 30, 60, 90}:
             return RedirectResponse(
-                "/matters/new?error="
-                + quote_plus("Choose a supported initial check-in interval."),
+                "/matters/new?error=" + quote_plus("Choose a supported initial check-in interval."),
                 status_code=303,
             )
         try:
             matter = bench.create_matter(
-                name,
-                descriptor,
-                context.principal_id,
-                retention_days=retention_days,
+                name, descriptor,
+                context.principal_id, retention_days=retention_days,
             )
         except WorkspaceProblem as exc:
-            return RedirectResponse(
-                "/matters/new?error=" + quote_plus(str(exc)), status_code=303
-            )
+            return RedirectResponse("/matters/new?error=" + quote_plus(str(exc)), status_code=303)
         audit(
-            request,
-            "matter.create",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="matter",
+            request, "matter.create", "success",
+            context=context, matter=matter, object_type="matter",
             object_id=matter.matter_id,
             details={"role": "owner", "state": "active"},
         )
         return RedirectResponse(f"/matters/{matter.slug}/setup", status_code=303)
 
-    @app.post(
-        "/matters/{slug}/retention",
-        dependencies=[Depends(require_csrf)],
-        include_in_schema=False,
-    )
+    @app.post("/matters/{slug}/retention", dependencies=[Depends(require_csrf)], include_in_schema=False)
     def set_matter_retention(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         expires_on: str = Form(..., max_length=10),
         next_path: str = Form("", alias="next", max_length=2_048),
     ):
@@ -190,58 +151,38 @@ def install_matter_management_routes(
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
         except WorkspaceProblem as exc:
-            destination = IdentityService.safe_next(
-                next_path, default=f"/matters/{slug}"
-            )
+            destination = IdentityService.safe_next(next_path, default=f"/matters/{slug}")
             return RedirectResponse(
                 _query_url(destination.split("?", 1)[0], error=str(exc)),
                 status_code=303,
             )
         audit(
-            request,
-            "matter.retention",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="matter",
+            request, "matter.retention", "success",
+            context=context, matter=matter, object_type="matter",
             object_id=matter.matter_id,
             details={"state": "scheduled", "role": "owner"},
         )
-        destination = IdentityService.safe_next(
-            next_path, default=f"/matters/{slug}"
-        )
+        destination = IdentityService.safe_next(next_path, default=f"/matters/{slug}")
         return RedirectResponse(destination, status_code=303)
 
-    @app.get(
-        "/matters/{slug}/assistant",
-        response_class=HTMLResponse,
-        include_in_schema=False,
-    )
+    @app.get("/matters/{slug}/assistant", response_class=HTMLResponse, include_in_schema=False)
     def matter_assistant(request: Request, slug: str):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            membership = bench.workspace.membership(
-                matter.matter_id, context.principal_id
-            )
+            membership = bench.workspace.membership(matter.matter_id, context.principal_id)
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
         assistant = assistant_context(
-            request,
-            matter,
-            context,
-            membership_present=membership is not None,
-            readiness=matter_readiness_projection(matter),
+            request, matter, context,
+            membership_present=membership is not None, readiness=matter_readiness_projection(matter),
         )
         if assistant is None:
             raise HTTPException(404, "Matter assistant is unavailable")
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_assistant.html",
+            request=request, name="workbench_assistant.html",
             context={
-                "assistant": assistant,
-                "matter": matter,
-                "actor_initials": context.initials,
+                "assistant": assistant, "matter": matter, "actor_initials": context.initials,
                 "csrf_token": context.csrf_token,
             },
             headers={"Cache-Control": "no-store"},
@@ -253,10 +194,7 @@ def install_matter_management_routes(
             matter = authorized_matter(request, slug)
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
-        return JSONResponse(
-            matter_readiness_projection(matter),
-            headers={"Cache-Control": "no-store"},
-        )
+        return JSONResponse(matter_readiness_projection(matter), headers={"Cache-Control": "no-store"})
 
     def render_matter_settings(
         request: Request, slug: str, *, proposed_name: str | None = None,
@@ -265,16 +203,10 @@ def install_matter_management_routes(
         context = auth_context(request)
         matter = authorized_matter(request, slug, allow_administrator_write=True)
         owner = bench.workspace.get_principal(matter.owner_id)
-        administrator_override = bool(
-            context.is_administrator and matter.owner_id != context.principal_id
-        )
+        administrator_override = bool(context.is_administrator and matter.owner_id != context.principal_id)
         audit(
-            request,
-            "matter.settings",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="matter",
+            request, "matter.settings", "success",
+            context=context, matter=matter, object_type="matter",
             object_id=matter.matter_id,
             details={
                 "role": "administrator" if administrator_override else "owner"
@@ -283,16 +215,12 @@ def install_matter_management_routes(
             },
         )
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_matter_settings.html",
+            request=request, name="workbench_matter_settings.html",
             context={
-                **base_context(request, matter),
-                "matter": matter,
-                "owner_name": owner.display_name,
+                **base_context(request, matter), "matter": matter, "owner_name": owner.display_name,
                 "administrator_override": administrator_override,
                 "proposed_name": matter.display_name if proposed_name is None else proposed_name,
-                "rename_error": rename_error,
-                "notice": notice,
+                "rename_error": rename_error, "notice": notice,
             },
             status_code=status_code,
             headers={"Cache-Control": "no-store"},
@@ -315,8 +243,7 @@ def install_matter_management_routes(
         try:
             bench.workspace.rename_matter(
                 slug, context.principal_id, name, expected_name=expected_name,
-                administrator_override=context.is_administrator,
-                request_id=request.state.request_id,
+                administrator_override=context.is_administrator, request_id=request.state.request_id,
                 session_id=context.session.session_id if context.session else None,
             )
         except KeyError as exc:
@@ -330,47 +257,33 @@ def install_matter_management_routes(
 
     @app.get("/matters/{slug}/home", response_class=HTMLResponse)
     def matter_home(
-        request: Request,
-        slug: str,
-        notice: str = Query("", max_length=240),
-        error: str = Query("", max_length=240),
+        request: Request, slug: str,
+        notice: str = Query("", max_length=240), error: str = Query("", max_length=240),
     ):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             readiness = matter_readiness_projection(matter)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             queue = bench.source_library(
-                matter,
-                view="list",
-                status="ready",
-                review="unreviewed",
-                sort="oldest",
-                page_size=25,
+                matter, view="list", status="ready",
+                review="unreviewed", sort="oldest", page_size=25,
             )
             attention = bench.workspace.source_catalog_page(
                 matter.matter_id, tone="attention", actionable_only=True,
                 sort="status", limit=3,
             )
-            catalog = bench.workspace.source_catalog_page(
-                matter.matter_id, limit=1
-            )
+            catalog = bench.workspace.source_catalog_page(matter.matter_id, limit=1)
             media_activity = media_activity_projection(matter)
             resumes = matter_resume_projection(matter, context)
             notebook = bench.workspace.notebook_page(
-                matter.matter_id,
-                context.principal_id,
-                administrator_override=administrator_override,
-                status="all",
-                page_size=10,
+                matter.matter_id, context.principal_id, administrator_override=administrator_override,
+                status="all", page_size=10,
             )
             reports = bench.workspace.reports(
-                matter.matter_id,
-                context.principal_id,
-                administrator_override=administrator_override,
+                matter.matter_id, context.principal_id, administrator_override=administrator_override,
             )
             findings = bench.workspace.review_findings(matter.matter_id)
         except KeyError as exc:
@@ -390,13 +303,9 @@ def install_matter_management_routes(
             )
             for row in attention.items[:3]
         )
-        continue_item = resumes[0] if resumes else (
-            queue_items[0] if queue_items else None
-        )
+        continue_item = resumes[0] if resumes else (queue_items[0] if queue_items else None)
         continue_url = (
-            str(continue_item["href"])
-            if continue_item is not None
-            else f"/matters/{matter.slug}"
+            str(continue_item["href"]) if continue_item is not None else f"/matters/{matter.slug}"
         )
         stats = dict(catalog.stats)
         total = stats["total"]
@@ -410,35 +319,23 @@ def install_matter_management_routes(
             f"{stats['attention']} need attention" if stats["attention"] else "",
         ]
         audit(
-            request,
-            "matter.home",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="matter",
+            request, "matter.home", "success",
+            context=context, matter=matter, object_type="matter",
             object_id=matter.matter_id,
             details={"count": total},
         )
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_matter_home.html",
+            request=request, name="workbench_matter_home.html",
             context={
                 **base_context(request, matter, readiness=readiness),
-                "show_assistant_dock": False,
-                "matter": matter,
-                "continue_item": continue_item,
-                "continue_url": continue_url,
-                "recent_work": resumes[:3],
-                "queue_items": queue_items,
-                "queue_total": queue.total,
-                "attention_items": attention_items,
-                "stats": stats,
+                "show_assistant_dock": False, "matter": matter, "continue_item": continue_item,
+                "continue_url": continue_url, "recent_work": resumes[:3], "queue_items": queue_items,
+                "queue_total": queue.total, "attention_items": attention_items, "stats": stats,
                 "progress_percent": progress_percent,
                 "status_line": " · ".join(part for part in status_parts if part),
                 "media_activity": media_activity,
                 "upload_limits": {
-                    "direct": 10,
-                    "items": MAX_UPLOAD_INTAKE_ITEMS,
+                    "direct": 10, "items": MAX_UPLOAD_INTAKE_ITEMS,
                     "item_label": f"{MAX_UPLOAD_INTAKE_ITEMS:,}",
                     "batch_items": MAX_UPLOAD_SESSION_ITEMS,
                     "batch_item_label": f"{MAX_UPLOAD_SESSION_ITEMS:,}",
@@ -446,43 +343,31 @@ def install_matter_management_routes(
                     "document_bytes": bench.storage_policy.document_file_bytes,
                     "media_bytes": bench.storage_policy.media_file_bytes,
                     "collection_bytes": bench.storage_policy.upload_session_bytes,
-                    "document_label": format_bytes(
-                        bench.storage_policy.document_file_bytes
-                    ),
+                    "document_label": format_bytes(bench.storage_policy.document_file_bytes),
                     "media_label": format_bytes(bench.storage_policy.media_file_bytes),
-                    "collection_label": format_bytes(
-                        bench.storage_policy.upload_session_bytes
-                    ),
+                    "collection_label": format_bytes(bench.storage_policy.upload_session_bytes),
                 },
                 "malware_scan_mode": bench.malware_scan_mode,
                 "work_product_counts": {
-                    "notes": notebook.total,
-                    "findings": len(findings),
-                    "reports": len(reports),
+                    "notes": notebook.total, "findings": len(findings), "reports": len(reports),
                 },
-                "notice": notice,
-                "error": error,
+                "notice": notice, "error": error,
             },
             headers={"Cache-Control": "no-store"},
         )
 
     @app.get("/matters/{slug}/work-product", response_class=HTMLResponse)
     def matter_work_product(
-        request: Request,
-        slug: str,
-        notice: str = Query("", max_length=240),
-        error: str = Query("", max_length=240),
+        request: Request, slug: str,
+        notice: str = Query("", max_length=240), error: str = Query("", max_length=240),
     ):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
-            read_actor_id = (
-                matter.owner_id if administrator_override else context.principal_id
-            )
+            read_actor_id = (matter.owner_id if administrator_override else context.principal_id)
             notebook = bench.workspace.notebook_page(
                 matter.matter_id, read_actor_id, status="all", page_size=10
             )
@@ -491,23 +376,15 @@ def install_matter_management_routes(
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
         audit(
-            request,
-            "work_product.open",
-            "success",
-            context=context,
-            matter=matter,
+            request, "work_product.open", "success",
+            context=context, matter=matter,
             details={"count": notebook.total + len(findings) + len(reports)},
         )
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_work_product.html",
+            request=request, name="workbench_work_product.html",
             context={
-                **base_context(request, matter),
-                "matter": matter,
-                "notebook": notebook,
-                "findings": findings,
-                "reports": reports,
-                "notice": notice,
+                **base_context(request, matter), "matter": matter, "notebook": notebook,
+                "findings": findings, "reports": reports, "notice": notice,
                 "error": error,
             },
             headers={"Cache-Control": "no-store"},
@@ -515,52 +392,30 @@ def install_matter_management_routes(
 
     @app.get("/matters/{slug}/setup", response_class=HTMLResponse)
     def setup_matter(
-        request: Request,
-        slug: str,
-        plan: str = Query("", max_length=64),
-        view: str = Query("overview", max_length=16),
-        q: str = Query("", max_length=240),
-        status: str = Query("", max_length=20),
-        kind: str = Query("", max_length=12),
-        review: str = Query("", max_length=20),
-        collection: str = Query("", max_length=80),
-        source_set: str = Query("", max_length=80),
-        folder: str = Query("", max_length=2048),
-        same_content: str = Query("", max_length=32),
-        matching_only: bool = Query(False),
-        folder_page: int = Query(1, ge=1, le=100_000),
-        sort: str = Query("newest", max_length=20),
-        page: int = Query(1, ge=1, le=100_000),
-        page_size: int = Query(50, ge=1, le=100),
-        receipt_page: int = Query(1, ge=1, le=100_000),
-        notice: str = Query("", max_length=240),
+        request: Request, slug: str, plan: str = Query("", max_length=64),
+        view: str = Query("overview", max_length=16), q: str = Query("", max_length=240),
+        status: str = Query("", max_length=20), kind: str = Query("", max_length=12),
+        review: str = Query("", max_length=20), collection: str = Query("", max_length=80),
+        source_set: str = Query("", max_length=80), folder: str = Query("", max_length=2048),
+        same_content: str = Query("", max_length=32), matching_only: bool = Query(False),
+        folder_page: int = Query(1, ge=1, le=100_000), sort: str = Query("newest", max_length=20),
+        page: int = Query(1, ge=1, le=100_000), page_size: int = Query(50, ge=1, le=100),
+        receipt_page: int = Query(1, ge=1, le=100_000), notice: str = Query("", max_length=240),
         error: str = Query("", max_length=240),
     ):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            ingest_plan = (
-                bench.workspace.get_ingest_plan(matter.matter_id, plan) if plan else None
-            )
+            ingest_plan = (bench.workspace.get_ingest_plan(matter.matter_id, plan) if plan else None)
             plan_items = (
-                bench.workspace.ingest_plan_items(matter.matter_id, plan)
-                if ingest_plan is not None
-                else ()
+                bench.workspace.ingest_plan_items(matter.matter_id, plan) if ingest_plan is not None else ()
             )
             library = bench.source_library(
-                matter,
-                view=view,
-                query=q,
-                status=status,
-                kind=kind,
-                review=review,
-                collection_id=collection,
-                source_set_id=source_set,
-                folder=folder,
+                matter, view=view, query=q,
+                status=status, kind=kind, review=review,
+                collection_id=collection, source_set_id=source_set, folder=folder,
                 same_content=same_content, matching_only=matching_only,
-                sort=sort,
-                page=page,
-                page_size=page_size,
+                sort=sort, page=page, page_size=page_size,
             )
             folder_filters = dict(folder=library.folder, query_key=library.query.casefold(),
                 tone=library.status, kind=library.kind, review_state=library.review,
@@ -624,22 +479,15 @@ def install_matter_management_routes(
             if "Owner" in reasons or "Direct member" in reasons
         }
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_setup.html",
+            request=request, name="workbench_setup.html",
             context={
-                **base_context(request, matter),
-                "matter": matter,
-                "sources": library.items,
-                "source_library": library,
-                "source_collections": collections,
-                "active_source_collection": active_collection,
-                "source_sets": source_sets,
+                **base_context(request, matter), "matter": matter, "sources": library.items,
+                "source_library": library, "source_collections": collections,
+                "active_source_collection": active_collection, "source_sets": source_sets,
                 "matter_storage": bench.matter_storage_projection(matter),
-                "storage_policy": bench.storage_policy,
-                "malware_scan_mode": bench.malware_scan_mode,
+                "storage_policy": bench.storage_policy, "malware_scan_mode": bench.malware_scan_mode,
                 "upload_limits": {
-                    "direct": 10,
-                    "items": MAX_UPLOAD_INTAKE_ITEMS,
+                    "direct": 10, "items": MAX_UPLOAD_INTAKE_ITEMS,
                     "item_label": f"{MAX_UPLOAD_INTAKE_ITEMS:,}",
                     "batch_items": MAX_UPLOAD_SESSION_ITEMS,
                     "batch_item_label": f"{MAX_UPLOAD_SESSION_ITEMS:,}",
@@ -647,75 +495,52 @@ def install_matter_management_routes(
                     "document_bytes": bench.storage_policy.document_file_bytes,
                     "media_bytes": bench.storage_policy.media_file_bytes,
                     "collection_bytes": bench.storage_policy.upload_session_bytes,
-                    "document_label": format_bytes(
-                        bench.storage_policy.document_file_bytes
-                    ),
+                    "document_label": format_bytes(bench.storage_policy.document_file_bytes),
                     "media_label": format_bytes(bench.storage_policy.media_file_bytes),
-                    "collection_label": format_bytes(
-                        bench.storage_policy.upload_session_bytes
-                    ),
+                    "collection_label": format_bytes(bench.storage_policy.upload_session_bytes),
                 },
                 "library_url": library_url,
                 "source_return_query": urlparse(library_url(library.page, view="list", folder_page=str(folder_page))).query,
-                "source_folders": folders,
-                "folder_page": folder_page,
-                "folder_pages": folder_pages,
+                "source_folders": folders, "folder_page": folder_page, "folder_pages": folder_pages,
                 "folder_parent": library.folder.rpartition("/")[0],
                 "recent_upload_sessions": bench.workspace.recent_upload_sessions(
                     matter.matter_id, context.principal_id
                 ),
                 "intake_receipts": IntakeReceipts(bench.workspace).recent(
-                    matter.matter_id,
-                    context.principal_id,
-                    limit=11,
+                    matter.matter_id, context.principal_id, limit=11,
                     offset=(receipt_page - 1) * 10,
                     administrator_override=(
-                        getattr(request.state, "administrator_matter_override", None)
-                        == matter.matter_id
+                        getattr(request.state, "administrator_matter_override", None) == matter.matter_id
                     ),
                 ),
                 "receipt_page": receipt_page,
                 "registered_locations": bench.source_registry.staff_locations(),
-                "ingest_plan": ingest_plan,
-                "plan_items": plan_items[:200],
-                "plan_items_omitted": max(len(plan_items) - 200, 0),
-                "notice": notice,
-                "error": error,
-                "members": team_members,
-                "access_reasons": team_reasons,
-                "inactive_direct_grants": inactive_direct_grants,
-                "matter_groups": matter_groups,
+                "ingest_plan": ingest_plan, "plan_items": plan_items[:200],
+                "plan_items_omitted": max(len(plan_items) - 200, 0), "notice": notice, "error": error,
+                "members": team_members, "access_reasons": team_reasons,
+                "inactive_direct_grants": inactive_direct_grants, "matter_groups": matter_groups,
                 "available_groups": available_groups,
                 "available_principals": tuple(
                     principal
                     for principal in identity.membership_candidates()
-                    if principal.principal_id
-                    not in direct_principals
+                    if principal.principal_id not in direct_principals
                 ),
             },
         )
 
-    def reconcile_upload_session(
-        matter: MatterRecord, actor_id: str, session_id: str
-    ):
-        session, items = bench.workspace.upload_session(
-            matter.matter_id, actor_id, session_id
-        )
+    def reconcile_upload_session(matter: MatterRecord, actor_id: str, session_id: str):
+        session, items = bench.workspace.upload_session(matter.matter_id, actor_id, session_id)
         store = bench.source_store(matter)
         # Serialize staging inspection with this matter's chunk writes. Never
         # hold the process-wide workspace lock while touching the filesystem.
         with store._lock:
-            session, items = bench.workspace.upload_session(
-                matter.matter_id, actor_id, session_id
-            )
+            session, items = bench.workspace.upload_session(matter.matter_id, actor_id, session_id)
             for item in items:
                 if item.state not in {"pending", "uploading", "uploaded"}:
                     continue
                 problem: str | None = None
                 try:
-                    actual = store.resumable_size(
-                        item.upload_item_id, expected_size=item.expected_size
-                    )
+                    actual = store.resumable_size(item.upload_item_id, expected_size=item.expected_size)
                 except UploadProblem as exc:
                     problem = str(exc)
                 if problem is None and actual == item.received_size:
@@ -731,8 +556,7 @@ def install_matter_management_routes(
                         continue
                     if problem is not None or actual < item.received_size:
                         bench.workspace.fail_upload_item(
-                            matter.matter_id, actor_id, session_id,
-                            item.upload_item_id,
+                            matter.matter_id, actor_id, session_id, item.upload_item_id,
                             problem if problem is not None else
                             "The saved upload is incomplete. Select this source in a new upload collection.",
                         )
@@ -746,9 +570,7 @@ def install_matter_management_routes(
                             current = bench.workspace.upload_item(
                                 matter.matter_id, actor_id, session_id, item.upload_item_id
                             )
-                            if (current.received_size, current.state) == (
-                                item.received_size, item.state
-                            ):
+                            if (current.received_size, current.state) == (item.received_size, item.state):
                                 raise
                             # Another writer won the compare-and-set. Do not
                             # retry stale bytes against a newer ledger state.
@@ -762,58 +584,29 @@ def install_matter_management_routes(
         transfer_response_lease=transfer_matter_response_lease,
     )
 
-    @app.post(
-        "/matters/{slug}/members",
-        dependencies=[Depends(require_csrf)],
-    )
-    def add_matter_member(
-        request: Request,
-        slug: str,
-        principal_id: str = Form(..., max_length=100),
-    ):
-        matter = authorized_matter(
-            request,
-            slug,
-            allow_administrator_write=True,
-        )
+    @app.post("/matters/{slug}/members", dependencies=[Depends(require_csrf)])
+    def add_matter_member(request: Request, slug: str, principal_id: str = Form(..., max_length=100)):
+        matter = authorized_matter(request, slug, allow_administrator_write=True)
         context = auth_context(request)
-        allowed = {
-            principal.principal_id for principal in identity.membership_candidates()
-        }
+        allowed = {principal.principal_id for principal in identity.membership_candidates()}
         if principal_id not in allowed:
-            audit(
-                request,
-                "membership.add",
-                "denied",
-                context=context,
-                matter=matter,
-            )
+            audit(request, "membership.add", "denied", context=context, matter=matter)
             raise HTTPException(403, "That identity cannot be added.")
         try:
             membership = bench.workspace.add_member(
-                matter.matter_id,
-                principal_id,
-                context.principal_id,
-                administrator_override=context.is_administrator,
+                matter.matter_id, principal_id,
+                context.principal_id, administrator_override=context.is_administrator,
             )
         except WorkspaceProblem as exc:
             audit(
-                request,
-                "membership.add",
-                "denied",
-                context=context,
-                matter=matter,
-                object_type="principal",
-                object_id=principal_id,
+                request, "membership.add", "denied",
+                context=context, matter=matter,
+                object_type="principal", object_id=principal_id,
             )
             raise HTTPException(403, str(exc)) from exc
         audit(
-            request,
-            "membership.add",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="principal",
+            request, "membership.add", "success",
+            context=context, matter=matter, object_type="principal",
             object_id=membership.principal_id,
             details={"role": membership.role},
         )
@@ -825,45 +618,28 @@ def install_matter_management_routes(
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/members/{principal_id}/remove",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/members/{principal_id}/remove", dependencies=[Depends(require_csrf)])
     def remove_matter_member(request: Request, slug: str, principal_id: str):
-        matter = authorized_matter(
-            request,
-            slug,
-            allow_administrator_write=True,
-        )
+        matter = authorized_matter(request, slug, allow_administrator_write=True)
         context = auth_context(request)
         try:
             target = bench.workspace.get_principal(principal_id)
             bench.workspace.revoke_member(
-                matter.matter_id,
-                principal_id,
-                context.principal_id,
-                administrator_override=context.is_administrator,
+                matter.matter_id, principal_id,
+                context.principal_id, administrator_override=context.is_administrator,
             )
         except KeyError as exc:
             raise HTTPException(404, "Case team member not found") from exc
         except WorkspaceProblem as exc:
             audit(
-                request,
-                "membership.revoke",
-                "denied",
-                context=context,
-                matter=matter,
-                object_type="principal",
-                object_id=principal_id,
+                request, "membership.revoke", "denied",
+                context=context, matter=matter,
+                object_type="principal", object_id=principal_id,
             )
             raise HTTPException(403, str(exc)) from exc
         audit(
-            request,
-            "membership.revoke",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="principal",
+            request, "membership.revoke", "success",
+            context=context, matter=matter, object_type="principal",
             object_id=principal_id,
             details={"role": "member"},
         )
@@ -875,21 +651,15 @@ def install_matter_management_routes(
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/registered-sources/preflight",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/registered-sources/preflight", dependencies=[Depends(require_csrf)])
     def preflight_registered_sources(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         source_location_id: str = Form(..., max_length=64),
         relative_folder: str = Form("", max_length=2_048),
     ):
         try:
             matter = authorized_matter(request, slug)
-            preflight = bench.source_registry.preflight(
-                source_location_id, relative_folder
-            )
+            preflight = bench.source_registry.preflight(source_location_id, relative_folder)
             if not preflight.supported:
                 raise SourceLocationProblem(
                     "No supported PDF, DOCX, or TXT sources were found in that folder."
@@ -898,26 +668,16 @@ def install_matter_management_routes(
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
         except SourceLocationProblem as exc:
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/setup", error=str(exc)), status_code=303
-            )
+            return RedirectResponse(_query_url(f"/matters/{slug}/setup", error=str(exc)), status_code=303)
         audit(
-            request,
-            "source.preflight",
-            "success",
-            matter=matter,
-            object_type="ingest_plan",
+            request, "source.preflight", "success",
+            matter=matter, object_type="ingest_plan",
             object_id=plan.plan_id,
             details={"count": plan.supported_count, "state": plan.state},
         )
-        return RedirectResponse(
-            _query_url(f"/matters/{slug}/setup", plan=plan.plan_id), status_code=303
-        )
+        return RedirectResponse(_query_url(f"/matters/{slug}/setup", plan=plan.plan_id), status_code=303)
 
-    @app.post(
-        "/matters/{slug}/registered-sources/{plan_id}/confirm",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/registered-sources/{plan_id}/confirm", dependencies=[Depends(require_csrf)])
     def confirm_registered_sources(request: Request, slug: str, plan_id: str):
         context = auth_context(request)
         try:
@@ -937,25 +697,17 @@ def install_matter_management_routes(
         mapping: dict[int, str] = {}
         try:
             documents = store.register_linked_sources(
-                source_location_id=plan.source_location_id,
-                sources=items,
+                source_location_id=plan.source_location_id, sources=items,
             )
             created.extend(document.document_id for document in documents)
             mapping.update(
                 {item.ordinal: document.document_id for item, document in zip(items, documents, strict=True)}
             )
-            bench.workspace.confirm_ingest_plan(
-                matter.matter_id,
-                plan_id,
-                mapping,
-                context.principal_id,
-            )
+            bench.workspace.confirm_ingest_plan(matter.matter_id, plan_id, mapping, context.principal_id)
         except UploadProblem as exc:
             for document_id in created:
                 store.remove(document_id)
-            return RedirectResponse(
-                _query_url(f"/matters/{slug}/setup", error=str(exc)), status_code=303
-            )
+            return RedirectResponse(_query_url(f"/matters/{slug}/setup", error=str(exc)), status_code=303)
         except Exception:
             for document_id in created:
                 store.remove(document_id)
@@ -965,26 +717,17 @@ def install_matter_management_routes(
             )
         bench.ingestion.notify()
         audit(
-            request,
-            "source.import_confirm",
-            "success",
-            matter=matter,
-            object_type="ingest_plan",
+            request, "source.import_confirm", "success",
+            matter=matter, object_type="ingest_plan",
             object_id=plan_id,
             details={"count": len(created), "state": "queued"},
         )
         return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/setup",
-                notice=f"{len(created)} registered source(s) queued",
-            ),
+            _query_url(f"/matters/{slug}/setup", notice=f"{len(created)} registered source(s) queued"),
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/registered-sources/{plan_id}/cancel",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/registered-sources/{plan_id}/cancel", dependencies=[Depends(require_csrf)])
     def cancel_registered_sources(request: Request, slug: str, plan_id: str):
         try:
             matter = authorized_matter(request, slug)
@@ -992,16 +735,11 @@ def install_matter_management_routes(
         except KeyError as exc:
             raise HTTPException(404, "Matter or import plan not found") from exc
         audit(
-            request,
-            "source.import_cancel",
-            "success",
-            matter=matter,
-            object_type="ingest_plan",
+            request, "source.import_cancel", "success",
+            matter=matter, object_type="ingest_plan",
             object_id=plan_id,
             details={"state": "cancelled"},
         )
         return RedirectResponse(f"/matters/{slug}/setup", status_code=303)
 
-    return (
-        matter_home, reconcile_upload_session,
-    )
+    return (matter_home, reconcile_upload_session)

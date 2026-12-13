@@ -25,8 +25,7 @@ import model_bundle_migration as bundle_migration
 from case_intelligence.compat_env import env as _env
 from case_intelligence.legacy_names import LEGACY_ENV_PREFIX, LEGACY_PRODUCT, LEGACY_STEM, name_value
 from case_intelligence.legacy_names import (
-    LEGACY_CONTAINER_SECRETS as CONTAINER_SECRETS,
-    LEGACY_CONTAINER_ACCOUNTS as CONTAINER_ACCOUNTS,
+    LEGACY_CONTAINER_SECRETS as CONTAINER_SECRETS, LEGACY_CONTAINER_ACCOUNTS as CONTAINER_ACCOUNTS,
 )
 from installer import (
     bootstrap, capacity, choices, commands, diagnostics, hardware, health, host_probes, node_paths,
@@ -158,36 +157,18 @@ del sys.path[:2]
 VERSION = "0.1.0-beta.1"
 RELEASE_IGNORED_PATTERNS = ("__pycache__", "*.pyc", ".pytest_cache", "*.egg-info", "build")
 RELEASE_DIRECTORIES = (
-    "benchmarks",
-    "config",
-    "deploy",
-    "docs",
-    "migrations",
-    "requirements",
-    "schemas",
-    "scripts",
-    "services",
-    "src",
+    "benchmarks", "config", "deploy",
+    "docs", "migrations", "requirements",
+    "schemas", "scripts",
+    "services", "src",
 )
 RELEASE_FILES = (
-    ".dockerignore",
-    ".env.example",
-    "AGENTS.md",
-    "CHANGELOG.md",
-    "CODE_OF_CONDUCT.md",
-    "CODING_STANDARDS.md",
-    "CONTRIBUTING.md",
-    "Dockerfile",
-    "LICENSE",
-    "NOTICE",
-    "README.md",
-    "SECURITY.md",
-    "THIRD_PARTY_NOTICES.md",
-    "compose.kerberos.yaml",
-    "compose.local-accounts.yaml",
-    "compose.yaml",
-    "install",
-    "pyproject.toml",
+    ".dockerignore", ".env.example", "AGENTS.md",
+    "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CODING_STANDARDS.md",
+    "CONTRIBUTING.md", "Dockerfile", "LICENSE",
+    "NOTICE", "README.md", "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md", "compose.kerberos.yaml", "compose.local-accounts.yaml",
+    "compose.yaml", "install", "pyproject.toml",
 )
 
 
@@ -227,8 +208,7 @@ def _release_digest() -> str:
 def _copy_release_entry(source: Path, destination: Path) -> None:
     if source.is_dir():
         shutil.copytree(
-            source,
-            destination,
+            source, destination,
             symlinks=False,
             ignore=shutil.ignore_patterns(*RELEASE_IGNORED_PATTERNS),
         )
@@ -288,13 +268,9 @@ def tempfile_name(parent: Path, prefix: str) -> str:
 
 
 def _configure(
-    console: Console,
-    args: argparse.Namespace,
-    root: Path,
-    paths: Mapping[str, Path],
-    release_id: str,
-    release_path: Path,
-    gpu_devices: tuple[GpuDevice, ...],
+    console: Console, args: argparse.Namespace, root: Path,
+    paths: Mapping[str, Path], release_id: str,
+    release_path: Path, gpu_devices: tuple[GpuDevice, ...],
 ) -> tuple[str, str, str, str | None, str | None]:
     console.phase(4, "IDENTITY + FRONT DOOR", "Sealing sessions, service credentials, and HTTPS coordinates")
     names = node_paths._select_names(args, root)
@@ -306,13 +282,9 @@ def _configure(
     storage_plan = capacity._storage_plan(models, args)
     if storage_plan.refusal:
         raise RuntimeError(storage_plan.refusal)
-    transcription_languages = hardware._transcription_languages(
-        args.transcription_languages
-    )
+    transcription_languages = hardware._transcription_languages(args.transcription_languages)
     hardware._model_stage_groups(
-        models,
-        transcription_languages=transcription_languages,
-        diarization=bool(args.enable_diarization),
+        models, transcription_languages=transcription_languages, diarization=bool(args.enable_diarization),
     )
     gpu_plan, review_model = hardware._resolve_gpu_plans(args, models, gpu_devices)
     args.review_model_profile = review_model.profile
@@ -461,8 +433,7 @@ def _configure(
         if not args.dry_run and not (paths["secrets"] / "oidc-client-secret").exists():
             if args.oidc_client_secret_file is not None:
                 private_files._private_copy(
-                    args.oidc_client_secret_file.expanduser(),
-                    paths["secrets"] / "oidc-client-secret",
+                    args.oidc_client_secret_file.expanduser(), paths["secrets"] / "oidc-client-secret",
                 )
             elif args.non_interactive:
                 raise RuntimeError(
@@ -471,8 +442,7 @@ def _configure(
                 )
             else:
                 private_files._private_write(
-                    paths["secrets"] / "oidc-client-secret",
-                    getpass.getpass("OIDC client secret: ") + "\n",
+                    paths["secrets"] / "oidc-client-secret", getpass.getpass("OIDC client secret: ") + "\n",
                 )
     else:
         realm = args.kerberos_realm.strip().upper()
@@ -620,9 +590,7 @@ def _configure(
             f"transcription={gpu_plan.transcription_gpu}; "
             f"retrieval={gpu_plan.retrieval_device}"
             + (
-                f":{gpu_plan.retrieval_gpu}"
-                if gpu_plan.retrieval_device == "cuda"
-                else ""
+                f":{gpu_plan.retrieval_gpu}" if gpu_plan.retrieval_device == "cuda" else ""
             )
             + f"; visible={len(gpu_devices)}"
         )
@@ -637,9 +605,7 @@ def _configure(
             "device(s) intentionally unassigned"
         )
     if models in {"review", "all"}:
-        console.ok(
-            f"review model    :: {review_model.profile} ({review_model.model_id})"
-        )
+        console.ok(f"review model    :: {review_model.profile} ({review_model.model_id})")
     if not args.dry_run:
         bootstrap._install_phase(root, "configuration", "complete")
     console.ok(f"front door      :: https://{server_name}:{args.https_port}")
@@ -704,9 +670,7 @@ def _update(console: Console, args: argparse.Namespace, root: Path) -> None:
     updated = dict(installation)
     updated.update(
         {
-            "version": VERSION,
-            "release_id": release_id,
-            "release_path": str(release),
+            "version": VERSION, "release_id": release_id, "release_path": str(release),
             "previous_release_id": installation.get("release_id", ""),
             "previous_release_path": str(old_release),
         }
@@ -823,19 +787,13 @@ def main() -> int:
         if args.command != "install":
             choices._parser().error("--solo is only supported with the install command")
         from case_intelligence.solo_runtime import (
-            SoloCapabilities,
-            SoloConfig,
-            default_solo_data_dir,
-            resolve_solo_generator_config,
-            run_solo,
+            SoloCapabilities, SoloConfig, default_solo_data_dir,
+            resolve_solo_generator_config, run_solo,
         )
 
         capabilities = SoloCapabilities(
-            docker=False,
-            postgres=args.postgres,
-            clamav=args.clamav,
-            transcription=args.transcription,
-            multi_user=args.multi_user,
+            docker=False, postgres=args.postgres, clamav=args.clamav,
+            transcription=args.transcription, multi_user=args.multi_user,
         )
         try:
             solo_auth = args.auth or "preview"
@@ -852,9 +810,7 @@ def main() -> int:
             )
             config = SoloConfig(
                 data_dir=args.root or default_solo_data_dir(),
-                port=args.port,
-                auth_mode=solo_auth,
-                generator=generator,
+                port=args.port, auth_mode=solo_auth, generator=generator,
             )
             return run_solo(config, capabilities=capabilities, dry_run=args.dry_run)
         except (OSError, RuntimeError, ValueError) as exc:
@@ -896,8 +852,7 @@ def main() -> int:
             default_root = node_paths._default_root()
             args.root = Path(
                 choices._ask(
-                    "Installation state root",
-                    str(default_root),
+                    "Installation state root", str(default_root),
                     non_interactive=args.non_interactive,
                 )
             )
@@ -948,16 +903,14 @@ def main() -> int:
         if args.storage_root is None and not args.non_interactive:
             args.storage_root = Path(
                 choices._ask(
-                    "Managed matter storage root",
-                    str(root / "matter-storage"),
+                    "Managed matter storage root", str(root / "matter-storage"),
                     non_interactive=False,
                 )
             )
         if args.bind_address is None and not args.non_interactive:
             args.bind_address = choices._ask("HTTPS bind address", "127.0.0.1", non_interactive=False)
         if (
-            not args.non_interactive
-            and args.bind_address not in {None, "127.0.0.1", "::1"}
+            not args.non_interactive and args.bind_address not in {None, "127.0.0.1", "::1"}
         ):
             if args.tls_cert is None:
                 cert = choices._ask("Path to TLS certificate PEM file", "", non_interactive=False).strip()
@@ -985,11 +938,8 @@ def main() -> int:
         gpu_devices = preflight._preflight(console, models=models, dry_run=args.dry_run, args=args)
         with bootstrap._bootstrap_password_input(args, root, args.auth) as password_input:
             paths = node_paths._prepare_directories(
-                console,
-                root,
-                storage_root=args.storage_root,
-                resume=args.resume,
-                dry_run=args.dry_run,
+                console, root, storage_root=args.storage_root,
+                resume=args.resume, dry_run=args.dry_run,
             )
             console.phase(3, "LOAD RELEASE CAPSULE", "Hashing and staging only the deployable open-source tree")
             release_id, release_path = _stage_release(console, root, dry_run=args.dry_run)

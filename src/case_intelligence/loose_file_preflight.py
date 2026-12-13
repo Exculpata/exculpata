@@ -21,30 +21,16 @@ from .pilot_uploads import PilotStore
 
 
 PREFLIGHT_STATES = (
-    "valid",
-    "needs_attention",
-    "unsupported",
-    "duplicate_candidate",
-    "over_limit",
-    "failed",
+    "valid", "needs_attention", "unsupported",
+    "duplicate_candidate", "over_limit", "failed",
 )
-_MEDIA_TYPE = re.compile(
-    r"^[a-z0-9][a-z0-9!#$&^_.+-]{0,79}/[a-z0-9][a-z0-9!#$&^_.+-]{0,79}$"
-)
+_MEDIA_TYPE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]{0,79}/[a-z0-9][a-z0-9!#$&^_.+-]{0,79}$")
 
 
 def _scan_projection(*, required: bool, ready: bool) -> dict[str, object]:
     if not required:
-        return {
-            "required": False,
-            "capability": "not_required",
-            "result": "not_required",
-        }
-    return {
-        "required": True,
-        "capability": "ready" if ready else "unavailable",
-        "result": "not_run",
-    }
+        return {"required": False, "capability": "not_required", "result": "not_required"}
+    return {"required": True, "capability": "ready" if ready else "unavailable", "result": "not_run"}
 
 
 def _base_item(index: int) -> dict[str, Any]:
@@ -60,24 +46,16 @@ def _base_item(index: int) -> dict[str, Any]:
         "size": None,
         "readability": "pending_upload",
         "source_version": "pending_upload",
-        "scan": {
-            "required": False,
-            "capability": "not_required",
-            "result": "not_run",
-        },
+        "scan": {"required": False, "capability": "not_required", "result": "not_run"},
         "duplicate": "not_evaluated",
         "message": "This selection entry could not be read. Choose the file again.",
     }
 
 
 def evaluate_loose_file_preflight(
-    selected: Sequence[object],
-    *,
-    document_limit: int,
-    media_limit: int,
-    malware_scan_mode: str,
-    scanner_ready: bool,
-    duplicate_token_scope: str | None = None,
+    selected: Sequence[object], *, document_limit: int,
+    media_limit: int, malware_scan_mode: str,
+    scanner_ready: bool, duplicate_token_scope: str | None = None,
 ) -> dict[str, object]:
     """Return one stable, content-free admission result per input descriptor."""
 
@@ -113,21 +91,15 @@ def evaluate_loose_file_preflight(
             items.append(result)
             continue
         try:
-            relative_path, filename, suffix, path_key = (
-                PilotStore.validate_relative_upload_path(raw_path)
-            )
+            relative_path, filename, suffix, path_key = (PilotStore.validate_relative_upload_path(raw_path))
         except (UploadProblem, UnicodeError) as exc:
             if str(exc).startswith("Supported sources are"):
                 # This error is reached only after the shared path/name safety
                 # validator has accepted every component.
                 result["path_safety_validated"] = True
-                result["display_name"] = PurePosixPath(
-                    unicodedata.normalize("NFC", raw_path)
-                ).name
+                result["display_name"] = PurePosixPath(unicodedata.normalize("NFC", raw_path)).name
                 result["state"] = "unsupported"
-                result["message"] = (
-                    "This file type is not supported. Choose a listed source format."
-                )
+                result["message"] = ("This file type is not supported. Choose a listed source format.")
                 counts["unsupported"] += 1
             else:
                 result["message"] = (
@@ -169,11 +141,7 @@ def evaluate_loose_file_preflight(
                 f"{duplicate_token_scope}\0{path_key}".encode("utf-8")
             ).hexdigest()
 
-        maximum = maximum_file_bytes(
-            suffix,
-            document_limit=document_limit,
-            media_limit=media_limit,
-        )
+        maximum = maximum_file_bytes(suffix, document_limit=document_limit, media_limit=media_limit)
         if raw_size > maximum:
             result["state"] = "over_limit"
             result["message"] = (
@@ -207,20 +175,14 @@ def evaluate_loose_file_preflight(
 
         result["state"] = "valid"
         result["eligible"] = True
-        result["message"] = (
-            "Ready to upload. File contents will be checked after transfer."
-        )
+        result["message"] = ("Ready to upload. File contents will be checked after transfer.")
         counts["valid"] += 1
         eligible_indexes.append(index)
         items.append(result)
 
     eligible_count = len(eligible_indexes)
     status = (
-        "blocked"
-        if eligible_count == 0
-        else "ready"
-        if eligible_count == len(items)
-        else "partial"
+        "blocked" if eligible_count == 0 else "ready" if eligible_count == len(items) else "partial"
     )
     return {
         "status": status,

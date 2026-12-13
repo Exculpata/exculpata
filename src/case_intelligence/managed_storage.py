@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_PRODUCT,
-    LEGACY_STEM,
-    accepts_product,
-    name_value,
-)
+from case_intelligence.legacy_names import LEGACY_PRODUCT, LEGACY_STEM, accepts_product, name_value
 
 import json
 import os
@@ -121,10 +116,8 @@ class StoragePolicy:
 
     def __post_init__(self) -> None:
         values = (
-            self.matter_quota_bytes,
-            self.upload_session_bytes,
-            self.media_file_bytes,
-            self.document_file_bytes,
+            self.matter_quota_bytes, self.upload_session_bytes,
+            self.media_file_bytes, self.document_file_bytes,
         )
         if any(isinstance(value, bool) or int(value) <= 0 for value in values):
             raise ValueError("storage limits must be positive byte counts")
@@ -138,39 +131,24 @@ class StoragePolicy:
     @classmethod
     def from_environment(cls) -> "StoragePolicy":
         matter = _configured_units(
-            "CASE_INTELLIGENCE_MATTER_QUOTA_GIB",
-            DEFAULT_MATTER_QUOTA_BYTES,
-            unit=GIB,
-            minimum=GIB,
-            maximum=16 * 1024 * GIB,
+            "CASE_INTELLIGENCE_MATTER_QUOTA_GIB", DEFAULT_MATTER_QUOTA_BYTES, unit=GIB,
+            minimum=GIB, maximum=16 * 1024 * GIB,
         )
         session = _configured_units(
-            "CASE_INTELLIGENCE_UPLOAD_COLLECTION_GIB",
-            DEFAULT_UPLOAD_SESSION_BYTES,
-            unit=GIB,
-            minimum=GIB,
-            maximum=16 * 1024 * GIB,
+            "CASE_INTELLIGENCE_UPLOAD_COLLECTION_GIB", DEFAULT_UPLOAD_SESSION_BYTES, unit=GIB,
+            minimum=GIB, maximum=16 * 1024 * GIB,
         )
         media = _configured_units(
-            "CASE_INTELLIGENCE_MEDIA_FILE_GIB",
-            DEFAULT_MEDIA_FILE_BYTES,
-            unit=GIB,
-            minimum=GIB,
-            maximum=16 * 1024 * GIB,
+            "CASE_INTELLIGENCE_MEDIA_FILE_GIB", DEFAULT_MEDIA_FILE_BYTES, unit=GIB,
+            minimum=GIB, maximum=16 * 1024 * GIB,
         )
         document = _configured_units(
-            "CASE_INTELLIGENCE_DOCUMENT_FILE_MIB",
-            DEFAULT_DOCUMENT_FILE_BYTES,
-            unit=MIB,
-            minimum=MIB,
-            maximum=16 * 1024 * GIB,
+            "CASE_INTELLIGENCE_DOCUMENT_FILE_MIB", DEFAULT_DOCUMENT_FILE_BYTES, unit=MIB,
+            minimum=MIB, maximum=16 * 1024 * GIB,
         )
         reserve = _configured_units(
-            "CASE_INTELLIGENCE_STORAGE_RESERVE_GIB",
-            DEFAULT_STORAGE_RESERVE_BYTES,
-            unit=GIB,
-            minimum=0,
-            maximum=16 * 1024 * GIB,
+            "CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", DEFAULT_STORAGE_RESERVE_BYTES, unit=GIB,
+            minimum=0, maximum=16 * 1024 * GIB,
         )
         policy = cls(matter, session, media, document, reserve)
         _require_runtime_storage_reserve(policy.reserve_bytes)
@@ -242,11 +220,7 @@ class ManagedMatterStorage:
             "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
         temporary = target / f".{marker_name}-{uuid.uuid4().hex}.tmp"
-        descriptor = os.open(
-            temporary,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-            0o600,
-        )
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
                 json.dump(payload, stream, ensure_ascii=True, separators=(",", ":"))
@@ -317,19 +291,13 @@ class ManagedMatterStorage:
         linked = self.ingestion_staging / f".hardlink-probe-{uuid.uuid4().hex}"
         descriptor = -1
         try:
-            descriptor = os.open(
-                source,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                0o600,
-            )
+            descriptor = os.open(source, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             os.write(descriptor, (f"{LEGACY_STEM}-storage-probe").encode())
             os.fsync(descriptor)
             os.close(descriptor)
             descriptor = -1
             os.link(source, linked, follow_symlinks=False)
-            return source.stat(follow_symlinks=False).st_ino == linked.stat(
-                follow_symlinks=False
-            ).st_ino
+            return source.stat(follow_symlinks=False).st_ino == linked.stat(follow_symlinks=False).st_ino
         except OSError:
             return False
         finally:
@@ -393,8 +361,7 @@ class ManagedMatterStorage:
         root = self.matters / matter_id
         total = self.matter_usage_bytes(matter_id)
         for relative in (
-            Path("sources/manifest.json"),
-            Path("sources/source-registry.sqlite3"),
+            Path("sources/manifest.json"), Path("sources/source-registry.sqlite3"),
             Path("sources/source-registry.sqlite3-journal"),
         ):
             path = root / relative
@@ -418,11 +385,8 @@ class ManagedMatterStorage:
         usage = shutil.disk_usage(self.root)
         available = max(int(usage.free) - self.policy.reserve_bytes, 0)
         return StorageCapacity(
-            ready=usage.free > self.policy.reserve_bytes,
-            total_bytes=int(usage.total),
-            free_bytes=int(usage.free),
-            reserve_bytes=self.policy.reserve_bytes,
-            available_bytes=available,
+            ready=usage.free > self.policy.reserve_bytes, total_bytes=int(usage.total),
+            free_bytes=int(usage.free), reserve_bytes=self.policy.reserve_bytes, available_bytes=available,
             managed_bytes=(self.managed_usage_bytes() if include_managed_usage else -1),
             optimized_finalize=self.optimized_finalize,
         )

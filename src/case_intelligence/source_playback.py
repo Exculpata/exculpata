@@ -25,10 +25,7 @@ class _MediaProbe:
     def playback_method(self) -> str:
         if not self.has_video or self.browser_compatible:
             return "original"
-        if self.video_codec == "h264" and self.pixel_format in {
-            "yuv420p",
-            "yuvj420p",
-        }:
+        if self.video_codec == "h264" and self.pixel_format in {"yuv420p", "yuvj420p"}:
             if self.audio_codec in {"aac", "mp3", ""}:
                 return "remux"
             return "audio_only"
@@ -64,40 +61,25 @@ def _ready_playback_message(method: str) -> str:
 
 
 def _browser_playback_command(
-    method: str,
-    source: Path,
-    destination: Path,
-    maximum_output_bytes: int,
+    method: str, source: Path,
+    destination: Path, maximum_output_bytes: int,
 ) -> list[str]:
     command = [
         resolve_binary("ffmpeg") or "/usr/bin/ffmpeg",
-        "-nostdin",
-        "-v",
-        "error",
-        "-i",
-        str(source),
-        "-map",
-        "0:v:0",
-        "-map",
-        "0:a:0?",
-        "-map_metadata",
-        "-1",
-        "-map_chapters",
-        "-1",
+        "-nostdin", "-v", "error",
+        "-i", str(source), "-map",
+        "0:v:0", "-map", "0:a:0?",
+        "-map_metadata", "-1",
+        "-map_chapters", "-1",
     ]
     if method == "remux":
         command.extend(["-c:v", "copy", "-c:a", "copy"])
     elif method == "audio_only":
         command.extend(
             [
-                "-c:v",
-                "copy",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "128k",
-                "-ac",
-                "2",
+                "-c:v", "copy", "-c:a",
+                "aac", "-b:a", "128k",
+                "-ac", "2",
             ]
         )
     elif method == "full_transcode":
@@ -108,23 +90,12 @@ def _browser_playback_command(
                     "scale=w='min(1920,iw)':h='min(1080,ih)':"
                     "force_original_aspect_ratio=decrease:force_divisible_by=2"
                 ),
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "24",
-                "-maxrate",
-                "6000k",
-                "-bufsize",
-                "12000k",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "128k",
-                "-ac",
+                "-c:v", "libx264", "-preset",
+                "veryfast", "-crf", "24",
+                "-maxrate", "6000k", "-bufsize",
+                "12000k", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a",
+                "128k", "-ac",
                 "2",
             ]
         )
@@ -132,17 +103,10 @@ def _browser_playback_command(
         raise ValueError("unsupported browser playback method")
     command.extend(
         [
-            "-movflags",
-            "+faststart",
-            "-avoid_negative_ts",
-            "make_zero",
-            "-threads",
-            "2",
-            "-fs",
-            str(max(int(maximum_output_bytes), 1)),
-            "-f",
-            "mp4",
-            str(destination),
+            "-movflags", "+faststart", "-avoid_negative_ts",
+            "make_zero", "-threads", "2",
+            "-fs", str(max(int(maximum_output_bytes), 1)), "-f",
+            "mp4", str(destination),
         ]
     )
     return command
@@ -156,19 +120,13 @@ def _probe_media(source: Path, media_type: str) -> _MediaProbe:
         completed = subprocess.run(
             [
                 resolve_binary("ffprobe") or "/usr/bin/ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
+                "-v", "error", "-show_entries",
                 "format=duration:stream=codec_type,codec_name,pix_fmt",
-                "-of",
-                "json",
-                "--",
+                "-of", "json", "--",
                 str(source),
             ],
-            capture_output=True,
-            check=False,
-            timeout=30,
-            env=environment,
+            capture_output=True, check=False,
+            timeout=30, env=environment,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise UploadProblem("That recording could not be inspected safely.") from exc
@@ -205,17 +163,14 @@ def _probe_media(source: Path, media_type: str) -> _MediaProbe:
             )
         elif media_type == "video/webm":
             browser_compatible = video_codec in {"vp8", "vp9", "av1"} and (not has_audio or audio_codec in {
-                "opus",
-                "vorbis",
+                "opus", "vorbis",
             })
         else:
             # MOV commonly contains HEVC, ProRes, PCM, or another combination
             # that Chromium cannot decode. Prepare a predictable MP4 rendition.
             browser_compatible = False
     return _MediaProbe(
-        duration_ms=max(1, round(duration * 1000)),
-        has_video=has_video,
-        has_audio=has_audio,
+        duration_ms=max(1, round(duration * 1000)), has_video=has_video, has_audio=has_audio,
         audio_track_count=sum(item.get("codec_type") == "audio" for item in streams),
         browser_compatible=browser_compatible,
         video_codec=video_codec if has_video else "",

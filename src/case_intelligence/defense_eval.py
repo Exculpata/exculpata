@@ -27,12 +27,8 @@ from . import generation
 from .service_endpoints import open_service_request
 
 from .generation import (
-    EvidenceItem,
-    GenerationRejected,
-    GenerationUnavailable,
-    GroundedGenerationService,
-    _TRANSCRIPT_ATTRIBUTION,
-    generator_from_environment,
+    EvidenceItem, GenerationRejected, GenerationUnavailable,
+    GroundedGenerationService, _TRANSCRIPT_ATTRIBUTION, generator_from_environment,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -45,12 +41,8 @@ _POSTGRES_DSN_ENV = "CASE_REVIEW_POSTGRES_TEST_DSN"
 _LEARNED_DENSE_FLOOR = 0.72
 _LEARNED_RERANK_FLOOR = 0.80
 QUESTION_TYPES = (
-    "fact_lookup",
-    "chronology",
-    "contradiction",
-    "impeachment",
-    "media_transcript",
-    "not_in_record",
+    "fact_lookup", "chronology", "contradiction",
+    "impeachment", "media_transcript", "not_in_record",
 )
 DEFAULT_TOP_K = 8
 MAX_TOP_K = 12
@@ -175,10 +167,8 @@ def suite_fingerprint(suite: Mapping[str, Any]) -> str:
 
 
 def _require_keys(
-    value: Mapping[str, Any],
-    expected: set[str],
-    label: str,
-    optional: frozenset[str] = frozenset(),
+    value: Mapping[str, Any], expected: set[str],
+    label: str, optional: frozenset[str] = frozenset(),
 ) -> None:
     keys = set(value)
     if not expected <= keys or not keys <= expected | set(optional):
@@ -261,10 +251,8 @@ def _load_passages(records: object, root: Path) -> tuple[Passage, ...]:
 
 
 def _load_questions(
-    records: object,
-    passages: Sequence[Passage],
-    *,
-    require_near_misses: bool,
+    records: object, passages: Sequence[Passage],
+    *, require_near_misses: bool,
 ) -> tuple[Question, ...]:
     if not isinstance(records, list) or not records:
         raise DefenseEvalError("the suite needs questions")
@@ -301,10 +289,8 @@ def _load_questions(
 
 
 def _load_near_misses(
-    record: Mapping[str, Any],
-    passages: Mapping[str, Passage],
-    facts: Sequence[Fact],
-    required: bool,
+    record: Mapping[str, Any], passages: Mapping[str, Passage],
+    facts: Sequence[Fact], required: bool,
 ) -> tuple[str, ...]:
     question_id = record["question_id"]
     if "near_misses" not in record:
@@ -355,9 +341,7 @@ def _load_facts(records: object, passages: Mapping[str, Passage], question_id: s
             if passage is not None and passage.matter_id != matter_id:
                 raise DefenseEvalError(f"{question_id} support belongs to another matter")
             if passage is None or normalize(support["support_text"]) not in normalize(passage.text):
-                raise DefenseEvalError(
-                    f"{question_id} support for {fact_id} is not in the named passage"
-                )
+                raise DefenseEvalError(f"{question_id} support for {fact_id} is not in the named passage")
             loaded.append(Support(support["passage_id"], support["support_text"]))
         facts.append(Fact(fact_id, record["answer_text"], tuple(loaded)))
     return tuple(facts)
@@ -446,19 +430,13 @@ def _healthy_retrieval_worker() -> str | None:
 def hybrid_adapters(worker_url: str | None):
     """Production adapter pair. Learned floors apply only with a healthy worker."""
     from .review_bench_v2 import (
-        DeterministicEmbeddingAdapter,
-        DeterministicReranker,
-        RemoteEmbeddingAdapter,
-        RemoteRerankerAdapter,
+        DeterministicEmbeddingAdapter, DeterministicReranker,
+        RemoteEmbeddingAdapter, RemoteRerankerAdapter,
     )
     if worker_url:
         return (
-            RemoteEmbeddingAdapter(worker_url),
-            RemoteRerankerAdapter(worker_url),
-            {
-                "minimum_dense_score": _LEARNED_DENSE_FLOOR,
-                "minimum_rerank_score": _LEARNED_RERANK_FLOOR,
-            },
+            RemoteEmbeddingAdapter(worker_url), RemoteRerankerAdapter(worker_url),
+            {"minimum_dense_score": _LEARNED_DENSE_FLOOR, "minimum_rerank_score": _LEARNED_RERANK_FLOOR},
         )
     return DeterministicEmbeddingAdapter(), DeterministicReranker(), {}
 
@@ -517,18 +495,13 @@ class PostgresHybridRetriever:
             raise DefenseEvalError("PostgreSQL retrieval needs the postgres extra") from exc
         from .pilot_records import PilotUnit
         from .review_bench_v2 import (
-            HybridRetriever,
-            PostgresHybridBackend,
-            apply_postgres_migrations,
-            delete_postgres_matter,
-            upsert_postgres_document,
+            HybridRetriever, PostgresHybridBackend, apply_postgres_migrations,
+            delete_postgres_matter, upsert_postgres_document,
         )
         try:
             connection = psycopg.connect(self._dsn, connect_timeout=2)
         except Exception as exc:
-            raise DefenseEvalError(
-                "PostgreSQL retrieval could not open the configured database"
-            ) from exc
+            raise DefenseEvalError("PostgreSQL retrieval could not open the configured database") from exc
         self._connection = connection
         self._delete = delete_postgres_matter
         embedder, reranker, floors = (self._adapters if self._adapters is not None
@@ -556,9 +529,7 @@ class PostgresHybridRetriever:
             self.close()
             if isinstance(exc, DefenseEvalError):
                 raise
-            raise DefenseEvalError(
-                "PostgreSQL retrieval could not index the synthetic suite"
-            ) from exc
+            raise DefenseEvalError("PostgreSQL retrieval could not index the synthetic suite") from exc
 
     def _index(self, connection, unit_type, upsert, embedder) -> None:
         grouped: dict[str, list[Passage]] = {}
@@ -568,17 +539,12 @@ class PostgresHybridRetriever:
             database_id = self._database_ids[matter_id]
             for passage in passages:
                 upsert(
-                    connection,
-                    matter_id=database_id,
-                    matter_name=matter_id,
-                    document_id=passage.passage_id,
-                    display_name=Path(passage.path).name,
+                    connection, matter_id=database_id, matter_name=matter_id,
+                    document_id=passage.passage_id, display_name=Path(passage.path).name,
                     media_type="text/plain",
                     units=(unit_type(1, passage.text, 1, passage.text.count("\n") + 1),),
-                    embedder=embedder,
-                    content_digest=passage.sha256,
-                    byte_size=len(passage.text.encode("utf-8")),
-                    storage_key="defense-eval-synthetic",
+                    embedder=embedder, content_digest=passage.sha256,
+                    byte_size=len(passage.text.encode("utf-8")), storage_key="defense-eval-synthetic",
                 )
 
     def close(self) -> None:
@@ -667,11 +633,7 @@ class ReferenceStub:
                 and _contains(by_id[support.passage_id].text, support.support_text)
             ), None)
             if match is None:
-                return ModelAnswer(
-                    True,
-                    "The retrieved records do not include the reference passage.",
-                    (),
-                )
+                return ModelAnswer(True, "The retrieved records do not include the reference passage.", ())
             citations.append(Citation(match.passage_id, match.support_text))
             parts.append(fact.answer_text)
         return ModelAnswer(False, " ".join(parts), tuple(citations))
@@ -690,12 +652,8 @@ class ConfiguredAnswerer:
             evidence_id = f"S{index}"
             mapping[evidence_id] = passage.passage_id
             evidence.append(EvidenceItem(
-                evidence_id=evidence_id,
-                source_name=Path(passage.path).name,
-                location=passage.locator,
-                excerpt=passage.text,
-                evidence_kind=passage.evidence_kind,
-                document_id=passage.passage_id,
+                evidence_id=evidence_id, source_name=Path(passage.path).name, location=passage.locator,
+                excerpt=passage.text, evidence_kind=passage.evidence_kind, document_id=passage.passage_id,
             ))
         try:
             verified = self.service.answer(question.text, evidence)
@@ -751,11 +709,8 @@ def _citation_allowed(citation: Citation, question: Question, passages: Mapping[
 
 
 def score_question(
-    question: Question,
-    answer: ModelAnswer,
-    retrieved: Sequence[Passage],
-    passages: Mapping[str, Passage],
-    latency_ms: int,
+    question: Question, answer: ModelAnswer, retrieved: Sequence[Passage],
+    passages: Mapping[str, Passage], latency_ms: int,
 ) -> dict[str, Any]:
     retrieved_ids = [passage.passage_id for passage in retrieved]
     if question.required_facts:
@@ -813,14 +768,9 @@ def score_question(
 
 
 def run_eval(
-    suite: Suite,
-    answerer: Answerer,
-    *,
-    top_k: int = DEFAULT_TOP_K,
-    judge: Judge | None = None,
-    model: Mapping[str, Any] | None = None,
-    retriever: Retriever = rank_passages,
-    retriever_record: Mapping[str, Any] | None = None,
+    suite: Suite, answerer: Answerer, *,
+    top_k: int = DEFAULT_TOP_K, judge: Judge | None = None, model: Mapping[str, Any] | None = None,
+    retriever: Retriever = rank_passages, retriever_record: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     by_id = {passage.passage_id: passage for passage in suite.passages}
     rows: list[dict[str, Any]] = []
@@ -859,11 +809,8 @@ def _rate(numerator: int, denominator: int) -> float | None:
 
 
 def _scorecard(
-    suite: Suite,
-    rows: Sequence[Mapping[str, Any]],
-    model: Mapping[str, Any],
-    judged: bool,
-    retriever: Mapping[str, Any],
+    suite: Suite, rows: Sequence[Mapping[str, Any]], model: Mapping[str, Any],
+    judged: bool, retriever: Mapping[str, Any],
 ) -> dict[str, Any]:
     total = len(rows)
     retrieval_rows = [row for row in rows if row["retrieval_hit"] is not None]
@@ -931,9 +878,7 @@ def render_markdown(scorecard: Mapping[str, Any]) -> str:
     ]
     retriever = scorecard.get("retriever") or {}
     if retriever:
-        lines.append(
-            f"Retriever: `{retriever.get('name', '')}` index `{retriever.get('index', '')}`."
-        )
+        lines.append(f"Retriever: `{retriever.get('name', '')}` index `{retriever.get('index', '')}`.")
         lines.append("")
     if mode == "stub":
         lines.append(

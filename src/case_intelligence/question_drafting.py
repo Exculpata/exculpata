@@ -14,8 +14,7 @@ import time
 from typing import Mapping, Sequence
 
 from .evidence_contracts import (
-    MAX_EVIDENCE_CHARS, MAX_EVIDENCE_ITEM_CHARS,
-    MAX_EVIDENCE_ITEMS, EvidenceItem,
+    MAX_EVIDENCE_CHARS, MAX_EVIDENCE_ITEM_CHARS, MAX_EVIDENCE_ITEMS, EvidenceItem,
 )
 from .generation_errors import GenerationGroundingRejected, GenerationRejected, GenerationUnavailable
 from .question_validation import (

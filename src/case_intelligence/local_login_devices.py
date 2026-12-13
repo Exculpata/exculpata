@@ -259,8 +259,7 @@ class LocalLoginDevices:
                 continue
             target = self._rotation_target(db, row, now)
             if row["state"] == "rotated" and target is None:
-                db.execute("UPDATE devices SET state = 'revoked' WHERE chain_id = ?",
-                           (row["chain_id"],))
+                db.execute("UPDATE devices SET state = 'revoked' WHERE chain_id = ?", (row["chain_id"],))
                 result.replayed = True
             elif (target is not None and row["username_digest"] == username
                   and result.predecessor is None and row["last_used"] > now.timestamp() - DEVICE_MAX_AGE):
@@ -338,8 +337,7 @@ class LocalLoginDevices:
             "WHERE position = 1 ORDER BY last_used DESC, created DESC, ordinal DESC LIMIT -1 OFFSET ?",
             (username, self.per_user_active_limit - 1))
         for row in excess:
-            db.execute("UPDATE devices SET state = 'revoked' WHERE chain_id = ?",
-                       (row["chain_id"],))
+            db.execute("UPDATE devices SET state = 'revoked' WHERE chain_id = ?", (row["chain_id"],))
         if any(row["chain_id"] == attempt.chain_id for row in excess):
             return
         self._prune(db, now, make_room=True)

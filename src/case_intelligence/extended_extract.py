@@ -77,10 +77,8 @@ def extract_image(path: Path, media_type: str) -> tuple[tuple[ExtractedSection, 
     from .local_tools import resolve_binary, safe_subprocess_env
 
     environment = safe_subprocess_env(extra={
-        "MAGICK_MEMORY_LIMIT": "256MiB",
-        "MAGICK_MAP_LIMIT": "512MiB",
-        "MAGICK_DISK_LIMIT": "1GiB",
-        "MAGICK_THREAD_LIMIT": "1",
+        "MAGICK_MEMORY_LIMIT": "256MiB", "MAGICK_MAP_LIMIT": "512MiB",
+        "MAGICK_DISK_LIMIT": "1GiB", "MAGICK_THREAD_LIMIT": "1",
     })
     identify_bin = resolve_binary("identify") or "/usr/bin/identify"
     tesseract_bin = resolve_binary("tesseract") or "/usr/bin/tesseract"
@@ -89,11 +87,8 @@ def extract_image(path: Path, media_type: str) -> tuple[tuple[ExtractedSection, 
     try:
         identified = subprocess.run(
             [identify_bin, "-ping", "-format", "%m\t%w\t%h\\n", str(path)],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            check=False,
-            timeout=20,
-            env=environment,
+            stdin=subprocess.DEVNULL, capture_output=True, check=False,
+            timeout=20, env=environment,
         )
     except FileNotFoundError:
         from PIL import Image, UnidentifiedImageError
@@ -140,11 +135,8 @@ def extract_image(path: Path, media_type: str) -> tuple[tuple[ExtractedSection, 
     try:
         recognized = subprocess.run(
             [tesseract_bin, str(path), "stdout", "-l", language, "--psm", "3"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            check=False,
-            timeout=120,
-            env=safe_subprocess_env(),
+            stdin=subprocess.DEVNULL, capture_output=True, check=False,
+            timeout=120, env=safe_subprocess_env(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError("Image text recognition did not finish safely.") from exc
@@ -260,13 +252,10 @@ def extract_email(path: Path) -> tuple[ExtractedSection, ...]:
         attachment = role == "resource" or (part is not message and (
             ((disposition == "attachment" or supplied_filename is not None) and role != "related_root") or
             (part.get_content_maintype() == "message" and not report_data) or
-            (not report_data and not part.is_multipart()
-                and media_type not in {"text/plain", "text/html"})
+            (not report_data and not part.is_multipart() and media_type not in {"text/plain", "text/html"})
         ))
         if attachment:
-            attachments.append(
-                f"Attachment: {filename or 'unnamed'} ({media_type})"
-            )
+            attachments.append(f"Attachment: {filename or 'unnamed'} ({media_type})")
             continue
         if report_data:
             # The matching second multipart/report part is machine metadata,
@@ -381,9 +370,7 @@ def _extract_pdf_attachment_sections(path: Path) -> tuple[tuple[ExtractedSection
     try:
         completed = subprocess.run(
             [sys.executable, str(Path(__file__).with_name("pdf_extract_helper.py")), str(path)],
-            capture_output=True,
-            check=False,
-            timeout=15,
+            capture_output=True, check=False, timeout=15,
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
         raise ValueError("PDF attachment text extraction timed out or could not run.") from exc
@@ -529,8 +516,7 @@ def extract_email_attachments(path: Path) -> EmailAttachmentExtraction:
         is_attachment = role == "resource" or (part is not message and (
             ((disposition == "attachment" or supplied_filename is not None) and role != "related_root") or
             (part.get_content_maintype() == "message" and not report_data) or
-            (not report_data and not part.is_multipart()
-                and media_type not in {"text/plain", "text/html"})
+            (not report_data and not part.is_multipart() and media_type not in {"text/plain", "text/html"})
         ))
         if is_attachment:
             att_part_index += 1
@@ -646,11 +632,7 @@ def _tabular_sections(rows, label: str) -> tuple[ExtractedSection, ...]:
             start = row_count + 1
     if block:
         sections.append(
-            ExtractedSection(
-                len(sections) + 1,
-                f"{label}, rows {start}–{row_count}",
-                "\n".join(block),
-            )
+            ExtractedSection(len(sections) + 1, f"{label}, rows {start}–{row_count}", "\n".join(block))
         )
     if not sections:
         raise ValueError("The spreadsheet contains no reviewable cell values.")

@@ -7,14 +7,9 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from .contracts import (
-    ContentOperation,
-    PersistedSourceVersion,
-    SourceFileAvailability,
-    SourceFileRecord,
-    SourceLocator,
-    SourceReference,
-    TicketAction,
-    TicketLaunchProjection,
+    ContentOperation, PersistedSourceVersion, SourceFileAvailability,
+    SourceFileRecord, SourceLocator, SourceReference,
+    TicketAction, TicketLaunchProjection,
 )
 from .isolation import AuthorizationError, MatterAccess, MatterStateRegistry, ReferenceResolutionStatus
 from .scanner import ScanError, SyntheticScanner

@@ -14,15 +14,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from benchmarks.review_acceptance.integrity import (  # noqa: E402
-    PackIntegrityError,
-    canonical_sha256,
-    file_sha256,
-    referenced_fixture_files,
-    referenced_test_files,
-    referenced_test_nodes,
-    safe_repo_path,
-    test_node_sha256,
-    verify_pack_integrity,
+    PackIntegrityError, canonical_sha256, file_sha256,
+    referenced_fixture_files, referenced_test_files, referenced_test_nodes,
+    safe_repo_path, test_node_sha256, verify_pack_integrity,
 )
 
 

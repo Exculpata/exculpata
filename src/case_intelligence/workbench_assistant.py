@@ -74,13 +74,9 @@ def assistant_client_from_generator(client: object, *, prompt_cache_key: str = "
         api_kind = openai_assistant_api(client.schema_server, client.model, endpoint=client.endpoint)
         adapter_cls = OpenAIResponsesAssistantClient if api_kind == "responses" else OpenAIAssistantClient
         return adapter_cls(
-            client.endpoint,
-            client.model,
-            timeout=client.timeout,
-            api_key=key,
-            opener=client._opener,
-            schema_server=client.schema_server,
-            prompt_cache_key=prompt_cache_key,
+            client.endpoint, client.model, timeout=client.timeout,
+            api_key=key, opener=client._opener,
+            schema_server=client.schema_server, prompt_cache_key=prompt_cache_key,
         ), "openai"
     if isinstance(client, OllamaGenerator):
         auth = client._headers.get("Authorization", "")
@@ -271,10 +267,8 @@ class WorkbenchToolBackend:
                     raw_attempts.append(targeted)
             for att in raw_attempts:
                 attempts.append({
-                    "attempt_id": att.get("attempt_id", ""),
-                    "document_id": att.get("document_id", ""),
-                    "source_name": att.get("name", ""),
-                    "source_format": att.get("source_format", ""),
+                    "attempt_id": att.get("attempt_id", ""), "document_id": att.get("document_id", ""),
+                    "source_name": att.get("name", ""), "source_format": att.get("source_format", ""),
                     "status": att.get("status", ""),
                     "counts": dict(att.get("counts") or {}),
                     "failure": att.get("file_failure") or "",
@@ -635,13 +629,9 @@ class WorkbenchToolBackend:
         return output
 
     def get_evidence_graph(
-        self,
-        matter_id: str,
-        *,
-        entity_id: str = "",
-        name_query: str = "",
-        page: int = 1,
-        document_ids: frozenset[str] | None = None,
+        self, matter_id: str, *,
+        entity_id: str = "", name_query: str = "",
+        page: int = 1, document_ids: frozenset[str] | None = None,
     ) -> Mapping[str, object]:
         """Traverse an entity's saved assertions, aliases, and supporting vs. competing accounts."""
         from .workbench_assistant_investigations import get_evidence_graph as _get_evidence_graph
@@ -655,9 +645,7 @@ class WorkbenchToolBackend:
         return triage_spans(self, matter_id, document_ids)
 
     def list_witness_inconsistencies(
-        self,
-        matter_id: str,
-        *,
+        self, matter_id: str, *,
         limit: int = 50, offset: int = 0, linked_tokens=None,
         document_ids: frozenset[str] | None = None,
     ) -> Mapping[str, object]:
@@ -712,9 +700,7 @@ class WorkbenchToolBackend:
         )
 
 
-    def read_structured_table(
-        self, matter_id: str, document_id: str, *, sheet: str = "",
-    ):
+    def read_structured_table(self, matter_id: str, document_id: str, *, sheet: str = ""):
         """Parse CSV/TSV/XLSX directly from the digest-verified original file with exact per-section citations."""
         from .case_assistant_table_ops import read_table_cells, table_format
         from .case_assistant_tools import SourceRef
@@ -784,8 +770,7 @@ class WorkbenchToolBackend:
                                     f"Email headers/thread links could not be parsed for {doc.display_name}: {rec.error}"
                                 )
                             unthreaded_errors.append({
-                                "document_id": doc.document_id,
-                                "source_name": doc.display_name,
+                                "document_id": doc.document_id, "source_name": doc.display_name,
                                 "error": str(rec.error),
                             })
                             continue
@@ -1086,17 +1071,11 @@ def _result_to_answer(
                 seen_receipt_tokens.add(wc.support_token)
                 receipt_cites.append(bench._saved_answer_citation_payload(wc))
         receipt_rows.append({
-            "receipt_id": receipt.receipt_id,
-            "operation": receipt.operation,
-            "expression": _verified_receipt_expression(receipt),
-            "result": receipt.result,
+            "receipt_id": receipt.receipt_id, "operation": receipt.operation,
+            "expression": _verified_receipt_expression(receipt), "result": receipt.result,
             "unit": _verified_receipt_unit(receipt, premise_wcs),
-            "citations": receipt_cites,
-            "input_count": len(receipt.inputs),
-            "inputs": [
-                {"value": inp.value}
-                for inp in receipt.inputs
-            ],
+            "citations": receipt_cites, "input_count": len(receipt.inputs),
+            "inputs": [{"value": inp.value} for inp in receipt.inputs],
         })
     from .case_assistant import _extract_nums
 
@@ -1137,9 +1116,7 @@ def _result_to_answer(
 
     verified_receipts = {
         str(r["receipt_id"]): replace(
-            result.receipts[str(r["receipt_id"])],
-            expression=str(r["expression"]),
-            unit=str(r["unit"]),
+            result.receipts[str(r["receipt_id"])], expression=str(r["expression"]), unit=str(r["unit"]),
         )
         for r in receipt_rows
         if str(r["receipt_id"]) in result.receipts
@@ -1147,8 +1124,7 @@ def _result_to_answer(
     verified_result = replace(result, findings=tuple(retained_findings), receipts=verified_receipts)
     proposals_payload: list[dict[str, object]] = []
     for prop in build_verified_proposals(
-        verified_result,
-        raw_proposals=verified_result.raw_proposals,
+        verified_result, raw_proposals=verified_result.raw_proposals,
         inspected_texts=verified_result.inspected_texts,
     ):
         resolved_prop_wcs = [backend.citation_for_ref(ref) for ref in prop.citations]
@@ -1176,8 +1152,7 @@ def _result_to_answer(
         verifier_omitted_findings=result.omitted_findings,
         verifier_omitted_by_reason=getattr(result, "omitted_by_reason", None) or {},
         verifier_receipts_dropped_by_reason=getattr(result, "receipts_dropped_by_reason", None) or {},
-        workbench_omitted_findings=extra_omitted,
-        workbench_omitted_by_reason=wb_omitted,
+        workbench_omitted_findings=extra_omitted, workbench_omitted_by_reason=wb_omitted,
         workbench_receipts_dropped_by_reason=wb_receipt_drops,
     )
     supported = bool(result.answerable and claims_payload)
@@ -1347,11 +1322,7 @@ def saved_proposal_states(bench, matter_id: str, actor_id: str, messages: Sequen
             continue
         pair_key, expected_fields = meta
         edited = (title, body, date_label) != expected_fields
-        states[pair_key] = {
-            "updated_at": "" if edited else updated_at,
-            "status": status,
-            "edited": edited,
-        }
+        states[pair_key] = {"updated_at": "" if edited else updated_at, "status": status, "edited": edited}
     return states
 
 
@@ -1365,8 +1336,7 @@ def install_assistant_proposal_routes(app, *, bench, authorized_matter, require_
     )
     def save_assistant_proposal(
         request: Request, slug: str, conversation_id: str, message_id: str, proposal_id: str,
-        decision: str = Form("save", max_length=16),
-        expected_updated_at: str = Form("", max_length=64),
+        decision: str = Form("save", max_length=16), expected_updated_at: str = Form("", max_length=64),
     ):
         if decision not in {"save", "review", "dismiss"}:
             raise HTTPException(400, "Unsupported proposal decision.")
@@ -1403,8 +1373,7 @@ def install_assistant_proposal_routes(app, *, bench, authorized_matter, require_
             try:
                 item, created = bench.workspace.create_notebook_item(
                     matter.matter_id, actor, item_type=item_type, status=target_status,
-                    title=expected_title, body=expected_body,
-                    date_label=expected_date, origin="answer",
+                    title=expected_title, body=expected_body, date_label=expected_date, origin="answer",
                     source_conversation_id=conversation_id, source_message_id=message_id,
                     dedupe_key=f"assistant-proposal:{message_id}:{proposal_id}",
                     references=references,

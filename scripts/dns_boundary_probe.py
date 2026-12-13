@@ -158,8 +158,7 @@ def verify(internal_names):
             raise ValueError("container-loopback DNS challenge was not observed locally")
     finally:
         challenge.close()
-    return {"internal_dns_udp_tcp": True, "container_loopback_challenges": 6,
-            "dns_behavior_verified": True}
+    return {"internal_dns_udp_tcp": True, "container_loopback_challenges": 6, "dns_behavior_verified": True}
 
 
 if __name__ == "__main__":

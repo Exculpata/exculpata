@@ -43,8 +43,7 @@ class SQLiteStore:
                 raise RuntimeError("unsupported SQLite migration state")
             return
         sql = (
-            resources.files("case_intelligence")
-            .joinpath("migrations/sqlite/0001_slice1a.sql")
+            resources.files("case_intelligence") .joinpath("migrations/sqlite/0001_slice1a.sql")
             .read_text(encoding="utf-8")
         )
         with self._lock:

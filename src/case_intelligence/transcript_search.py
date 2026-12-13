@@ -26,8 +26,7 @@ def search_pending(bench, document, segments):
     except Exception:
         return True
     return bool(bench._postgres_projection_configured and (
-        not bench.postgres_ready
-        or document.transcript_index_basis != transcript_summary_basis(segments)
+        not bench.postgres_ready or document.transcript_index_basis != transcript_summary_basis(segments)
     ))
 
 

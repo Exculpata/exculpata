@@ -16,14 +16,8 @@ _SPOKEN_PATTERN = (
     r"(?:spoken|oral|audio|recordings?|transcripts?|interviews?|"
     r"phone\s+calls?|telephone\s+calls?|testimony|voicemails?)"
 )
-_WRITTEN_TERMS = re.compile(
-    rf"\b{_WRITTEN_PATTERN}\b",
-    re.IGNORECASE,
-)
-_SPOKEN_TERMS = re.compile(
-    rf"\b{_SPOKEN_PATTERN}\b",
-    re.IGNORECASE,
-)
+_WRITTEN_TERMS = re.compile(rf"\b{_WRITTEN_PATTERN}\b", re.IGNORECASE)
+_SPOKEN_TERMS = re.compile(rf"\b{_SPOKEN_PATTERN}\b", re.IGNORECASE)
 _MODALITY_JOIN_GAP = re.compile(
     r"^\s*(?:[a-z][a-z'-]*\s+){0,2}(?:,\s*)?"
     r"(?:and|with|alongside|as\s+well\s+as|together\s+with|but\s+also)\s+"
@@ -96,34 +90,16 @@ _AUTHORITATIVE_RECORD = re.compile(
 )
 _QUERY_TOKEN = re.compile(r"[a-z0-9]+", re.IGNORECASE)
 _EXACT_QUERY_STOP_TERMS = {
-    "a",
-    "an",
-    "at",
-    "did",
-    "do",
-    "does",
-    "event",
-    "exact",
-    "happen",
-    "happened",
-    "in",
-    "is",
-    "it",
-    "log",
-    "occur",
-    "occurred",
-    "of",
-    "on",
-    "record",
-    "recorded",
-    "system",
-    "the",
-    "time",
-    "timestamp",
-    "to",
-    "was",
-    "what",
-    "when",
+    "a", "an", "at",
+    "did", "do", "does",
+    "event", "exact", "happen",
+    "happened", "in", "is",
+    "it", "log", "occur",
+    "occurred", "of", "on",
+    "record", "recorded", "system",
+    "the", "time", "timestamp",
+    "to", "was",
+    "what", "when",
 }
 _LATER_SUMMARY = re.compile(
     r"\b(?:later|retrospective|subsequent|narrative|overview|summary|brief|recap)\b",
@@ -172,9 +148,7 @@ def _explicitly_joins_modalities(value: str) -> bool:
         return True
     for written_match in written:
         for spoken_match in spoken:
-            left, right = sorted(
-                (written_match, spoken_match), key=lambda item: item.start()
-            )
+            left, right = sorted((written_match, spoken_match), key=lambda item: item.start())
             if _MODALITY_JOIN_GAP.fullmatch(value[left.end() : right.start()]):
                 return True
     return False
@@ -226,8 +200,7 @@ def classify_question(question: str) -> QuestionIntent:
             else ()
         )
     return QuestionIntent(
-        required_evidence_kinds=required,
-        excluded_evidence_kinds=tuple(excluded),
+        required_evidence_kinds=required, excluded_evidence_kinds=tuple(excluded),
         broad_summary=bool(_BROAD_SUMMARY.search(value)),
     )
 
@@ -272,9 +245,7 @@ def _query_clause_subject_sets(query: str) -> tuple[tuple[frozenset[str], bool, 
     parts = _CLAUSE_SPLIT_PATTERN.split(query)
     clauses = tuple(
         (
-            terms,
-            bool(_TEMPORAL_OBJECTIVE.search(part)),
-            bool(_EMAIL_TRANSMISSION_QUERY.search(part)),
+            terms, bool(_TEMPORAL_OBJECTIVE.search(part)), bool(_EMAIL_TRANSMISSION_QUERY.search(part)),
         )
         for part in parts
         if len(terms := _query_subject_terms(part)) >= 2
@@ -299,10 +270,8 @@ def _is_rfc5322_header_block(head: str) -> bool:
 
 
 def _clock_scan_text(
-    candidate: RankedCandidate,
-    *,
-    query: str = "",
-    keep_email_headers: bool | None = None,
+    candidate: RankedCandidate, *,
+    query: str = "", keep_email_headers: bool | None = None,
 ) -> str:
     if keep_email_headers is None:
         keep_email_headers = _asks_email_transmission_time(query)
@@ -319,9 +288,7 @@ def _clock_scan_text(
 
 
 def _exact_record_features(
-    query: str,
-    candidate: RankedCandidate,
-    *,
+    query: str, candidate: RankedCandidate, *,
     subject_terms: frozenset[str],
     clause_subject_sets: tuple[tuple[frozenset[str], bool, bool], ...] = (),
 ) -> tuple[int, int, int, int]:
@@ -353,13 +320,9 @@ def _exact_record_features(
     relevant = full_relevant or clause_relevant
     temporal_relevant = full_relevant or temporal_clause_relevant
     keep_email_headers = (
-        email_tx_clause_relevant
-        if clause_subject_sets
-        else _asks_email_transmission_time(query)
+        email_tx_clause_relevant if clause_subject_sets else _asks_email_transmission_time(query)
     )
-    clocks = _CLOCK.findall(
-        _clock_scan_text(candidate, query=query, keep_email_headers=keep_email_headers)
-    )
+    clocks = _CLOCK.findall(_clock_scan_text(candidate, query=query, keep_email_headers=keep_email_headers))
     temporal_precision = 0
     if _TEMPORAL_OBJECTIVE.search(query) and clocks:
         temporal_precision = 2 if any(value.count(":") >= 2 for value in clocks) else 1
@@ -370,10 +333,8 @@ def _exact_record_features(
 
 
 def rank_exact_record_candidates(
-    query: str,
-    candidates: Sequence[CandidateT],
-    *,
-    matter_id: str,
+    query: str, candidates: Sequence[CandidateT],
+    *, matter_id: str,
 ) -> tuple[CandidateT, ...]:
     """Rescue precise first-party records from a weak rerank on exact-record questions.
 
@@ -410,10 +371,8 @@ def rank_exact_record_candidates(
 
 
 def rank_temporal_candidates(
-    query: str,
-    candidates: Sequence[CandidateT],
-    *,
-    matter_id: str,
+    query: str, candidates: Sequence[CandidateT],
+    *, matter_id: str,
 ) -> tuple[CandidateT, ...]:
     """Keep subject-matching clock observations in a bounded before/after packet.
 
@@ -431,9 +390,7 @@ def rank_temporal_candidates(
         return bounded
     clock = clocks[0]
     relation = re.search(r"\b(before|after)\s*$", query[:clock.start()], re.IGNORECASE)
-    if relation is None or re.search(
-        r"\b(?:not|never|no)\s*$", query[:relation.start()], re.IGNORECASE
-    ):
+    if relation is None or re.search(r"\b(?:not|never|no)\s*$", query[:relation.start()], re.IGNORECASE):
         return bounded
     # Requiring every subject term prevents a shared filler word or an unrelated
     # timestamp from winning. Unrecognized wording conservatively keeps ranking.
@@ -521,10 +478,8 @@ def filter_broad_summary_evidence(citations: Sequence[CitationT]) -> tuple[Citat
 
 
 def prioritize_evidence_kinds(
-    citations: Sequence[CitationT],
-    *,
-    maximum: int,
-    required_kinds: Sequence[str] = (),
+    citations: Sequence[CitationT], *,
+    maximum: int, required_kinds: Sequence[str] = (),
 ) -> tuple[CitationT, ...]:
     """Reserve one stable slot per explicitly requested evidence kind."""
 
@@ -550,9 +505,7 @@ def prioritize_evidence_kinds(
 
 
 def modality_coverage(
-    question: str,
-    evidence: Mapping[str, CitationLike],
-    used_evidence_ids: Sequence[str],
+    question: str, evidence: Mapping[str, CitationLike], used_evidence_ids: Sequence[str],
 ) -> dict[str, object]:
     """Describe requested-modality completion without asserting a collection-wide absence."""
 
@@ -572,8 +525,7 @@ def modality_coverage(
     unavailable = tuple(kind for kind in missing if kind not in available)
     if not missing:
         names = " and ".join(labels[kind] for kind in required)
-        notice = (f"This answer cites {names} passages. "
-            "Check each claim against the original sources.")
+        notice = (f"This answer cites {names} passages. " "Check each claim against the original sources.")
         mode = "complete"
     elif unavailable:
         names = " and ".join(labels[kind] for kind in unavailable)
@@ -692,8 +644,5 @@ def answer_advances_objective(question: str, answer_text: str) -> bool:
                         return True
             return False
 
-        return all(
-            identifier_has_associated_clock(identifier)
-            for identifier in identifiers
-        )
+        return all(identifier_has_associated_clock(identifier) for identifier in identifiers)
     return True

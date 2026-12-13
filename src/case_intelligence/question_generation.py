@@ -111,10 +111,8 @@ def generate_question_draft(client, backend: str, *, purpose: str, topic: str, e
                                     "num_predict": tokens})
         else:
             from .generator_responses import (
-                build_responses_request,
-                responses_assistant_message,
-                responses_finish_reason,
-                uses_openai_responses,
+                build_responses_request, responses_assistant_message,
+                responses_finish_reason, uses_openai_responses,
             )
             server = getattr(client, "schema_server", "vllm")
             dialect = openai_wire_dialect(server)

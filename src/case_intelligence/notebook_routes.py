@@ -21,32 +21,20 @@ def install_notebook_routes(
     require_csrf, require_matter_response_lease, response_lease_matter, templates,
     transfer_matter_response_lease,
 ):
-    @app.post(
-        "/matters/{slug}/notebook/items",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/notebook/items", dependencies=[Depends(require_csrf)])
     def create_notebook_item(
-        request: Request,
-        slug: str,
-        item_type: str = Form("note", max_length=24),
-        status: str = Form("needs_review", max_length=24),
-        title: str = Form(..., max_length=160),
-        body: str = Form("", max_length=20_000),
-        date_label: str = Form("", max_length=100),
+        request: Request, slug: str, item_type: str = Form("note", max_length=24),
+        status: str = Form("needs_review", max_length=24), title: str = Form(..., max_length=160),
+        body: str = Form("", max_length=20_000), date_label: str = Form("", max_length=100),
         pinned: str = Form("", max_length=8),
     ):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             item, _created = bench.workspace.create_notebook_item(
-                matter.matter_id,
-                context.principal_id,
-                item_type=item_type,
-                status=status,
-                title=title,
-                body=body,
-                date_label=date_label,
-                pinned=pinned == "yes",
+                matter.matter_id, context.principal_id, item_type=item_type,
+                status=status, title=title, body=body,
+                date_label=date_label, pinned=pinned == "yes",
             )
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
@@ -56,18 +44,13 @@ def install_notebook_routes(
                 status_code=303,
             )
         audit(
-            request,
-            "notebook.item_create",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
+            request, "notebook.item_create", "success",
+            context=context, matter=matter, object_type="notebook_item",
             object_id=item.item_id,
             details={"state": item.status},
         )
         return RedirectResponse(
-            _query_url(f"/matters/{slug}/notebook", notice="Notebook item saved")
-            + f"#{item.item_id}",
+            _query_url(f"/matters/{slug}/notebook", notice="Notebook item saved") + f"#{item.item_id}",
             status_code=303,
         )
 
@@ -100,20 +83,12 @@ def install_notebook_routes(
             status_code=status_code, headers={"Cache-Control": "no-store"},
         )
 
-    @app.post(
-        "/matters/{slug}/notebook/items/{item_id}",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/notebook/items/{item_id}", dependencies=[Depends(require_csrf)])
     def update_notebook_item(
-        request: Request,
-        slug: str,
-        item_id: str,
-        item_type: str = Form(..., max_length=24),
-        status: str = Form(..., max_length=24),
-        title: str = Form(..., max_length=160),
-        body: str = Form("", max_length=20_000),
-        date_label: str = Form("", max_length=100),
-        pinned: str = Form("", max_length=8),
+        request: Request, slug: str, item_id: str,
+        item_type: str = Form(..., max_length=24), status: str = Form(..., max_length=24),
+        title: str = Form(..., max_length=160), body: str = Form("", max_length=20_000),
+        date_label: str = Form("", max_length=100), pinned: str = Form("", max_length=8),
         expected_updated_at: str = Form("", max_length=64),
     ):
         context = auth_context(request)
@@ -122,16 +97,10 @@ def install_notebook_routes(
                      body=body, date_label=date_label, is_pinned=pinned == "yes")
         try:
             item = bench.workspace.update_notebook_item(
-                matter.matter_id,
-                context.principal_id,
-                item_id,
-                item_type=item_type,
-                status=status,
-                title=title,
-                body=body,
-                date_label=date_label,
-                pinned=pinned == "yes",
-                expected_updated_at=expected_updated_at,
+                matter.matter_id, context.principal_id, item_id,
+                item_type=item_type, status=status, title=title,
+                body=body, date_label=date_label,
+                pinned=pinned == "yes", expected_updated_at=expected_updated_at,
             )
         except KeyError:
             return notebook_edit_recovery(request, slug, item_id, error="Case note unavailable.", draft=draft)
@@ -141,31 +110,20 @@ def install_notebook_routes(
                 status_code=409 if isinstance(exc, NotebookEditConflict) else 400,
             )
         audit(
-            request,
-            "notebook.item_update",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
+            request, "notebook.item_update", "success",
+            context=context, matter=matter, object_type="notebook_item",
             object_id=item.item_id,
             details={"state": item.status},
         )
         return RedirectResponse(
-            _query_url(f"/matters/{slug}/notebook", notice="Notebook item updated")
-            + f"#{item.item_id}",
+            _query_url(f"/matters/{slug}/notebook", notice="Notebook item updated") + f"#{item.item_id}",
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/notebook/items/{item_id}/status",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/notebook/items/{item_id}/status", dependencies=[Depends(require_csrf)])
     def update_notebook_item_status(
-        request: Request,
-        slug: str,
-        item_id: str,
-        status: str = Form(..., max_length=24),
-        expected_updated_at: str = Form("", max_length=64),
+        request: Request, slug: str, item_id: str,
+        status: str = Form(..., max_length=24), expected_updated_at: str = Form("", max_length=64),
     ):
         context = auth_context(request)
         try:
@@ -182,28 +140,19 @@ def install_notebook_routes(
                 status_code=409 if isinstance(exc, NotebookEditConflict) else 400,
             )
         audit(
-            request,
-            "notebook.item_review",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
+            request, "notebook.item_review", "success",
+            context=context, matter=matter, object_type="notebook_item",
             object_id=item.item_id,
             details={"state": item.status},
         )
         return RedirectResponse(
-            _query_url(f"/matters/{slug}/notebook", notice="Review status updated")
-            + f"#{item.item_id}",
+            _query_url(f"/matters/{slug}/notebook", notice="Review status updated") + f"#{item.item_id}",
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/notebook/items/{item_id}/delete",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/notebook/items/{item_id}/delete", dependencies=[Depends(require_csrf)])
     def delete_notebook_item(
-        request: Request, slug: str, item_id: str,
-        expected_updated_at: str = Form("", max_length=64),
+        request: Request, slug: str, item_id: str, expected_updated_at: str = Form("", max_length=64),
     ):
         context = auth_context(request)
         try:
@@ -217,37 +166,23 @@ def install_notebook_routes(
         except WorkspaceProblem as exc:
             return notebook_edit_recovery(request, slug, item_id, error=str(exc))
         audit(
-            request,
-            "notebook.item_delete",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
+            request, "notebook.item_delete", "success",
+            context=context, matter=matter, object_type="notebook_item",
             object_id=item.item_id,
             details={"state": "deleted"},
         )
         return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/notebook", notice="Notebook item permanently deleted"
-            ),
+            _query_url(f"/matters/{slug}/notebook", notice="Notebook item permanently deleted"),
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/notebook/suggestions",
-        dependencies=[Depends(require_csrf)],
-    )
-    def find_notebook_suggestions(
-        request: Request,
-        slug: str,
-        source_set: str = Form("", max_length=80),
-    ):
+    @app.post("/matters/{slug}/notebook/suggestions", dependencies=[Depends(require_csrf)])
+    def find_notebook_suggestions(request: Request, slug: str, source_set: str = Form("", max_length=80)):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             result = bench.suggest_notebook_references(
-                matter,
-                context.principal_id,
+                matter, context.principal_id,
                 source_set_id=source_set or None,
             )
         except KeyError as exc:
@@ -258,12 +193,8 @@ def install_notebook_routes(
                 status_code=303,
             )
         audit(
-            request,
-            "notebook.suggest",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook",
+            request, "notebook.suggest", "success",
+            context=context, matter=matter, object_type="notebook",
             object_id=matter.matter_id,
             details={"count": int(result["created"]), "state": "suggested"},
         )
@@ -274,23 +205,16 @@ def install_notebook_routes(
         if result["capped"]:
             notice_value += "; this bounded pass can be run again after review"
         return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/notebook", status="suggested", notice=notice_value
-            ),
+            _query_url(f"/matters/{slug}/notebook", status="suggested", notice=notice_value),
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/notebook/from-support/{token}",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/notebook/from-support/{token}", dependencies=[Depends(require_csrf)])
     def save_support_notebook(request: Request, slug: str, token: str):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            item, created = bench.save_support_to_notebook(
-                matter, context.principal_id, token
-            )
+            item, created = bench.save_support_to_notebook(matter, context.principal_id, token)
         except KeyError as exc:
             raise HTTPException(404, "Supporting source is unavailable") from exc
         except WorkspaceProblem as exc:
@@ -300,12 +224,8 @@ def install_notebook_routes(
                 status_code=303,
             )
         audit(
-            request,
-            "notebook.capture_citation",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
+            request, "notebook.capture_citation", "success",
+            context=context, matter=matter, object_type="notebook_item",
             object_id=item.item_id,
             details={"created": created, "state": item.status},
         )
@@ -358,12 +278,8 @@ def install_notebook_routes(
         dependencies=[Depends(require_csrf)],
     )
     def save_answer_claim_notebook(
-        request: Request,
-        slug: str,
-        conversation_id: str,
-        message_id: str,
-        claim_index: int,
-        return_to: str = Form("", max_length=4000),
+        request: Request, slug: str, conversation_id: str,
+        message_id: str, claim_index: int, return_to: str = Form("", max_length=4000),
     ):
         context = auth_context(request)
         wants_json = "application/json" in request.headers.get("accept", "")
@@ -382,11 +298,8 @@ def install_notebook_routes(
         try:
             matter = authorized_matter(request, slug)
             item, created = bench.save_answer_to_notebook(
-                matter,
-                context.principal_id,
-                conversation_id,
-                message_id,
-                claim_index,
+                matter, context.principal_id, conversation_id,
+                message_id, claim_index,
             )
         except KeyError as exc:
             raise HTTPException(404, "Saved answer passage not found") from exc
@@ -396,12 +309,8 @@ def install_notebook_routes(
                                     headers={"Cache-Control": "no-store"})
             return return_with_feedback(str(exc), error=True)
         audit(
-            request,
-            "notebook.capture_answer",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
+            request, "notebook.capture_answer", "success",
+            context=context, matter=matter, object_type="notebook_item",
             object_id=item.item_id,
             details={"created": created, "state": item.status},
         )
@@ -432,12 +341,8 @@ def install_notebook_routes(
         dependencies=[Depends(require_csrf)],
     )
     def preview_answer_claim_suggestions(
-        request: Request,
-        slug: str,
-        conversation_id: str,
-        message_id: str,
-        claim_index: int,
-        return_to: str = Form("", max_length=4000),
+        request: Request, slug: str, conversation_id: str,
+        message_id: str, claim_index: int, return_to: str = Form("", max_length=4000),
     ):
         context = auth_context(request)
         wants_json = "application/json" in request.headers.get("accept", "")
@@ -470,8 +375,7 @@ def install_notebook_routes(
         if not count:
             return _answer_feedback(slug, conversation_id, return_path, message)
         response = templates.TemplateResponse(
-            request=request,
-            name="workbench_suggestion_preview.html",
+            request=request, name="workbench_suggestion_preview.html",
             context={**base_context(request, matter), "matter": matter, "items": items, "message": message,
                      "count": count, "passages": preview["passages"],
                      "basis": preview["basis"], "save_url": save_url, "return_to": return_path or "",
@@ -485,13 +389,9 @@ def install_notebook_routes(
         dependencies=[Depends(require_csrf)],
     )
     def suggest_from_answer_claim(
-        request: Request,
-        slug: str,
-        conversation_id: str,
-        message_id: str,
-        claim_index: int,
-        basis: str = Form("", max_length=64),
-        return_to: str = Form("", max_length=4000),
+        request: Request, slug: str, conversation_id: str,
+        message_id: str, claim_index: int,
+        basis: str = Form("", max_length=64), return_to: str = Form("", max_length=4000),
     ):
         context = auth_context(request)
         wants_json = "application/json" in request.headers.get("accept", "")
@@ -548,40 +448,26 @@ def install_notebook_routes(
         dependencies=[Depends(require_csrf)],
     )
     def save_answer_citation_notebook(
-        request: Request,
-        slug: str,
-        conversation_id: str,
-        message_id: str,
-        claim_index: int,
-        citation_index: int,
+        request: Request, slug: str, conversation_id: str,
+        message_id: str, claim_index: int, citation_index: int,
     ):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             item, created = bench.save_answer_to_notebook(
-                matter,
-                context.principal_id,
-                conversation_id,
-                message_id,
-                claim_index,
-                citation_index=citation_index,
+                matter, context.principal_id, conversation_id,
+                message_id, claim_index, citation_index=citation_index,
             )
         except KeyError as exc:
             raise HTTPException(404, "Saved answer citation not found") from exc
         except WorkspaceProblem as exc:
             return RedirectResponse(
-                _query_url(
-                    f"/matters/{slug}", conversation=conversation_id, error=str(exc)
-                ),
+                _query_url(f"/matters/{slug}", conversation=conversation_id, error=str(exc)),
                 status_code=303,
             )
         audit(
-            request,
-            "notebook.capture_citation",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
+            request, "notebook.capture_citation", "success",
+            context=context, matter=matter, object_type="notebook_item",
             object_id=item.item_id,
             details={"created": created, "state": item.status},
         )
@@ -595,26 +481,19 @@ def install_notebook_routes(
             status_code=303,
         )
 
-    @app.get(
-        "/matters/{slug}/notebook/export",
-        dependencies=[Depends(require_matter_response_lease)],
-    )
+    @app.get("/matters/{slug}/notebook/export", dependencies=[Depends(require_matter_response_lease)])
     def download_notebook(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         format_name: str = Query("docx", alias="format", pattern="^(docx|markdown|csv)$"),
     ):
         context = auth_context(request)
         try:
             matter = response_lease_matter(request, slug)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             entries = notebook_export_entries(
-                matter,
-                context.principal_id,
-                administrator_override=administrator_override,
+                matter, context.principal_id, administrator_override=administrator_override,
             )
             artifact = export_notebook(matter, entries, format_name)
         except KeyError as exc:
@@ -622,12 +501,8 @@ def install_notebook_routes(
         except ExportProblem as exc:
             return PlainTextResponse(str(exc), status_code=409)
         audit(
-            request,
-            "work_product.export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook",
+            request, "work_product.export", "success",
+            context=context, matter=matter, object_type="notebook",
             object_id=matter.matter_id,
             details={"kind": "notebook", "format": format_name},
         )
@@ -638,8 +513,7 @@ def install_notebook_routes(
         dependencies=[Depends(require_matter_response_lease)],
     )
     def download_notebook_item(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         item_id: str,
         format_name: str = Query("docx", alias="format", pattern="^(docx|markdown)$"),
     ):
@@ -647,19 +521,14 @@ def install_notebook_routes(
         try:
             matter = response_lease_matter(request, slug)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             entries = notebook_export_entries(
-                matter,
-                context.principal_id,
-                item_id=item_id,
-                administrator_override=administrator_override,
+                matter, context.principal_id,
+                item_id=item_id, administrator_override=administrator_override,
             )
             artifact = export_notebook(
-                matter,
-                entries,
-                format_name,
+                matter, entries, format_name,
                 heading=entries[0][0].title,
                 stem=f"{matter.display_name}-{entries[0][0].title}",
             )
@@ -668,12 +537,8 @@ def install_notebook_routes(
         except ExportProblem as exc:
             return PlainTextResponse(str(exc), status_code=409)
         audit(
-            request,
-            "work_product.export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="notebook_item",
+            request, "work_product.export", "success",
+            context=context, matter=matter, object_type="notebook_item",
             object_id=item_id,
             details={"kind": "notebook_item", "format": format_name},
         )
@@ -684,30 +549,22 @@ def install_notebook_routes(
         dependencies=[Depends(require_matter_response_lease)],
     )
     def download_conversation(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         conversation_id: str,
         format_name: str = Query("docx", alias="format", pattern="^(docx|markdown)$"),
     ):
         try:
             matter = response_lease_matter(request, slug)
-            conversation = bench.workspace.get_conversation_any(
-                matter.matter_id, conversation_id
-            )
+            conversation = bench.workspace.get_conversation_any(matter.matter_id, conversation_id)
             messages = bench.workspace.messages(matter.matter_id, conversation_id)
-            artifact = export_conversation(
-                matter, conversation, messages, format_name,
-            )
+            artifact = export_conversation(matter, conversation, messages, format_name)
         except KeyError as exc:
             raise HTTPException(404, "Matter or conversation not found") from exc
         except ExportProblem as exc:
             return PlainTextResponse(str(exc), status_code=409)
         audit(
-            request,
-            "work_product.export",
-            "success",
-            matter=matter,
-            object_type="conversation",
+            request, "work_product.export", "success",
+            matter=matter, object_type="conversation",
             object_id=conversation.conversation_id,
             details={"kind": "conversation", "format": format_name},
         )
@@ -718,17 +575,13 @@ def install_notebook_routes(
         dependencies=[Depends(require_matter_response_lease)],
     )
     def download_answer(
-        request: Request,
-        slug: str,
-        conversation_id: str,
+        request: Request, slug: str, conversation_id: str,
         message_id: str,
         format_name: str = Query("docx", alias="format", pattern="^(docx|markdown)$"),
     ):
         try:
             matter = response_lease_matter(request, slug)
-            conversation = bench.workspace.get_conversation_any(
-                matter.matter_id, conversation_id
-            )
+            conversation = bench.workspace.get_conversation_any(matter.matter_id, conversation_id)
             messages = bench.workspace.messages(matter.matter_id, conversation_id)
             answer_index = next(
                 index
@@ -744,19 +597,14 @@ def install_notebook_routes(
                 ),
                 None,
             )
-            artifact = export_answer(
-                matter, conversation, answer, question, format_name,
-            )
+            artifact = export_answer(matter, conversation, answer, question, format_name)
         except (KeyError, StopIteration) as exc:
             raise HTTPException(404, "Saved answer not found") from exc
         except ExportProblem as exc:
             return PlainTextResponse(str(exc), status_code=409)
         audit(
-            request,
-            "work_product.export",
-            "success",
-            matter=matter,
-            object_type="message",
+            request, "work_product.export", "success",
+            matter=matter, object_type="message",
             object_id=answer.message_id,
             details={"kind": "answer", "format": format_name},
         )

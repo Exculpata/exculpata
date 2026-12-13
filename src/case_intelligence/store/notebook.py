@@ -9,20 +9,12 @@ from datetime import datetime, timedelta
 from typing import Mapping, Sequence
 
 from . import (
-    NOTEBOOK_ORIGINS,
-    NOTEBOOK_STATUSES,
-    NOTEBOOK_TYPES,
-    _IDENTIFIER,
-    _NOTEBOOK_ITEM,
-    _SOURCE_DOCUMENT,
+    NOTEBOOK_ORIGINS, NOTEBOOK_STATUSES, NOTEBOOK_TYPES,
+    _IDENTIFIER, _NOTEBOOK_ITEM, _SOURCE_DOCUMENT,
 )
 from ..store_records import (
-    AnswerNotebookContextRecord,
-    NotebookEditConflict,
-    NotebookItemRecord,
-    NotebookPageRecord,
-    NotebookReferenceRecord,
-    WorkspaceProblem,
+    AnswerNotebookContextRecord, NotebookEditConflict, NotebookItemRecord,
+    NotebookPageRecord, NotebookReferenceRecord, WorkspaceProblem,
 )
 
 
@@ -64,41 +56,32 @@ class NotebookStoreMixin:
             raise WorkspaceProblem(f"Choose a valid notebook {label}.")
         return normalized
 
-    def _prepare_notebook_reference(
-        self, value: Mapping[str, object]
-    ) -> dict[str, object]:
+    def _prepare_notebook_reference(self, value: Mapping[str, object]) -> dict[str, object]:
         document_id = self._safe_text(
             str(value.get("document_id") or ""),
-            label="Notebook source",
-            maximum=100,
+            label="Notebook source", maximum=100,
         )
         source_version_id = self._safe_text(
             str(value.get("source_version_id") or ""),
-            label="Notebook source version",
-            maximum=100,
+            label="Notebook source version", maximum=100,
         )
         source_name = self._safe_text(
             str(value.get("source_name") or ""),
-            label="Notebook source name",
-            maximum=240,
+            label="Notebook source name", maximum=240,
         )
         location = self._safe_text(
             str(value.get("location") or ""),
-            label="Notebook source location",
-            maximum=160,
+            label="Notebook source location", maximum=160,
         )
         chunk_id = self._safe_text(
             str(value.get("chunk_id") or ""),
-            label="Notebook source section",
-            maximum=80,
+            label="Notebook source section", maximum=80,
         )
         excerpt_digest = str(value.get("excerpt_digest") or "").strip().casefold()
         support_token = str(value.get("support_token") or "").strip().casefold()
         excerpt = self._source_text(
             str(value.get("excerpt") or ""),
-            label="Notebook source excerpt",
-            maximum=6_000,
-            multiline=True,
+            label="Notebook source excerpt", maximum=6_000, multiline=True,
         )
         try:
             unit_number = int(value.get("unit_number") or 0)
@@ -130,20 +113,11 @@ class NotebookStoreMixin:
         }
 
     def create_notebook_item(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        item_type: str,
-        status: str,
-        title: str,
-        body: str = "",
-        date_label: str = "",
-        pinned: bool = False,
-        origin: str = "manual",
-        source_conversation_id: str | None = None,
-        source_message_id: str | None = None,
-        dedupe_key: str | None = None,
+        self, matter_id: str, actor_id: str,
+        *, item_type: str, status: str,
+        title: str, body: str = "", date_label: str = "",
+        pinned: bool = False, origin: str = "manual", source_conversation_id: str | None = None,
+        source_message_id: str | None = None, dedupe_key: str | None = None,
         references: Sequence[Mapping[str, object]] = (),
     ) -> tuple[NotebookItemRecord, bool]:
         kind = self._notebook_choice(item_type, NOTEBOOK_TYPES, "type")
@@ -153,16 +127,12 @@ class NotebookStoreMixin:
         content = self._derived_text(
             body, label="Notebook details", maximum=20_000, required=False, multiline=True
         )
-        date_value = self._derived_text(
-            date_label, label="Notebook date", maximum=100, required=False
-        )
+        date_value = self._derived_text(date_label, label="Notebook date", maximum=100, required=False)
         if kind in {"date", "event"} and not (content or date_value):
             raise WorkspaceProblem("Add a date or details for this notebook item.")
         if len(references) > 12:
             raise WorkspaceProblem("A notebook item can contain at most 12 source references.")
-        prepared_references = tuple(
-            self._prepare_notebook_reference(reference) for reference in references
-        )
+        prepared_references = tuple(self._prepare_notebook_reference(reference) for reference in references)
         if source_kind != "manual" and not prepared_references:
             raise WorkspaceProblem("Saved answer and source suggestions must retain source support.")
         conversation_id = (source_conversation_id or "").strip() or None
@@ -174,10 +144,8 @@ class NotebookStoreMixin:
         dedupe = None
         if dedupe_key is not None:
             dedupe = self._safe_text(
-                dedupe_key,
-                label="Notebook suggestion key",
-                maximum=200,
-                required=False,
+                dedupe_key, label="Notebook suggestion key",
+                maximum=200, required=False,
             ).casefold() or None
         now = self._now()
         item_id = f"notebook-item-{uuid.uuid4().hex}"
@@ -189,9 +157,7 @@ class NotebookStoreMixin:
                     (matter_id, dedupe),
                 ).fetchone()
                 if existing is not None:
-                    return self._notebook_item_by_id_locked(
-                        matter_id, existing["item_id"]
-                    ), False
+                    return self._notebook_item_by_id_locked(matter_id, existing["item_id"]), False
             if conversation_id is not None:
                 bound_conversation = self.connection.execute(
                     "SELECT 1 FROM workbench_conversation "
@@ -235,8 +201,7 @@ class NotebookStoreMixin:
                         ordinal, reference["document_id"], reference["source_version_id"],
                         reference["source_name"], reference["location"],
                         reference["unit_number"], reference["chunk_id"],
-                        reference["excerpt_digest"], reference["excerpt"],
-                        reference["support_token"], now,
+                        reference["excerpt_digest"], reference["excerpt"], reference["support_token"], now,
                     ),
                 )
             self.connection.execute(
@@ -246,9 +211,7 @@ class NotebookStoreMixin:
             item = self._notebook_item_by_id_locked(matter_id, item_id)
         return item, True
 
-    def _notebook_item_by_id_locked(
-        self, matter_id: str, item_id: str
-    ) -> NotebookItemRecord:
+    def _notebook_item_by_id_locked(self, matter_id: str, item_id: str) -> NotebookItemRecord:
         row = self.connection.execute(
             _NOTEBOOK_ROWS + "item.matter_id=? AND item.item_id=?",
             (matter_id, item_id),
@@ -278,23 +241,15 @@ class NotebookStoreMixin:
                 self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
 
     def notebook_item(
-        self,
-        matter_id: str,
-        actor_id: str,
-        item_id: str,
-        *,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        item_id: str, *, administrator_override: bool = False,
     ) -> NotebookItemRecord:
         with self._notebook_read(matter_id, actor_id, administrator_override, item_id=item_id):
             return self._notebook_item_by_id_locked(matter_id, item_id)
 
     def notebook_references(
-        self,
-        matter_id: str,
-        actor_id: str,
-        item_id: str,
-        *,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        item_id: str, *, administrator_override: bool = False,
     ) -> tuple[NotebookReferenceRecord, ...]:
         with self._notebook_read(matter_id, actor_id, administrator_override, item_id=item_id):
             item = self.connection.execute(
@@ -318,22 +273,14 @@ class NotebookStoreMixin:
         return "%" + value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
     def notebook_page(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        administrator_override: bool = False,
-        query: str = "",
-        item_type: str = "",
-        status: str = "",
-        page: int = 1,
-        page_size: int = 24,
+        self, matter_id: str, actor_id: str,
+        *, administrator_override: bool = False, query: str = "",
+        item_type: str = "", status: str = "",
+        page: int = 1, page_size: int = 24,
     ) -> NotebookPageRecord:
         with self._notebook_read(matter_id, actor_id, administrator_override):
             query_value = " ".join(
-                self._safe_text(
-                    query, label="Notebook search", maximum=200, required=False
-                ).split()
+                self._safe_text(query, label="Notebook search", maximum=200, required=False).split()
             )
             kind = (item_type or "").strip().casefold()
             state = (status or "").strip().casefold()
@@ -401,26 +348,15 @@ class NotebookStoreMixin:
             type_counts.update({row["item_type"]: int(row["count"]) for row in type_rows})
             return NotebookPageRecord(
                 tuple(self._notebook_item(row) for row in rows),
-                page_value,
-                page_size_value,
-                total,
-                total_pages,
-                counts,
-                type_counts,
-                query_value,
-                kind,
-                state,
+                page_value, page_size_value, total,
+                total_pages, counts, type_counts,
+                query_value, kind, state,
             )
 
     def all_notebook_items(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        include_dismissed: bool = True,
-        limit: int = 10_000,
-        administrator_override: bool = False,
-        item_types: Sequence[str] | None = None,
+        self, matter_id: str, actor_id: str,
+        *, include_dismissed: bool = True, limit: int = 10_000,
+        administrator_override: bool = False, item_types: Sequence[str] | None = None,
         include_dated: bool = False,
     ) -> tuple[NotebookItemRecord, ...]:
         with self._notebook_read(matter_id, actor_id, administrator_override):
@@ -441,8 +377,7 @@ class NotebookStoreMixin:
                 clauses.append("TRIM(item.date_label)<>''")
             params.append(limit_value)
             rows = self._rows(
-                _NOTEBOOK_ROWS + " AND ".join(clauses)
-                + _NOTEBOOK_ORDER + " LIMIT ?",
+                _NOTEBOOK_ROWS + " AND ".join(clauses) + _NOTEBOOK_ORDER + " LIMIT ?",
                 tuple(params),
             )
             return tuple(self._notebook_item(row) for row in rows)
@@ -470,18 +405,10 @@ class NotebookStoreMixin:
         return self._timestamp(max(self.current_time(), previous + timedelta(microseconds=1)))
 
     def update_notebook_item(
-        self,
-        matter_id: str,
-        actor_id: str,
-        item_id: str,
-        *,
-        expected_updated_at: str,
-        item_type: str,
-        status: str,
-        title: str,
-        body: str = "",
-        date_label: str = "",
-        pinned: bool = False,
+        self, matter_id: str, actor_id: str,
+        item_id: str, *, expected_updated_at: str,
+        item_type: str, status: str, title: str,
+        body: str = "", date_label: str = "", pinned: bool = False,
     ) -> NotebookItemRecord:
         kind = self._notebook_choice(item_type, NOTEBOOK_TYPES, "type")
         state = self._notebook_choice(status, NOTEBOOK_STATUSES, "status")
@@ -489,9 +416,7 @@ class NotebookStoreMixin:
         content = self._derived_text(
             body, label="Notebook details", maximum=20_000, required=False, multiline=True
         )
-        date_value = self._derived_text(
-            date_label, label="Notebook date", maximum=100, required=False
-        )
+        date_value = self._derived_text(date_label, label="Notebook date", maximum=100, required=False)
         if kind in {"date", "event"} and not (content or date_value):
             raise WorkspaceProblem("Add a date or details for this notebook item.")
         with self._lock, self.connection:
@@ -543,11 +468,8 @@ class NotebookStoreMixin:
             ))
         return {
             str(row["dedupe_key"]): (
-                str(row["updated_at"]),
-                str(row["status"]),
-                str(row["title"]),
-                str(row["body"]),
-                str(row["date_label"]),
+                str(row["updated_at"]), str(row["status"]), str(row["title"]),
+                str(row["body"]), str(row["date_label"]),
             )
             for row in rows
         }
@@ -583,6 +505,4 @@ class NotebookStoreMixin:
                 "WHERE matter_id=? AND job_id=? ORDER BY ordinal",
                 (matter_id, job_id),
             )
-        return scope["mode"], tuple(
-            AnswerNotebookContextRecord(**dict(row)) for row in rows
-        )
+        return scope["mode"], tuple(AnswerNotebookContextRecord(**dict(row)) for row in rows)

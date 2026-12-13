@@ -57,9 +57,7 @@ def authorize_matter(workspace, matter_id: str, actor_id: str) -> AuthorizedMatt
     return token
 
 
-def require_scope(
-    scope: AuthorizedMatterScope, workspace, matter_id: str, actor_id: str,
-) -> MatterRecord:
+def require_scope(scope: AuthorizedMatterScope, workspace, matter_id: str, actor_id: str) -> MatterRecord:
     if type(scope) is not AuthorizedMatterScope:
         raise PermissionError("Matter access unavailable.")
     with _grants_lock:

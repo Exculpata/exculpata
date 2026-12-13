@@ -178,11 +178,7 @@ def _private_copy(source: Path, target: Path) -> None:
     if not content or len(content) > 1024 * 1024:
         raise RuntimeError("source credential file is empty or too large")
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    output = os.open(
-        target,
-        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-        0o600,
-    )
+    output = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
         os.write(output, content)
         os.fsync(output)
@@ -262,9 +258,7 @@ def _dotenv(path: Path, *, literal_keys: set[str] | None = None) -> dict[str, st
         key = key.strip()
         error = f"invalid node environment line {number}; use single-line KEY=value literals (see docs/NETWORK_EGRESS.md)"
         if (
-            not separator
-            or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) is None
-            or key in values
+            not separator or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) is None or key in values
         ):
             raise RuntimeError(error)
         encoded = encoded.strip()

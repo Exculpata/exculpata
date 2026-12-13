@@ -26,20 +26,10 @@ _OPENAT2_SYSCALLS = {
 
 
 class _OpenHow(ctypes.Structure):
-    _fields_ = [
-        ("flags", ctypes.c_uint64),
-        ("mode", ctypes.c_uint64),
-        ("resolve", ctypes.c_uint64),
-    ]
+    _fields_ = [("flags", ctypes.c_uint64), ("mode", ctypes.c_uint64), ("resolve", ctypes.c_uint64)]
 
 
-def _openat2_beneath(
-    root_descriptor: int,
-    relative_path: str,
-    flags: int,
-    *,
-    mode: int = 0,
-) -> int:
+def _openat2_beneath(root_descriptor: int, relative_path: str, flags: int, *, mode: int = 0) -> int:
     """Atomically resolve a no-symlink path beneath a held Linux root."""
 
     if sys.platform != "linux":
@@ -54,11 +44,8 @@ def _openat2_beneath(
     libc = ctypes.CDLL(None, use_errno=True)
     libc.syscall.restype = ctypes.c_long
     result = libc.syscall(
-        ctypes.c_long(syscall_number),
-        ctypes.c_int(root_descriptor),
-        ctypes.c_char_p(encoded_path),
-        ctypes.byref(how),
-        ctypes.c_size_t(ctypes.sizeof(how)),
+        ctypes.c_long(syscall_number), ctypes.c_int(root_descriptor), ctypes.c_char_p(encoded_path),
+        ctypes.byref(how), ctypes.c_size_t(ctypes.sizeof(how)),
     )
     if result < 0:
         error_number = ctypes.get_errno()

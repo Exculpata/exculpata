@@ -82,17 +82,10 @@ class UploadAdmissionMixin:
             except OSError as exc:
                 raise UploadProblem(
                     "Unsafe content was detected, but isolation did not finish. "
-                    "Ask an administrator to inspect managed storage.",
-                    503,
+                    "Ask an administrator to inspect managed storage.", 503,
                 ) from exc
-            raise UploadProblem(
-                "This file was isolated because security scanning detected malware.",
-                422,
-            )
-        raise UploadProblem(
-            "Security scanning could not verify this file. This file was not added.",
-            503,
-        )
+            raise UploadProblem("This file was isolated because security scanning detected malware.", 422)
+        raise UploadProblem("Security scanning could not verify this file. This file was not added.", 503)
 
     @classmethod
     def _validate_load_file(cls, path: Path, suffix: str) -> None:
@@ -207,9 +200,7 @@ class UploadAdmissionMixin:
             raise UploadProblem("That file is not a valid JPEG image.")
         if suffix == ".png" and not first.startswith(b"\x89PNG\r\n\x1a\n"):
             raise UploadProblem("That file is not a valid PNG image.")
-        if suffix in {".tif", ".tiff"} and not first.startswith(
-            (b"II*\x00", b"MM\x00*")
-        ):
+        if suffix in {".tif", ".tiff"} and not first.startswith((b"II*\x00", b"MM\x00*")):
             raise UploadProblem("That file is not a valid TIFF image.")
         if suffix in {".txt", ".csv", ".tsv"} and first.startswith(
             (b"\xff\xfe", b"\xfe\xff", b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")
@@ -217,41 +208,25 @@ class UploadAdmissionMixin:
             raise UploadProblem("Text and delimited files must be valid UTF-8.")
 
     def store_stream(
-        self,
-        display_name: str,
-        content_type: str | None,
-        stream: BinaryIO,
-        *,
-        relative_path: str | None = None,
-        request_used: int = 0,
-        retain_extraction_failure: bool = False,
-        defer_processing: bool = False,
-        request_limit: int = MAX_REQUEST_BYTES,
+        self, display_name: str, content_type: str | None,
+        stream: BinaryIO, *, relative_path: str | None = None,
+        request_used: int = 0, retain_extraction_failure: bool = False,
+        defer_processing: bool = False, request_limit: int = MAX_REQUEST_BYTES,
     ) -> tuple[PilotDocument, int]:
         with self._lock:
             self._ensure_writable()
             return self._store_stream_locked(
-                display_name,
-                content_type,
-                stream,
-                relative_path=relative_path,
-                request_used=request_used,
-                retain_extraction_failure=retain_extraction_failure,
-                defer_processing=defer_processing,
+                display_name, content_type, stream,
+                relative_path=relative_path, request_used=request_used,
+                retain_extraction_failure=retain_extraction_failure, defer_processing=defer_processing,
                 request_limit=request_limit,
             )
 
     def _store_stream_locked(
-        self,
-        display_name: str,
-        content_type: str | None,
-        stream: BinaryIO,
-        *,
-        relative_path: str | None = None,
-        request_used: int = 0,
-        retain_extraction_failure: bool = False,
-        defer_processing: bool = False,
-        request_limit: int = MAX_REQUEST_BYTES,
+        self, display_name: str, content_type: str | None,
+        stream: BinaryIO, *, relative_path: str | None = None,
+        request_used: int = 0, retain_extraction_failure: bool = False,
+        defer_processing: bool = False, request_limit: int = MAX_REQUEST_BYTES,
     ) -> tuple[PilotDocument, int]:
         display_name, suffix, _ = self.validate_name(display_name)
         upload_path, filename, path_suffix, name_key = self.validate_relative_upload_path(
@@ -312,8 +287,7 @@ class UploadAdmissionMixin:
                     item
                     for item in self.documents.values()
                     if item.origin == "upload"
-                    and (item.relative_path or item.display_name).casefold()
-                    == upload_path.casefold()
+                    and (item.relative_path or item.display_name).casefold() == upload_path.casefold()
                 ),
                 None,
             )
@@ -337,25 +311,18 @@ class UploadAdmissionMixin:
             version_id = uuid.uuid4().hex
             stored_name = uuid.uuid4().hex
             document = PilotDocument(
-                document_id=document_id,
-                display_name=upload_path,
-                stored_name=stored_name,
-                media_type=expected_type,
-                size=size,
+                document_id=document_id, display_name=upload_path, stored_name=stored_name,
+                media_type=expected_type, size=size,
                 state="queued" if defer_processing else "processing",
                 message="Queued for processing" if defer_processing else "Processing…",
-                units=[],
-                digest=hexdigest,
-                version_id=version_id,
-                name_key=name_key,
-                relative_path=upload_path,
+                units=[], digest=hexdigest, version_id=version_id,
+                name_key=name_key, relative_path=upload_path,
                 processing_stage=(
                     "Queued to check recording"
                     if suffix in MEDIA_TYPES
                     else ("Queued" if defer_processing else "Extracting text")
                 ),
-                duration_ms=duration_ms,
-                has_video=has_video,
+                duration_ms=duration_ms, has_video=has_video,
                 playback_media_type=expected_type if not has_video or browser_compatible else "",
                 playback_size=size if not has_video or browser_compatible else 0,
                 playback_state=("original" if not has_video or browser_compatible else "queued"),
@@ -364,8 +331,7 @@ class UploadAdmissionMixin:
                     if media_probe is not None
                     else "Queued to prepare browser-compatible playback."
                 ),
-                _units_loader=self._load_units,
-                _units_iterator=self._iter_units,
+                _units_loader=self._load_units, _units_iterator=self._iter_units,
             )
             if suffix in MEDIA_TYPES:
                 document.state = "queued"
@@ -440,12 +406,8 @@ class UploadAdmissionMixin:
                 os.close(descriptor)
 
     def append_resumable_chunk(
-        self,
-        item_id: str,
-        *,
-        offset: int,
-        expected_size: int,
-        chunk: bytes,
+        self, item_id: str, *,
+        offset: int, expected_size: int, chunk: bytes,
     ) -> int:
         if not isinstance(chunk, bytes) or not chunk:
             raise UploadProblem("The upload chunk is empty.")
@@ -488,14 +450,9 @@ class UploadAdmissionMixin:
             return offset + len(chunk)
 
     def finalize_resumable_upload(
-        self,
-        item_id: str,
-        *,
-        display_name: str,
-        relative_path: str,
-        content_type: str,
-        expected_size: int,
-        check_authority: Callable[[], None] = lambda: None,
+        self, item_id: str, *,
+        display_name: str, relative_path: str, content_type: str,
+        expected_size: int, check_authority: Callable[[], None] = lambda: None,
     ) -> PilotDocument:
         name = self._resumable_name(item_id)
         path = self.incoming / name
@@ -504,9 +461,7 @@ class UploadAdmissionMixin:
             if self.resumable_size(item_id, expected_size=expected_size) != expected_size:
                 raise UploadProblem("Finish uploading this source before it is queued.", 409)
             display_name, suffix, _ = self.validate_name(display_name)
-            upload_path, filename, path_suffix, name_key = self.validate_relative_upload_path(
-                relative_path
-            )
+            upload_path, filename, path_suffix, name_key = self.validate_relative_upload_path(relative_path)
             if filename != display_name or path_suffix != suffix:
                 raise UploadProblem("The selected filename does not match its relative path.")
             maximum = self.maximum_file_bytes(suffix)
@@ -555,8 +510,7 @@ class UploadAdmissionMixin:
                 (
                     item
                     for item in self.documents.values()
-                    if item.origin == "upload"
-                    and item.name_key == occurrence_key
+                    if item.origin == "upload" and item.name_key == occurrence_key
                 ),
                 None,
             )
@@ -608,21 +562,13 @@ class UploadAdmissionMixin:
             document_id = uuid.uuid4().hex
             stored_name = uuid.uuid4().hex
             document = PilotDocument(
-                document_id=document_id,
-                display_name=upload_path,
-                stored_name=stored_name,
-                media_type=expected_type,
-                size=expected_size,
-                state="queued",
+                document_id=document_id, display_name=upload_path, stored_name=stored_name,
+                media_type=expected_type, size=expected_size, state="queued",
                 message="Queued to check recording" if suffix in MEDIA_TYPES else "Queued for processing",
-                units=[],
-                digest=hexdigest,
-                version_id=uuid.uuid4().hex,
-                name_key=occurrence_key,
-                relative_path=upload_path,
+                units=[], digest=hexdigest, version_id=uuid.uuid4().hex,
+                name_key=occurrence_key, relative_path=upload_path,
                 processing_stage=("Queued to check recording" if suffix in MEDIA_TYPES else "Queued"),
-                duration_ms=duration_ms,
-                has_video=has_video,
+                duration_ms=duration_ms, has_video=has_video,
                 playback_media_type=expected_type if not has_video or browser_compatible else "",
                 playback_size=expected_size if not has_video or browser_compatible else 0,
                 playback_state=("original" if not has_video or browser_compatible else "queued"),
@@ -631,8 +577,7 @@ class UploadAdmissionMixin:
                     if media_probe is not None
                     else "Queued to prepare browser-compatible playback."
                 ),
-                _units_loader=self._load_units,
-                _units_iterator=self._iter_units,
+                _units_loader=self._load_units, _units_iterator=self._iter_units,
             )
             final = self.files / stored_name
             try:
@@ -725,35 +670,21 @@ class UploadAdmissionMixin:
             os.close(descriptor)
 
     def register_linked_source(
-        self,
-        *,
-        source_location_id: str,
-        relative_path: str,
-        display_name: str,
-        media_type: str,
-        byte_size: int,
-        stable_device: int,
-        stable_inode: int,
-        stable_mtime_ns: int,
+        self, *, source_location_id: str,
+        relative_path: str, display_name: str, media_type: str,
+        byte_size: int, stable_device: int,
+        stable_inode: int, stable_mtime_ns: int,
     ) -> PilotDocument:
         source = _LinkedSourceRegistration(
-            relative_path,
-            display_name,
-            media_type,
-            byte_size,
-            stable_device,
-            stable_inode,
-            stable_mtime_ns,
+            relative_path, display_name, media_type,
+            byte_size, stable_device,
+            stable_inode, stable_mtime_ns,
         )
-        return self.register_linked_sources(
-            source_location_id=source_location_id, sources=(source,)
-        )[0]
+        return self.register_linked_sources(source_location_id=source_location_id, sources=(source,))[0]
 
     def register_linked_sources(
-        self,
-        *,
-        source_location_id: str,
-        sources: Iterable[object],
+        self, *,
+        source_location_id: str, sources: Iterable[object],
     ) -> tuple[PilotDocument, ...]:
         """Register a reviewed collection with one atomic manifest replacement."""
 
@@ -775,24 +706,15 @@ class UploadAdmissionMixin:
                 new_keys.add(name_key)
                 created.append(
                     PilotDocument(
-                        document_id=uuid.uuid4().hex,
-                        display_name=relative_path,
-                        stored_name="",
-                        media_type=media_type,
-                        size=byte_size,
-                        state="queued",
+                        document_id=uuid.uuid4().hex, display_name=relative_path, stored_name="",
+                        media_type=media_type, size=byte_size, state="queued",
                         message="Queued for processing",
-                        units=[],
-                        version_id=uuid.uuid4().hex,
-                        name_key=name_key,
-                        origin="registered",
-                        source_location_id=source_location_id,
-                        relative_path=relative_path,
-                        stable_device=int(getattr(source, "stable_device")),
+                        units=[], version_id=uuid.uuid4().hex, name_key=name_key,
+                        origin="registered", source_location_id=source_location_id,
+                        relative_path=relative_path, stable_device=int(getattr(source, "stable_device")),
                         stable_inode=int(getattr(source, "stable_inode")),
                         stable_mtime_ns=int(getattr(source, "stable_mtime_ns")),
-                        processing_stage="Queued",
-                        _units_loader=self._load_units,
+                        processing_stage="Queued", _units_loader=self._load_units,
                         _units_iterator=self._iter_units,
                     )
                 )
@@ -824,8 +746,7 @@ class UploadAdmissionMixin:
                 not stat.S_ISREG(metadata.st_mode)
                 or metadata.st_size != document.size
                 or (
-                    document.stable_mtime_ns
-                    and metadata.st_mtime_ns != document.stable_mtime_ns
+                    document.stable_mtime_ns and metadata.st_mtime_ns != document.stable_mtime_ns
                 )
             ):
                 raise UploadProblem("The stored source is unavailable.", 409)

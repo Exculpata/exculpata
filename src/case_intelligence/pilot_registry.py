@@ -40,9 +40,7 @@ class SourceRegistryMixin:
         return document
 
     @staticmethod
-    def _configure_registry(
-        connection: sqlite3.Connection, *, initialize: bool
-    ) -> None:
+    def _configure_registry(connection: sqlite3.Connection, *, initialize: bool) -> None:
         connection.execute("PRAGMA journal_mode=DELETE")
         connection.execute("PRAGMA synchronous=FULL")
         connection.execute("PRAGMA foreign_keys=ON")
@@ -70,17 +68,11 @@ class SourceRegistryMixin:
         if connection.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise RuntimeError("pilot source registry integrity check failed")
 
-    def _open_registry(
-        self, path: Path, *, initialize: bool = False
-    ) -> sqlite3.Connection:
+    def _open_registry(self, path: Path, *, initialize: bool = False) -> sqlite3.Connection:
         if path.is_symlink() or not path.is_file():
             raise RuntimeError("pilot source registry is not a regular file")
         try:
-            connection = sqlite3.connect(
-                path,
-                timeout=30,
-                check_same_thread=False,
-            )
+            connection = sqlite3.connect(path, timeout=30, check_same_thread=False)
             self._configure_registry(connection, initialize=initialize)
             return connection
         except (OSError, sqlite3.Error, RuntimeError) as exc:
@@ -96,22 +88,16 @@ class SourceRegistryMixin:
         if self.registry_path.exists() or self.registry_path.is_symlink():
             raise RuntimeError("pilot source registry already exists")
         temporary = self.root / f".source-registry-{uuid.uuid4().hex}.tmp"
-        descriptor = os.open(
-            temporary,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-            0o600,
-        )
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         os.close(descriptor)
         connection: sqlite3.Connection | None = None
         try:
             connection = self._open_registry(temporary, initialize=True)
             prepared = [
                 (
-                    document.document_id,
-                    ordinal,
+                    document.document_id, ordinal,
                     json.dumps(
-                        self._document_payload(document),
-                        ensure_ascii=False,
+                        self._document_payload(document), ensure_ascii=False,
                         separators=(",", ":"),
                     ),
                 )
@@ -121,12 +107,9 @@ class SourceRegistryMixin:
                 with connection:
                     connection.executemany(
                         "INSERT INTO source_document(document_id,ordinal,payload) "
-                        "VALUES (?,?,?)",
-                        prepared,
+                        "VALUES (?,?,?)", prepared,
                     )
-            if connection.execute("SELECT COUNT(*) FROM source_document").fetchone()[0] != len(
-                prepared
-            ):
+            if connection.execute("SELECT COUNT(*) FROM source_document").fetchone()[0] != len(prepared):
                 raise RuntimeError("pilot source registry migration did not verify")
             if connection.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                 raise RuntimeError("pilot source registry migration did not verify")
@@ -160,11 +143,7 @@ class SourceRegistryMixin:
             except OSError as exc:
                 raise RuntimeError("pilot manifest could not be loaded") from exc
         temporary = self.root / f".manifest-{uuid.uuid4().hex}.tmp"
-        descriptor = os.open(
-            temporary,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-            0o600,
-        )
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(encoded)
@@ -179,9 +158,7 @@ class SourceRegistryMixin:
         return registry_documents(self)
 
     def _persist_registry_delta(
-        self,
-        documents: Sequence[PilotDocument],
-        removed_document_ids: Sequence[str] = (),
+        self, documents: Sequence[PilotDocument], removed_document_ids: Sequence[str] = (),
     ) -> None:
         if self._registry is None:
             raise RuntimeError("pilot source registry is unavailable")
@@ -201,12 +178,9 @@ class SourceRegistryMixin:
                         "INSERT INTO source_document(document_id,ordinal,payload) VALUES (?,?,?) "
                         "ON CONFLICT(document_id) DO UPDATE SET payload=excluded.payload",
                         (
-                            document.document_id,
-                            ordinal,
+                            document.document_id, ordinal,
                             json.dumps(
-                                self._document_payload(document),
-                                ensure_ascii=False,
-                                separators=(",", ":"),
+                                self._document_payload(document), ensure_ascii=False, separators=(",", ":"),
                             ),
                         ),
                     )
@@ -322,9 +296,7 @@ class SourceRegistryMixin:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 json.dump(
                     {"version": 1, "units": document.units},
-                    stream,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
+                    stream, ensure_ascii=False, separators=(",", ":"),
                 )
                 stream.flush()
                 os.fsync(stream.fileno())
@@ -362,26 +334,19 @@ class SourceRegistryMixin:
                         os.unlink(entry.name, dir_fd=directory_fd)
                     elif re.fullmatch(r"\.[0-9a-f]{32}-[0-9a-f]{32}\.tmp", entry.name):
                         os.unlink(entry.name, dir_fd=directory_fd)
-                    elif re.fullmatch(
-                        r"\.[0-9a-f]{32}-playback-[0-9a-f]{32}\.tmp\.mp4",
-                        entry.name,
-                    ):
+                    elif re.fullmatch(r"\.[0-9a-f]{32}-playback-[0-9a-f]{32}\.tmp\.mp4", entry.name):
                         os.unlink(entry.name, dir_fd=directory_fd)
         finally:
             os.close(directory_fd)
         self._fsync_directory(self.derived)
 
     def _save(
-        self,
-        document_ids: Sequence[str] | None = None,
-        *,
-        removed_document_ids: Sequence[str] = (),
+        self, document_ids: Sequence[str] | None = None,
+        *, removed_document_ids: Sequence[str] = (),
     ) -> None:
         self._ensure_writable()
         selected_ids = (
-            tuple(self.documents)
-            if document_ids is None
-            else tuple(dict.fromkeys(document_ids))
+            tuple(self.documents) if document_ids is None else tuple(dict.fromkeys(document_ids))
         )
         selected: list[PilotDocument] = []
         for document_id in selected_ids:

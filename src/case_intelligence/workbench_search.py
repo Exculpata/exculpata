@@ -46,16 +46,10 @@ def local_semantic_embedder(bench, matter: MatterRecord):
 
 
 def run_evidence_search(
-    bench,
-    matter: MatterRecord,
-    query: str,
-    *,
-    limit: int = 25,
-    max_subqueries: int = 4,
-    document_ids: frozenset[str] | None = None,
-    conversation_id: str = "",
-    retrieval_mode: str | None = None,
-    return_to: str = "",
+    bench, matter: MatterRecord, query: str,
+    *, limit: int = 25, max_subqueries: int = 4,
+    document_ids: frozenset[str] | None = None, conversation_id: str = "",
+    retrieval_mode: str | None = None, return_to: str = "",
 ):
     """Run local-first evidence search returning ranked leads, sub-queries, and explicit coverage."""
     value = " ".join((query or "").split()).strip()
@@ -65,9 +59,7 @@ def run_evidence_search(
     fingerprint = bench.workspace.source_availability_fingerprint(matter.matter_id)
     embedder, embedder_key = (None, "")
     requested_mode = (
-        retrieval_mode
-        or os.getenv("CASE_INTELLIGENCE_SEARCH_MODE", "").strip().casefold()
-        or "exact_fts"
+        retrieval_mode or os.getenv("CASE_INTELLIGENCE_SEARCH_MODE", "").strip().casefold() or "exact_fts"
     )
     if requested_mode in {"hybrid", "semantic"}:
         embedder, embedder_key = local_semantic_embedder(bench, matter)
@@ -92,8 +84,7 @@ def run_evidence_search(
                 f"/matters/{matter.slug}/sources/{lead.action_token}",
                 attachment=lead.attachment_name,
                 attachment_part=lead.attachment_part_index or None,
-                q=lead.find_hint,
-                entity_return_to=return_to,
+                q=lead.find_hint, entity_return_to=return_to,
             )
             bates = ""
             try:
@@ -101,21 +92,12 @@ def run_evidence_search(
 
                 ws = getattr(bench, "workspace", None)
                 bates = document_bates_label(
-                    getattr(ws, "connection", None),
-                    getattr(ws, "_lock", None),
-                    matter.matter_id,
-                    passage.document_id,
-                    store=store,
+                    getattr(ws, "connection", None), getattr(ws, "_lock", None), matter.matter_id,
+                    passage.document_id, store=store,
                 )
             except Exception as exc:
                 LOGGER.debug("Attachment Bates lookup skipped (%s)", type(exc).__name__)
-            return replace(
-                lead,
-                support_token="",
-                open_href=open_href,
-                support_href="",
-                bates_label=bates,
-            )
+            return replace(lead, support_token="", open_href=open_href, support_href="", bates_label=bates)
 
         cache_key = (passage.document_id, passage.unit_ordinal)
         wc = None
@@ -144,8 +126,7 @@ def run_evidence_search(
         support_href = (
             _query_url(
                 f"/matters/{matter.slug}",
-                support=token,
-                conversation=conversation_id,
+                support=token, conversation=conversation_id,
                 play="1" if lead.evidence_kind == "transcript" else "",
                 entity_return_to=return_to,
             ) + "#support-pane"
@@ -154,52 +135,32 @@ def run_evidence_search(
         )
         open_href = _query_url(
             f"/matters/{matter.slug}/sources/{lead.action_token}",
-            unit=str(lead.unit_ordinal),
-            q=lead.find_hint,
-            entity_return_to=return_to,
+            unit=str(lead.unit_ordinal), q=lead.find_hint, entity_return_to=return_to,
         )
         return replace(
-            lead,
-            support_token=token,
-            open_href=open_href,
-            support_href=support_href,
-            bates_label=bates,
+            lead, support_token=token, open_href=open_href,
+            support_href=support_href, bates_label=bates,
         )
 
     return bench.matter_search.search(
-        matter.matter_id,
-        store,
-        value,
+        matter.matter_id, store, value,
         budget=SearchBudget(
-            max_subqueries=min(max(int(max_subqueries), 1), 6),
-            max_results=min(max(int(limit), 1), 50),
+            max_subqueries=min(max(int(max_subqueries), 1), 6), max_results=min(max(int(limit), 1), 50),
         ),
-        document_ids=document_ids,
-        fingerprint=fingerprint,
-        retrieval_mode=effective_mode,
-        embedder=embedder,
-        embedder_key=embedder_key,
-        enrich_lead=_enrich,
+        document_ids=document_ids, fingerprint=fingerprint, retrieval_mode=effective_mode,
+        embedder=embedder, embedder_key=embedder_key, enrich_lead=_enrich,
     )
 
 
 def build_evidence_search_payload(
-    bench,
-    matter: MatterRecord,
-    query: str,
-    *,
-    limit: int = 25,
-    document_ids: frozenset[str] | None = None,
-    conversation_id: str = "",
+    bench, matter: MatterRecord, query: str,
+    *, limit: int = 25,
+    document_ids: frozenset[str] | None = None, conversation_id: str = "",
 ) -> tuple[list[dict[str, object]], dict[str, object], list[dict[str, object]], list[object]]:
     """Serialize bounded evidence-first search leads, coverage, sub-queries, and unit citations."""
     result = run_evidence_search(
-        bench,
-        matter,
-        query[:MAX_SEARCH_CHARS],
-        limit=limit,
-        document_ids=document_ids,
-        conversation_id=conversation_id,
+        bench, matter, query[:MAX_SEARCH_CHARS],
+        limit=limit, document_ids=document_ids, conversation_id=conversation_id,
     )
     store = bench.source_store(matter)
     lead_rows: list[dict[str, object]] = []
@@ -276,11 +237,8 @@ def build_evidence_search_payload(
 
 
 def resolve_email_attachment_for_review(
-    bench,
-    matter: MatterRecord,
-    document,
-    attachment: object,
-    attachment_part: object = 0,
+    bench, matter: MatterRecord, document,
+    attachment: object, attachment_part: object = 0,
 ):
     """Safely resolve a named email attachment from a digest-verified .eml file."""
     att_name = attachment.strip() if isinstance(attachment, str) else ""
@@ -320,22 +278,16 @@ def resolve_email_attachment_for_review(
 
 
 def safe_evidence_search_payload(
-    bench,
-    matter: MatterRecord,
-    question: str,
-    *,
-    document_ids: frozenset[str] | None = None,
-    conversation_id: str = "",
+    bench, matter: MatterRecord, question: str,
+    *, document_ids: frozenset[str] | None = None, conversation_id: str = "",
 ) -> tuple[list[dict[str, object]], dict[str, object] | None, list[dict[str, object]], list[object]]:
     """Run evidence search payload helper, returning empty leads if search fails."""
     if not hasattr(bench, "evidence_search_payload"):
         return [], None, [], []
     try:
         return bench.evidence_search_payload(
-            matter,
-            question,
-            document_ids=document_ids,
-            conversation_id=conversation_id,
+            matter, question,
+            document_ids=document_ids, conversation_id=conversation_id,
         )
     except Exception as exc:
         LOGGER.debug("Pre-synthesis evidence search skipped (%s)", type(exc).__name__)
@@ -343,12 +295,8 @@ def safe_evidence_search_payload(
 
 
 def attach_leads_and_compact(
-    bench,
-    payload: dict[str, object],
-    raw_content: str,
-    *,
-    supported: bool,
-    search_leads: Sequence[Mapping[str, object]] = (),
+    bench, payload: dict[str, object], raw_content: str,
+    *, supported: bool, search_leads: Sequence[Mapping[str, object]] = (),
     search_coverage: Mapping[str, object] | None = None,
     search_subqueries: Sequence[Mapping[str, object]] = (),
     lead_citations: Sequence[object] = (),
@@ -366,22 +314,15 @@ def attach_leads_and_compact(
     if search_subqueries:
         payload["search_subqueries"] = [dict(sq) for sq in search_subqueries[:6]]
     safe_content, compacted_payload, _ = compact_answer_payload(
-        raw_content,
-        payload,
-        fallback_leads=deduped_leads,
-        fallback_coverage=search_coverage,
-        fallback_subqueries=search_subqueries,
+        raw_content, payload, fallback_leads=deduped_leads,
+        fallback_coverage=search_coverage, fallback_subqueries=search_subqueries,
     )
     return safe_content, compacted_payload
 
 
 def build_unavailable_leads_answer(
-    bench,
-    lead_rows: Sequence[Mapping[str, object]],
-    search_coverage: Mapping[str, object] | None,
-    search_subqueries: Sequence[Mapping[str, object]],
-    lead_citations: Sequence[object],
-    fingerprint: str,
+    bench, lead_rows: Sequence[Mapping[str, object]], search_coverage: Mapping[str, object] | None,
+    search_subqueries: Sequence[Mapping[str, object]], lead_citations: Sequence[object], fingerprint: str,
 ) -> AnswerResult:
     """Persist retrieved leads cleanly when model synthesis times out or is unavailable."""
     fallback_notice = (
@@ -405,24 +346,17 @@ def build_unavailable_leads_answer(
     if search_subqueries:
         fallback_payload["search_subqueries"] = [dict(sq) for sq in search_subqueries[:6]]
     safe_content, compacted_payload, _ = compact_answer_payload(
-        fallback_notice,
-        fallback_payload,
-        fallback_leads=deduped,
-        fallback_coverage=search_coverage,
-        fallback_subqueries=search_subqueries,
+        fallback_notice, fallback_payload, fallback_leads=deduped,
+        fallback_coverage=search_coverage, fallback_subqueries=search_subqueries,
     )
     return AnswerResult(
-        safe_content,
-        compacted_payload,
-        tuple(lead_citations[:25]),
-        retrieval_source_fingerprint=fingerprint,
+        safe_content, compacted_payload,
+        tuple(lead_citations[:25]), retrieval_source_fingerprint=fingerprint,
     )
 
 
 def register_evidence_search_route(
-    app,
-    *,
-    bench,
+    app, *, bench,
     auth_context: Callable[[Request], object],
     authorized_matter: Callable[[Request, str], MatterRecord],
     matter_readiness_projection: Callable[[MatterRecord], Mapping[str, object]],
@@ -432,11 +366,8 @@ def register_evidence_search_route(
 
     @app.get("/matters/{slug}/search")
     def matter_evidence_search(
-        request: Request,
-        slug: str,
-        q: str = Query("", max_length=MAX_SEARCH_CHARS),
-        limit: int = Query(25, ge=1, le=50),
-        source_set: str = Query("", max_length=80),
+        request: Request, slug: str, q: str = Query("", max_length=MAX_SEARCH_CHARS),
+        limit: int = Query(25, ge=1, le=50), source_set: str = Query("", max_length=80),
         retrieval_mode: str = Query("", pattern="^(|auto|exact_fts|semantic|hybrid)$"),
     ):
         context = auth_context(request)
@@ -459,31 +390,20 @@ def register_evidence_search_route(
             raise HTTPException(400, "Enter a search query.")
         try:
             result = bench.evidence_search(
-                matter,
-                q,
-                limit=limit,
+                matter, q, limit=limit,
                 document_ids=scoped_ids,
                 retrieval_mode=retrieval_mode or None,
             )
         except WorkspaceProblem as exc:
             raise HTTPException(400, str(exc)) from exc
         audit(
-            request,
-            "search.evidence_run",
-            "success",
-            context=context,
-            matter=matter,
-            details={
-                "result_count": len(result.leads),
-                "capped": bool(result.coverage.results_capped),
-            },
+            request, "search.evidence_run", "success",
+            context=context, matter=matter,
+            details={"result_count": len(result.leads), "capped": bool(result.coverage.results_capped)},
         )
         return JSONResponse({
-            "matter_id": matter.matter_id,
-            "query": result.query,
-            "outcome": result.outcome,
-            "notice": result.notice,
-            "elapsed_ms": result.elapsed_ms,
+            "matter_id": matter.matter_id, "query": result.query, "outcome": result.outcome,
+            "notice": result.notice, "elapsed_ms": result.elapsed_ms,
             "leads": [
                 {k: v for k, v in asdict(lead).items() if k != "full_text"}
                 for lead in result.leads
@@ -496,14 +416,9 @@ def register_evidence_search_route(
 
 
 def run_legacy_search(
-    bench,
-    matter: MatterRecord,
-    query: str,
-    *,
-    limit: int = 12,
-    stage_callback: Callable[[str], None] | None = None,
-    document_ids: frozenset[str] | None = None,
-    retrieval_unavailable_exc: type[Exception],
+    bench, matter: MatterRecord, query: str,
+    *, limit: int = 12, stage_callback: Callable[[str], None] | None = None,
+    document_ids: frozenset[str] | None = None, retrieval_unavailable_exc: type[Exception],
 ):
     value = " ".join((query or "").split()).strip()
     if not value:
@@ -522,17 +437,10 @@ def run_legacy_search(
 
 
 def run_workspace_search_step(
-    *,
-    request: Request,
-    bench,
-    matter: MatterRecord,
-    q: str,
-    mode: str,
-    action_error: str,
-    readiness: Mapping[str, object],
-    selected_source_set_id: str,
-    conversation_id: str,
-    retrieval_unavailable_exc: type[Exception],
+    *, request: Request, bench,
+    matter: MatterRecord, q: str, mode: str,
+    action_error: str, readiness: Mapping[str, object], selected_source_set_id: str,
+    conversation_id: str, retrieval_unavailable_exc: type[Exception],
 ):
     if not q.strip():
         return mode, action_error, None, "", None

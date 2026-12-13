@@ -28,12 +28,8 @@ from installer.bootstrap import INSTALL_PHASES
 
 
 def _provision(
-    console: Console,
-    args: argparse.Namespace,
-    root: Path,
-    auth: str,
-    models: str,
-    admin_username: str | None,
+    console: Console, args: argparse.Namespace, root: Path,
+    auth: str, models: str, admin_username: str | None,
     admin_display: str | None,
     *, model_cache_verified: bool = False, password_input: list[str] | None = None,
 ) -> None:
@@ -116,8 +112,7 @@ def _provision(
             commands._run(
                 console,
                 [*compose, "run", "--rm", "--no-deps", "-T", "account-admin", "accounts", "init", "--file", account_container_file, "--username", str(admin_username), "--display-name", str(admin_display), "--password-stdin"],
-                input_value=password + "\n",
-                dry_run=args.dry_run,
+                input_value=password + "\n", dry_run=args.dry_run,
             )
         finally:
             password = ""
@@ -134,8 +129,7 @@ def _provision(
         languages = hardware._transcription_languages(args.transcription_languages)
         groups = ",".join(
             hardware._model_stage_groups(
-                models,
-                transcription_languages=languages,
+                models, transcription_languages=languages,
                 diarization=bool(args.enable_diarization),
             )
         )
@@ -169,17 +163,10 @@ def _provision(
                         raise RuntimeError("model terms were not accepted")
                 token = "dry-run-token-placeholder" if args.dry_run else bootstrap._hf_token(args)
             command = [
-                *compose,
-                "run",
-                "--rm",
-                "--no-deps",
-                "-T",
-                "model-stager",
-                "stage",
-                "--groups",
-                groups,
-                "--review-profile",
-                args.review_model_profile,
+                *compose, "run", "--rm",
+                "--no-deps", "-T", "model-stager",
+                "stage", "--groups", groups,
+                "--review-profile", args.review_model_profile,
                 "--diarization-backend", args.diarization_backend,
             ]
             if args.accept_model_terms:
@@ -230,10 +217,8 @@ def _provision(
 
 
 def _restore_model_options(
-    args: argparse.Namespace,
-    installation: Mapping[str, object],
-    compose_env: Mapping[str, str],
-    transcription_env: Mapping[str, str],
+    args: argparse.Namespace, installation: Mapping[str, object],
+    compose_env: Mapping[str, str], transcription_env: Mapping[str, str],
 ) -> None:
     """Validate the saved deployment's choices, never substitute an automatic plan."""
     languages = installation.get("transcription_languages", ["en"])

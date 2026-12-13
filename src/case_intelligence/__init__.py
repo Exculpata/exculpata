@@ -23,8 +23,7 @@ def _protect_offline_idna_import():
         del cache_writer_references, compiled
         # Python runtimes may release the writer's caller reference before the
         # marshal call. Both encodings below contain only freshly compiled source.
-        unshared = marshal.dumps(compile(data, filename, "exec", dont_inherit=True,
-                                         optimize=optimize))
+        unshared = marshal.dumps(compile(data, filename, "exec", dont_inherit=True, optimize=optimize))
         return payload, unshared
 
     def filename_candidates(payload):

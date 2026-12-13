@@ -178,8 +178,7 @@ def run_verification(args, report):
                 # Inherit only the synthetic session; environment proxies and redirects are disabled.
                 with httpx.Client(base_url=base, cookies=demo.client.cookies,
                                   trust_env=False, follow_redirects=False, timeout=30) as client:
-                    drive_flows(client, demo, report,
-                                sum(path.is_file() for path in CORPUS.rglob("*")))
+                    drive_flows(client, demo, report, sum(path.is_file() for path in CORPUS.rglob("*")))
 
 
 def main(argv=None):

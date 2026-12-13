@@ -8,13 +8,9 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 from .contracts import (
-    ArchiveDestination,
-    ArchiveReceipt,
-    ClosureRecord,
-    ContentOperation,
-    IngestionState,
-    Matter,
-    SourceLocation,
+    ArchiveDestination, ArchiveReceipt, ClosureRecord,
+    ContentOperation, IngestionState,
+    Matter, SourceLocation,
 )
 from .isolation import AuthorizationError, MatterStateRegistry
 
@@ -43,11 +39,7 @@ _ALLOWED_CLOSURE = {
 }
 _ALLOWED_INGESTION = {
     IngestionState.QUEUED: {IngestionState.RUNNING, IngestionState.CANCELLED},
-    IngestionState.RUNNING: {
-        IngestionState.SUCCEEDED,
-        IngestionState.FAILED,
-        IngestionState.CANCELLED,
-    },
+    IngestionState.RUNNING: {IngestionState.SUCCEEDED, IngestionState.FAILED, IngestionState.CANCELLED},
     IngestionState.FAILED: {IngestionState.QUEUED},
     IngestionState.SUCCEEDED: set(),
     IngestionState.CANCELLED: set(),
@@ -55,12 +47,8 @@ _ALLOWED_INGESTION = {
 
 
 def advance_ingestion(
-    current: IngestionState,
-    target: IngestionState,
-    registry: MatterStateRegistry,
-    matter_id: str,
-    *,
-    explicit_retry: bool = False,
+    current: IngestionState, target: IngestionState, registry: MatterStateRegistry,
+    matter_id: str, *, explicit_retry: bool = False,
 ) -> IngestionState:
     registry.require_active(matter_id, ContentOperation.INGEST)
     if target not in _ALLOWED_INGESTION[current] or (
@@ -87,57 +75,36 @@ def _require_utc(value: datetime) -> datetime:
 
 
 class TrustedArchiveAdapter:
-    def __init__(
-        self, *, clock: Callable[[], datetime], attestation_key: bytes
-    ) -> None:
+    def __init__(self, *, clock: Callable[[], datetime], attestation_key: bytes) -> None:
         if not attestation_key:
             raise ValueError("attestation key required")
         self._clock = clock
         self._key = attestation_key
 
     def verify(
-        self,
-        matter_id: str,
-        closure_run_id: str,
-        archive_destination_id: str,
-        policy_revision: str,
+        self, matter_id: str, closure_run_id: str,
+        archive_destination_id: str, policy_revision: str,
     ) -> ArchiveReceipt:
         verified_at = _require_utc(self._clock())
         message = "|".join(
-            (
-                matter_id,
-                closure_run_id,
-                archive_destination_id,
-                policy_revision,
-                verified_at.isoformat(),
-            )
+            (matter_id, closure_run_id, archive_destination_id, policy_revision, verified_at.isoformat())
         )
-        attestation = hmac.new(
-            self._key, message.encode(), hashlib.sha256
-        ).hexdigest()
+        attestation = hmac.new(self._key, message.encode(), hashlib.sha256).hexdigest()
         return ArchiveReceipt(
             receipt_id=f"receipt-{closure_run_id}",
-            matter_id=matter_id,
-            closure_run_id=closure_run_id,
-            archive_destination_id=archive_destination_id,
-            policy_revision=policy_revision,
-            verified_at=verified_at,
-            adapter_attestation=attestation,
+            matter_id=matter_id, closure_run_id=closure_run_id,
+            archive_destination_id=archive_destination_id, policy_revision=policy_revision,
+            verified_at=verified_at, adapter_attestation=attestation,
         )
 
     def accepts(self, receipt: ArchiveReceipt) -> bool:
         message = "|".join(
             (
-                receipt.matter_id,
-                receipt.closure_run_id,
-                receipt.archive_destination_id,
-                receipt.policy_revision,
-                receipt.verified_at.isoformat(),
+                receipt.matter_id, receipt.closure_run_id, receipt.archive_destination_id,
+                receipt.policy_revision, receipt.verified_at.isoformat(),
             )
         )
-        expected = hmac.new(
-            self._key, message.encode(), hashlib.sha256
-        ).hexdigest()
+        expected = hmac.new(self._key, message.encode(), hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected, receipt.adapter_attestation)
 
 
@@ -158,9 +125,7 @@ class ClosureRun:
 
 
 class ClosureStore:
-    def __init__(
-        self, *, registry: MatterStateRegistry, clock: Callable[[], datetime]
-    ) -> None:
+    def __init__(self, *, registry: MatterStateRegistry, clock: Callable[[], datetime]) -> None:
         self._registry = registry
         self._clock = clock
         self._runs: dict[str, ClosureRun] = {}
@@ -172,12 +137,8 @@ class ClosureStore:
         self._trusted.add(adapter)
 
     def request(
-        self,
-        matter_id: str,
-        archive_destination: ArchiveDestination,
-        *,
-        source_count: int,
-        artifact_count: int,
+        self, matter_id: str, archive_destination: ArchiveDestination,
+        *, source_count: int, artifact_count: int,
     ) -> ClosureRun:
         if source_count < 0 or artifact_count < 0:
             raise ValueError("closure counts cannot be negative")
@@ -185,12 +146,8 @@ class ClosureStore:
         run_id = f"closure-{matter_id}-{self._serial}"
         requested_at = _require_utc(self._clock())
         run = ClosureRun(
-            closure_run_id=run_id,
-            matter_id=matter_id,
-            archive_destination=archive_destination,
-            source_count=source_count,
-            artifact_count=artifact_count,
-            requested_at=requested_at,
+            closure_run_id=run_id, matter_id=matter_id, archive_destination=archive_destination,
+            source_count=source_count, artifact_count=artifact_count, requested_at=requested_at,
         )
         self._registry.begin_closure(matter_id, run_id)
         self._runs[run_id] = run
@@ -203,25 +160,16 @@ class ClosureStore:
         if _ALLOWED_CLOSURE.get(run.stage) is not target:
             raise ValueError("closure stages must advance in order")
         if target is ClosureStage.ARCHIVE_VERIFIED:
-            raise ArchiveVerificationError(
-                "archive verification requires trusted receipt"
-            )
+            raise ArchiveVerificationError("archive verification requires trusted receipt")
         if target is ClosureStage.COMPLETED:
             if run.receipt is None:
                 raise ValueError("verified archive receipt is required")
             completed_at = _require_utc(self._clock())
             record = ClosureRecord(
-                matter_id=run.matter_id,
-                closure_run_id=run_id,
-                policy_revision=run.policy_revision,
-                source_count=run.source_count,
-                artifact_count=run.artifact_count,
-                requested_at=run.requested_at,
-                completed_at=completed_at,
-                receipt_id=run.receipt.receipt_id,
-                archive_destination_id=(
-                    run.archive_destination.archive_destination_id
-                ),
+                matter_id=run.matter_id, closure_run_id=run_id, policy_revision=run.policy_revision,
+                source_count=run.source_count, artifact_count=run.artifact_count,
+                requested_at=run.requested_at, completed_at=completed_at, receipt_id=run.receipt.receipt_id,
+                archive_destination_id=(run.archive_destination.archive_destination_id),
             )
             self._registry.complete_closure(run.matter_id, run_id)
             updated = replace(run, stage=target)
@@ -237,41 +185,31 @@ class ClosureStore:
         if run.stage is ClosureStage.ARCHIVE_VERIFIED and receipt == run.receipt:
             return run
         if (
-            run.stage is not ClosureStage.ARCHIVE_HANDOFF
-            or not isinstance(receipt, ArchiveReceipt)
+            run.stage is not ClosureStage.ARCHIVE_HANDOFF or not isinstance(receipt, ArchiveReceipt)
         ):
             raise ArchiveVerificationError("archive handoff is not verifiable")
         destination = run.archive_destination
         if (
             receipt.matter_id != run.matter_id
             or receipt.closure_run_id != run_id
-            or receipt.archive_destination_id
-            != destination.archive_destination_id
+            or receipt.archive_destination_id != destination.archive_destination_id
             or receipt.policy_revision != destination.policy_revision
         ):
             raise ArchiveVerificationError("receipt binding mismatch")
         now = _require_utc(self._clock())
         if receipt.verified_at < run.requested_at or receipt.verified_at > now:
-            raise ArchiveVerificationError(
-                "receipt verification time is outside the closure lifetime"
-            )
+            raise ArchiveVerificationError("receipt verification time is outside the closure lifetime")
         if not any(adapter.accepts(receipt) for adapter in self._trusted):
-            raise ArchiveVerificationError(
-                "receipt is not from a trusted adapter"
-            )
-        updated = replace(
-            run, stage=ClosureStage.ARCHIVE_VERIFIED, receipt=receipt
-        )
+            raise ArchiveVerificationError("receipt is not from a trusted adapter")
+        updated = replace(run, stage=ClosureStage.ARCHIVE_VERIFIED, receipt=receipt)
         self._runs[run_id] = updated
         return updated
 
     def cancel(self, run_id: str) -> ClosureRun:
         run = self._runs[run_id]
         if run.stage not in {
-            ClosureStage.REQUESTED,
-            ClosureStage.EXPORTING,
-            ClosureStage.VERIFYING_EXPORTS,
-            ClosureStage.ARCHIVE_HANDOFF,
+            ClosureStage.REQUESTED, ClosureStage.EXPORTING,
+            ClosureStage.VERIFYING_EXPORTS, ClosureStage.ARCHIVE_HANDOFF,
         }:
             raise ValueError("cannot cancel after archive verification")
         self._registry.cancel_closure(run.matter_id, run_id)
@@ -284,9 +222,7 @@ class ClosureStore:
 
     def is_fenced(self, matter_id: str) -> bool:
         try:
-            self._registry.require_active(
-                matter_id, ContentOperation.MODEL_CONTEXT
-            )
+            self._registry.require_active(matter_id, ContentOperation.MODEL_CONTEXT)
         except AuthorizationError:
             return True
         return False

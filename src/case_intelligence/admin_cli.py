@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import argparse
 import getpass
@@ -20,9 +18,7 @@ from .managed_storage import ManagedMatterStorage, StoragePolicy
 
 def _password_from_terminal(*, confirm: bool) -> str:
     if not sys.stdin.isatty():
-        raise RuntimeError(
-            "A terminal is required; use --password-stdin for unattended setup"
-        )
+        raise RuntimeError("A terminal is required; use --password-stdin for unattended setup")
     value = getpass.getpass("Password: ")
     if confirm and value != getpass.getpass("Confirm password: "):
         raise RuntimeError("Passwords did not match")
@@ -113,19 +109,13 @@ def _storage_status(args: argparse.Namespace) -> None:
 
 def _solo_up(args: argparse.Namespace) -> None:
     from .solo_runtime import (
-        SoloCapabilities,
-        SoloConfig,
-        default_solo_data_dir,
-        resolve_solo_generator_config,
-        run_solo,
+        SoloCapabilities, SoloConfig, default_solo_data_dir,
+        resolve_solo_generator_config, run_solo,
     )
 
     capabilities = SoloCapabilities(
-        docker=args.docker,
-        postgres=args.postgres,
-        clamav=args.clamav,
-        transcription=args.transcription,
-        multi_user=args.multi_user,
+        docker=args.docker, postgres=args.postgres, clamav=args.clamav,
+        transcription=args.transcription, multi_user=args.multi_user,
     )
     if capabilities.docker:
         raise RuntimeError(
@@ -133,8 +123,7 @@ def _solo_up(args: argparse.Namespace) -> None:
             "omit --docker to run native solo mode."
         )
     generator = resolve_solo_generator_config(
-        external_generator=args.external_generator,
-        external_generator_url=args.external_generator_url,
+        external_generator=args.external_generator, external_generator_url=args.external_generator_url,
         external_generator_model=args.external_generator_model,
         generator_egress_pins=args.generator_egress_pins,
         confirm_remote_generator=args.confirm_remote_generator,
@@ -145,10 +134,8 @@ def _solo_up(args: argparse.Namespace) -> None:
     )
     config = SoloConfig(
         data_dir=args.data_dir or default_solo_data_dir(),
-        port=args.port,
-        auth_mode=args.auth,
-        generator=generator,
-        demo=args.demo,
+        port=args.port, auth_mode=args.auth,
+        generator=generator, demo=args.demo,
     )
     run_solo(config, capabilities=capabilities, dry_run=args.dry_run)
 

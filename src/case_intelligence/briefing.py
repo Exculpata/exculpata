@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from .sqlite_store import read_rows
-from case_intelligence.legacy_names import (
-    LEGACY_PRODUCT,
-)
+from case_intelligence.legacy_names import LEGACY_PRODUCT
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -403,16 +401,11 @@ def _unread(base, matter_id, actor_id, workspace, receipts, sources, readiness, 
 
 
 def build_briefing(
-    matter: MatterRecord,
-    actor_id: str,
-    *,
-    workspace,
-    entity_service,
-    intake_receipts,
+    matter: MatterRecord, actor_id: str, *,
+    workspace, entity_service, intake_receipts,
     inventory: Iterable[RecordedDocumentDate] = (),
     source_metadata: Callable[[str], object] | None = None,
-    max_ranked: int = 5,
-    max_incomplete: int = 50,
+    max_ranked: int = 5, max_incomplete: int = 50,
 ) -> Briefing:
     """Assemble existing records under their source and membership boundaries.
 

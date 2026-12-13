@@ -1,8 +1,6 @@
 """Evidence assertion persistence composed with the authorized entity unit of work."""
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 from contextlib import contextmanager
 import json
 import uuid

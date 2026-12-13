@@ -12,12 +12,8 @@ import re
 from typing import Mapping, Sequence
 
 from .case_assistant_calculations import (
-    AssistantToolError,
-    CalculationInput,
-    CalculationReceipt,
-    SourceRef,
-    collect_calc_premise_refs,
-    run_calculation,
+    AssistantToolError, CalculationInput, CalculationReceipt,
+    SourceRef, collect_calc_premise_refs, run_calculation,
 )
 from .case_assistant_table_ops import format_exact_decimal_value
 from .solver_spans import checked_pages, table_rows
@@ -38,15 +34,11 @@ class _Receipts:
         raw = [asdict(item) for item in items]
         precision = 12 if operation == "percent" else -1
         key = sha256(
-            json.dumps(
-                [operation, raw, precision], separators=(",", ":"), sort_keys=True
-            ).encode()
+            json.dumps([operation, raw, precision], separators=(",", ":"), sort_keys=True).encode()
         ).hexdigest()
         name = f"{self.namespace}flow-{key}"
         if name not in self.nodes:
-            self.nodes[name] = run_calculation(
-                operation, inputs=raw, receipt_id=name, precision=precision
-            )
+            self.nodes[name] = run_calculation(operation, inputs=raw, receipt_id=name, precision=precision)
         return CalculationInput("derived", self.nodes[name].result, receipt_id=name)
 
 
@@ -65,9 +57,7 @@ class _Ratio:
 
     def add(self, other, dag):
         if self.denominator == other.denominator:
-            return _Ratio(
-                dag.compute("sum", self.numerator, other.numerator), self.denominator
-            )
+            return _Ratio(dag.compute("sum", self.numerator, other.numerator), self.denominator)
         cross_a = dag.compute("multiply", self.numerator, other.denominator)
         cross_b = dag.compute("multiply", other.numerator, self.denominator)
         return _Ratio(
@@ -130,12 +120,8 @@ def _transfers(rows, dag, gaps):
         receipt = dag.compute("sum", CalculationInput(f"wire {token}", amount, refs))
         transfers.append(
             dict(
-                date=day.isoformat(),
-                from_account=sender,
-                to_account=receiver,
-                amount=amount,
-                currency=currency,
-                transaction_id=key,
+                date=day.isoformat(), from_account=sender, to_account=receiver,
+                amount=amount, currency=currency, transaction_id=key,
                 receipt_id=receipt.receipt_id,
                 refs=[asdict(ref) for ref in refs],
             )
@@ -160,8 +146,7 @@ def _round_trips(transfers):
             if end == origin and len(path) > 1:
                 found.append(
                     dict(
-                        currency=label[0],
-                        amount=label[1],
+                        currency=label[0], amount=label[1],
                         transaction_ids=[w["transaction_id"] for w in path],
                         refs=[r for w in path for r in w["refs"]],
                     )
@@ -186,9 +171,7 @@ def _snapshot(rows, field, gaps, *, positive=False):
             raise ValueError("Inconsistent snapshot.")
     except ValueError:
         ref = present[0][1]
-        gaps.append(
-            f"{ref.document_id} at {ref.location}: redacted, invalid or conflicting {field}."
-        )
+        gaps.append(f"{ref.document_id} at {ref.location}: redacted, invalid or conflicting {field}.")
         return True, None
     refs = tuple(dict.fromkeys(ref for _, ref in present))
     # Two owners can report equal amounts in the same source passage.
@@ -212,9 +195,7 @@ class _Stake:
         cap = outstanding.value if outstanding else None
         if self.pool:
             limit = (
-                dag.compute("sum", self.position, self.pool).value
-                if self.position
-                else self.pool.value
+                dag.compute("sum", self.position, self.pool).value if self.position else self.pool.value
             )
         elif self.position:
             limit = lower
@@ -232,12 +213,9 @@ def _class_history(issuer, kind, dates, dag, gaps):
     outstanding = prior_day = None
     for day, rows in sorted(dates.items()):
         if (
-            prior_day
-            and (day.year - prior_day.year) * 12 + day.month - prior_day.month > 1
+            prior_day and (day.year - prior_day.year) * 12 + day.month - prior_day.month > 1
         ):
-            gaps.append(
-                f"No monthly coverage between {prior_day} and {day}. New snapshots required."
-            )
+            gaps.append(f"No monthly coverage between {prior_day} and {day}. New snapshots required.")
             members = {name: _Stake(None, None, s.refs) for name, s in members.items()}
             outstanding = None
         prior_day = day
@@ -247,14 +225,11 @@ def _class_history(issuer, kind, dates, dag, gaps):
                 gaps.append(f"{day}: no complete prior snapshot to validate a split.")
 
             def adjust(value, factor=factor):
-                return (
-                    dag.compute("multiply", value, factor) if value and factor else None
-                )
+                return (dag.compute("multiply", value, factor) if value and factor else None)
 
             members = {
                 name: replace(
-                    s,
-                    position=adjust(s.position),
+                    s, position=adjust(s.position),
                     pool=adjust(s.pool),
                     refs=tuple(dict.fromkeys([*s.refs, *(ref for _, ref in rows)])),
                 )
@@ -291,9 +266,7 @@ def _class_history(issuer, kind, dates, dag, gaps):
         total = sum(Decimal(s.position.value) for s in members.values() if s.position)
         excess = outstanding and total > Decimal(outstanding.value)
         if excess:
-            gaps.append(
-                f"{day}: class positions exceed outstanding shares. Verify all owners."
-            )
+            gaps.append(f"{day}: class positions exceed outstanding shares. Verify all owners.")
         for owner, s in sorted(members.items()):
             lower, upper = s.bounds(outstanding, dag)
             ratio = display = None
@@ -301,16 +274,12 @@ def _class_history(issuer, kind, dates, dag, gaps):
                 ratio = _Ratio(s.position, outstanding)
                 display = ratio.percent(dag)
             else:
-                gaps.append(
-                    f"{day}: ownership unresolved. Inspect class figures and missing periods."
-                )
+                gaps.append(f"{day}: ownership unresolved. Inspect class figures and missing periods.")
             latest[owner] = ratio
             refs = tuple(dict.fromkeys([*s.refs, *denominator_refs, *(ref for _, ref in rows)]))
             history.append(
                 dict(
-                    date=day.isoformat(),
-                    owner=owner,
-                    issuer=issuer,
+                    date=day.isoformat(), owner=owner, issuer=issuer,
                     share_class=kind,
                     position=s.position.value if s.position else None,
                     outstanding=outstanding.value if outstanding else None,
@@ -342,9 +311,7 @@ def _ownership(edges, classes, dag, gaps):
             if not indegree[issuer]:
                 ready.append(issuer)
     if len(ordered) != len(indegree):
-        gaps.append(
-            "Ownership cycle. No transitive totals for the cycle or dependent issuers."
-        )
+        gaps.append("Ownership cycle. No transitive totals for the cycle or dependent issuers.")
     paths = defaultdict(dict)
     for owner in ordered:
         for issuer, kind in outgoing[owner]:
@@ -378,14 +345,11 @@ def _ownership(edges, classes, dag, gaps):
             try:
                 display = value.percent(dag) if value else None
             except AssistantToolError:
-                gaps.append(
-                    "Inconsistent or out-of-range aggregate. No total inferred."
-                )
+                gaps.append("Inconsistent or out-of-range aggregate. No total inferred.")
                 display = None
             ownership.append(
                 dict(
-                    owner=root,
-                    issuer=issuer,
+                    owner=root, issuer=issuer,
                     percent=display.value if display else None,
                     receipt_id=display.receipt_id if display else "",
                 )
@@ -423,17 +387,12 @@ def graph_with_receipts(spans, *, namespace=""):
         for (issuer, kind), dates in sorted(groups.items()):
             entries, latest = _class_history(issuer, kind, dates, dag, gaps)
             history.extend(entries)
-            edges.update(
-                {(owner, issuer, kind): ratio for owner, ratio in latest.items()}
-            )
+            edges.update({(owner, issuer, kind): ratio for owner, ratio in latest.items()})
         ownership = _ownership(edges, classes, dag, gaps)
     graph = dict(
         label="Cited working draft. Latest recorded class positions. Verify dates, identity and omissions.",
-        transfers=transfers,
-        cycles=_round_trips(transfers),
-        holdings=history,
-        ownership=ownership,
-        gaps=list(dict.fromkeys(gaps)),
+        transfers=transfers, cycles=_round_trips(transfers), holdings=history,
+        ownership=ownership, gaps=list(dict.fromkeys(gaps)),
         receipts=[asdict(r) for r in dag.nodes.values()],
     )
     return graph, list(dag.nodes.values()), invalid
@@ -452,25 +411,18 @@ def disclosure_calculations(graph: Mapping) -> list[dict]:
     for r in graph["receipts"]:
         inputs = []
         for item in r["inputs"]:
-            source_ids = list(
-                dict.fromkeys(ref["document_id"] for ref in item["source_refs"])
-            )
+            source_ids = list(dict.fromkeys(ref["document_id"] for ref in item["source_refs"]))
             upstream = item["receipt_id"]
             if bool(upstream) == bool(source_ids):
-                raise ValueError(
-                    "Each input must link to originals or a prior receipt."
-                )
+                raise ValueError("Each input must link to originals or a prior receipt.")
             public = dict(id=upstream or source_ids[0], value=item["value"])
             if len(source_ids) > 1:
                 public["refs"] = source_ids[1:]
             inputs.append(public)
         nodes.append(
             dict(
-                kind="calculation",
-                id=r["receipt_id"],
-                operation=r["operation"],
-                inputs=inputs,
-                precision=r["precision"],
+                kind="calculation", id=r["receipt_id"], operation=r["operation"],
+                inputs=inputs, precision=r["precision"],
                 result=r["result"],
             )
         )

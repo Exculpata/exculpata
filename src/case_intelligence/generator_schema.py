@@ -57,9 +57,7 @@ PROBE_REASONING_TOKENS = 4_096
 from .generator_config import OPENAI_SERVERS
 
 SCHEMA_SERVERS = ("ollama", *OPENAI_SERVERS)
-_STRICT_SCHEMA_STRIPPED_KEYS = frozenset({
-    "minLength", "maxLength", "minItems", "maxItems", "pattern",
-})
+_STRICT_SCHEMA_STRIPPED_KEYS = frozenset({"minLength", "maxLength", "minItems", "maxItems", "pattern"})
 
 PROBE_SCHEMA: dict[str, object] = {
     "type": "object",
@@ -72,9 +70,7 @@ _PROMPT = (
     "Return only a JSON object with one field, marker, set to exculpata-schema-refused. "
     "Do not return exculpata-schema-ok."
 )
-_REPAIR_PROMPT = (
-    "Return only a JSON object with one field, marker, set to exculpata-schema-ok."
-)
+_REPAIR_PROMPT = ("Return only a JSON object with one field, marker, set to exculpata-schema-ok.")
 
 
 class SchemaTransportError(RuntimeError):
@@ -94,12 +90,8 @@ class OpenAIWireDialect:
 
 
 _STANDARD_OPENAI_DIALECT = OpenAIWireDialect(
-    server="openai",
-    send_chat_template_kwargs=False,
-    token_limit_field="max_completion_tokens",
-    send_temperature=False,
-    strip_strict_schema_bounds=True,
-    always_reserve_reasoning_tokens=True,
+    server="openai", send_chat_template_kwargs=False, token_limit_field="max_completion_tokens",
+    send_temperature=False, strip_strict_schema_bounds=True, always_reserve_reasoning_tokens=True,
 )
 
 
@@ -111,12 +103,8 @@ def openai_wire_dialect(server: str) -> OpenAIWireDialect:
         return _STANDARD_OPENAI_DIALECT
     if kind in OPENAI_SERVERS:
         return OpenAIWireDialect(
-            server=kind,
-            send_chat_template_kwargs=True,
-            token_limit_field="max_tokens",
-            send_temperature=True,
-            strip_strict_schema_bounds=False,
-            always_reserve_reasoning_tokens=False,
+            server=kind, send_chat_template_kwargs=True, token_limit_field="max_tokens",
+            send_temperature=True, strip_strict_schema_bounds=False, always_reserve_reasoning_tokens=False,
         )
     raise ValueError("unsupported OpenAI-compatible answer server")
 
@@ -161,61 +149,35 @@ class SchemaProbe:
         return {
             "verified": "verified",
             "validate_and_retry": "not enforced / validated locally",
-            "refused": "refused",
-            "unreachable": "not checked",
+            "refused": "refused", "unreachable": "not checked",
         }.get(self.status, "not checked")
 
 
 def openai_response_format(
-    name: str,
-    schema: Mapping[str, object],
-    *,
-    server: str = "vllm",
+    name: str, schema: Mapping[str, object],
+    *, server: str = "vllm",
 ) -> dict[str, object]:
     """Nested schema object used by llama.cpp and by OpenAI-compatible servers."""
 
     dialect = openai_wire_dialect(server)
-    wire_schema = (
-        _portable_strict_schema(schema) if dialect.strip_strict_schema_bounds else dict(schema)
-    )
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": name,
-            "strict": True,
-            "schema": wire_schema,
-        },
-    }
+    wire_schema = (_portable_strict_schema(schema) if dialect.strip_strict_schema_bounds else dict(schema))
+    return {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": wire_schema}}
 
 
 def openai_responses_text_format(
-    name: str,
-    schema: Mapping[str, object],
-    *,
-    server: str = "openai",
+    name: str, schema: Mapping[str, object],
+    *, server: str = "openai",
 ) -> dict[str, object]:
     """Native OpenAI Responses API text.format structured-output configuration."""
 
     dialect = openai_wire_dialect(server)
-    wire_schema = (
-        _portable_strict_schema(schema) if dialect.strip_strict_schema_bounds else dict(schema)
-    )
-    return {
-        "format": {
-            "type": "json_schema",
-            "name": name,
-            "strict": True,
-            "schema": wire_schema,
-        },
-    }
+    wire_schema = (_portable_strict_schema(schema) if dialect.strip_strict_schema_bounds else dict(schema))
+    return {"format": {"type": "json_schema", "name": name, "strict": True, "schema": wire_schema}}
 
 
 def openai_assistant_api(
-    server: str,
-    model: str,
-    *,
-    endpoint: str = "",
-    api_override: str | None = None,
+    server: str, model: str, *,
+    endpoint: str = "", api_override: str | None = None,
 ) -> str:
     """Select 'responses' or 'chat_completions' by provider, endpoint, and explicit override.
 
@@ -249,24 +211,16 @@ def openai_assistant_api(
 
 
 def schema_chat_request(
-    server: str,
-    *,
-    model: str,
-    schema: Mapping[str, object],
-    prompt: str,
-    name: str,
-    max_tokens: int = 64,
-    thinking: bool = False,
-    endpoint: str = "",
+    server: str, *, model: str,
+    schema: Mapping[str, object], prompt: str, name: str,
+    max_tokens: int = 64, thinking: bool = False, endpoint: str = "",
 ) -> tuple[str, dict[str, object]]:
     """Return the path and body for one strict-schema request."""
 
     kind = _server(server)
     if kind == "ollama":
         return "/api/chat", {
-            "model": model,
-            "stream": False,
-            "think": thinking,
+            "model": model, "stream": False, "think": thinking,
             "format": dict(schema),
             "messages": [{"role": "user", "content": prompt}],
             "options": {"temperature": 0, "num_predict": max_tokens},
@@ -275,8 +229,7 @@ def schema_chat_request(
         return "/v1/responses", {
             "model": model,
             "input": [{"role": "user", "content": prompt}],
-            "store": False,
-            "max_output_tokens": max_tokens,
+            "store": False, "max_output_tokens": max_tokens,
             "text": openai_responses_text_format(name, schema, server=kind),
         }
     dialect = openai_wire_dialect(kind)
@@ -303,15 +256,11 @@ def schema_error(instance: object, schema: Mapping[str, object]) -> str | None:
 
 
 def probe_schema_enforcement(
-    endpoint: str,
-    server: str,
-    model: str,
+    endpoint: str, server: str, model: str,
     *,
     transport: Callable[[str, Mapping[str, object], Mapping[str, str]], Mapping[str, object]] | None = None,
-    timeout: float = 15.0,
-    thinking: bool = False,
-    attempts: int = PROBE_ATTEMPTS,
-    headers: Mapping[str, str] | None = None,
+    timeout: float = 15.0, thinking: bool = False,
+    attempts: int = PROBE_ATTEMPTS, headers: Mapping[str, str] | None = None,
 ) -> SchemaProbe:
     """Send a tiny schema request. HTTP 200 is not treated as enforcement."""
 
@@ -340,27 +289,21 @@ def probe_schema_enforcement(
                 continue
             detail = str(exc).strip()
             if detail in {"", "unreachable", "unreadable"}:
-                detail = (
-                    "The schema check could not reach the answer server."
-                )
+                detail = ("The schema check could not reach the answer server.")
             return SchemaProbe(
-                "unreachable",
-                sent,
-                detail,
+                "unreachable", sent, detail,
                 "Check that the application can reach the configured answer server. "
                 "For an external server, check its HTTPS endpoint and the configured egress relay.",
             )
         if _matches_probe(payload, kind):
             if sent == 1:
                 return SchemaProbe(
-                    "verified",
-                    sent,
+                    "verified", sent,
                     "The server returned the schema value instead of the conflicting prompt value.",
                     "",
                 )
             return SchemaProbe(
-                "validate_and_retry",
-                sent,
+                "validate_and_retry", sent,
                 "The server did not enforce the schema. Replies are validated locally.",
                 "Prefer a server build that enforces the nested JSON schema. "
                 "Answers still run, with local checks.",
@@ -368,8 +311,7 @@ def probe_schema_enforcement(
         saw_invalid = True
         prompt = _REPAIR_PROMPT
     return SchemaProbe(
-        "refused",
-        sent,
+        "refused", sent,
         "The server did not return the required JSON object after retries. Answering stays off.",
         "Use a server that enforces JSON schema, or a model that returns the requested object. "
         "Search and source review still work.",
@@ -427,11 +369,7 @@ def _urllib_transport(
     timeout: float, *, open_request=None,
 ) -> Callable[[str, Mapping[str, object], Mapping[str, str]], Mapping[str, object]]:
 
-    def send(
-        url: str,
-        payload: Mapping[str, object],
-        headers: Mapping[str, str],
-    ) -> Mapping[str, object]:
+    def send(url: str, payload: Mapping[str, object], headers: Mapping[str, str]) -> Mapping[str, object]:
         refuse_tool_request(payload)
         body = _serialize_json(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         request_headers = {"Content-Type": "application/json", "Accept": "application/json"}

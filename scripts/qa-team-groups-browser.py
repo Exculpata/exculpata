@@ -22,11 +22,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from case_intelligence.legacy_names import (
-    LEGACY_ENV_PREFIX,
-    LEGACY_STEM,
-    name_value,
-)
+from case_intelligence.legacy_names import LEGACY_ENV_PREFIX, LEGACY_STEM, name_value
 
 
 def _isolate_environment() -> None:

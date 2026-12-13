@@ -316,16 +316,10 @@ def _support_text(bench, matter, store, token: str, support_cache: dict[str, tup
 
 
 def _replay_saved_proof_locked(
-    bench,
-    matter,
-    actor: str,
-    store,
-    payload: Mapping[str, object],
-    *,
-    row_cache: dict[str, dict | None],
-    originals_cache: dict[str, Path],
-    support_cache: dict[str, tuple[str, str]],
-    scratch_holder: list[TemporaryDirectory | None],
+    bench, matter, actor: str,
+    store, payload: Mapping[str, object], *,
+    row_cache: dict[str, dict | None], originals_cache: dict[str, Path],
+    support_cache: dict[str, tuple[str, str]], scratch_holder: list[TemporaryDirectory | None],
     cache_key: tuple[str, str, str] | None = None,
 ):
     stored = payload["case_assistant"]["proof_bundle"]
@@ -361,8 +355,7 @@ def _replay_saved_proof_locked(
             _VerifiedProofEntry(
                 selected_ids=selected,
                 expected_inventory_canonical=canonical(proof["inventory"]),
-                bound_ids=frozenset(bound & selected),
-                span_checks=tuple(span_checks),
+                bound_ids=frozenset(bound & selected), span_checks=tuple(span_checks),
                 has_reference_audit=has_audit,
                 proof=proof if has_audit else None,
             ),
@@ -398,12 +391,7 @@ def replay_saved_proof(bench, matter, actor, payload):
 
 def _withhold_notice():
     notice = "Evidence changed or is unavailable. This historical answer requires a fresh review."
-    return {
-        "kind": "not-supported",
-        "answerable": False,
-        "claims": [],
-        "introduction": notice,
-    }, notice
+    return {"kind": "not-supported", "answerable": False, "claims": [], "introduction": notice}, notice
 
 
 def _withhold_message(message):
@@ -413,9 +401,7 @@ def _withhold_message(message):
 
 def _withhold_all_proofs(messages):
     return tuple(
-        _withhold_message(m)
-        if (m.payload.get("case_assistant") or {}).get("proof_bundle")
-        else m
+        _withhold_message(m) if (m.payload.get("case_assistant") or {}).get("proof_bundle") else m
         for m in messages
     )
 
@@ -446,8 +432,7 @@ def project_proof_messages(bench, matter, actor, messages):
                         if not root_sha:
                             raise ValueError("Missing proof root.")
                         cache_key = (
-                            matter.matter_id,
-                            root_sha,
+                            matter.matter_id, root_sha,
                             hashlib.sha256(canonical(message.payload)).hexdigest(),
                         )
                         entry = _cache_get(cache_key)

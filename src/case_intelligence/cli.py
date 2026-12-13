@@ -1,8 +1,6 @@
 """Console entry points with compatibility notices for historical commands."""
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 from pathlib import Path
 import sys
@@ -24,8 +22,7 @@ def _run(main):
         command = command[:-4]
     replacement = _DEPRECATED.get(command)
     if replacement:
-        print(f"Deprecation notice: {command} is deprecated; use {replacement}.",
-              file=sys.stderr)
+        print(f"Deprecation notice: {command} is deprecated; use {replacement}.", file=sys.stderr)
     return main()
 
 

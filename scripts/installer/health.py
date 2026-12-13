@@ -115,8 +115,7 @@ def _selected_capabilities_ready(payload: Mapping[str, object], models: str) -> 
     if not isinstance(capabilities, dict):
         return False
     if models in {"review", "all"} and not (
-        capabilities.get("answering") == "ready"
-        and capabilities.get("search") == "word + meaning"
+        capabilities.get("answering") == "ready" and capabilities.get("search") == "word + meaning"
     ):
         return False
     if models in {"transcription", "all"} and not str(

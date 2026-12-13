@@ -378,12 +378,8 @@ def _create_private_directory(path: Path) -> None:
 
 
 def _prepare_directories(
-    console: Console,
-    root: Path,
-    *,
-    storage_root: Path | None,
-    resume: bool,
-    dry_run: bool,
+    console: Console, root: Path, *,
+    storage_root: Path | None, resume: bool, dry_run: bool,
 ) -> dict[str, Path]:
     console.phase(2, "CLAIM NODE STORAGE", "Creating narrow, owner-controlled state boundaries")
     if not root.is_absolute() or root == Path("/"):

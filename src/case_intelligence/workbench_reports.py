@@ -23,9 +23,7 @@ from .workbench_lifecycle import _MATTER_PURGE_ID
 
 
 class ReportActions:
-    def _report_citation_from_reference(
-        self, matter: MatterRecord, reference
-    ) -> dict[str, object]:
+    def _report_citation_from_reference(self, matter: MatterRecord, reference) -> dict[str, object]:
         document = self.source_store(matter).get(reference.document_id)
         return {
             "kind": "transcript" if is_media_type(document.media_type) else "source",
@@ -38,17 +36,12 @@ class ReportActions:
         }
 
     def add_notebook_item_to_report(
-        self,
-        matter: MatterRecord,
-        actor_id: str,
-        report_id: str,
-        item_id: str,
+        self, matter: MatterRecord, actor_id: str,
+        report_id: str, item_id: str,
         *, expected_status: str,
     ):
         item = self.workspace.notebook_item(matter.matter_id, actor_id, item_id)
-        references = self.workspace.notebook_references(
-            matter.matter_id, actor_id, item_id
-        )
+        references = self.workspace.notebook_references(matter.matter_id, actor_id, item_id)
         details = "\n\n".join(
             value
             for value in (
@@ -59,14 +52,9 @@ class ReportActions:
             if value
         )
         return self.workspace.add_report_section(
-            matter.matter_id,
-            report_id,
-            actor_id,
-            expected_status=expected_status,
-            heading=item.title,
-            body=details,
-            origin="notebook",
-            origin_id=item.item_id,
+            matter.matter_id, report_id, actor_id,
+            expected_status=expected_status, heading=item.title, body=details,
+            origin="notebook", origin_id=item.item_id,
             citations=tuple(
                 self._report_citation_from_reference(matter, reference)
                 for reference in references
@@ -74,11 +62,8 @@ class ReportActions:
         )
 
     def add_finding_to_report(
-        self,
-        matter: MatterRecord,
-        actor_id: str,
-        report_id: str,
-        finding_id: str,
+        self, matter: MatterRecord, actor_id: str,
+        report_id: str, finding_id: str,
         *, expected_status: str,
     ):
         finding = next(
@@ -91,23 +76,14 @@ class ReportActions:
         )
         if finding is None:
             raise KeyError(finding_id)
-        references = self.workspace.review_finding_references(
-            matter.matter_id, finding_id
-        )
+        references = self.workspace.review_finding_references(matter.matter_id, finding_id)
         return self.workspace.add_report_section(
-            matter.matter_id,
-            report_id,
-            actor_id,
-            expected_status=expected_status,
-            heading=finding.title,
+            matter.matter_id, report_id, actor_id,
+            expected_status=expected_status, heading=finding.title,
             body=(
-                finding.summary
-                + "\n\nReview status when added: "
-                + finding.status.replace("_", " ")
-                + "."
+                finding.summary + "\n\nReview status when added: " + finding.status.replace("_", " ") + "."
             ),
-            origin="finding",
-            origin_id=finding.finding_id,
+            origin="finding", origin_id=finding.finding_id,
             citations=tuple(
                 self._report_citation_from_reference(matter, reference)
                 for reference in references
@@ -115,74 +91,49 @@ class ReportActions:
         )
 
     def add_media_clip_to_report(
-        self,
-        matter: MatterRecord,
-        actor_id: str,
-        report_id: str,
-        clip_id: str,
+        self, matter: MatterRecord, actor_id: str,
+        report_id: str, clip_id: str,
         *, expected_status: str,
     ):
         clip = self.workspace.media_clip(matter.matter_id, clip_id)
         document = self.source_store(matter).get(clip.document_id)
-        if document.version_id != clip.source_version_id or not is_media_type(
-            document.media_type
-        ):
+        if document.version_id != clip.source_version_id or not is_media_type(document.media_type):
             raise KeyError(clip_id)
         location = f"{format_timestamp(clip.start_ms)}–{format_timestamp(clip.end_ms)}"
         return self.workspace.add_report_section(
-            matter.matter_id,
-            report_id,
-            actor_id,
-            expected_status=expected_status,
-            heading=clip.title,
+            matter.matter_id, report_id, actor_id,
+            expected_status=expected_status, heading=clip.title,
             body=(
                 "Selected recording segment. Play the cited timestamp and review the "
                 "current transcript, speaker attribution, and surrounding media before use."
             ),
-            origin="media_clip",
-            origin_id=clip.clip_id,
+            origin="media_clip", origin_id=clip.clip_id,
             citations=(
                 {
-                    "kind": "media_clip",
-                    "document_id": document.document_id,
-                    "source_version_id": document.version_id,
-                    "source_name": document.display_name,
-                    "location": location,
-                    "excerpt": "",
-                    "media_clip_id": clip.clip_id,
-                    "start_ms": clip.start_ms,
-                    "end_ms": clip.end_ms,
+                    "kind": "media_clip", "document_id": document.document_id,
+                    "source_version_id": document.version_id, "source_name": document.display_name,
+                    "location": location, "excerpt": "", "media_clip_id": clip.clip_id,
+                    "start_ms": clip.start_ms, "end_ms": clip.end_ms,
                 },
             ),
         )
 
     def export_report_work_product(
-        self,
-        matter: MatterRecord,
-        report: ReportRecord,
-        sections: Sequence[
-            tuple[ReportSectionRecord, Sequence[ReportCitationRecord]]
-        ],
-        format_name: str,
-        *,
+        self, matter: MatterRecord, report: ReportRecord,
+        sections: Sequence[tuple[ReportSectionRecord, Sequence[ReportCitationRecord]]],
+        format_name: str, *,
         frozen_source_catalog: Sequence[SourceCatalogRecord] | None = None,
         exported_at: str | None = None,
     ) -> ExportArtifact:
         return self.export_report_work_products(
-            matter, report, sections, (format_name,),
-            frozen_source_catalog=frozen_source_catalog,
+            matter, report, sections, (format_name,), frozen_source_catalog=frozen_source_catalog,
             exported_at=exported_at,
         )[0]
 
     def export_report_work_products(
-        self,
-        matter: MatterRecord,
-        report: ReportRecord,
-        sections: Sequence[
-            tuple[ReportSectionRecord, Sequence[ReportCitationRecord]]
-        ],
-        format_names: Sequence[str],
-        *,
+        self, matter: MatterRecord, report: ReportRecord,
+        sections: Sequence[tuple[ReportSectionRecord, Sequence[ReportCitationRecord]]],
+        format_names: Sequence[str], *,
         frozen_source_catalog: Sequence[SourceCatalogRecord] | None = None,
         exported_at: str | None = None,
     ) -> tuple[ExportArtifact, ...]:
@@ -228,9 +179,7 @@ class ReportActions:
                             # Already checked in one source stream above.
                             continue
                         elif citation.kind == "media_clip":
-                            clip = self.workspace.media_clip(
-                                matter.matter_id, citation.media_clip_id
-                            )
+                            clip = self.workspace.media_clip(matter.matter_id, citation.media_clip_id)
                             document = store.get(clip.document_id)
                             location = (
                                 f"{format_timestamp(clip.start_ms)}–"
@@ -238,8 +187,7 @@ class ReportActions:
                             )
                             if (
                                 clip.document_id != citation.document_id
-                                or clip.source_version_id
-                                != citation.source_version_id
+                                or clip.source_version_id != citation.source_version_id
                                 or clip.start_ms != citation.start_ms
                                 or clip.end_ms != citation.end_ms
                                 or document.version_id != citation.source_version_id
@@ -268,9 +216,7 @@ class ReportActions:
             return
         raw_evidence = job.result.get("evidence")
         if not isinstance(raw_evidence, list):
-            raise ExportProblem(
-                "The investigation evidence ledger could not be resolved."
-            )
+            raise ExportProblem("The investigation evidence ledger could not be resolved.")
         try:
             citations = tuple(
                 self._workflow_citation(value)
@@ -278,9 +224,7 @@ class ReportActions:
                 if isinstance(value, Mapping)
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise ExportProblem(
-                "The investigation evidence ledger could not be resolved."
-            ) from exc
+            raise ExportProblem("The investigation evidence ledger could not be resolved.") from exc
         if len(citations) != len(raw_evidence) or any(
             self._current_workflow_citation(matter, citation) is None
             for citation in citations
@@ -289,13 +233,8 @@ class ReportActions:
                 "The investigation evidence ledger no longer resolves to its saved sources."
             )
         self._assert_current_payload_support(
-            matter,
-            job.result,
-            failure=ExportProblem,
-            message=(
-                "The investigation evidence ledger no longer resolves to its "
-                "saved sources."
-            ),
+            matter, job.result, failure=ExportProblem,
+            message=("The investigation evidence ledger no longer resolves to its " "saved sources."),
         )
 
     def _resolve_full_text_report_support(self, matter, run, decision, *, citations=None):
@@ -395,11 +334,8 @@ class ReportActions:
                 raise WorkspaceProblem("A copied decision citation no longer resolves. Repair or rerun the original source check.")
 
     def export_research_work_product(
-        self,
-        matter: MatterRecord,
-        job: ResearchJobRecord,
-        format_name: str,
-        *,
+        self, matter: MatterRecord, job: ResearchJobRecord,
+        format_name: str, *,
         frozen_source_catalog: Sequence[SourceCatalogRecord] | None = None,
     ) -> ExportArtifact:
         """Resolve a saved investigation ledger before rendering any result text."""
@@ -410,9 +346,7 @@ class ReportActions:
                     "The full-text synthesis cannot revalidate all frozen originals after closing was interrupted. "
                     "Restore source access before exporting this work."
                 )
-            self._assert_frozen_research_ledger(
-                matter, job, frozen_source_catalog
-            )
+            self._assert_frozen_research_ledger(matter, job, frozen_source_catalog)
             return export_research(matter, job, format_name)
 
         store = self.source_store(matter)
@@ -421,45 +355,33 @@ class ReportActions:
             return export_research(matter, job, format_name)
 
     def _assert_frozen_research_ledger(
-        self,
-        matter: MatterRecord,
-        job: ResearchJobRecord,
-        source_catalog: Sequence[SourceCatalogRecord],
+        self, matter: MatterRecord,
+        job: ResearchJobRecord, source_catalog: Sequence[SourceCatalogRecord],
     ) -> None:
         """Verify a save-time-validated ledger after source storage is frozen."""
 
         catalog: dict[str, SourceCatalogRecord] = {}
         for source in source_catalog:
             if (
-                source.matter_id != matter.matter_id
-                or source.document_id in catalog
+                source.matter_id != matter.matter_id or source.document_id in catalog
             ):
-                raise ExportProblem(
-                    "The frozen investigation source catalog could not be resolved."
-                )
+                raise ExportProblem("The frozen investigation source catalog could not be resolved.")
             catalog[source.document_id] = source
         raw_evidence = job.result.get("evidence")
         if not isinstance(raw_evidence, list) or any(
             not isinstance(value, Mapping) for value in raw_evidence
         ):
-            raise ExportProblem(
-                "The investigation evidence ledger could not be resolved."
-            )
+            raise ExportProblem("The investigation evidence ledger could not be resolved.")
         try:
-            citations = tuple(
-                self._workflow_citation(value) for value in raw_evidence
-            )
+            citations = tuple(self._workflow_citation(value) for value in raw_evidence)
         except (KeyError, TypeError, ValueError) as exc:
-            raise ExportProblem(
-                "The investigation evidence ledger could not be resolved."
-            ) from exc
+            raise ExportProblem("The investigation evidence ledger could not be resolved.") from exc
 
         validated: dict[str, WorkbenchCitation] = {}
         for citation in citations:
             source = catalog.get(citation.document_id)
             expected_kind = (
-                "transcript" if source is not None and is_media_type(source.media_type)
-                else "document"
+                "transcript" if source is not None and is_media_type(source.media_type) else "document"
             )
             if (
                 source is None
@@ -470,23 +392,16 @@ class ReportActions:
                 or citation.evidence_kind != expected_kind
                 or citation.unit_number < 1
                 or re.fullmatch(r"chunk-[1-9][0-9]*", citation.chunk_id) is None
-                or citation.excerpt_digest
-                != hashlib.sha256(citation.excerpt.encode("utf-8")).hexdigest()
+                or citation.excerpt_digest != hashlib.sha256(citation.excerpt.encode("utf-8")).hexdigest()
             ):
                 raise ExportProblem(
                     "The investigation evidence ledger no longer resolves to its frozen sources."
                 )
             candidate = Candidate(
-                matter.matter_id,
-                citation.document_id,
-                citation.chunk_id,
-                citation.source_name,
-                citation.unit_number,
-                citation.excerpt,
-                line_start=citation.line_start,
-                line_end=citation.line_end,
-                source_version_id=citation.source_version_id,
-                excerpt_digest=citation.excerpt_digest,
+                matter.matter_id, citation.document_id, citation.chunk_id,
+                citation.source_name, citation.unit_number, citation.excerpt,
+                line_start=citation.line_start, line_end=citation.line_end,
+                source_version_id=citation.source_version_id, excerpt_digest=citation.excerpt_digest,
                 evidence_kind=citation.evidence_kind,
             )
             expected_href = (
@@ -532,10 +447,8 @@ class ReportActions:
                 stack.extend(value)
 
     def assert_frozen_final_bundle_source_state(
-        self,
-        matter: MatterRecord,
-        lifecycle: MatterLifecycleRecord,
-        source_catalog: Sequence[SourceCatalogRecord],
+        self, matter: MatterRecord,
+        lifecycle: MatterLifecycleRecord, source_catalog: Sequence[SourceCatalogRecord],
     ) -> None:
         """Fail closed without opening or traversing a quarantined source tree."""
 
@@ -545,45 +458,28 @@ class ReportActions:
             or _MATTER_PURGE_ID.fullmatch(purge_id) is None
             or lifecycle.source_count != len(source_catalog)
         ):
-            raise ExportProblem(
-                "The frozen source boundary for this final bundle could not be verified."
-            )
+            raise ExportProblem("The frozen source boundary for this final bundle could not be verified.")
         matter_root = self.storage.matters / matter.matter_id
         source_root = matter_root / "sources"
         quarantine = self.storage.purging / purge_id
         if (
-            matter_root.is_symlink()
-            or source_root.is_symlink()
-            or quarantine.is_symlink()
+            matter_root.is_symlink() or source_root.is_symlink() or quarantine.is_symlink()
         ):
-            raise ExportProblem(
-                "The frozen source boundary for this final bundle is unsafe."
-            )
+            raise ExportProblem("The frozen source boundary for this final bundle is unsafe.")
         source_present = source_root.exists()
         quarantine_present = quarantine.exists()
         if source_present and not source_root.is_dir():
-            raise ExportProblem(
-                "The frozen source boundary for this final bundle is unsafe."
-            )
+            raise ExportProblem("The frozen source boundary for this final bundle is unsafe.")
         if quarantine_present and not quarantine.is_dir():
-            raise ExportProblem(
-                "The frozen source boundary for this final bundle is unsafe."
-            )
+            raise ExportProblem("The frozen source boundary for this final bundle is unsafe.")
         if source_present and quarantine_present:
-            raise ExportProblem(
-                "The frozen source boundary has conflicting copies; no bundle was created."
-            )
+            raise ExportProblem("The frozen source boundary has conflicting copies; no bundle was created.")
         if lifecycle.source_count and not (source_present or quarantine_present):
-            raise ExportProblem(
-                "The frozen sources are unavailable; no final bundle was created."
-            )
+            raise ExportProblem("The frozen sources are unavailable; no final bundle was created.")
 
     def add_answer_to_report(
-        self,
-        matter: MatterRecord,
-        actor_id: str,
-        report_id: str,
-        conversation_id: str,
+        self, matter: MatterRecord, actor_id: str,
+        report_id: str, conversation_id: str,
         message_id: str,
         *, expected_status: str,
     ):
@@ -594,17 +490,12 @@ class ReportActions:
                 conversation_id, message_id, expected_status=expected_status)
 
     def _add_answer_to_report(
-        self,
-        matter: MatterRecord,
-        actor_id: str,
-        report_id: str,
-        conversation_id: str,
+        self, matter: MatterRecord, actor_id: str,
+        report_id: str, conversation_id: str,
         message_id: str,
         *, expected_status: str,
     ):
-        conversation = self.workspace.get_conversation(
-            matter.matter_id, conversation_id
-        )
+        conversation = self.workspace.get_conversation(matter.matter_id, conversation_id)
         messages = self.workspace.messages(matter.matter_id, conversation_id)
         answer = next(
             (
@@ -669,13 +560,9 @@ class ReportActions:
             if addendum:
                 body = f"{body}\n\n{addendum}".strip()
         return self.workspace.add_report_section(
-            matter.matter_id,
-            report_id,
-            actor_id,
+            matter.matter_id, report_id, actor_id,
             expected_status=expected_status,
             heading=question[:200] or conversation.title,
-            body=body,
-            origin="answer",
-            origin_id=answer.message_id,
-            citations=citations,
+            body=body, origin="answer",
+            origin_id=answer.message_id, citations=citations,
         )

@@ -11,12 +11,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from .text_review_repository import FullTextReviewLedger
 from .report_review_basis import research_sections, review_sections
 from .store_records import (
-    MatterRecord,
-    ResearchJobRecord,
-    ReviewRunRecord,
-    WorkspaceProblem,
-    ReviewDecisionConflict,
-    is_full_text_synthesis,
+    MatterRecord, ResearchJobRecord, ReviewRunRecord,
+    WorkspaceProblem, ReviewDecisionConflict, is_full_text_synthesis,
 )
 from .workflow_jobs import WorkflowFailure
 from .export_contracts import ExportProblem
@@ -82,24 +78,14 @@ def install_review_routes(
     def research_status_projection(
         matter: MatterRecord, job: ResearchJobRecord, *, origin: str = ""
     ) -> dict[str, object]:
-        progress = (
-            round((job.completed_steps / job.total_steps) * 100)
-            if job.total_steps else 0
-        )
+        progress = (round((job.completed_steps / job.total_steps) * 100) if job.total_steps else 0)
         eta = workflow_eta_projection(
-            state=job.state,
-            started_at=job.started_at,
-            completed=job.completed_steps,
-            total=job.total_steps,
-            unit="step",
+            state=job.state, started_at=job.started_at, completed=job.completed_steps,
+            total=job.total_steps, unit="step",
         )
-        result_url = _query_url(
-            f"/matters/{matter.slug}/research", job=job.job_id
-        )
+        result_url = _query_url(f"/matters/{matter.slug}/research", job=job.job_id)
         if job.conversation_id and job.state == "succeeded":
-            result_url = (
-                f"/matters/{matter.slug}?conversation={job.conversation_id}#latest"
-            )
+            result_url = (f"/matters/{matter.slug}?conversation={job.conversation_id}#latest")
         return {
             "job_id": job.job_id,
             "state": job.state,
@@ -120,19 +106,15 @@ def install_review_routes(
     @app.get("/matters/{slug}/research", response_class=HTMLResponse,
              dependencies=[Depends(require_matter_response_lease)])
     def matter_research(
-        request: Request,
-        slug: str,
-        job: str = Query("", max_length=80),
-        notice: str = Query("", max_length=240),
-        error: str = Query("", max_length=240),
+        request: Request, slug: str, job: str = Query("", max_length=80),
+        notice: str = Query("", max_length=240), error: str = Query("", max_length=240),
     ):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             readiness = matter_readiness_projection(matter)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             read_actor = matter.owner_id if administrator_override else context.principal_id
             jobs = bench.workspace.research_jobs(matter.matter_id, read_actor)
@@ -144,8 +126,7 @@ def install_review_routes(
             raise HTTPException(404, "Matter or research run not found") from exc
         if not administrator_override:
             bench.workspace.record_matter_activity(
-                matter.matter_id,
-                context.principal_id,
+                matter.matter_id, context.principal_id,
                 "analysis",
                 active.job_id if active else matter.matter_id,
             )
@@ -201,23 +182,15 @@ def install_review_routes(
             except (ValueError, KeyError, TypeError, AttributeError, IndexError, ExportProblem):
                 research_synthesis_invalid = True
         response = templates.TemplateResponse(
-            request=request,
-            name="workbench_research.html",
+            request=request, name="workbench_research.html",
             context={
                 **base_context(request, matter, readiness=readiness),
-                "matter": matter,
-                "readiness": readiness,
-                "review_mode": "research",
-                "research_jobs": jobs,
-                "active_research": active,
-                "research_stale": research_stale,
+                "matter": matter, "readiness": readiness, "review_mode": "research",
+                "research_jobs": jobs, "active_research": active, "research_stale": research_stale,
                 "research_synthesis": research_synthesis,
                 "research_synthesis_invalid": research_synthesis_invalid,
-                "full_text_input": full_text_input,
-                "full_text_synthesis": full_text_synthesis,
-                "rebuild_options": rebuild_options,
-                "notice": notice,
-                "error": error,
+                "full_text_input": full_text_input, "full_text_synthesis": full_text_synthesis,
+                "rebuild_options": rebuild_options, "notice": notice, "error": error,
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -233,18 +206,11 @@ def install_review_routes(
                 raise HTTPException(409, "The synthesis sources changed. Reload the saved review.") from exc
         return transfer_matter_response_lease(request, response)
 
-    @app.post(
-        "/matters/{slug}/research",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/research", dependencies=[Depends(require_csrf)])
     def create_research(
-        request: Request,
-        slug: str,
-        title: str = Form(..., max_length=160),
-        question: str = Form(..., max_length=2_000),
-        request_key: str = Form(..., max_length=80),
-        source_set: str = Form("", max_length=80),
-        conversation: str = Form("", max_length=80),
+        request: Request, slug: str, title: str = Form(..., max_length=160),
+        question: str = Form(..., max_length=2_000), request_key: str = Form(..., max_length=80),
+        source_set: str = Form("", max_length=80), conversation: str = Form("", max_length=80),
     ):
         context = auth_context(request)
         origin = _source_review_return_href(slug, request.query_params.get("entity_return_to", ""))
@@ -259,15 +225,10 @@ def install_review_routes(
                 raise WorkspaceProblem(
                     "Automatic answering is unavailable. Search and source review still work."
                 )
-            active_conversation = bench.workspace.get_conversation(
-                matter.matter_id, conversation or None
-            )
+            active_conversation = bench.workspace.get_conversation(matter.matter_id, conversation or None)
             research, created = bench.workspace.queue_research_job(
-                matter.matter_id,
-                context.principal_id,
-                question,
-                title,
-                request_key,
+                matter.matter_id, context.principal_id, question,
+                title, request_key,
                 source_set or None,
                 conversation_id=active_conversation.conversation_id,
             )
@@ -298,15 +259,12 @@ def install_review_routes(
         try:
             matter = authorized_matter(request, slug)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             actor = context.principal_id
             job = bench.workspace.research_job(
-                matter.matter_id,
-                actor,
-                job_id,
-                administrator_override=administrator_override,
+                matter.matter_id, actor,
+                job_id, administrator_override=administrator_override,
             )
         except KeyError as exc:
             raise HTTPException(404, "Research run not found") from exc
@@ -315,18 +273,13 @@ def install_review_routes(
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.post(
-        "/matters/{slug}/research/{job_id}/cancel",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/research/{job_id}/cancel", dependencies=[Depends(require_csrf)])
     def cancel_research(request: Request, slug: str, job_id: str):
         context = auth_context(request)
         origin = _source_review_return_href(slug, request.query_params.get("entity_return_to", ""))
         try:
             matter = authorized_matter(request, slug)
-            job = bench.workspace.cancel_research_job(
-                matter.matter_id, context.principal_id, job_id
-            )
+            job = bench.workspace.cancel_research_job(matter.matter_id, context.principal_id, job_id)
         except KeyError as exc:
             raise HTTPException(404, "Research run not found") from exc
         except WorkspaceProblem as exc:
@@ -343,10 +296,7 @@ def install_review_routes(
             _query_url(f"/matters/{slug}/research", job=job.job_id, entity_return_to=origin), status_code=303
         )
 
-    @app.post(
-        "/matters/{slug}/research/{job_id}/retry",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/research/{job_id}/retry", dependencies=[Depends(require_csrf)])
     def retry_research(request: Request, slug: str, job_id: str, additional_passes: int = Form(0), expected_passes: int | None = Form(None)):
         context = auth_context(request)
         origin = _source_review_return_href(slug, request.query_params.get("entity_return_to", ""))
@@ -396,8 +346,7 @@ def install_review_routes(
         dependencies=[Depends(require_matter_response_lease)],
     )
     def export_research_run(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         job_id: str,
         format_name: str = Query("docx", alias="format", pattern="^(docx|markdown|json)$"),
     ):
@@ -405,21 +354,16 @@ def install_review_routes(
         try:
             matter = response_lease_matter(request, slug)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             actor = context.principal_id
             job = bench.workspace.research_job(
-                matter.matter_id,
-                actor,
-                job_id,
-                administrator_override=administrator_override,
+                matter.matter_id, actor,
+                job_id, administrator_override=administrator_override,
             )
             if job.state != "succeeded":
                 raise WorkspaceProblem("This research run is not ready to export.")
-            artifact = bench.export_research_work_product(
-                matter, job, format_name
-            )
+            artifact = bench.export_research_work_product(matter, job, format_name)
             if is_full_text_synthesis(job.plan, job.result):
                 authorized_matter(request, slug)
                 with bench.source_store(matter).mutation_guard():
@@ -436,28 +380,21 @@ def install_review_routes(
         )
         return download_response(request, artifact)
 
-    @app.post(
-        "/matters/{slug}/research/{job_id}/report",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/research/{job_id}/report", dependencies=[Depends(require_csrf)])
     def research_to_report(request: Request, slug: str, job_id: str):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            job = bench.workspace.research_job(
-                matter.matter_id, context.principal_id, job_id
-            )
+            job = bench.workspace.research_job(matter.matter_id, context.principal_id, job_id)
             if job.state != "succeeded":
                 raise WorkspaceProblem("Research must finish before it can be saved to a report.")
             with bench.source_store(matter).mutation_guard():
                 bench._assert_current_research_ledger(matter, job)
                 report = bench.workspace.create_report_from_sections(
-                    matter.matter_id,
-                    context.principal_id,
+                    matter.matter_id, context.principal_id,
                     f"Investigation — {job.title}"[:200],
                     f"Research question: {job.question}"[:2_000],
-                    origin_id=job.job_id,
-                    sections=research_sections(job),
+                    origin_id=job.job_id, sections=research_sections(job),
                 )
         except KeyError as exc:
             raise HTTPException(404, "Research run not found") from exc
@@ -478,19 +415,11 @@ def install_review_routes(
             status_code=303,
         )
 
-    def review_status_projection(
-        matter: MatterRecord, run: ReviewRunRecord
-    ) -> dict[str, object]:
-        progress = (
-            round((run.reviewed_count / run.snapshot_count) * 100)
-            if run.snapshot_count else 0
-        )
+    def review_status_projection(matter: MatterRecord, run: ReviewRunRecord) -> dict[str, object]:
+        progress = (round((run.reviewed_count / run.snapshot_count) * 100) if run.snapshot_count else 0)
         eta = workflow_eta_projection(
-            state=run.state,
-            started_at=run.started_at,
-            completed=run.reviewed_count,
-            total=run.snapshot_count,
-            unit="source",
+            state=run.state, started_at=run.started_at, completed=run.reviewed_count,
+            total=run.snapshot_count, unit="source",
         )
         return {
             "run_id": run.run_id,
@@ -507,8 +436,7 @@ def install_review_routes(
             "terminal": run.state in {"succeeded", "failed", "cancelled"},
             "result_url": _query_url(
                 f"/matters/{matter.slug}/full-review",
-                criterion=run.criterion_id,
-                run=run.run_id,
+                criterion=run.criterion_id, run=run.run_id,
             ),
         }
 
@@ -550,8 +478,7 @@ def install_review_routes(
             context={
                 **base_context(request, matter), "matter": matter, "active_run": run,
                 "selected_decision": decision, "draft": draft, "error": error,
-                "reviewer_name": decision_reviewer_name(decision),
-                "citation_error": citation_error,
+                "reviewer_name": decision_reviewer_name(decision), "citation_error": citation_error,
                 "expected_updated_at": decision.updated_at if decision else "",
                 "can_save": decision is not None and decision.machine_decision != "pending",
             }, status_code=status_code, headers={"Cache-Control": "no-store"},
@@ -559,15 +486,10 @@ def install_review_routes(
 
     @app.get("/matters/{slug}/full-review", response_class=HTMLResponse)
     def matter_full_review(
-        request: Request,
-        slug: str,
-        criterion: str = Query("", max_length=80),
-        run: str = Query("", max_length=80),
-        decision: str = Query("", max_length=24),
-        validation: bool = Query(False),
-        page: int = Query(1, ge=1, le=100_000),
-        source: str = Query("", max_length=100),
-        notice: str = Query("", max_length=240),
+        request: Request, slug: str, criterion: str = Query("", max_length=80),
+        run: str = Query("", max_length=80), decision: str = Query("", max_length=24),
+        validation: bool = Query(False), page: int = Query(1, ge=1, le=100_000),
+        source: str = Query("", max_length=100), notice: str = Query("", max_length=240),
         error: str = Query("", max_length=240),
     ):
         context = auth_context(request)
@@ -575,8 +497,7 @@ def install_review_routes(
             matter = authorized_matter(request, slug)
             readiness = matter_readiness_projection(matter)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             read_actor = matter.owner_id if administrator_override else context.principal_id
             criteria = bench.workspace.review_criteria(matter.matter_id, read_actor)
@@ -600,13 +521,9 @@ def install_review_routes(
                 raise KeyError(run)
             decision_page = (
                 bench.workspace.review_decisions(
-                    matter.matter_id,
-                    read_actor,
-                    active_run.run_id,
-                    page=page,
-                    page_size=50,
-                    decision_filter=decision,
-                    validation_only=validation,
+                    matter.matter_id, read_actor, active_run.run_id,
+                    page=page, page_size=50,
+                    decision_filter=decision, validation_only=validation,
                 ) if active_run else None
             )
             selected_decision = (
@@ -627,9 +544,7 @@ def install_review_routes(
             raise HTTPException(404, "Matter, criterion, review run, or source decision not found") from exc
         if not administrator_override:
             bench.workspace.record_matter_activity(
-                matter.matter_id,
-                context.principal_id,
-                "analysis",
+                matter.matter_id, context.principal_id, "analysis",
                 active_run.run_id if active_run else (
                     active_criterion.criterion_id if active_criterion else matter.matter_id
                 ),
@@ -649,40 +564,29 @@ def install_review_routes(
             except (WorkspaceProblem, ValueError, KeyError) as exc:
                 synthesis_unavailable = str(exc)
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_full_review.html",
+            request=request, name="workbench_full_review.html",
             context={
                 **base_context(request, matter, readiness=readiness),
-                "matter": matter,
-                "readiness": readiness,
-                "review_mode": "full",
-                "criteria": criteria,
-                "active_criterion": active_criterion,
-                "active_version": active_version,
-                "review_runs": runs,
+                "matter": matter, "readiness": readiness, "review_mode": "full",
+                "criteria": criteria, "active_criterion": active_criterion,
+                "active_version": active_version, "review_runs": runs,
                 "text_review_runs": {item.run_id for item in (*runs, *((active_run,) if active_run else ())) if FullTextReviewLedger(bench.workspace).enabled(item.run_id)},
                 "active_text_coverage": FullTextReviewLedger(bench.workspace).coverage(
                     matter.matter_id, read_actor, active_run.run_id
                 ) if active_run else None,
-                "active_run": active_run,
-                "synthesis_snapshot": synthesis_snapshot,
+                "active_run": active_run, "synthesis_snapshot": synthesis_snapshot,
                 "synthesis_unavailable": synthesis_unavailable,
                 "synthesis_request_key": "research-request-" + uuid.uuid4().hex,
-                "synthesis_available": bench.generator.available,
-                "decision_page": decision_page,
+                "synthesis_available": bench.generator.available, "decision_page": decision_page,
                 "selected_decision": selected_decision,
                 "reviewer_name": decision_reviewer_name(selected_decision),
-                "citation_error": citation_error,
-                "validation": metrics,
-                "source_sets": source_sets,
-                "notice": notice,
-                "error": error,
+                "citation_error": citation_error, "validation": metrics, "source_sets": source_sets,
+                "notice": notice, "error": error,
             },
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.post("/matters/{slug}/full-review/{run_id}/synthesize",
-              dependencies=[Depends(require_csrf)])
+    @app.post("/matters/{slug}/full-review/{run_id}/synthesize", dependencies=[Depends(require_csrf)])
     def synthesize_full_text_review(request: Request, slug: str, run_id: str,
             request_key: str = Form(..., max_length=80),
             expected_snapshot: str = Form(..., min_length=64, max_length=64)):
@@ -700,27 +604,18 @@ def install_review_routes(
             object_type="research_job", object_id=job.job_id, details={"created": created})
         return RedirectResponse(_query_url(f"/matters/{slug}/research", job=job.job_id), status_code=303)
 
-    @app.post(
-        "/matters/{slug}/full-review/criteria",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/full-review/criteria", dependencies=[Depends(require_csrf)])
     def create_full_review_criterion(
-        request: Request,
-        slug: str,
-        title: str = Form(..., max_length=160),
-        instructions: str = Form(..., max_length=8_000),
-        include_guidance: str = Form("", max_length=4_000),
+        request: Request, slug: str, title: str = Form(..., max_length=160),
+        instructions: str = Form(..., max_length=8_000), include_guidance: str = Form("", max_length=4_000),
         exclude_guidance: str = Form("", max_length=4_000),
     ):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             criterion, version = bench.workspace.create_review_criterion(
-                matter.matter_id,
-                context.principal_id,
-                title=title,
-                instructions=instructions,
-                include_guidance=include_guidance,
+                matter.matter_id, context.principal_id, title=title,
+                instructions=instructions, include_guidance=include_guidance,
                 exclude_guidance=exclude_guidance,
             )
         except WorkspaceProblem as exc:
@@ -744,11 +639,8 @@ def install_review_routes(
         dependencies=[Depends(require_csrf)],
     )
     def version_full_review_criterion(
-        request: Request,
-        slug: str,
-        criterion_id: str,
-        title: str = Form(..., max_length=160),
-        instructions: str = Form(..., max_length=8_000),
+        request: Request, slug: str, criterion_id: str,
+        title: str = Form(..., max_length=160), instructions: str = Form(..., max_length=8_000),
         include_guidance: str = Form("", max_length=4_000),
         exclude_guidance: str = Form("", max_length=4_000),
     ):
@@ -756,13 +648,9 @@ def install_review_routes(
         try:
             matter = authorized_matter(request, slug)
             version = bench.workspace.add_review_criterion_version(
-                matter.matter_id,
-                context.principal_id,
-                criterion_id,
-                title=title,
-                instructions=instructions,
-                include_guidance=include_guidance,
-                exclude_guidance=exclude_guidance,
+                matter.matter_id, context.principal_id, criterion_id,
+                title=title, instructions=instructions,
+                include_guidance=include_guidance, exclude_guidance=exclude_guidance,
             )
         except KeyError as exc:
             raise HTTPException(404, "Criterion not found") from exc
@@ -784,16 +672,11 @@ def install_review_routes(
             ), status_code=303
         )
 
-    @app.post(
-        "/matters/{slug}/full-review/runs",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/full-review/runs", dependencies=[Depends(require_csrf)])
     def create_full_review_run(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         criterion_version_id: str = Form(..., max_length=80),
-        run_kind: str = Form(..., max_length=16),
-        source_set: str = Form("", max_length=80),
+        run_kind: str = Form(..., max_length=16), source_set: str = Form("", max_length=80),
     ):
         context = auth_context(request)
         try:
@@ -806,9 +689,7 @@ def install_review_routes(
             if not bench.generator.available:
                 raise WorkspaceProblem("Automatic source checking is unavailable.")
             run = bench.workspace.queue_review_run(
-                matter.matter_id,
-                context.principal_id,
-                criterion_version_id,
+                matter.matter_id, context.principal_id, criterion_version_id,
                 run_kind="full" if run_kind == "full_text" else run_kind,
                 review_mode="full_text" if run_kind == "full_text" else "selected_passages",
                 source_set_id=source_set or None,
@@ -829,8 +710,7 @@ def install_review_routes(
         return RedirectResponse(
             _query_url(
                 f"/matters/{slug}/full-review",
-                criterion=run.criterion_id,
-                run=run.run_id,
+                criterion=run.criterion_id, run=run.run_id,
             ), status_code=303
         )
 
@@ -840,15 +720,12 @@ def install_review_routes(
         try:
             matter = authorized_matter(request, slug)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             actor = context.principal_id
             run = bench.workspace.review_run(
-                matter.matter_id,
-                actor,
-                run_id,
-                administrator_override=administrator_override,
+                matter.matter_id, actor,
+                run_id, administrator_override=administrator_override,
             )
             text_coverage = FullTextReviewLedger(bench.workspace).coverage(
                 matter.matter_id, actor, run.run_id, administrator_override=administrator_override)
@@ -926,17 +803,12 @@ def install_review_routes(
             stream.close()
             raise
 
-    @app.post(
-        "/matters/{slug}/full-review/{run_id}/cancel",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/full-review/{run_id}/cancel", dependencies=[Depends(require_csrf)])
     def cancel_full_review(request: Request, slug: str, run_id: str):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            run = bench.workspace.cancel_review_run(
-                matter.matter_id, context.principal_id, run_id
-            )
+            run = bench.workspace.cancel_review_run(matter.matter_id, context.principal_id, run_id)
         except KeyError as exc:
             raise HTTPException(404, "Review run not found") from exc
         except WorkspaceProblem as exc:
@@ -955,17 +827,12 @@ def install_review_routes(
             ), status_code=303
         )
 
-    @app.post(
-        "/matters/{slug}/full-review/{run_id}/retry",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/full-review/{run_id}/retry", dependencies=[Depends(require_csrf)])
     def retry_full_review(request: Request, slug: str, run_id: str):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            run = bench.workspace.retry_review_run(
-                matter.matter_id, context.principal_id, run_id
-            )
+            run = bench.workspace.retry_review_run(matter.matter_id, context.principal_id, run_id)
         except KeyError as exc:
             raise HTTPException(404, "Review run not found") from exc
         except WorkspaceProblem as exc:
@@ -991,29 +858,19 @@ def install_review_routes(
         dependencies=[Depends(require_csrf)],
     )
     def adjudicate_full_review(
-        request: Request,
-        slug: str,
-        run_id: str,
-        document_id: str,
-        human_decision: str = Form(..., max_length=16),
-        note: str = Form("", max_length=2_000),
-        expected_updated_at: str = Form("", max_length=64),
+        request: Request, slug: str, run_id: str,
+        document_id: str, human_decision: str = Form(..., max_length=16),
+        note: str = Form("", max_length=2_000), expected_updated_at: str = Form("", max_length=64),
     ):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
         draft = dict(human_decision=human_decision, human_note=note)
         try:
-            run = bench.workspace.review_run(
-                matter.matter_id, context.principal_id, run_id
-            )
+            run = bench.workspace.review_run(matter.matter_id, context.principal_id, run_id)
             decision = bench.workspace.adjudicate_review_decision(
-                matter.matter_id,
-                context.principal_id,
-                run_id,
-                document_id,
-                human_decision=human_decision,
-                expected_updated_at=expected_updated_at,
-                note=note,
+                matter.matter_id, context.principal_id, run_id,
+                document_id, human_decision=human_decision,
+                expected_updated_at=expected_updated_at, note=note,
             )
         except KeyError:
             return review_decision_recovery(request, slug, run_id, document_id,
@@ -1030,9 +887,7 @@ def install_review_routes(
         return RedirectResponse(
             _query_url(
                 f"/matters/{slug}/full-review",
-                criterion=run.criterion_id,
-                run=run.run_id,
-                source=decision.document_id,
+                criterion=run.criterion_id, run=run.run_id, source=decision.document_id,
                 notice="Human validation saved",
             ), status_code=303
         )
@@ -1042,42 +897,29 @@ def install_review_routes(
         dependencies=[Depends(require_matter_response_lease)],
     )
     def export_full_review_run(
-        request: Request,
-        slug: str,
-        run_id: str,
-        format_name: str = Query(
-            "csv", alias="format", pattern="^(csv|docx|markdown|json)$"
-        ),
+        request: Request, slug: str, run_id: str,
+        format_name: str = Query("csv", alias="format", pattern="^(csv|docx|markdown|json)$"),
     ):
         context = auth_context(request)
         try:
             matter = response_lease_matter(request, slug)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             actor = context.principal_id
             run = bench.workspace.review_run(
-                matter.matter_id,
-                actor,
-                run_id,
-                administrator_override=administrator_override,
+                matter.matter_id, actor,
+                run_id, administrator_override=administrator_override,
             )
             criterion = bench.workspace.review_criterion(matter.matter_id, run.criterion_id)
-            version = bench.workspace.review_criterion_version(
-                matter.matter_id, run.criterion_version_id
-            )
+            version = bench.workspace.review_criterion_version(matter.matter_id, run.criterion_version_id)
             decisions = bench.workspace.review_decisions_for_export(
-                matter.matter_id,
-                actor,
-                run.run_id,
-                administrator_override=administrator_override,
+                matter.matter_id, actor,
+                run.run_id, administrator_override=administrator_override,
             )
             metrics = bench.workspace.review_validation_metrics(
-                matter.matter_id,
-                actor,
-                run.run_id,
-                administrator_override=administrator_override,
+                matter.matter_id, actor,
+                run.run_id, administrator_override=administrator_override,
             )
             with bench.source_store(matter).mutation_guard():
                 decisions = bench._hydrate_full_text_export_decisions(matter, run, decisions)
@@ -1095,19 +937,14 @@ def install_review_routes(
         )
         return download_response(request, artifact)
 
-    @app.post(
-        "/matters/{slug}/full-review/{run_id}/report",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/full-review/{run_id}/report", dependencies=[Depends(require_csrf)])
     def full_review_to_report(request: Request, slug: str, run_id: str):
         context = auth_context(request)
         criterion_id = ""
         try:
             matter = authorized_matter(request, slug)
             with bench.source_store(matter).mutation_guard(), bench.workspace._lock:
-                run = bench.workspace.review_run(
-                    matter.matter_id, context.principal_id, run_id
-                )
+                run = bench.workspace.review_run(matter.matter_id, context.principal_id, run_id)
                 criterion_id = run.criterion_id
                 if run.state != "succeeded":
                     raise WorkspaceProblem("Wait for this check to finish successfully before saving it to a Report.")
@@ -1143,12 +980,10 @@ def install_review_routes(
                 )
                 bench._assert_current_report_section_citations(matter, sections)
                 report = bench.workspace.create_report_from_sections(
-                    matter.matter_id,
-                    context.principal_id,
+                    matter.matter_id, context.principal_id,
                     f"Every-source check — {criterion.title}"[:200],
                     f"Criterion version {version.version_number}; frozen population {run.snapshot_count:,} sources.",
-                    origin_id=run.run_id,
-                    sections=sections,
+                    origin_id=run.run_id, sections=sections,
                 )
         except KeyError as exc:
             raise HTTPException(404, "Review run not found") from exc

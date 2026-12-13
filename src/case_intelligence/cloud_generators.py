@@ -56,14 +56,9 @@ class AnthropicGenerator:
     schema_server = "anthropic"
 
     def __init__(
-        self,
-        endpoint: str,
-        model: str,
-        *,
-        timeout: float = DEFAULT_CLOUD_TIMEOUT_SECONDS,
-        api_key: str = "",
-        opener: object | None = None,
-        question_profile: object | None = None,
+        self, endpoint: str, model: str,
+        *, timeout: float = DEFAULT_CLOUD_TIMEOUT_SECONDS, api_key: str = "",
+        opener: object | None = None, question_profile: object | None = None,
         request_fn: Callable[..., Mapping[str, object]] | None = None,
     ) -> None:
         self.endpoint = validate_generator_url(endpoint)
@@ -86,14 +81,9 @@ class AnthropicGenerator:
         raise GenerationUnavailable("Question drafting is not yet supported on native Anthropic endpoints.")
 
     def classify_source(
-        self,
-        *,
-        criterion: str,
-        include_guidance: str,
-        exclude_guidance: str,
-        evidence: Sequence[object],
-        output_tokens: int = 400,
-        thinking: bool | None = None,
+        self, *, criterion: str,
+        include_guidance: str, exclude_guidance: str, evidence: Sequence[object],
+        output_tokens: int = 400, thinking: bool | None = None,
     ) -> Mapping[str, object]:
         if self._request_fn is None:
             raise GenerationUnavailable("Anthropic source classification transport is not configured.")
@@ -106,8 +96,7 @@ class AnthropicGenerator:
         }
         response = self._request_fn(
             f"{self.endpoint}/v1/messages",
-            payload,
-            timeout=self.timeout,
+            payload, timeout=self.timeout,
             headers=self._headers,
             **({"opener": self._opener} if self._opener is not None else {}),
         )
@@ -123,14 +112,9 @@ class GeminiGenerator:
     schema_server = "gemini"
 
     def __init__(
-        self,
-        endpoint: str,
-        model: str,
-        *,
-        timeout: float = DEFAULT_CLOUD_TIMEOUT_SECONDS,
-        api_key: str = "",
-        opener: object | None = None,
-        question_profile: object | None = None,
+        self, endpoint: str, model: str,
+        *, timeout: float = DEFAULT_CLOUD_TIMEOUT_SECONDS, api_key: str = "",
+        opener: object | None = None, question_profile: object | None = None,
         request_fn: Callable[..., Mapping[str, object]] | None = None,
     ) -> None:
         self.endpoint = validate_generator_url(endpoint)
@@ -151,14 +135,9 @@ class GeminiGenerator:
         raise GenerationUnavailable("Question drafting is not yet supported on native Gemini endpoints.")
 
     def classify_source(
-        self,
-        *,
-        criterion: str,
-        include_guidance: str,
-        exclude_guidance: str,
-        evidence: Sequence[object],
-        output_tokens: int = 400,
-        thinking: bool | None = None,
+        self, *, criterion: str,
+        include_guidance: str, exclude_guidance: str, evidence: Sequence[object],
+        output_tokens: int = 400, thinking: bool | None = None,
     ) -> Mapping[str, object]:
         if self._request_fn is None:
             raise GenerationUnavailable("Gemini source classification transport is not configured.")
@@ -173,8 +152,7 @@ class GeminiGenerator:
         }
         response = self._request_fn(
             f"{self.endpoint}/v1beta/models/{self.model}:generateContent",
-            payload,
-            timeout=self.timeout,
+            payload, timeout=self.timeout,
             headers=self._headers,
             **({"opener": self._opener} if self._opener is not None else {}),
         )

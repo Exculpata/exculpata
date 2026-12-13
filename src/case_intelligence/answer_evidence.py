@@ -35,8 +35,7 @@ def evidence_window(text, question, context, limit):
         anchors = [offset for offset, _, word in matches if word in primary]
         if not anchors:
             anchors = [offset for offset, _, _ in matches]
-        starts = sorted({max(0, min(offset - limit // 2, len(text) - limit))
-                         for offset in anchors})
+        starts = sorted({max(0, min(offset - limit // 2, len(text) - limit)) for offset in anchors})
         counts = Counter()
         left = right = 0
         best = (-1, -1)

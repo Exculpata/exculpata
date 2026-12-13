@@ -10,9 +10,7 @@ No installed runtime, model, external service or deployment is used.
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import argparse
 import hashlib
@@ -203,8 +201,7 @@ def main():
             restored_original_bytes_and_24_source_passages=True,
             saved_intermediate_nodes_reused=2, generation_requests_spent=13,
             input_receipt_unchanged=True, export_sha256=export_digests,
-            matching_preupgrade_backup_read_by_baseline=True,
-            integrity='ok', foreign_keys='ok',
+            matching_preupgrade_backup_read_by_baseline=True, integrity='ok', foreign_keys='ok',
             scope='Complete stopped synthetic application runtime; no installed-node or PostgreSQL deployment qualification.')
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)

@@ -69,9 +69,7 @@ def read_verified_tiff_bytes(path: Path, expected_digest: str) -> bytes:
         after = os.fstat(descriptor)
         same_stat = (
             before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns
-        ) == (
-            after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns
-        )
+        ) == (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
         if remaining or not expected_digest or hasher.hexdigest() != expected_digest or not same_stat:
             raise TiffPreviewStale("The stored TIFF original changed on disk.")
         return b"".join(chunks)

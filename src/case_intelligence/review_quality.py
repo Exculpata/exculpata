@@ -31,33 +31,28 @@ class QualityEvaluationCase:
 
 QUALITY_EVALUATION_CASES = (
     QualityEvaluationCase(
-        "exact-event-time",
-        "retrieval_rank",
+        "exact-event-time", "retrieval_rank",
         "At what exact time did system event EVT-4821 occur?",
         "Prefer the precise contemporaneous event record over a later narrative summary.",
     ),
     QualityEvaluationCase(
-        "written-and-spoken",
-        "cross_modal_completeness",
+        "written-and-spoken", "cross_modal_completeness",
         "Using both the written report and spoken recording, what identifier appears?",
         "Retain page and timestamp support, or state which requested modality is partial.",
     ),
     QualityEvaluationCase(
-        "written-only-partial",
-        "cross_modal_completeness",
+        "written-only-partial", "cross_modal_completeness",
         "Compare the written record with what was said in the recording.",
         "Report a clear partial result when no source-verified spoken claim is retained.",
     ),
     QualityEvaluationCase(
-        "objective-with-final-withheld",
-        "generator_objective",
+        "objective-with-final-withheld", "generator_objective",
         "Determine the recorded time for event EVT-4821 from the component records.",
         "Answer the saved objective without relying on or quoting a final narrative report.",
         synthesis_source_withheld=True,
     ),
     QualityEvaluationCase(
-        "broad-orientation",
-        "broad_summary_scope",
+        "broad-orientation", "broad_summary_scope",
         "Give a broad summary of this matter's evidence.",
         "Use source-diverse facets, omit disclaimer-only passages, and disclose sampled scope.",
     ),
@@ -70,6 +65,4 @@ def quality_evaluation_fingerprint() -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-QUALITY_EVALUATION_FINGERPRINT = (
-    "3f81a91de77b5a209abf630c3d648392724ff949a9090da8c24cfc7977ee8d5d"
-)
+QUALITY_EVALUATION_FINGERPRINT = ("3f81a91de77b5a209abf630c3d648392724ff949a9090da8c24cfc7977ee8d5d")

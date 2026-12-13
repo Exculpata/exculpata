@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import re
 import sqlite3
@@ -22,8 +20,7 @@ from .store.answer_scope import AnswerScopeMixin
 from .store import (
     MAX_REPORT_CITATION_EXCERPT_CHARS as MAX_REPORT_CITATION_EXCERPT_CHARS,
     MAX_REPORT_SECTION_CITATIONS as MAX_REPORT_SECTION_CITATIONS,
-    NOTEBOOK_ORIGINS as NOTEBOOK_ORIGINS,
-    NOTEBOOK_STATUSES as NOTEBOOK_STATUSES,
+    NOTEBOOK_ORIGINS as NOTEBOOK_ORIGINS, NOTEBOOK_STATUSES as NOTEBOOK_STATUSES,
     NOTEBOOK_TYPES as NOTEBOOK_TYPES,
 )
 from .store.model_grants import ModelGrantStoreMixin
@@ -43,8 +40,7 @@ from .store.constraints import (
 )
 # Re-export record types, exceptions, and the shared helper for existing importers.
 from .store_records import (
-    AnalysisRunRecord as AnalysisRunRecord,
-    AnswerEventRecord as AnswerEventRecord,
+    AnalysisRunRecord as AnalysisRunRecord, AnswerEventRecord as AnswerEventRecord,
     AnswerJobRecord as AnswerJobRecord,
     AnswerNotebookContextRecord as AnswerNotebookContextRecord,
     AuditEventRecord as AuditEventRecord,
@@ -52,54 +48,34 @@ from .store_records import (
     ConversationOrganizationRecord as ConversationOrganizationRecord,
     ConversationRecord as ConversationRecord,
     ConversationSummaryRecord as ConversationSummaryRecord,
-    IngestJobRecord as IngestJobRecord,
-    IngestPlanItemRecord as IngestPlanItemRecord,
-    IngestPlanRecord as IngestPlanRecord,
-    MatterActivityRecord as MatterActivityRecord,
-    MatterLifecycleRecord as MatterLifecycleRecord,
-    MatterMembershipRecord as MatterMembershipRecord,
-    MatterNameConflict as MatterNameConflict,
-    MatterReadinessRecord as MatterReadinessRecord,
-    MatterRecord as MatterRecord,
-    MatterRetentionRecord as MatterRetentionRecord,
-    MediaClipRecord as MediaClipRecord,
-    MediaJobRecord as MediaJobRecord,
-    MediaSummaryRecord as MediaSummaryRecord,
-    MediaTranscriptRecord as MediaTranscriptRecord,
-    MessageRecord as MessageRecord,
-    NotebookEditConflict as NotebookEditConflict,
-    NotebookItemRecord as NotebookItemRecord,
-    NotebookPageRecord as NotebookPageRecord,
+    IngestJobRecord as IngestJobRecord, IngestPlanItemRecord as IngestPlanItemRecord,
+    IngestPlanRecord as IngestPlanRecord, MatterActivityRecord as MatterActivityRecord,
+    MatterLifecycleRecord as MatterLifecycleRecord, MatterMembershipRecord as MatterMembershipRecord,
+    MatterNameConflict as MatterNameConflict, MatterReadinessRecord as MatterReadinessRecord,
+    MatterRecord as MatterRecord, MatterRetentionRecord as MatterRetentionRecord,
+    MediaClipRecord as MediaClipRecord, MediaJobRecord as MediaJobRecord,
+    MediaSummaryRecord as MediaSummaryRecord, MediaTranscriptRecord as MediaTranscriptRecord,
+    MessageRecord as MessageRecord, NotebookEditConflict as NotebookEditConflict,
+    NotebookItemRecord as NotebookItemRecord, NotebookPageRecord as NotebookPageRecord,
     NotebookReferenceRecord as NotebookReferenceRecord,
     PrincipalPreferenceRecord as PrincipalPreferenceRecord,
-    PrincipalRecord as PrincipalRecord,
-    ReportCitationRecord as ReportCitationRecord,
-    ReportEditConflict as ReportEditConflict,
-    ReportRecord as ReportRecord,
-    ReportSectionRecord as ReportSectionRecord,
-    ResearchEventRecord as ResearchEventRecord,
-    ResearchJobRecord as ResearchJobRecord,
-    ReviewCriterionRecord as ReviewCriterionRecord,
+    PrincipalRecord as PrincipalRecord, ReportCitationRecord as ReportCitationRecord,
+    ReportEditConflict as ReportEditConflict, ReportRecord as ReportRecord,
+    ReportSectionRecord as ReportSectionRecord, ResearchEventRecord as ResearchEventRecord,
+    ResearchJobRecord as ResearchJobRecord, ReviewCriterionRecord as ReviewCriterionRecord,
     ReviewCriterionVersionRecord as ReviewCriterionVersionRecord,
     ReviewDecisionConflict as ReviewDecisionConflict,
     ReviewDecisionPageRecord as ReviewDecisionPageRecord,
-    ReviewDecisionRecord as ReviewDecisionRecord,
-    ReviewFindingRecord as ReviewFindingRecord,
+    ReviewDecisionRecord as ReviewDecisionRecord, ReviewFindingRecord as ReviewFindingRecord,
     ReviewFindingReferenceRecord as ReviewFindingReferenceRecord,
-    ReviewRunRecord as ReviewRunRecord,
-    SessionRecord as SessionRecord,
-    SourceCatalogPageRecord as SourceCatalogPageRecord,
-    SourceCatalogRecord as SourceCatalogRecord,
-    SourceCollectionRecord as SourceCollectionRecord,
-    SourceFolderPageRecord as SourceFolderPageRecord,
+    ReviewRunRecord as ReviewRunRecord, SessionRecord as SessionRecord,
+    SourceCatalogPageRecord as SourceCatalogPageRecord, SourceCatalogRecord as SourceCatalogRecord,
+    SourceCollectionRecord as SourceCollectionRecord, SourceFolderPageRecord as SourceFolderPageRecord,
     SourceFolderRecord as SourceFolderRecord,
     SourceOrganizationRecord as SourceOrganizationRecord,
-    SourceSetRecord as SourceSetRecord,
-    SpeakerMappingRecord as SpeakerMappingRecord,
-    TranscriptSegmentRecord as TranscriptSegmentRecord,
-    UploadItemRecord as UploadItemRecord,
-    UploadSessionRecord as UploadSessionRecord,
-    WorkspaceProblem as WorkspaceProblem,
+    SourceSetRecord as SourceSetRecord, SpeakerMappingRecord as SpeakerMappingRecord,
+    TranscriptSegmentRecord as TranscriptSegmentRecord, UploadItemRecord as UploadItemRecord,
+    UploadSessionRecord as UploadSessionRecord, WorkspaceProblem as WorkspaceProblem,
     is_full_text_synthesis as is_full_text_synthesis,
 )
 from .store.row_decoders import RecordDecoderMixin
@@ -120,9 +96,7 @@ class WorkspaceStore(
     """One SQLite control store and transaction lock per workspace."""
 
     def __init__(
-        self,
-        path: Path,
-        *,
+        self, path: Path, *,
         clock: Callable[[], datetime] | None = None,
         principal_enabled: Callable[[str, str], bool] | None = None,
     ) -> None:
@@ -137,14 +111,8 @@ class WorkspaceStore(
         self._lock = threading.RLock()
         # In-process ledger readers share admission/deletion serialization.
         self._text_review_export_leases: dict[str, int] = {}
-        self._matter_readiness_cache: dict[
-            str, tuple[tuple[int, int], MatterReadinessRecord]
-        ] = {}
-        self.connection = sqlite3.connect(
-            self.path,
-            check_same_thread=False,
-            isolation_level="IMMEDIATE",
-        )
+        self._matter_readiness_cache: dict[str, tuple[tuple[int, int], MatterReadinessRecord]] = {}
+        self.connection = sqlite3.connect(self.path, check_same_thread=False, isolation_level="IMMEDIATE")
         self.principal_enabled = principal_enabled or (lambda provider, subject: provider != "local")
         self.connection.create_function(
             f"{LEGACY_STEM}_principal_enabled", 2,
@@ -175,8 +143,7 @@ class WorkspaceStore(
             "migrations/sqlite/0006_oidc_auth_transactions.sql",
             "migrations/sqlite/0007_matter_lifecycle.sql",
             "migrations/sqlite/0008_conversation_organization.sql",
-            "migrations/sqlite/0009_source_library.sql",
-            "migrations/sqlite/0010_matter_notebook.sql",
+            "migrations/sqlite/0009_source_library.sql", "migrations/sqlite/0010_matter_notebook.sql",
             "migrations/sqlite/0011_matter_media.sql",
             "migrations/sqlite/0012_matter_media_purge_repair.sql",
             "migrations/sqlite/0013_media_transcript_summary.sql",
@@ -191,14 +158,11 @@ class WorkspaceStore(
             "migrations/sqlite/0022_session_application_roles.sql",
             "migrations/sqlite/0023_review_conversation_continuity.sql",
             "migrations/sqlite/0024_review_source_content_basis.sql",
-            "migrations/sqlite/0025_intake_receipts.sql",
-            "migrations/sqlite/0026_source_byte_matches.sql",
-            "migrations/sqlite/0027_report_compilation.sql",
-            "migrations/sqlite/0028_full_text_review.sql",
+            "migrations/sqlite/0025_intake_receipts.sql", "migrations/sqlite/0026_source_byte_matches.sql",
+            "migrations/sqlite/0027_report_compilation.sql", "migrations/sqlite/0028_full_text_review.sql",
             "migrations/sqlite/0029_report_compilation_basis.sql",
             "migrations/sqlite/0030_full_text_review_limits.sql",
-            "migrations/sqlite/0031_team_groups.sql",
-            "migrations/sqlite/0032_entity_workspace.sql",
+            "migrations/sqlite/0031_team_groups.sql", "migrations/sqlite/0032_entity_workspace.sql",
         ):
             # The original organization backfill uses INSERT OR IGNORE, which
             # runs BEFORE INSERT fences even for an already existing row.
@@ -222,8 +186,7 @@ class WorkspaceStore(
                      '0036_answer_context.sql', '0037_automatic_entity_discovery.sql', '0038_matter_purpose.sql',
                      '0044_witness_inconsistency.sql', '0045_discovery_review_view.sql',
                      '0046_discovery_review_identifier.sql', '0047_discovery_identifier_case_uniqueness.sql',
-                     '0048_discovery_review_codes.sql',
-                     '0049_discovery_review_index.sql',
+                     '0048_discovery_review_codes.sql', '0049_discovery_review_index.sql',
                      '0050_discovery_dat_opt.sql', '0051_external_model_grants.sql'):
             migration = resources.files("case_intelligence").joinpath("migrations/sqlite/" + name).read_text(encoding="utf-8")
             try:
@@ -301,9 +264,7 @@ class WorkspaceStore(
                 )
         research_columns = {
             str(row[1])
-            for row in self.connection.execute(
-                "PRAGMA table_info(workbench_research_job)"
-            )
+            for row in self.connection.execute("PRAGMA table_info(workbench_research_job)")
         }
         with self.connection:
             if "conversation_id" not in research_columns:
@@ -320,15 +281,11 @@ class WorkspaceStore(
             )
         catalog_columns = {
             str(row[1])
-            for row in self.connection.execute(
-                "PRAGMA table_info(workbench_source_catalog)"
-            )
+            for row in self.connection.execute("PRAGMA table_info(workbench_source_catalog)")
         }
         decision_columns = {
             str(row[1])
-            for row in self.connection.execute(
-                "PRAGMA table_info(workbench_review_decision)"
-            )
+            for row in self.connection.execute("PRAGMA table_info(workbench_review_decision)")
         }
         with self.connection:
             if "content_basis_digest" not in catalog_columns:
@@ -364,21 +321,12 @@ class WorkspaceStore(
                     "UPDATE workbench_review_run SET state='failed',stage='failed',"
                     "message=?,worker_id=NULL,finished_at=?,updated_at=? "
                     "WHERE run_id=? AND state IN ('queued','running')",
-                    (
-                        legacy_message,
-                        migration_now,
-                        migration_now,
-                        legacy["run_id"],
-                    ),
+                    (legacy_message, migration_now, migration_now, legacy["run_id"]),
                 )
                 self._append_review_event_locked(
-                    str(legacy["run_id"]),
-                    state="failed",
-                    stage="failed",
-                    message=legacy_message,
-                    reviewed_count=int(legacy["reviewed_count"]),
-                    snapshot_count=int(legacy["snapshot_count"]),
-                    created_at=migration_now,
+                    str(legacy["run_id"]), state="failed", stage="failed",
+                    message=legacy_message, reviewed_count=int(legacy["reviewed_count"]),
+                    snapshot_count=int(legacy["snapshot_count"]), created_at=migration_now,
                 )
 
     @property

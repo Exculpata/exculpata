@@ -53,9 +53,7 @@ class TierSuggestion:
         notes = tuple(f"hardware note :: {note}" for note in self.reading.notes)
         fallback = (f"hardware detection :: using the {self.profile_id} CPU suggestion",) if self.fallback else ()
         return (
-            hardware,
-            *notes,
-            *fallback,
+            hardware, *notes, *fallback,
             f"suggested tier :: {self.profile_id}; {self.label}",
             f"suggested generator :: {self.generator}",
             f"embed and rerank :: {self.embed_rerank}",
@@ -135,10 +133,8 @@ def suggest_tier(reading: HardwareReading, catalog: Mapping[str, object] | None 
 def detect_hardware(
     *,
     run: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
-    system: str | None = None,
-    machine: str | None = None,
-    cpu_count: int | None | object = ...,
-    meminfo: str | None | object = ...,
+    system: str | None = None, machine: str | None = None,
+    cpu_count: int | None | object = ..., meminfo: str | None | object = ...,
 ) -> HardwareReading:
     """Read CPU, RAM, and GPU memory. A missing tool is a note, never an exception."""
 
@@ -170,8 +166,7 @@ def _cpu_cores(cpu_count: int | None | object, notes: list[str]) -> int | None:
 
 
 def _ram_bytes(
-    meminfo: str | None | object,
-    system: str | None,
+    meminfo: str | None | object, system: str | None,
     run: Callable[[list[str]], subprocess.CompletedProcess[str]] | None,
     notes: list[str],
 ) -> int | None:
@@ -245,8 +240,7 @@ def _apple_chip(
 
 def _gpu(
     run: Callable[[list[str]], subprocess.CompletedProcess[str]] | None,
-    apple: bool,
-    notes: list[str],
+    apple: bool, notes: list[str],
 ) -> tuple[str, tuple[int, ...]]:
     if apple:
         return "apple", ()
@@ -266,10 +260,7 @@ def _nvidia_vram_devices(
     if run is None and shutil.which("nvidia-smi") is None:
         return ()
     try:
-        completed = _run(
-            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
-            run,
-        )
+        completed = _run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], run)
     except (OSError, subprocess.TimeoutExpired):
         notes.append("GPU memory was not available.")
         return ()
@@ -365,19 +356,13 @@ def _run(
     if run is not None:
         return run(command)
     return subprocess.run(
-        command,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=3,
-        stdin=subprocess.DEVNULL,
+        command, check=False, capture_output=True,
+        text=True, timeout=3, stdin=subprocess.DEVNULL,
     )
 
 
 def _match(
-    reading: HardwareReading,
-    profiles: list[dict[str, object]],
-    fallback_id: str,
+    reading: HardwareReading, profiles: list[dict[str, object]], fallback_id: str,
 ) -> tuple[str, bool]:
     if _no_signal(reading):
         return fallback_id, True
@@ -416,11 +401,8 @@ def _ultra(profiles: list[dict[str, object]], reading: HardwareReading) -> str |
 
 
 def _band(
-    profiles: list[dict[str, object]],
-    accelerator: str,
-    amount: int | None,
-    minimum_key: str,
-    maximum_key: str,
+    profiles: list[dict[str, object]], accelerator: str, amount: int | None,
+    minimum_key: str, maximum_key: str,
 ) -> str | None:
     if amount is None:
         return None

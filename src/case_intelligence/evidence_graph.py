@@ -102,10 +102,8 @@ class EvidenceGraphService:
             records, total = self.repository.records(matter_id, entity_id, page)
             grouped = {record['assertion_id']: dict(
                 record=record, roles=[], accounts=[], role_total=0, roles_omitted=0,
-                account_total=0, accounts_omitted=0,
-                account_totals=dict(supporting=0, competing=0),
-                account_omissions=dict(supporting=0, competing=0),
-                center_identity_state='current',
+                account_total=0, accounts_omitted=0, account_totals=dict(supporting=0, competing=0),
+                account_omissions=dict(supporting=0, competing=0), center_identity_state='current',
             ) for record in records}
             if records:
                 assertion_ids = list(grouped)

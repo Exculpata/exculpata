@@ -9,9 +9,7 @@ evaluation wire setting, not an application default or portfolio qualification.
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import argparse
 from dataclasses import asdict

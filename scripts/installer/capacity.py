@@ -145,29 +145,19 @@ def _read_saved_storage(root: Path | None) -> tuple[str, int] | None:
 
 def _production_storage_plan(models: str, transition: str, refusal: str = "") -> StoragePlan:
     return StoragePlan(
-        "production",
-        _PRODUCTION_RESERVE_GIB,
-        _PRODUCTION_MIN_FREE_DISK_BYTES,
-        _PRODUCTION_CAPACITY_TARGET_GIB[models],
-        transition,
-        refusal,
+        "production", _PRODUCTION_RESERVE_GIB, _PRODUCTION_MIN_FREE_DISK_BYTES,
+        _PRODUCTION_CAPACITY_TARGET_GIB[models], transition, refusal,
     )
 
 
 def _evaluation_storage_plan(
-    models: str,
-    args: argparse.Namespace | None,
-    reserve_gib: int,
-    transition: str,
-    refusal: str = "",
+    models: str, args: argparse.Namespace | None, reserve_gib: int,
+    transition: str, refusal: str = "",
 ) -> StoragePlan:
     return StoragePlan(
-        "evaluation",
-        reserve_gib,
-        reserve_gib * 1024**3,
+        "evaluation", reserve_gib, reserve_gib * 1024**3,
         _evaluation_capacity_target_gib(models, reserve_gib, args),
-        transition,
-        refusal,
+        transition, refusal,
     )
 
 
@@ -179,8 +169,7 @@ def _storage_plan(models: str, args: argparse.Namespace | None) -> StoragePlan:
     saved = _read_saved_storage(getattr(args, "root", None) if args is not None else None)
     if saved is not None and saved[0] == "invalid":
         return _production_storage_plan(
-            models,
-            "unchanged",
+            models, "unchanged",
             "Saved storage profile is invalid. Restore installation.json before changing it.",
         )
     if saved is None:
@@ -209,8 +198,7 @@ def _storage_plan(models: str, args: argparse.Namespace | None) -> StoragePlan:
     if saved_profile == "production" and target == "evaluation":
         if not allow_downgrade:
             return _production_storage_plan(
-                models,
-                "downgrade",
+                models, "downgrade",
                 "Refusing to lower an existing production node's storage reserve. "
                 "Pass --allow-evaluation-downgrade with --storage-profile evaluation only when this node will not hold real case data.",
             )

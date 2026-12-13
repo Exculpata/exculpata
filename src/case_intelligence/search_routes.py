@@ -26,22 +26,14 @@ def install_search_routes(
         return authorized_matter(request, slug)
 
     def prepare_exact_search(
-        request: Request, slug: str,
-        q: str = Query("", max_length=512),
-        words: str = Query("", max_length=512),
-        phrase: str = Query("", max_length=512),
-        exclude: str = Query("", max_length=512),
-        proximity_first: str = Query("", max_length=256),
-        proximity_second: str = Query("", max_length=256),
-        proximity_gap: str = Query("5", max_length=3),
+        request: Request, slug: str, q: str = Query("", max_length=512),
+        words: str = Query("", max_length=512), phrase: str = Query("", max_length=512),
+        exclude: str = Query("", max_length=512), proximity_first: str = Query("", max_length=256),
+        proximity_second: str = Query("", max_length=256), proximity_gap: str = Query("5", max_length=3),
         proximity_order: str = Query("either", max_length=10),
-        search: bool = Query(False),
-        advanced: bool = Query(False),
-        source_set: str = Query("", max_length=80),
-        collection: str = Query("", max_length=80),
-        page: int = Query(1, ge=1),
-        page_size: int = Query(25),
-        fingerprint: str = Query("", max_length=64),
+        search: bool = Query(False), advanced: bool = Query(False),
+        source_set: str = Query("", max_length=80), collection: str = Query("", max_length=80),
+        page: int = Query(1, ge=1), page_size: int = Query(25), fingerprint: str = Query("", max_length=64),
         matter: MatterRecord = Depends(exact_search_matter),
     ):
         # Resolve typed controls and scope before deciding whether this request
@@ -162,31 +154,21 @@ def install_search_routes(
 
     @app.get("/matters/{slug}", response_class=HTMLResponse)
     def workspace(
-        request: Request,
-        slug: str,
-        q: str = Query("", max_length=MAX_SEARCH_CHARS),
+        request: Request, slug: str, q: str = Query("", max_length=MAX_SEARCH_CHARS),
         mode: str = Query("ask", pattern="^(ask|search|sources)$"),
-        support: str = Query("", max_length=64),
-        play: bool = Query(False),
-        conversation: str = Query("", max_length=80),
-        source_set: str = Query("", max_length=80),
-        notice: str = Query("", max_length=240),
-        error: str = Query("", max_length=240),
+        support: str = Query("", max_length=64), play: bool = Query(False),
+        conversation: str = Query("", max_length=80), source_set: str = Query("", max_length=80),
+        notice: str = Query("", max_length=240), error: str = Query("", max_length=240),
     ):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
             readiness = matter_readiness_projection(matter)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
-            active_conversation = bench.workspace.get_conversation(
-                matter.matter_id, conversation or None
-            )
-            conversation_summaries = bench.workspace.conversation_summaries(
-                matter.matter_id
-            )
+            active_conversation = bench.workspace.get_conversation(matter.matter_id, conversation or None)
+            conversation_summaries = bench.workspace.conversation_summaries(matter.matter_id)
             active_conversation_summary = next(
                 item
                 for item in conversation_summaries
@@ -196,9 +178,7 @@ def install_search_routes(
                 None
                 if administrator_override
                 else bench.workspace.latest_answer_job(
-                    matter.matter_id,
-                    active_conversation.conversation_id,
-                    context.principal_id,
+                    matter.matter_id, active_conversation.conversation_id, context.principal_id,
                 )
             )
             source_sets = bench.workspace.source_sets(matter.matter_id)
@@ -211,12 +191,9 @@ def install_search_routes(
                     item
                     for item in bench.workspace.research_jobs(
                         matter.matter_id,
-                        matter.owner_id
-                        if administrator_override
-                        else context.principal_id,
+                        matter.owner_id if administrator_override else context.principal_id,
                     )
-                    if item.conversation_id
-                    == active_conversation.conversation_id
+                    if item.conversation_id == active_conversation.conversation_id
                     and item.state in {"queued", "running"}
                 ),
                 None,
@@ -230,10 +207,8 @@ def install_search_routes(
             raise HTTPException(404, "Matter, conversation, or source set not found") from exc
         if not administrator_override:
             bench.workspace.record_matter_activity(
-                matter.matter_id,
-                context.principal_id,
-                "conversation",
-                active_conversation.conversation_id,
+                matter.matter_id, context.principal_id,
+                "conversation", active_conversation.conversation_id,
             )
         action_error = error
         search_results: tuple[WorkbenchCitation, ...] = ()
@@ -253,28 +228,16 @@ def install_search_routes(
         if support:
             try:
                 support_view = bench.support(
-                    matter,
-                    support,
-                    conversation_id=active_conversation.conversation_id,
-                    autoplay=play,
+                    matter, support,
+                    conversation_id=active_conversation.conversation_id, autoplay=play,
                 )
-                audit(
-                    request,
-                    "support.open",
-                    "success",
-                    context=context,
-                    matter=matter,
-                )
+                audit(request, "support.open", "success", context=context, matter=matter)
             except KeyError as exc:
                 raise HTTPException(404, "Source support is unavailable") from exc
         audit(
-            request,
-            "matter.open",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="matter",
-            object_id=matter.matter_id,
+            request, "matter.open", "success",
+            context=context, matter=matter,
+            object_type="matter", object_id=matter.matter_id,
         )
         source_overview = bench.source_library(matter, view="overview")
         media_activity = media_activity_projection(matter)
@@ -284,26 +247,19 @@ def install_search_routes(
         notebook_context_page = bench.workspace.notebook_page(
             matter.matter_id,
             matter.owner_id if administrator_override else context.principal_id,
-            status="all",
-            page_size=50,
+            status="all", page_size=50,
         )
         from .workbench_assistant import saved_proposal_states
         from .workbench_proof import project_proof_messages
         return templates.TemplateResponse(
-            request=request,
-            name="workbench_workspace.html",
+            request=request, name="workbench_workspace.html",
             context={
                 **base_context(request, matter, readiness=readiness),
-                "matter": matter,
-                "review_mode": "quick",
-                "sources": source_overview.items[:4],
+                "matter": matter, "review_mode": "quick", "sources": source_overview.items[:4],
                 "source_total": source_overview.stats["total"],
                 "searchable_source_count": int(readiness["searchable_count"]),
-                "readiness": readiness,
-                "media_activity": media_activity,
-                "source_sets": source_sets,
-                "reports": reports,
-                "selected_source_set_id": selected_source_set_id,
+                "readiness": readiness, "media_activity": media_activity, "source_sets": source_sets,
+                "reports": reports, "selected_source_set_id": selected_source_set_id,
                 "conversations": conversation_summaries,
                 "pinned_conversations": tuple(
                     item
@@ -318,25 +274,19 @@ def install_search_routes(
                 "archived_conversations": tuple(
                     item for item in conversation_summaries if item.state == "archived"
                 ),
-                "conversation": active_conversation,
-                "conversation_summary": active_conversation_summary,
+                "conversation": active_conversation, "conversation_summary": active_conversation_summary,
                 "messages": (workspace_messages := project_proof_messages(bench, matter, context.principal_id,
                     bench.workspace.messages(matter.matter_id, active_conversation.conversation_id))),
                 "proposal_states": saved_proposal_states(
                     bench, matter.matter_id, context.principal_id, workspace_messages
                 ),
                 "active_answer": (
-                    answer_projection(request, matter, active_answer)
-                    if active_answer is not None
-                    else None
+                    answer_projection(request, matter, active_answer) if active_answer is not None else None
                 ),
                 "active_research": conversation_research,
                 "answer_request_key": f"answer-request-{uuid.uuid4().hex}",
-                "query": q,
-                "mode": mode,
-                "search_results": search_results,
-                "evidence_search": evidence_search_result,
-                "support": support_view,
+                "query": q, "mode": mode, "search_results": search_results,
+                "evidence_search": evidence_search_result, "support": support_view,
                 "saved_context": saved_context,
                 "notebook_context_items": tuple(
                     item
@@ -344,8 +294,7 @@ def install_search_routes(
                     if item.status != "dismissed"
                 ),
                 "confirmed_notebook_count": notebook_context_page.counts["confirmed"],
-                "notice": notice,
-                "error": action_error,
+                "notice": notice, "error": action_error,
             },
         )
 
@@ -355,7 +304,4 @@ def install_search_routes(
             matter = authorized_matter(request, slug)
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
-        return JSONResponse(
-            media_activity_projection(matter),
-            headers={"Cache-Control": "no-store"},
-        )
+        return JSONResponse(media_activity_projection(matter), headers={"Cache-Control": "no-store"})

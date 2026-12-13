@@ -87,23 +87,14 @@ def requested_path(request: Request) -> str:
 
 
 def matter_response_dependency(
-    bench: ResponseLeaseOwner,
-    request: Request,
-    matter: MatterRecord,
-    *,
-    allowed_states: frozenset[str],
+    bench: ResponseLeaseOwner, request: Request, matter: MatterRecord,
+    *, allowed_states: frozenset[str],
 ) -> Iterator[None]:
     try:
-        lease_id = bench.begin_matter_response(
-            matter, allowed_states=allowed_states
-        )
+        lease_id = bench.begin_matter_response(matter, allowed_states=allowed_states)
     except WorkspaceProblem as exc:
         raise HTTPException(409, str(exc)) from exc
-    state = {
-        "matter": matter,
-        "lease_id": lease_id,
-        "transferred": False,
-    }
+    state = {"matter": matter, "lease_id": lease_id, "transferred": False}
     request.state.matter_response_lease = state
     try:
         yield
@@ -122,9 +113,7 @@ def response_lease_matter(request: Request, slug: str) -> MatterRecord:
     return matter
 
 
-def transfer_matter_response_lease(
-    request: Request, response: Response,
-) -> Response:
+def transfer_matter_response_lease(request: Request, response: Response) -> Response:
     """Keep a deletion lease through the final response body byte."""
 
     state = getattr(request.state, "matter_response_lease", None)

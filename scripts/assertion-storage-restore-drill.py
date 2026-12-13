@@ -6,9 +6,7 @@ The stopped fixture runtime contains its control store, session state, managed
 originals and source registries; every file is hashed before the clean copy.
 """
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import argparse
 from datetime import datetime, timedelta
 import hashlib

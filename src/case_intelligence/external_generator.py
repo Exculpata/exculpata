@@ -26,8 +26,7 @@ HOST_GATEWAY_NAME = "host." + "docker." + "internal"
 _COMPLETION_SUFFIXES = ("/v1/chat/completions", "/api/chat", "/v1/models", "/api/tags")
 # Exact RFC1918 ranges, loopback, and RFC4193 ULA; no broad is_private shortcut.
 _LOCAL_NETWORKS = (
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.IPv4Network((10 << 24, 8)),
+    ipaddress.ip_network("127.0.0.0/8"), ipaddress.IPv4Network((10 << 24, 8)),
     ipaddress.IPv4Network(((172 << 24) | (16 << 16), 12)),
     ipaddress.IPv4Network(((192 << 24) | (168 << 16), 16)),
     ipaddress.ip_network("::1/128"), ipaddress.IPv6Network((0xFC << 120, 7)),
@@ -71,11 +70,8 @@ class GeneratorEndpoint:
 
 
 def parse_generator_endpoint(
-    server: str,
-    url: str,
-    model: str,
-    *,
-    remote_confirmed: bool = False,
+    server: str, url: str, model: str,
+    *, remote_confirmed: bool = False,
 ) -> GeneratorEndpoint:
     try:
         for key, value in (("GENERATOR_SERVER", server), ("GENERATOR_URL", url), ("GENERATOR_MODEL", model)):
@@ -84,9 +80,7 @@ def parse_generator_endpoint(
         raise EndpointRejected(str(exc)) from exc
     kind = server.strip().casefold()
     if kind not in SERVERS:
-        raise EndpointRejected(
-            f"Choose an answer server from {', '.join(SERVERS)}."
-        )
+        raise EndpointRejected(f"Choose an answer server from {', '.join(SERVERS)}.")
     name = " ".join(model.split()).strip()
     if not name or len(name) > 200 or any(character in name for character in "\r\n\x00"):
         raise EndpointRejected(
@@ -125,12 +119,8 @@ def parse_generator_endpoint(
         netloc = host + (f":{parsed.port}" if parsed.port is not None else "")
     origin = f"{parsed.scheme}://{netloc}{path}".rstrip("/")
     return GeneratorEndpoint(
-        server=kind,
-        backend=_BACKEND[kind],
-        url=origin,
-        host=host,
-        model=name,
-        local_network=local,
+        server=kind, backend=_BACKEND[kind], url=origin,
+        host=host, model=name, local_network=local,
         remote_confirmed=bool(remote_confirmed and not local),
         container_loopback=loopback,
     )

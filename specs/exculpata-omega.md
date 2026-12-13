@@ -839,3 +839,60 @@ retains its publication checks, commit and rollback. A first nested test
 design tried an application method inside a raw fixture transaction. The
 fixture gate rejected it. The final test intercepts a real pending edit
 and observes its rollback with no synthetic SQL.
+
+### Act 1 · source budget before search or discovery features
+
+Git baseline `0aa1ec4220514f1f4b8e1127fe9887267a39b466`, application
+tree `e7c9d1f1980dc68926c917abc11c3135ab108bd4` at the measurement.
+`git diff --shortstat 0aa1ec4 e7c9d1f1 -- src scripts static` gives 446
+files changed, 37,062 insertions, 49,668 deletions. The net reduction is
+**12,606**. To reproduce the totals, use
+`git diff --numstat --no-renames "$(git hash-object -t tree /dev/null)" REV -- src scripts static`
+and sum numeric additions by first path component. Binary entries are
+excluded by Git. Static assets live under src. No tests, documentation,
+specifications, services, tools or formal verification count.
+
+| Directory | Before | After | Net |
+| --- | ---: | ---: | ---: |
+| src | 135,645 | 128,572 | −7,073 |
+| scripts | 40,831 | 35,298 | −5,533 |
+| static | 0 | 0 | 0 |
+| **Total** | **176,476** | **163,870** | **−12,606** |
+
+| Composition root | Baseline | Ratchet |
+| --- | ---: | ---: |
+| workbench.py | 7,587 | 928 |
+| workspace_store.py | 3,697 | 372 |
+| pilot_uploads.py | 3,039 | 718 |
+| work_product_exports.py | 2,249 | 628 |
+| scripts/exculpata_install.py | 5,544 | 966 |
+| static/case-intelligence.js within the package | 4,837 | 744 |
+| 37 journeys plus shared browser package | 14,731 | 8,836 |
+
+The accounting distinguishes structural work from layout. The first
+4,360 net lines came from the changes through `54308a4`. A separate
+mechanical pass removed another 8,247 by unwrapping short expressions and
+grouping adjacent simple arguments and imports, with a 108-column target
+for rewritten calls. It joins no statements. All 265 changed Python files
+retained their AST, type-ignore attachments and ordered comment text.
+The sorted relative paths and SHA-256 of their AST dump plus the type-ignore
+attachment list have aggregate SHA-256
+`b4e4329e78c5f887e610c67e3bce9746159e63c0ed5c5840c944dbb3c909c454`
+using compact JSON. Reviewed legacy expression spans remain protected.
+The six root ceilings and the identity snapshot were lowered. CI checks
+future composition sizes and the strict import graph.
+
+`make compile` and the static network inventory passed. Node checked all
+22 tracked .js files individually. All 25 frozen source hashes matched.
+Expanding Ruff to the entire checkout also found two non-strict zips
+and a loop capture in the spec checker. After correcting those, the
+only finding under the pinned Ruff is the frozen proof test at line 50.
+The CI command now also covers tools and formal. No new exception was
+added. This is an open exit-gate conflict with byte preservation.
+
+The remaining one-line increase pairs each transcript cue with its
+successor for time updates. The native link hash enables seeking without
+dynamic assembly of a URL. Removing three obsolete contracts for the
+retired script avoids transferring allowances to another asset. The
+first layout run failed the rename gate on the environment selector and
+one export call. Both reviewed source spans were restored byte for byte.

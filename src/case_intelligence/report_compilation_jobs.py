@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from .sqlite_store import read_rows
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import json
 import logging

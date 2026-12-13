@@ -21,8 +21,7 @@ def install_current_session_authority(identity):
     workspace = identity.store
     workspace._case_identity_service = identity
     workspace._case_session_authority = lambda actor_id, session_id, administrator_override: (
-        require_current_session_authority(
-            workspace, actor_id, session_id, administrator_override))
+        require_current_session_authority(workspace, actor_id, session_id, administrator_override))
 
 
 def require_current_session_authority(workspace, actor_id, session_id, administrator_override):
@@ -94,8 +93,7 @@ def require_current_session_authority(workspace, actor_id, session_id, administr
 
     if mode in {'preview', 'test'}:
         preview_principal = (
-            principal.provider == 'preview'
-            and principal.provider_subject in identity._preview_by_subject)
+            principal.provider == 'preview' and principal.provider_subject in identity._preview_by_subject)
         synthetic_principal = mode == 'test' and principal.provider == 'test'
         if (session.auth_method != mode or not (preview_principal or synthetic_principal)):
             raise WorkspaceProblem('Sign in again with the current identity provider.')

@@ -35,8 +35,7 @@ def build_case(seed=7):
     months = [date(2024 + m // 12, m % 12 + 1, 1) for m in range(18)]
     trades = []
     def trade(day, account, amount):
-        trades.append(dict(date=day,
-                           account_id=account, shares=amount * unit))
+        trades.append(dict(date=day, account_id=account, shares=amount * unit))
     for m, month in enumerate(months):
         for i, account in enumerate(accounts):
             amount = (24000, 24000, 22000, 20000, 15000)[i] if m == 0 else (100 if m % 2 else -100)

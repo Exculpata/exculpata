@@ -15,15 +15,9 @@ _RESEARCH_REQUEST = re.compile(r"^research-request-[0-9a-f]{32}$")
 
 class ResearchStoreMixin:
     def _append_research_event_locked(
-        self,
-        job_id: str,
-        *,
-        state: str,
-        stage: str,
-        message: str,
-        completed_steps: int,
-        total_steps: int,
-        created_at: str,
+        self, job_id: str, *,
+        state: str, stage: str, message: str,
+        completed_steps: int, total_steps: int, created_at: str,
     ) -> None:
         ordinal = int(
             self.connection.execute(
@@ -38,15 +32,9 @@ class ResearchStoreMixin:
         )
 
     def queue_research_job(
-        self,
-        matter_id: str,
-        actor_id: str,
-        question: str,
-        title: str,
-        idempotency_key: str,
-        source_set_id: str | None = None,
-        *,
-        conversation_id: str | None = None,
+        self, matter_id: str, actor_id: str,
+        question: str, title: str, idempotency_key: str,
+        source_set_id: str | None = None, *, conversation_id: str | None = None,
         initial_plan: Mapping[str, object] | None = None,
         initial_result: Mapping[str, object] | None = None,
         validate_locked: Callable[[], None] | None = None,
@@ -110,9 +98,7 @@ class ResearchStoreMixin:
                     (conversation_ref, matter_id, actor),
                 ).fetchone()
                 if bound is None:
-                    raise WorkspaceProblem(
-                        "That conversation is not available in this matter."
-                    )
+                    raise WorkspaceProblem("That conversation is not available in this matter.")
                 active_answer = self.connection.execute(
                     "SELECT 1 FROM workbench_answer_job WHERE conversation_id=? "
                     "AND matter_id=? AND state IN ('queued','running') LIMIT 1",
@@ -124,20 +110,16 @@ class ResearchStoreMixin:
                     (conversation_ref, matter_id),
                 ).fetchone()
                 if active_answer is not None or active_research is not None:
-                    raise WorkspaceProblem(
-                        "This conversation already has review work in progress."
-                    )
+                    raise WorkspaceProblem("This conversation already has review work in progress.")
                 if int(bound["message_count"]) == 0 and bound["title"] in {
-                    "Case review",
-                    "New conversation",
+                    "Case review", "New conversation",
                 }:
                     self.connection.execute(
                         "UPDATE workbench_conversation SET title=?,updated_at=? "
                         "WHERE conversation_id=? AND matter_id=?",
                         (
                             self._automatic_conversation_title(value), self._next_edit_time(bound["updated_at"]),
-                            conversation_ref,
-                            matter_id,
+                            conversation_ref, matter_id,
                         ),
                     )
                 question_message_id = f"message-{uuid.uuid4().hex}"
@@ -149,22 +131,15 @@ class ResearchStoreMixin:
                     ).fetchone()[0]
                 )
                 request_payload = json.dumps(
-                    {
-                        "kind": "research-request",
-                        "workflow": "research",
-                        "research_job_id": job_id,
-                    },
+                    {"kind": "research-request", "workflow": "research", "research_job_id": job_id},
                     separators=(",", ":"),
                 )
                 self.connection.execute(
                     "INSERT INTO workbench_message(message_id,conversation_id,ordinal,role,"
                     "content,payload_json,created_at) VALUES (?,?,?,'user',?,?,?)",
                     (
-                        question_message_id,
-                        conversation_ref,
-                        ordinal,
-                        value,
-                        request_payload,
+                        question_message_id, conversation_ref, ordinal,
+                        value, request_payload,
                         now,
                     ),
                 )
@@ -173,15 +148,9 @@ class ResearchStoreMixin:
                 "question,title,source_set_id,conversation_id,state,stage,message,created_at,updated_at) "
                 "VALUES (?,?,?,?,?,?,?,?,'queued','queued','Research saved and queued.',?,?)",
                 (
-                    job_id,
-                    matter_id,
-                    actor,
-                    idempotency_key,
-                    value,
-                    heading,
-                    scope_id,
-                    conversation_ref,
-                    now,
+                    job_id, matter_id, actor,
+                    idempotency_key, value, heading,
+                    scope_id, conversation_ref, now,
                     now,
                 ),
             )
@@ -216,18 +185,10 @@ class ResearchStoreMixin:
         return self._research_job(row), True
 
     def research_job(
-        self,
-        matter_id: str,
-        actor_id: str,
-        job_id: str,
-        *,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        job_id: str, *, administrator_override: bool = False,
     ) -> ResearchJobRecord:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
+        self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
         if not _RESEARCH_JOB.fullmatch(job_id or ""):
             raise KeyError(job_id)
         with self._lock:
@@ -240,18 +201,10 @@ class ResearchStoreMixin:
         return self._research_job(row)
 
     def research_jobs(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        limit: int = 100,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        *, limit: int = 100, administrator_override: bool = False,
     ) -> tuple[ResearchJobRecord, ...]:
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
+        self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
         bounded = min(max(int(limit), 1), 500)
         with self._lock:
             rows = self._rows(
@@ -261,20 +214,12 @@ class ResearchStoreMixin:
         return tuple(self._research_job(row) for row in rows)
 
     def succeeded_research_jobs_for_final_bundle(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        maximum: int,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        *, maximum: int, administrator_override: bool = False,
     ) -> tuple[ResearchJobRecord, ...]:
         """Return at most one over the explicit final-bundle ledger bound."""
 
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
+        self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
         bounded = int(maximum)
         if bounded < 1 or bounded > 500:
             raise ValueError("final-bundle investigation bound is invalid")
@@ -286,9 +231,7 @@ class ResearchStoreMixin:
             )
         return tuple(self._research_job(row) for row in rows)
 
-    def research_jobs_for_actor(
-        self, actor_id: str, *, limit: int = 150
-    ) -> tuple[ResearchJobRecord, ...]:
+    def research_jobs_for_actor(self, actor_id: str, *, limit: int = 150) -> tuple[ResearchJobRecord, ...]:
         """Return recent shared research work across active memberships."""
 
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)

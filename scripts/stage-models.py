@@ -23,11 +23,8 @@ TRANSCRIPTION_SCHEMA = "transcription-v2-model-manifest-v1"
 _STAGE_RECEIPT_NAME = ".recordbench-stage-receipt.json"
 STAGE_GROUPS = frozenset(
     {
-        "review",
-        "transcription-asr",
-        "transcription-alignment-en",
-        "transcription-alignment-es",
-        "transcription-diarization",
+        "review", "transcription-asr", "transcription-alignment-en",
+        "transcription-alignment-es", "transcription-diarization",
     }
 )
 
@@ -63,11 +60,8 @@ def _token(args: argparse.Namespace) -> str | None:
 
 
 def _selected(
-    value: Mapping[str, object],
-    groups: frozenset[str],
-    *,
-    review_profile: str,
-    diarization_backend: str = "community-1",
+    value: Mapping[str, object], groups: frozenset[str], *,
+    review_profile: str, diarization_backend: str = "community-1",
 ) -> bool:
     if value.get("group") not in groups:
         return False
@@ -200,10 +194,8 @@ def _stage_tokenizer(root: Path, resource: Mapping[str, object],
 
 
 def _artifact(
-    item: Mapping[str, object],
-    files: Iterable[Mapping[str, object]],
-    *,
-    role: str | None = None,
+    item: Mapping[str, object], files: Iterable[Mapping[str, object]],
+    *, role: str | None = None,
 ) -> dict[str, object]:
     return {
         "role": role or item["role"],
@@ -241,9 +233,7 @@ def _write_manifest(cache: Path, artifacts: list[dict[str, object]]) -> None:
         with os.fdopen(descriptor, "w", encoding="utf-8") as output:
             json.dump(
                 {"schema_version": TRANSCRIPTION_SCHEMA, "artifacts": artifacts},
-                output,
-                indent=2,
-                sort_keys=True,
+                output, indent=2, sort_keys=True,
             )
             output.write("\n")
             output.flush()
@@ -395,18 +385,12 @@ def main() -> int:
     parser.add_argument("--punkt-archive", type=Path,
                         help="operator-supplied pinned punkt_tab ZIP; verified without downloading it")
     parser.add_argument("--diarization-backend", choices=("nemotron", "community-1"), default="nemotron")
-    parser.add_argument(
-        "--review-profile",
-        choices=("portable", "quality"),
-        default="portable",
-    )
+    parser.add_argument("--review-profile", choices=("portable", "quality"), default="portable")
     args = parser.parse_args()
     groups = frozenset(value.strip() for value in args.groups.split(",") if value.strip())
     if not groups or not groups.issubset(STAGE_GROUPS):
         parser.error("--groups contains an unsupported model module")
-    transcription_selected = any(
-        value.startswith("transcription-") for value in groups
-    )
+    transcription_selected = any(value.startswith("transcription-") for value in groups)
     root = args.model_root.resolve()
     cache = root / "huggingface" / "hub"
     if args.command == "verify":
@@ -447,9 +431,7 @@ def main() -> int:
             print(f"[vault] acquiring {raw['model_id']} @ {str(raw['revision'])[:12]}")
             snapshot_path = Path(
                 snapshot_download(
-                    repo_id=str(raw["model_id"]),
-                    revision=str(raw["revision"]),
-                    cache_dir=cache,
+                    repo_id=str(raw["model_id"]), revision=str(raw["revision"]), cache_dir=cache,
                     token=token or False,
                     **({"allow_patterns": raw["allow_patterns"]} if "allow_patterns" in raw else {}),
                     local_files_only=False,
@@ -482,8 +464,7 @@ def main() -> int:
                     [
                         {
                             "path": target.relative_to(cache).as_posix(),
-                            "size_bytes": target.stat().st_size,
-                            "sha256": _sha256(target),
+                            "size_bytes": target.stat().st_size, "sha256": _sha256(target),
                         }
                     ],
                 )

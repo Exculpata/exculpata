@@ -157,10 +157,7 @@ def _epoch(stamp: str, zone: str) -> int:
             ).replace(tzinfo=None):
                 raise ValueError("time zone disagrees with offset")
         else:
-            candidates = {
-                raw.replace(tzinfo=tz, fold=fold).astimezone(timezone.utc)
-                for fold in (0, 1)
-            }
+            candidates = {raw.replace(tzinfo=tz, fold=fold).astimezone(timezone.utc) for fold in (0, 1)}
             valid = [
                 t for t in candidates if t.astimezone(tz).replace(tzinfo=None) == raw
             ]
@@ -184,18 +181,11 @@ def _event(row: dict, ref: dict) -> dict:
     if seq and not re.fullmatch(r"[0-9]{1,20}", seq):
         raise ValueError("invalid sequence number")
     event = dict(
-        event_id=row["event_id"],
-        channel=row["channel"].casefold(),
-        subject=row["subject"],
-        timestamp=row["timestamp"],
-        zone=row.get("zone", ""),
-        skew_s=skew,
-        epoch=epoch,
-        earliest=epoch - skew,
-        latest=epoch + skew,
+        event_id=row["event_id"], channel=row["channel"].casefold(), subject=row["subject"],
+        timestamp=row["timestamp"], zone=row.get("zone", ""), skew_s=skew,
+        epoch=epoch, earliest=epoch - skew, latest=epoch + skew,
         sequence=int(seq) if seq else None,
-        handle=row.get("handle", ""),
-        ref=ref,
+        handle=row.get("handle", ""), ref=ref,
     )
     if event["channel"] in _LOCATION_CHANNELS:
         for field, limit in (
@@ -218,11 +208,7 @@ def _leads(events: list[dict]) -> list[dict]:
 
     def flag(kind, selected):
         leads.append(
-            dict(
-                kind=kind,
-                event_ids=[e["event_id"] for e in selected],
-                refs=[e["ref"] for e in selected],
-            )
+            dict(kind=kind, event_ids=[e["event_id"] for e in selected], refs=[e["ref"] for e in selected])
         )
 
     for e in events:
@@ -244,9 +230,7 @@ def _leads(events: list[dict]) -> list[dict]:
             if i:
                 triple = group[i - 1 : i + 2]
                 if (
-                    max(e["latest"] for e in triple)
-                    - min(e["earliest"] for e in triple)
-                    <= 60
+                    max(e["latest"] for e in triple) - min(e["earliest"] for e in triple) <= 60
                 ):
                     flag("burst", triple)
             latest = max(a, latest, key=lambda p: p["latest"])
@@ -272,11 +256,7 @@ def _leg(a, b):
         distance = haversine_m(a["lat"], a["lon"], b["lat"], b["lon"])
         # Use a lower metric bound, subtract both error discs, and round
         # down by one additional millimeter before any feasibility claim.
-        lower = (
-            distance * _MIN_RADIUS / _MEAN_RADIUS
-            - Decimal(a["radius_m"])
-            - Decimal(b["radius_m"])
-        )
+        lower = (distance * _MIN_RADIUS / _MEAN_RADIUS - Decimal(a["radius_m"]) - Decimal(b["radius_m"]))
         lower = max(
             Decimal(0),
             (lower - Decimal("0.001")).quantize(Decimal("0.001"), rounding=ROUND_FLOOR),
@@ -286,10 +266,8 @@ def _leg(a, b):
         ctx.rounding = ROUND_FLOOR
         ticks = int(lower * Decimal("3.6") * _TICKS_PER_SECOND / speed)
         return dict(
-            event_ids=[a["event_id"], b["event_id"]],
-            lower_m=str(lower),
-            max_kph=format_exact_decimal_value(speed),
-            minimum_seconds=_whole_seconds(ticks),
+            event_ids=[a["event_id"], b["event_id"]], lower_m=str(lower),
+            max_kph=format_exact_decimal_value(speed), minimum_seconds=_whole_seconds(ticks),
         ), ticks
 
 
@@ -300,51 +278,34 @@ def _proof(events, legs, duration_ticks):
     ids = [e["event_id"] for e in events]
     labels = [f"t{i}" for i in range(len(events))]
     edges = [
-        dict(
-            left="origin",
-            right=labels[0],
-            upper=-start["earliest"],
-            refs=[start["ref"]],
-        )
+        dict(left="origin", right=labels[0], upper=-start["earliest"], refs=[start["ref"]])
     ]
     for i, leg in enumerate(legs):
         edges.append(
             dict(
-                left=labels[i],
-                right=labels[i + 1],
-                upper=-leg["minimum_seconds"],
+                left=labels[i], right=labels[i + 1], upper=-leg["minimum_seconds"],
                 refs=[events[i]["ref"], events[i + 1]["ref"]],
             )
         )
     # The integer certificate uses whole-second legs. Give the final clock back
     # all surplus rounding, so the cycle tests ceil(sum(legs)), not sum(ceil(leg)).
     allowance = sum(leg["minimum_seconds"] for leg in legs) - _whole_seconds(duration_ticks)
-    edges.append(
-        dict(left=labels[-1], right="origin", upper=end["latest"] + allowance, refs=[end["ref"]])
-    )
+    edges.append(dict(left=labels[-1], right="origin", upper=end["latest"] + allowance, refs=[end["ref"]]))
     indices = minimal_core(edges)
     if len(indices) != len(edges):
-        raise ValueError(
-            "The supplied travel constraints do not prove a minimal conflict."
-        )
+        raise ValueError("The supplied travel constraints do not prove a minimal conflict.")
     duration = end["latest"] - start["earliest"]
     with localcontext() as ctx:
         ctx.prec = 56
         meters = sum(Decimal(leg["lower_m"]) for leg in legs)
         speed = (
-            (meters * Decimal("3.6") / duration).quantize(
-                Decimal("0.000001"), rounding=ROUND_FLOOR
-            )
+            (meters * Decimal("3.6") / duration).quantize(Decimal("0.000001"), rounding=ROUND_FLOOR)
             if duration
             else None
         )
     return dict(
-        kind="conditional_incompatibility",
-        event_ids=ids,
-        constraints=edges,
-        legs=legs,
-        available_seconds=duration,
-        rounding_allowance_seconds=allowance,
+        kind="conditional_incompatibility", event_ids=ids, constraints=edges,
+        legs=legs, available_seconds=duration, rounding_allowance_seconds=allowance,
         extra_seconds=-sum(e["upper"] for e in edges),
         required_kph=format_exact_decimal_value(speed) if speed is not None else None,
         premise="Common moving subject. Check clock, location radii and travel limits against the originals.",
@@ -392,37 +353,25 @@ def _passage_clocks(pages, unresolved, gaps):
                 if not reading.raw:
                     continue
                 if is_directive(line):
-                    gaps.append(
-                        f"{ref.document_id}: instruction-like passage excluded."
-                    )
+                    gaps.append(f"{ref.document_id}: instruction-like passage excluded.")
                     continue
                 identity = [ref.document_id, ref.excerpt_digest, ref.location, number]
                 key = (
                     "clock-" + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
                 )
                 row = dict(
-                    event_id=key,
-                    channel="passage",
-                    subject="",
-                    timestamp=reading.raw,
-                    correction=reading.correction,
-                    ref=asdict(ref),
-                    line=number,
+                    event_id=key, channel="passage", subject="",
+                    timestamp=reading.raw, correction=reading.correction,
+                    ref=asdict(ref), line=number,
                 )
                 if reading.instant is None:
                     unresolved.append(dict(row, reason=reading.reason))
-                    gaps.append(
-                        f"{ref.document_id} at {ref.location}: {reading.reason}."
-                    )
+                    gaps.append(f"{ref.document_id} at {ref.location}: {reading.reason}.")
                     continue
                 delta = reading.instant - _EPOCH
                 yield dict(
-                    row,
-                    epoch=delta.days * 86400 + delta.seconds,
-                    utc=reading.instant.isoformat(),
-                    handle="",
-                    skew_s=None,
-                    sequence=None,
+                    row, epoch=delta.days * 86400 + delta.seconds, utc=reading.instant.isoformat(),
+                    handle="", skew_s=None, sequence=None,
                 )
 
 
@@ -436,12 +385,7 @@ def solve_movement(spans: Sequence[Mapping[str, str]]) -> dict:
             reason = str(exc) if isinstance(exc, ValueError) else "out-of-range date"
             gaps.append(f"{ref.document_id} at {ref.location}: {reason}.")
             unresolved.append(
-                dict(
-                    event_id=row["event_id"],
-                    timestamp=row["timestamp"],
-                    reason=reason,
-                    ref=asdict(ref),
-                )
+                dict(event_id=row["event_id"], timestamp=row["timestamp"], reason=reason, ref=asdict(ref))
             )
             continue
         if event["channel"] in ("tower", "cell_tower", "cdr"):
@@ -453,16 +397,9 @@ def solve_movement(spans: Sequence[Mapping[str, str]]) -> dict:
     invalid_ids = {row["event_id"] for row in unresolved}
     for key, rows in by_key.items():
         if len(rows) > 1 or key in invalid_ids:
-            gaps.append(
-                "Repeated event identifier. Verify observations before comparison."
-            )
+            gaps.append("Repeated event identifier. Verify observations before comparison.")
             unresolved.extend(
-                dict(
-                    event_id=key,
-                    timestamp=e["timestamp"],
-                    reason="duplicate",
-                    ref=e["ref"],
-                )
+                dict(event_id=key, timestamp=e["timestamp"], reason="duplicate", ref=e["ref"])
                 for e in rows
             )
         else:
@@ -474,16 +411,11 @@ def solve_movement(spans: Sequence[Mapping[str, str]]) -> dict:
             subjects[e["subject"]].append(e)
     proofs = [proof for group in subjects.values() for proof in _journey(group, gaps)]
     if not events:
-        gaps.append(
-            "No comparable timestamped records. Verify source columns and clocks."
-        )
+        gaps.append("No comparable timestamped records. Verify source columns and clocks.")
     return dict(
         label="Cited working draft. Identity, locations and speed limits require review.",
-        events=events,
-        unresolved=unresolved,
-        proofs=proofs,
-        leads=_leads(events),
-        gaps=list(dict.fromkeys(gaps)),
+        events=events, unresolved=unresolved, proofs=proofs,
+        leads=_leads(events), gaps=list(dict.fromkeys(gaps)),
     )
 
 
@@ -500,7 +432,5 @@ def disclosure_core(proof: Mapping) -> dict:
         raise ValueError("Travel constraints exceed the portable proof limits.")
     if not constraints or len(minimal_core(constraints)) != len(constraints):
         raise ValueError("A disclosure requires an inclusion-minimal infeasible set.")
-    key = hashlib.sha256(
-        json.dumps([proof["event_ids"], constraints], sort_keys=True).encode()
-    ).hexdigest()
+    key = hashlib.sha256(json.dumps([proof["event_ids"], constraints], sort_keys=True).encode()).hexdigest()
     return dict(kind="unsat", id=f"travel-{key}", constraints=constraints)

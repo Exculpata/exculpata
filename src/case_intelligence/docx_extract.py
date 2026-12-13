@@ -27,9 +27,7 @@ def extract_docx_sections(path: Path) -> tuple[DocxSection, ...]:
     try:
         completed = subprocess.run(
             [sys.executable, str(Path(__file__).with_name("docx_extract_helper.py")), str(source)],
-            capture_output=True,
-            check=False,
-            timeout=DOCX_TIMEOUT_SECONDS,
+            capture_output=True, check=False, timeout=DOCX_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired as exc:
         raise ValueError("DOCX extraction timed out") from exc

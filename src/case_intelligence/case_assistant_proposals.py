@@ -11,14 +11,9 @@ from .case_assistant_calculations import collect_calc_premise_refs as _collect_c
 from .case_assistant_tools import SourceRef
 
 PROPOSAL_CATEGORIES = frozenset({
-    "case_theory",
-    "contradiction",
-    "timeline_event",
-    "disclosure_review",
-    "discovery_demand",
-    "witness_dossier",
-    "element_map",
-    "investigation_plan",
+    "case_theory", "contradiction", "timeline_event",
+    "disclosure_review", "discovery_demand", "witness_dossier",
+    "element_map", "investigation_plan",
 })
 CATEGORY_LABELS: Mapping[str, str] = {
     "case_theory": "Case theory candidate",
@@ -48,16 +43,10 @@ DISCLOSURE_SUBTYPES: Mapping[str, str] = {
     "credibility_issue": "Credibility issue — candidate for review",
 }
 PROHIBITED_DISCLOSURE_PHRASES: tuple[str, ...] = (
-    "is brady material",
-    "is giglio material",
-    "brady violation",
-    "giglio violation",
-    "disclosure was required",
-    "disclosure violated",
-    "must be disclosed",
-    "prosecutor violated",
-    "constitutional violation",
-    "unlawfully withheld",
+    "is brady material", "is giglio material", "brady violation",
+    "giglio violation", "disclosure was required", "disclosure violated",
+    "must be disclosed", "prosecutor violated",
+    "constitutional violation", "unlawfully withheld",
 )
 _DISCLOSURE_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
@@ -135,8 +124,7 @@ def _resolve_citations(raw_cites: object, inspected: Mapping[tuple[str, str], So
 
 
 def detect_disclosure_candidates(
-    refs: Sequence[SourceRef],
-    inspected_texts: Mapping[tuple[str, ...], str],
+    refs: Sequence[SourceRef], inspected_texts: Mapping[tuple[str, ...], str],
 ) -> tuple[AssistantProposal, ...]:
     """Deterministically surface cited disclosure-review candidates across neutral categories."""
     found: list[AssistantProposal] = []
@@ -164,8 +152,7 @@ def detect_disclosure_candidates(
 
 
 def build_verified_proposals(
-    result: AssistantInvestigationResult,
-    *,
+    result: AssistantInvestigationResult, *,
     raw_proposals: Sequence[Mapping[str, object]] = (),
     inspected_texts: Mapping[tuple[str, ...], str] | None = None,
 ) -> tuple[AssistantProposal, ...]:

@@ -150,16 +150,10 @@ def research_sections(job: ResearchJobRecord) -> tuple[dict[str, object], ...]:
 
 
 def review_sections(
-    run: ReviewRunRecord,
-    decisions: Iterable[ReviewDecisionRecord],
-    *,
-    criterion_title: str,
-    criterion_version: int,
-    instructions: str,
-    ledger_path: str,
-    reviewer_names: Mapping[str, str] | None = None,
-    reviewer_name: Callable[[str], str] | None = None,
-    review_mode: str = "selected_passages",
+    run: ReviewRunRecord, decisions: Iterable[ReviewDecisionRecord], *,
+    criterion_title: str, criterion_version: int, instructions: str,
+    ledger_path: str, reviewer_names: Mapping[str, str] | None = None,
+    reviewer_name: Callable[[str], str] | None = None, review_mode: str = "selected_passages",
     citation_resolver: Callable[[ReviewDecisionRecord, tuple], Iterable[Mapping]] | None = None,
 ) -> tuple[dict[str, object], ...]:
     if review_mode not in {"selected_passages", "full_text"}:

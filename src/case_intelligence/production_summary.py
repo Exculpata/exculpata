@@ -98,8 +98,7 @@ def parse_dat_load_file(path: Path, *, field_map: Mapping[str, str] | None = Non
         text_val = values[text_i] if text_i is not None else ''
         chosen = native_val if (native_val.strip() or _has_control(native_val)) else text_val
         rows.append({
-            'path': chosen,
-            'begin_bates': values[begin_i],
+            'path': chosen, 'begin_bates': values[begin_i],
             'end_bates': values[end_i] if end_i is not None else '',
         })
     return rows

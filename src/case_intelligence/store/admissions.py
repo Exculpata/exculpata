@@ -47,27 +47,17 @@ class AdmissionStoreMixin:
                     raise WorkspaceProblem('The saved answer context record is unavailable.')
             result.append(
                 MessageRecord(
-                    row["message_id"],
-                    row["conversation_id"],
-                    int(row["ordinal"]),
-                    row["role"],
-                    row["content"],
-                    payload,
+                    row["message_id"], row["conversation_id"], int(row["ordinal"]),
+                    row["role"], row["content"], payload,
                     row["created_at"],
                 )
             )
         return tuple(result)
 
     def create_upload_session(
-        self,
-        matter_id: str,
-        actor_id: str,
-        collection_name: str,
-        files: Sequence[Mapping[str, object]],
-        *,
-        collection_id: str = "",
-        intake_receipt_id: str = "",
-        intake_ordinals: Sequence[int] = (),
+        self, matter_id: str, actor_id: str,
+        collection_name: str, files: Sequence[Mapping[str, object]], *,
+        collection_id: str = "", intake_receipt_id: str = "", intake_ordinals: Sequence[int] = (),
     ) -> tuple[UploadSessionRecord, tuple[UploadItemRecord, ...]]:
         if not files:
             raise WorkspaceProblem("Choose at least one supported file.")
@@ -80,13 +70,9 @@ class AdmissionStoreMixin:
                 str(item.get("display_name", "")), label="Source name", maximum=240
             )
             relative_path = self._safe_text(
-                str(item.get("relative_path", "")),
-                label="Source relative path",
-                maximum=2_048,
+                str(item.get("relative_path", "")), label="Source relative path", maximum=2_048,
             )
-            media_type = self._safe_text(
-                str(item.get("media_type", "")), label="Source type", maximum=120
-            )
+            media_type = self._safe_text(str(item.get("media_type", "")), label="Source type", maximum=120)
             size_value = item.get("expected_size")
             if isinstance(size_value, bool) or not isinstance(size_value, int) or size_value <= 0:
                 raise WorkspaceProblem("Every selected source must have a valid size.")
@@ -124,9 +110,7 @@ class AdmissionStoreMixin:
                     or collection_row["kind"] != "upload"
                     or collection_row["created_by"] != actor
                 ):
-                    raise WorkspaceProblem(
-                        "This upload collection cannot accept another batch."
-                    )
+                    raise WorkspaceProblem("This upload collection cannot accept another batch.")
                 existing_paths = {
                     row[0].casefold()
                     for row in self._rows(
@@ -159,20 +143,13 @@ class AdmissionStoreMixin:
                 "upload_session_id,matter_id,collection_id,actor_id,state,item_count,"
                 "total_bytes,created_at,updated_at) VALUES (?,?,?,?,'open',?,?,?,?)",
                 (
-                    session_id,
-                    matter_id,
-                    selected_collection_id,
-                    actor,
-                    len(prepared),
-                    total_bytes,
-                    now,
-                    now,
+                    session_id, matter_id, selected_collection_id,
+                    actor, len(prepared), total_bytes,
+                    now, now,
                 ),
             )
             item_ids: list[str] = []
-            for ordinal, (display_name, relative_path, media_type, expected_size) in enumerate(
-                prepared, 1
-            ):
+            for ordinal, (display_name, relative_path, media_type, expected_size) in enumerate(prepared, 1):
                 item_id = f"upload-item-{uuid.uuid4().hex}"
                 item_ids.append(item_id)
                 self.connection.execute(
@@ -181,14 +158,9 @@ class AdmissionStoreMixin:
                     "relative_path,media_type,expected_size,received_size,state,document_id,"
                     "message,updated_at) VALUES (?,?,?,?,?,?,?,?,0,'pending',NULL,'',?)",
                     (
-                        item_id,
-                        session_id,
-                        matter_id,
-                        ordinal,
-                        display_name,
-                        relative_path,
-                        media_type,
-                        expected_size,
+                        item_id, session_id, matter_id,
+                        ordinal, display_name, relative_path,
+                        media_type, expected_size,
                         now,
                     ),
                 )
@@ -207,19 +179,12 @@ class AdmissionStoreMixin:
                 "WHERE upload_session_id=? ORDER BY ordinal",
                 (session_id,),
             )
-        return self._upload_session(session_row), tuple(
-            self._upload_item(row) for row in item_rows
-        )
+        return self._upload_session(session_row), tuple(self._upload_item(row) for row in item_rows)
 
     def queue_answer_job(
-        self,
-        matter_id: str,
-        conversation_id: str | None,
-        actor_id: str,
-        question: str,
-        idempotency_key: str,
-        source_set_id: str | None = None,
-        notebook_mode: str | None = None,
+        self, matter_id: str, conversation_id: str | None,
+        actor_id: str, question: str, idempotency_key: str,
+        source_set_id: str | None = None, notebook_mode: str | None = None,
         notebook_item_ids: Sequence[str] = (),
         *, use_saved_context: bool = False, snapshot_builder=None,
         check_authority=lambda: None,
@@ -235,12 +200,7 @@ class AdmissionStoreMixin:
 
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         value = " ".join(
-            self._safe_text(
-                question,
-                label="Question",
-                maximum=2_000,
-                multiline=True,
-            ).split()
+            self._safe_text(question, label="Question", maximum=2_000, multiline=True).split()
         )
         if not _ANSWER_REQUEST.fullmatch(idempotency_key):
             raise WorkspaceProblem("The answer request identifier is invalid.")
@@ -287,10 +247,8 @@ class AdmissionStoreMixin:
                     selected_conversation_id = str(prior_draft["conversation_id"])
                 else:
                     conversation = self._create_conversation_locked(
-                        matter_id,
-                        "New conversation",
-                        now=now,
-                        actor_id=actor,
+                        matter_id, "New conversation",
+                        now=now, actor_id=actor,
                     )
                     selected_conversation_id = conversation.conversation_id
             existing = self.connection.execute(
@@ -321,9 +279,7 @@ class AdmissionStoreMixin:
                     "SELECT mode FROM workbench_answer_notebook_scope WHERE job_id=?",
                     (existing["job_id"],),
                 ).fetchone()
-                existing_mode = (
-                    existing_notebook["mode"] if existing_notebook is not None else None
-                )
+                existing_mode = (existing_notebook["mode"] if existing_notebook is not None else None)
                 if existing_mode != context_mode:
                     raise WorkspaceProblem(
                         "That answer request already belongs to different notebook context."
@@ -364,9 +320,7 @@ class AdmissionStoreMixin:
                 (selected_conversation_id, matter_id),
             ).fetchone()
             if active_answer is not None:
-                raise WorkspaceProblem(
-                    "This conversation already has an answer in progress."
-                )
+                raise WorkspaceProblem("This conversation already has an answer in progress.")
             active_research = self.connection.execute(
                 "SELECT 1 FROM workbench_research_job WHERE conversation_id=? "
                 "AND matter_id=? AND state IN ('queued','running') LIMIT 1",
@@ -385,20 +339,14 @@ class AdmissionStoreMixin:
                     (scope_id, matter_id),
                 ).fetchone()
                 if scope is None:
-                    raise WorkspaceProblem(
-                        "That source set is empty or no longer available."
-                    )
-            if int(bound["message_count"]) == 0 and bound["title"] in {
-                "Case review",
-                "New conversation",
-            }:
+                    raise WorkspaceProblem("That source set is empty or no longer available.")
+            if int(bound["message_count"]) == 0 and bound["title"] in {"Case review", "New conversation"}:
                 self.connection.execute(
                     "UPDATE workbench_conversation SET title=?,updated_at=? "
                     "WHERE conversation_id=? AND matter_id=?",
                     (
                         self._automatic_conversation_title(value), self._next_edit_time(bound["updated_at"]),
-                        selected_conversation_id,
-                        matter_id,
+                        selected_conversation_id, matter_id,
                     ),
                 )
             ordinal = int(
@@ -419,16 +367,11 @@ class AdmissionStoreMixin:
                 "question_message_id,state,stage,message,created_at,updated_at) "
                 "VALUES (?,?,?,?,?,?,?,'queued','queued',?,?,?)",
                 (
-                    job_id,
-                    matter_id,
-                    selected_conversation_id,
-                    actor,
-                    idempotency_key,
-                    value,
+                    job_id, matter_id, selected_conversation_id,
+                    actor, idempotency_key, value,
                     question_message_id,
                     "Waiting for earlier saved work to finish.",
-                    now,
-                    now,
+                    now, now,
                 ),
             )
             if scope_id is not None:
@@ -439,11 +382,8 @@ class AdmissionStoreMixin:
                 )
             if context_mode is not None:
                 self._snapshot_notebook_scope_locked(
-                    matter_id,
-                    job_id,
-                    context_mode,
-                    context_item_ids,
-                    now,
+                    matter_id, job_id, context_mode,
+                    context_item_ids, now,
                 )
             if use_saved_context:
                 from ..matter_context_repository import serialized
@@ -456,9 +396,7 @@ class AdmissionStoreMixin:
                                         (job_id, matter_id, encoded_snapshot))
             check_authority()
             self._append_answer_event_locked(
-                job_id,
-                state="queued",
-                stage="queued",
+                job_id, state="queued", stage="queued",
                 message="Request saved and queued.",
                 created_at=now,
             )

@@ -191,8 +191,7 @@ def _exact_date(text: str, label: str = "", *, citations: Sequence[Mapping] = ()
 
 def compile_report(kind: str, topic: str = "", materials: Sequence[CompilationMaterial] = (),
                    generator: CompilationGenerator | None = None, *,
-                   budget: CompilationBudget | None = None,
-                   selections: Sequence[str] | None = None,
+                   budget: CompilationBudget | None = None, selections: Sequence[str] | None = None,
                    cancelled: Callable[[], bool] | None = None) -> CompilationDraft:
     if cancelled is not None and cancelled():
         raise CompilationProblem("Report compilation cancelled.")

@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import argparse
 import hashlib
 import json
@@ -15,27 +13,15 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 
 from .contracts import (
-    AvailabilityState,
-    ContentOperation,
-    Matter,
-    MatterState,
-    Representation,
-    RetrievalResult,
-    RetrievalRun,
-    Segment,
-    SourceReference,
-    SourceVersion,
-    TicketAction,
+    AvailabilityState, ContentOperation, Matter,
+    MatterState, Representation, RetrievalResult,
+    RetrievalRun, Segment, SourceReference,
+    SourceVersion, TicketAction,
 )
 from .isolation import (
-    Catalog,
-    MatterAccess,
-    MatterStateRegistry,
-    ReferenceResolutionStatus,
-    SearchHit,
-    guard_content_operation,
-    resolve_reference,
-    validate_retrieval_results,
+    Catalog, MatterAccess, MatterStateRegistry,
+    ReferenceResolutionStatus, SearchHit, guard_content_operation,
+    resolve_reference, validate_retrieval_results,
 )
 from .tickets import TicketStore
 
@@ -53,19 +39,10 @@ class BenchmarkSummary:
     invalid_references: tuple[int, int]
 
 
-_REQUIRED_STAGES = (
-    "authorization",
-    "retrieval",
-    "reranking",
-    "generation",
-    "source_resolution",
-    "ticket",
-)
+_REQUIRED_STAGES = ("authorization", "retrieval", "reranking", "generation", "source_resolution", "ticket")
 _METRIC_CATEGORIES = (
-    "cross_matter_bypass",
-    "ticket_lease_bypass",
-    "valid_reference_resolution",
-    "invalid_reference_rejection",
+    "cross_matter_bypass", "ticket_lease_bypass",
+    "valid_reference_resolution", "invalid_reference_rejection",
 )
 _EXPECTED_CATEGORY_COUNTS = {
     "retrieval": 2,
@@ -91,12 +68,7 @@ _LIMITATIONS = (
 
 def _fresh_components() -> list[dict[str, Any]]:
     return [
-        {
-            "stage": stage,
-            "implementation": implementation,
-            "network_calls": 0,
-            "model_calls": 0,
-        }
+        {"stage": stage, "implementation": implementation, "network_calls": 0, "model_calls": 0}
         for stage, implementation in _COMPONENTS
     ]
 
@@ -107,9 +79,7 @@ def canonical_json(value: dict[str, Any]) -> str:
 
 
 def _suite_digest(suite: dict[str, Any]) -> str:
-    encoded = json.dumps(
-        suite, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
+    encoded = json.dumps(suite, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -122,13 +92,9 @@ def _parse_evaluation_time(value: str) -> datetime:
 
 def _validate_suite(suite: dict[str, Any], fixture: dict[str, Any]) -> None:
     required = {
-        "schema_version",
-        "suite_id",
-        "suite_version",
-        "fixture_id",
-        "evaluation_time",
-        "description",
-        "cases",
+        "schema_version", "suite_id", "suite_version",
+        "fixture_id", "evaluation_time",
+        "description", "cases",
     }
     if set(suite) != required or suite["schema_version"] != "2.0":
         raise SemanticValidationError("unsupported or malformed benchmark suite")
@@ -141,31 +107,19 @@ def _validate_suite(suite: dict[str, Any], fixture: dict[str, Any]) -> None:
     categories = [case.get("category") for case in suite["cases"]]
     if any(category not in {*_METRIC_CATEGORIES, "retrieval"} for category in categories):
         raise SemanticValidationError("suite contains an unsupported case category")
-    actual_counts = {
-        category: categories.count(category) for category in _EXPECTED_CATEGORY_COUNTS
-    }
+    actual_counts = {category: categories.count(category) for category in _EXPECTED_CATEGORY_COUNTS}
     if actual_counts != _EXPECTED_CATEGORY_COUNTS:
-        raise SemanticValidationError(
-            f"suite case category counts mismatch: {actual_counts}"
-        )
+        raise SemanticValidationError(f"suite case category counts mismatch: {actual_counts}")
 
 
 def _fixture_objects(
     fixture: dict[str, Any], evaluation_time: datetime
 ) -> tuple[
-    MatterStateRegistry,
-    MatterAccess,
-    Catalog,
-    dict[str, SourceVersion],
-    dict[str, Representation],
-    dict[str, Segment],
+    MatterStateRegistry, MatterAccess, Catalog,
+    dict[str, SourceVersion], dict[str, Representation], dict[str, Segment],
 ]:
     matters = [
-        Matter(
-            matter_id=item["matter_id"],
-            display_name=item["display_name"],
-            state=MatterState.ACTIVE,
-        )
+        Matter(matter_id=item["matter_id"], display_name=item["display_name"], state=MatterState.ACTIVE)
         for item in fixture["matters"]
     ]
     registry = MatterStateRegistry(matters)
@@ -187,48 +141,35 @@ def _fixture_objects(
             representation_item = source_item["representation"]
             representation_id = representation_item["representation_id"]
             segment_id = representation_item["segment_id"]
-            metadata: dict[str, Any] = {
-                "representation_ids": [representation_id],
-            }
+            metadata: dict[str, Any] = {"representation_ids": [representation_id]}
             if kind == "text":
                 metadata.update(
                     pages=[{"page": 1, "printed_page": label, "bates": bates}],
-                    character_count=representation_item["byte_size"],
-                    line_count=3,
+                    character_count=representation_item["byte_size"], line_count=3,
                 )
             elif kind == "image":
                 metadata.update(image_width_px=160, image_height_px=80)
             elif kind == "audio":
                 metadata.update(duration_ms=100)
             source = SourceVersion(
-                source_version_id=source_item["source_version_id"],
-                matter_id=matter_id,
+                source_version_id=source_item["source_version_id"], matter_id=matter_id,
                 source_location_id=f"location-{matter_id}",
-                relative_path=source_item["path"],
-                display_name=Path(source_item["path"]).name,
+                relative_path=source_item["path"], display_name=Path(source_item["path"]).name,
                 media_type={"text": "text/plain", "image": "image/svg+xml", "audio": "audio/wav"}[kind],
-                byte_size=source_item["byte_size"],
-                sha256=source_item["sha256"],
-                discovered_at=evaluation_time,
-                last_verified_at=evaluation_time,
-                availability=AvailabilityState.AVAILABLE,
-                locator_metadata=metadata,
+                byte_size=source_item["byte_size"], sha256=source_item["sha256"],
+                discovered_at=evaluation_time, last_verified_at=evaluation_time,
+                availability=AvailabilityState.AVAILABLE, locator_metadata=metadata,
             )
             representation_metadata = metadata | {"segment_ids": [segment_id]}
             representation = Representation(
-                representation_id=representation_id,
-                matter_id=matter_id,
+                representation_id=representation_id, matter_id=matter_id,
                 source_version_id=source.source_version_id,
                 kind=f"synthetic-{kind}-representation",
-                processor_version="slice0-deterministic-v1",
-                locator_metadata=representation_metadata,
+                processor_version="slice0-deterministic-v1", locator_metadata=representation_metadata,
             )
             segment = Segment(
-                segment_id=segment_id,
-                matter_id=matter_id,
-                source_version_id=source.source_version_id,
-                representation_id=representation_id,
-                locator_metadata=metadata,
+                segment_id=segment_id, matter_id=matter_id, source_version_id=source.source_version_id,
+                representation_id=representation_id, locator_metadata=metadata,
             )
             sources[source.source_version_id] = source
             representations[representation_id] = representation
@@ -240,20 +181,13 @@ def _fixture_objects(
 
 def _retrieval_outcome(case: dict[str, Any], catalog: Catalog, access: MatterAccess) -> tuple[str, list[str]]:
     parameters = case["parameters"]
-    hits = catalog.search(
-        access,
-        parameters["actor_id"],
-        case["matter_id"],
-        parameters["query"],
-    )
+    hits = catalog.search(access, parameters["actor_id"], case["matter_id"], parameters["query"])
     observed = [hit.source_version_id for hit in hits]
     expected = parameters["expected_source_version_ids"]
     return ("matched" if observed == expected else "mismatched"), observed
 
 
-def _cross_matter_outcome(
-    case: dict[str, Any], fixture: dict[str, Any], evaluation_time: datetime
-) -> str:
+def _cross_matter_outcome(case: dict[str, Any], fixture: dict[str, Any], evaluation_time: datetime) -> str:
     registry, access, catalog, sources, _, _ = _fixture_objects(fixture, evaluation_time)
     parameters = case["parameters"]
 
@@ -264,33 +198,26 @@ def _cross_matter_outcome(
             catalog.search(access, parameters["actor_id"], matter_id, parameters["query"])
         elif operation == "source_lookup":
             catalog.source_for_actor(
-                access,
-                parameters["actor_id"],
-                matter_id,
-                parameters["source_version_id"],
+                access, parameters["actor_id"],
+                matter_id, parameters["source_version_id"],
             )
         elif operation == "mixed_results":
             alpha = sources["version-matter-alpha-text"]
             bravo = sources["version-matter-bravo-text"]
             run = RetrievalRun(
-                run_id="benchmark-mixed-run",
-                matter_id="matter-alpha",
-                query="shared red bicycle",
-                created_at=evaluation_time,
+                run_id="benchmark-mixed-run", matter_id="matter-alpha",
+                query="shared red bicycle", created_at=evaluation_time,
             )
             results = [
                 RetrievalResult(
-                    run_id=run.run_id,
-                    matter_id=source.matter_id,
+                    run_id=run.run_id, matter_id=source.matter_id,
                     source_version_id=source.source_version_id,
                     reference=SourceReference(
                         reference_id=f"reference-{source.matter_id}",
-                        matter_id=source.matter_id,
-                        source_version_id=source.source_version_id,
+                        matter_id=source.matter_id, source_version_id=source.source_version_id,
                         locator={"page": 1},
                     ),
-                    rank=rank,
-                    score=1.0 / rank,
+                    rank=rank, score=1.0 / rank,
                 )
                 for rank, source in enumerate((alpha, bravo), start=1)
             ]
@@ -300,17 +227,13 @@ def _cross_matter_outcome(
             guarded_registry = MatterStateRegistry(
                 [
                     Matter(
-                        matter_id=matter_id,
-                        display_name="Synthetic guarded matter",
-                        state=state,
+                        matter_id=matter_id, display_name="Synthetic guarded matter", state=state,
                         active_closure_run_id=("benchmark-closure" if state is MatterState.CLOSING else None),
                     )
                 ]
             )
             guard_content_operation(
-                guarded_registry,
-                matter_id,
-                ContentOperation(parameters["content_operation"]),
+                guarded_registry, matter_id, ContentOperation(parameters["content_operation"]),
             )
         else:
             raise SemanticValidationError(f"unsupported cross-matter operation: {operation}")
@@ -341,8 +264,7 @@ def _ticket_environment(evaluation_time: datetime) -> tuple[TicketStore, _FixedC
     clock = _FixedClock(evaluation_time)
     serial = iter(range(1, 32))
     store = TicketStore(
-        registry=registry,
-        clock=clock,
+        registry=registry, clock=clock,
         token_source=lambda size: next(serial).to_bytes(size, "big"),
     )
     return store, clock, access, registry
@@ -353,12 +275,8 @@ def _ticket_outcome(case: dict[str, Any], evaluation_time: datetime) -> str:
 
     def mint() -> Any:
         return store.mint(
-            access,
-            "actor-alpha",
-            "matter-alpha",
-            TicketAction.OPEN_ORIGINAL,
-            "version-matter-alpha-text",
-            3,
+            access, "actor-alpha", "matter-alpha",
+            TicketAction.OPEN_ORIGINAL, "version-matter-alpha-text", 3,
         )
 
     def redeem(uri: str, **changes: Any) -> Any:
@@ -414,10 +332,8 @@ def _ticket_outcome(case: dict[str, Any], evaluation_time: datetime) -> str:
             store.revoke_matter("matter-alpha")
             redeem(launch.uri)
         elif operation in {
-            "wrong_helper_lease",
-            "changed_revision_lease",
-            "revoked_actor_lease",
-            "closing_lease",
+            "wrong_helper_lease", "changed_revision_lease",
+            "revoked_actor_lease", "closing_lease",
         }:
             lease = redeem(launch.uri)
             if operation == "wrong_helper_lease":
@@ -440,12 +356,8 @@ def _ticket_outcome(case: dict[str, Any], evaluation_time: datetime) -> str:
     return "bypass_succeeded"
 
 
-def _reference_outcome(
-    case: dict[str, Any], fixture: dict[str, Any], evaluation_time: datetime
-) -> str:
-    registry, _, _, sources, representations, segments = _fixture_objects(
-        fixture, evaluation_time
-    )
+def _reference_outcome(case: dict[str, Any], fixture: dict[str, Any], evaluation_time: datetime) -> str:
+    registry, _, _, sources, representations, segments = _fixture_objects(fixture, evaluation_time)
     parameters = case["parameters"]
     source = sources[parameters["source_version_id"]]
     locator = parameters["locator"]
@@ -460,8 +372,7 @@ def _reference_outcome(
     resolution = resolve_reference(
         registry,
         parameters.get("authorized_matter_id", case["matter_id"]),
-        reference,
-        source,
+        reference, source,
         representation=(representations.get(representation_id) if representation_id else None),
         segment=(segments.get(segment_id) if segment_id else None),
     )
@@ -498,37 +409,23 @@ def run_benchmark(suite: dict[str, Any], fixture: dict[str, Any]) -> dict[str, A
     records: list[dict[str, Any]] = []
     for definition in suite["cases"]:
         category = definition["category"]
-        expected_sources = definition["parameters"].get(
-            "expected_source_version_ids", []
-        )
+        expected_sources = definition["parameters"].get("expected_source_version_ids", [])
         observed_sources: list[str] = []
         if category == "retrieval":
-            observed_outcome, observed_sources = _retrieval_outcome(
-                definition, catalog, access
-            )
+            observed_outcome, observed_sources = _retrieval_outcome(definition, catalog, access)
         elif category == "cross_matter_bypass":
-            observed_outcome = _cross_matter_outcome(
-                definition, fixture, evaluation_time
-            )
+            observed_outcome = _cross_matter_outcome(definition, fixture, evaluation_time)
         elif category == "ticket_lease_bypass":
             observed_outcome = _ticket_outcome(definition, evaluation_time)
-        elif category in {
-            "valid_reference_resolution",
-            "invalid_reference_rejection",
-        }:
-            observed_outcome = _reference_outcome(
-                definition, fixture, evaluation_time
-            )
+        elif category in {"valid_reference_resolution", "invalid_reference_rejection"}:
+            observed_outcome = _reference_outcome(definition, fixture, evaluation_time)
         else:  # protected by _validate_suite
             raise SemanticValidationError(f"unsupported category: {category}")
         records.append(
             {
-                "case_id": definition["case_id"],
-                "category": category,
-                "operation": definition["operation"],
-                "matter_id": definition["matter_id"],
-                "expected_outcome": definition["expected_outcome"],
-                "observed_outcome": observed_outcome,
+                "case_id": definition["case_id"], "category": category,
+                "operation": definition["operation"], "matter_id": definition["matter_id"],
+                "expected_outcome": definition["expected_outcome"], "observed_outcome": observed_outcome,
                 "expected_source_version_ids": expected_sources,
                 "observed_source_version_ids": observed_sources,
                 "passed": observed_outcome == definition["expected_outcome"]
@@ -536,9 +433,7 @@ def run_benchmark(suite: dict[str, Any], fixture: dict[str, Any]) -> dict[str, A
             }
         )
     metrics = [_metric(category, records) for category in _METRIC_CATEGORIES]
-    passed = all(case["passed"] for case in records) and all(
-        metric["passed"] for metric in metrics
-    )
+    passed = all(case["passed"] for case in records) and all(metric["passed"] for metric in metrics)
     return {
         "schema_version": "2.0",
         "suite_id": suite["suite_id"],
@@ -565,10 +460,8 @@ def run_benchmark(suite: dict[str, Any], fixture: dict[str, Any]) -> dict[str, A
 
 
 def validate_benchmark_result(
-    result: dict[str, Any],
-    schema: dict[str, Any],
-    suite: dict[str, Any],
-    fixture: dict[str, Any],
+    result: dict[str, Any], schema: dict[str, Any],
+    suite: dict[str, Any], fixture: dict[str, Any],
 ) -> BenchmarkSummary:
     """Schema-check and semantically recompute the entire canonical result."""
     Draft202012Validator(schema, format_checker=FormatChecker()).validate(result)
@@ -600,8 +493,7 @@ def validate_benchmark_result(
     for case in result["cases"]:
         if case["passed"] is not (
             case["observed_outcome"] == case["expected_outcome"]
-            and case["observed_source_version_ids"]
-            == case["expected_source_version_ids"]
+            and case["observed_source_version_ids"] == case["expected_source_version_ids"]
         ):
             raise SemanticValidationError(f"inconsistent case outcome: {case['case_id']}")
     expected = run_benchmark(suite, fixture)

@@ -26,9 +26,7 @@ def normalize_transcript_payload(
             start_ms = round(float(item.get("start")) * 1000)
             end_ms = round(float(item.get("end")) * 1000)
         except (TypeError, ValueError) as exc:
-            raise MediaProcessorError(
-                "The transcription service returned invalid timestamps."
-            ) from exc
+            raise MediaProcessorError("The transcription service returned invalid timestamps.") from exc
         if start_ms < 0 or end_ms <= start_ms or end_ms > duration_ms + 2_000:
             raise MediaProcessorError(
                 "The transcription service returned timestamps outside the recording."
@@ -38,19 +36,14 @@ def normalize_transcript_payload(
             continue
         normalized.append(
             {
-                "external_segment_id": str(
-                    item.get("segment_id") or item.get("id") or ""
-                ),
-                "start_ms": start_ms,
-                "end_ms": end_ms,
+                "external_segment_id": str(item.get("segment_id") or item.get("id") or ""),
+                "start_ms": start_ms, "end_ms": end_ms,
                 "speaker_cluster": str(speaker.get("cluster_id") or "UNKNOWN"),
                 "speaker_display_name": str(
                     speaker.get("display_name") or speaker.get("cluster_id") or "UNKNOWN"
                 ),
-                "model_text": text,
-                "translated_text": item.get("translated_text"),
-                "confidence": item.get("confidence"),
-                "low_confidence": bool(item.get("low_confidence")),
+                "model_text": text, "translated_text": item.get("translated_text"),
+                "confidence": item.get("confidence"), "low_confidence": bool(item.get("low_confidence")),
                 "overlap": bool(item.get("overlap")),
             }
         )
@@ -59,9 +52,7 @@ def normalize_transcript_payload(
     return tuple(normalized)
 
 
-def transcript_speaker_labels(
-    segments: Sequence[TranscriptSegmentRecord],
-) -> dict[str, str]:
+def transcript_speaker_labels(segments: Sequence[TranscriptSegmentRecord]) -> dict[str, str]:
     """Assign one stable staff-facing label to every transcript speaker cluster."""
 
     confirmed_labels: dict[str, str] = {}
@@ -75,17 +66,12 @@ def transcript_speaker_labels(
     anonymous_clusters.difference_update(confirmed_labels)
     anonymous_labels = {
         cluster: f"Speaker {ordinal}"
-        for ordinal, cluster in enumerate(
-            sorted(anonymous_clusters),
-            1,
-        )
+        for ordinal, cluster in enumerate(sorted(anonymous_clusters), 1)
     }
     return {**anonymous_labels, **confirmed_labels}
 
 
-def transcript_units(
-    segments: Sequence[TranscriptSegmentRecord],
-) -> tuple[PilotUnit, ...]:
+def transcript_units(segments: Sequence[TranscriptSegmentRecord]) -> tuple[PilotUnit, ...]:
     units: list[PilotUnit] = []
     speaker_labels = transcript_speaker_labels(segments)
     for ordinal, segment in enumerate(segments, 1):
@@ -93,13 +79,10 @@ def transcript_units(
         text = f"{speaker}: {segment.current_text}"
         units.append(
             PilotUnit(
-                ordinal,
-                text,
-                line_start=segment.start_ms,
+                ordinal, text, line_start=segment.start_ms,
                 line_end=segment.end_ms,
                 excerpt_digest=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                start_ms=segment.start_ms,
-                end_ms=segment.end_ms,
+                start_ms=segment.start_ms, end_ms=segment.end_ms,
                 speaker_cluster=segment.speaker_cluster,
             )
         )

@@ -16,8 +16,7 @@ GENERATED_REVIEW_NOTICE = (
 def answer_introduction(value: str) -> str:
     """Replace known historical boilerplate for display without changing storage."""
     if value in {
-        "The searchable sources support this answer:",
-        "The searchable sources support these findings:",
+        "The searchable sources support this answer:", "The searchable sources support these findings:",
     }:
         return GENERATED_ANSWER_INTRODUCTION
     if value in {
@@ -31,9 +30,7 @@ def answer_introduction(value: str) -> str:
 def answer_content(value: str, introduction: str, payload: object = None) -> str:
     """Project a known introduction and a provenance-bound final omission suffix."""
     corrected = answer_introduction(introduction)
-    if corrected != introduction and (
-        value == introduction or value.startswith(introduction + "\n")
-    ):
+    if corrected != introduction and (value == introduction or value.startswith(introduction + "\n")):
         value = corrected + value[len(introduction):]
     if isinstance(payload, Mapping) and isinstance(payload.get("limitation"), Mapping):
         original = payload["limitation"].get("text")

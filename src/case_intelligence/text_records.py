@@ -6,11 +6,8 @@ import re
 from dataclasses import dataclass
 
 from .contracts import (
-    PersistedSourceVersion,
-    SourceFileRecord,
-    SourceFileAvailability,
-    SourceLocator,
-    SourceReference,
+    PersistedSourceVersion, SourceFileRecord, SourceFileAvailability,
+    SourceLocator, SourceReference,
 )
 from .isolation import ReferenceResolution, ReferenceResolutionStatus
 
@@ -47,13 +44,9 @@ def build_plain_text_record(source: PersistedSourceVersion, payload: bytes) -> P
     keys = sorted(set(re.findall(r"\b(?:[A-Z][A-Z0-9]+(?:-[A-Z0-9]+)+|[A-Z]+\d{4,})\b", text)))
     line_count = text.count("\n") + (0 if text.endswith("\n") else 1)
     locator = SourceLocator(
-        representation_id=representation_id,
-        segment_id=segment_id,
-        character_start=0,
-        character_end=len(text),
-        line_start=1,
-        line_end=line_count + 1,
-        excerpt_sha256=digest,
+        representation_id=representation_id, segment_id=segment_id, character_start=0,
+        character_end=len(text), line_start=1,
+        line_end=line_count + 1, excerpt_sha256=digest,
     )
     return PlainTextRecord(segment_id, representation_id, source.matter_id,
                            source.source_file_id, source.source_version_id, text,
@@ -62,20 +55,15 @@ def build_plain_text_record(source: PersistedSourceVersion, payload: bytes) -> P
 
 
 def resolve_persisted_reference(
-    authorized_matter_id: str,
-    reference: SourceReference,
-    source_file: SourceFileRecord | None,
-    source_version: PersistedSourceVersion | None,
-    *,
-    record: PlainTextRecord | None = None,
-    excerpt_sha256: str | None = None,
+    authorized_matter_id: str, reference: SourceReference, source_file: SourceFileRecord | None,
+    source_version: PersistedSourceVersion | None, *,
+    record: PlainTextRecord | None = None, excerpt_sha256: str | None = None,
 ) -> ReferenceResolution:
     if reference.matter_id != authorized_matter_id:
         return ReferenceResolution(ReferenceResolutionStatus.UNAUTHORIZED)
     if source_file is None or source_version is None:
         return ReferenceResolution(ReferenceResolutionStatus.VERSION_MISMATCH)
-    if (source_file.matter_id != authorized_matter_id or
-        source_version.matter_id != authorized_matter_id):
+    if (source_file.matter_id != authorized_matter_id or source_version.matter_id != authorized_matter_id):
         return ReferenceResolution(ReferenceResolutionStatus.UNAUTHORIZED)
     if (reference.source_version_id != source_version.source_version_id or
         source_version.source_file_id != source_file.source_file_id or

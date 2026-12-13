@@ -474,8 +474,7 @@ def build_matter_archive(bench, matter, actor_id, *, administrator_override=Fals
                 matter_id=matter.matter_id, created_at=bench.workspace._now(),
                 snapshot_digest=snapshot, entries=entries, table_rows=counts,
                 coverage=coverage_manifest(), source_coverage=source_coverage_manifest(),
-                payload_coverage=payload_coverage_manifest(),
-                original_source_files_included=True,
+                payload_coverage=payload_coverage_manifest(), original_source_files_included=True,
                 notices=[
                     'This is a preservation archive, not an automated restore/import format or legal retention guarantee.',
                     'Previously removed originals are unavailable; historical citations and authored text remain intact.',

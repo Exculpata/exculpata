@@ -13,25 +13,14 @@ from .evidence_clock_values import grounded_clock_values, parse_iso_datetime, wi
 _LOGGER = logging.getLogger("case_intelligence.case_assistant")
 
 VERIFIER_OMISSION_REASONS: tuple[str, ...] = (
-    "invalid_finding_shape",
-    "unresolved_source_ref",
-    "missing_or_ungrounded_receipt",
-    "unsupported_numeric_token",
-    "unbacked_answerable_claim",
-    "unverified_abstention_summary",
+    "invalid_finding_shape", "unresolved_source_ref", "missing_or_ungrounded_receipt",
+    "unsupported_numeric_token", "unbacked_answerable_claim", "unverified_abstention_summary",
 )
-RECEIPT_DROP_REASONS: tuple[str, ...] = (
-    "empty_inputs",
-    "unresolved_source_ref",
-    "ungrounded_input_value",
-)
+RECEIPT_DROP_REASONS: tuple[str, ...] = ("empty_inputs", "unresolved_source_ref", "ungrounded_input_value")
 WORKBENCH_OMISSION_REASONS: tuple[str, ...] = (
-    "unresolved_citation_projection",
-    "empty_citation_projection",
+    "unresolved_citation_projection", "empty_citation_projection",
 )
-WORKBENCH_RECEIPT_DROP_REASONS: tuple[str, ...] = (
-    "unresolved_premise_projection",
-)
+WORKBENCH_RECEIPT_DROP_REASONS: tuple[str, ...] = ("unresolved_premise_projection",)
 
 NUMBER_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(?:-\s*[$€£]?(?:\d[\d,.]*|\.\d+)(?:[eE][+-]?\d+)?|(?:\d[\d,./:-]*|\.\d+)(?:[eE][+-]?\d+)?)\b"
@@ -90,8 +79,7 @@ def _format_nonzero_reasons(counts: Mapping[str, int], reasons: Sequence[str]) -
 
 
 def log_verifier_diagnostics(
-    omitted_by_reason: Mapping[str, int],
-    receipts_dropped_by_reason: Mapping[str, int],
+    omitted_by_reason: Mapping[str, int], receipts_dropped_by_reason: Mapping[str, int],
 ) -> None:
     """Log sanitized verifier drop counts only (never source text, prompts, numbers, or model output)."""
     omitted_total = sum(int(v) for v in omitted_by_reason.values())
@@ -108,8 +96,7 @@ def log_verifier_diagnostics(
 
 
 def log_workbench_diagnostics(
-    omitted_by_reason: Mapping[str, int],
-    receipts_dropped_by_reason: Mapping[str, int],
+    omitted_by_reason: Mapping[str, int], receipts_dropped_by_reason: Mapping[str, int],
 ) -> None:
     """Log sanitized Workbench citation-projection drop counts only."""
     omitted_total = sum(int(v) for v in omitted_by_reason.values())
@@ -126,12 +113,9 @@ def log_workbench_diagnostics(
 
 
 def build_verification_diagnostics_payload(
-    *,
-    verifier_omitted_findings: int,
-    verifier_omitted_by_reason: Mapping[str, int],
+    *, verifier_omitted_findings: int, verifier_omitted_by_reason: Mapping[str, int],
     verifier_receipts_dropped_by_reason: Mapping[str, int],
-    workbench_omitted_findings: int,
-    workbench_omitted_by_reason: Mapping[str, int],
+    workbench_omitted_findings: int, workbench_omitted_by_reason: Mapping[str, int],
     workbench_receipts_dropped_by_reason: Mapping[str, int],
 ) -> dict[str, object]:
     """Return split, content-free diagnostics distinguishing core verifier drops from Workbench projection drops."""
@@ -152,10 +136,8 @@ def build_verification_diagnostics_payload(
 
 
 def source_ref_dict(
-    document_id: str,
-    source_name: str,
-    location: str,
-    source_version_id: str = "",
+    document_id: str, source_name: str,
+    location: str, source_version_id: str = "",
 ) -> dict[str, str]:
     """Build a canonical, copyable source reference dictionary for tool responses."""
     return {
@@ -190,9 +172,7 @@ def index_inspected_refs(
 def resolve_inspected_ref(
     by_vkey: Mapping[tuple[str, str, str], _RefT],
     by_doc_loc: Mapping[tuple[str, str], Sequence[_RefT]],
-    doc_id: str,
-    location: str,
-    version_id: str = "",
+    doc_id: str, location: str, version_id: str = "",
 ) -> _RefT | None:
     """Resolve a reference strictly against inspected spans, allowing unambiguous dash normalization only."""
     if not doc_id or not location:
@@ -251,8 +231,7 @@ def inspected_locations_for_doc(refs: Sequence[_RefT], doc_id: str, *, limit: in
 
 
 def resolve_calc_source_refs(
-    inspected_refs: Sequence[_RefT],
-    refs: Sequence[_RefT],
+    inspected_refs: Sequence[_RefT], refs: Sequence[_RefT],
 ) -> tuple[tuple[_RefT, ...], str]:
     """Resolve calculation input source_refs strictly against inspected spans; return (canonical_refs, error)."""
     if not refs:
@@ -285,10 +264,7 @@ def resolve_calc_source_refs(
 
 def norm_num(token: str) -> str:
     clean = (
-        re.sub(r"\s+", "", token)
-        .replace("$", "")
-        .replace("€", "")
-        .replace("£", "")
+        re.sub(r"\s+", "", token) .replace("$", "") .replace("€", "") .replace("£", "")
         .replace("%", "")
         .replace(",", "")
         .rstrip(".:/-")
@@ -461,11 +437,8 @@ def time_input_grounded(value: str, source_texts: Sequence[str]) -> bool:
 
 
 def text_numbers_grounded(
-    text: str,
-    allowed_nums: set[str],
-    source_texts: Sequence[str],
-    *,
-    extra_date_texts: Sequence[str] = (),
+    text: str, allowed_nums: set[str], source_texts: Sequence[str],
+    *, extra_date_texts: Sequence[str] = (),
 ) -> bool:
     """Verify every numeric token in text against allowed_nums, with exact calendar-date and HH:MM:SS->HH:MM matching."""
     if extract_nums(text).issubset(allowed_nums):

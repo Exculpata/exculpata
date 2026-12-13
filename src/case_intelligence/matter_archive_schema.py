@@ -120,9 +120,7 @@ SCHEMA = {name: tuple(columns.split(',')) for name, columns in
 
 CASE_AUTHORIZATION_TABLES = frozenset({
     'workbench_matter_model_grant', 'workbench_model_destination',
-    'workbench_case_download_attempt',
-    'workbench_case_download_coverage',
-    'workbench_case_purge_authority',
+    'workbench_case_download_attempt', 'workbench_case_download_coverage', 'workbench_case_purge_authority',
     'workbench_case_session_binding',
     'workbench_case_oidc_request', 'workbench_case_oidc_authorization',
 })

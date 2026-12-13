@@ -90,23 +90,17 @@ def install_report_routes(
 
     @app.get("/matters/{slug}/reports", response_class=HTMLResponse)
     def matter_reports(
-        request: Request,
-        slug: str,
-        report: str = Query("", max_length=80),
-        edit: bool = Query(False),
-        notice: str = Query("", max_length=240),
+        request: Request, slug: str, report: str = Query("", max_length=80),
+        edit: bool = Query(False), notice: str = Query("", max_length=240),
         error: str = Query("", max_length=240),
     ):
         context = app_context.auth_context(request)
         try:
             matter = app_context.authorized_matter(request, slug)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
-            read_actor_id = (
-                matter.owner_id if administrator_override else context.principal_id
-            )
+            read_actor_id = (matter.owner_id if administrator_override else context.principal_id)
             reports = app_context.bench.workspace.reports(matter.matter_id, read_actor_id)
             active_report = (
                 app_context.bench.workspace.report(matter.matter_id, report)
@@ -114,17 +108,13 @@ def install_report_routes(
                 else (reports[0] if reports else None)
             )
             sections = (
-                app_context.bench.workspace.report_sections(
-                    matter.matter_id, active_report.report_id
-                )
+                app_context.bench.workspace.report_sections(matter.matter_id, active_report.report_id)
                 if active_report is not None
                 else ()
             )
             citations = {
                 section.section_id: app_context.bench.workspace.report_citations(
-                    matter.matter_id,
-                    active_report.report_id,
-                    section.section_id,
+                    matter.matter_id, active_report.report_id, section.section_id,
                 )
                 for section in sections
             }
@@ -133,10 +123,8 @@ def install_report_routes(
             )
             store = app_context.bench.source_store(matter)
             notebook_items = app_context.bench.workspace.all_notebook_items(
-                matter.matter_id,
-                read_actor_id,
-                include_dismissed=False,
-                limit=250,
+                matter.matter_id, read_actor_id,
+                include_dismissed=False, limit=250,
             )
             findings = tuple(
                 item
@@ -152,58 +140,37 @@ def install_report_routes(
                 ):
                     clips.append(
                         {
-                            "clip": clip,
-                            "source_name": document.display_name,
+                            "clip": clip, "source_name": document.display_name,
                             "location": (
                                 f"{format_timestamp(clip.start_ms)}–"
                                 f"{format_timestamp(clip.end_ms)}"
                             ),
                         }
                     )
-            clips.sort(
-                key=lambda item: (
-                    str(item["source_name"]).casefold(),
-                    item["clip"].start_ms,
-                )
-            )
+            clips.sort(key=lambda item: (str(item["source_name"]).casefold(), item["clip"].start_ms))
         except KeyError as exc:
             raise HTTPException(404, "Matter report not found") from exc
         if not administrator_override:
             app_context.bench.workspace.record_matter_activity(
-                matter.matter_id,
-                context.principal_id,
+                matter.matter_id, context.principal_id,
                 "report",
                 active_report.report_id if active_report is not None else "reports",
             )
         app_context.audit(
-            request,
-            "report.open",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report",
+            request, "report.open", "success",
+            context=context, matter=matter, object_type="report",
             object_id=active_report.report_id if active_report is not None else None,
             details={"count": len(reports)},
         )
         return app_context.templates.TemplateResponse(
-            request=request,
-            name="workbench_reports.html",
+            request=request, name="workbench_reports.html",
             context={
-                **app_context.base_context(request, matter),
-                "matter": matter,
-                "reports": reports,
-                "report": active_report,
-                "sections": sections,
-                "citations": citations,
-                "citation_hrefs": citation_hrefs,
-                "notebook_items": notebook_items,
-                "findings": findings,
-                "clips": tuple(clips[:250]),
-                "notice": notice,
-                "error": error,
+                **app_context.base_context(request, matter), "matter": matter, "reports": reports,
+                "report": active_report, "sections": sections, "citations": citations,
+                "citation_hrefs": citation_hrefs, "notebook_items": notebook_items, "findings": findings,
+                "clips": tuple(clips[:250]), "notice": notice, "error": error,
                 "report_edit": edit and not administrator_override,
-                "report_can_write": not administrator_override,
-                "show_assistant_dock": False,
+                "report_can_write": not administrator_override, "show_assistant_dock": False,
                 "report_labels": app_context.report_labels,
                 "compilation_jobs": app_context.bench.report_compilation.jobs.list(matter.matter_id, context.principal_id, actionable_only=True) if not administrator_override else (),
             },
@@ -211,10 +178,8 @@ def install_report_routes(
 
     @app.post("/matters/{slug}/reports", dependencies=[Depends(require_csrf)])
     def create_matter_report(
-        request: Request,
-        slug: str,
-        title: str = Form(..., max_length=200),
-        purpose: str = Form("", max_length=2_000),
+        request: Request, slug: str,
+        title: str = Form(..., max_length=200), purpose: str = Form("", max_length=2_000),
     ):
         context = app_context.auth_context(request)
         try:
@@ -230,48 +195,32 @@ def install_report_routes(
                 status_code=303,
             )
         app_context.audit(
-            request,
-            "report.create",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report",
-            object_id=created.report_id,
+            request, "report.create", "success",
+            context=context, matter=matter,
+            object_type="report", object_id=created.report_id,
         )
         return RedirectResponse(
             app_context.query_url(
                 f"/matters/{slug}/reports",
-                report=created.report_id,
-                notice="Report draft created",
+                report=created.report_id, notice="Report draft created",
             ),
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/reports/{report_id}",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/reports/{report_id}", dependencies=[Depends(require_csrf)])
     def update_matter_report(
-        request: Request,
-        slug: str,
-        report_id: str,
-        title: str = Form(..., max_length=200),
-        purpose: str = Form("", max_length=2_000),
-        status: str = Form("draft", max_length=16),
-        expected_updated_at: str = Form("", max_length=64),
+        request: Request, slug: str, report_id: str,
+        title: str = Form(..., max_length=200), purpose: str = Form("", max_length=2_000),
+        status: str = Form("draft", max_length=16), expected_updated_at: str = Form("", max_length=64),
     ):
         context = app_context.auth_context(request)
         matter = app_context.authorized_matter(request, slug)
         draft = dict(title=title, purpose=purpose, status=status)
         try:
             updated = app_context.bench.workspace.update_report(
-                matter.matter_id,
-                report_id,
-                context.principal_id,
-                expected_updated_at=expected_updated_at,
-                title=title,
-                purpose=purpose,
-                status=status,
+                matter.matter_id, report_id, context.principal_id,
+                expected_updated_at=expected_updated_at, title=title,
+                purpose=purpose, status=status,
             )
         except KeyError:
             return app_context.report_edit_recovery(request, slug, report_id, error="Report unavailable.", mode="header", draft=draft)
@@ -279,34 +228,23 @@ def install_report_routes(
             return app_context.report_edit_recovery(request, slug, report_id, error=str(exc), mode="header", draft=draft,
                                         status_code=409 if isinstance(exc, ReportEditConflict) else 400)
         app_context.audit(
-            request,
-            "report.update",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report",
+            request, "report.update", "success",
+            context=context, matter=matter, object_type="report",
             object_id=updated.report_id,
             details={"state": updated.status},
         )
         return RedirectResponse(
             app_context.query_url(
                 f"/matters/{slug}/reports",
-                report=report_id,
-                notice="Report details saved",
+                report=report_id, notice="Report details saved",
             ),
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/sections",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/reports/{report_id}/sections", dependencies=[Depends(require_csrf)])
     def add_manual_report_section(
-        request: Request,
-        slug: str,
-        report_id: str,
-        heading: str = Form(..., max_length=200),
-        body: str = Form("", max_length=50_000),
+        request: Request, slug: str, report_id: str,
+        heading: str = Form(..., max_length=200), body: str = Form("", max_length=50_000),
         expected_status: str = Form("", max_length=16),
     ):
         context = app_context.auth_context(request)
@@ -314,12 +252,8 @@ def install_report_routes(
         draft = dict(heading=heading, body=body)
         try:
             section = app_context.bench.workspace.add_report_section(
-                matter.matter_id,
-                report_id,
-                context.principal_id,
-                expected_status=expected_status,
-                heading=heading,
-                body=body,
+                matter.matter_id, report_id, context.principal_id,
+                expected_status=expected_status, heading=heading, body=body,
             )
         except KeyError:
             return app_context.report_edit_recovery(request, slug, report_id, error="Report unavailable.", mode="append", draft=draft)
@@ -327,20 +261,12 @@ def install_report_routes(
             return app_context.report_edit_recovery(request, slug, report_id, error=str(exc), mode="append", draft=draft,
                                         status_code=409 if isinstance(exc, ReportEditConflict) else 400)
         app_context.audit(
-            request,
-            "report.section_add",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report_section",
-            object_id=section.section_id,
+            request, "report.section_add", "success",
+            context=context, matter=matter,
+            object_type="report_section", object_id=section.section_id,
         )
         return RedirectResponse(
-            app_context.query_url(
-                f"/matters/{slug}/reports",
-                report=report_id,
-                notice="Section added",
-            )
+            app_context.query_url(f"/matters/{slug}/reports", report=report_id, notice="Section added")
             + f"#{section.section_id}",
             status_code=303,
         )
@@ -380,23 +306,15 @@ def install_report_routes(
         dependencies=[Depends(require_csrf)],
     )
     def add_answer_report_material(
-        request: Request,
-        slug: str,
-        report_id: str,
-        conversation_id: str,
-        message_id: str,
-        expected_status: str = Form("", max_length=16),
+        request: Request, slug: str, report_id: str,
+        conversation_id: str, message_id: str, expected_status: str = Form("", max_length=16),
     ):
         context = app_context.auth_context(request)
         try:
             matter = app_context.authorized_matter(request, slug)
             section = app_context.bench.add_answer_to_report(
-                matter,
-                context.principal_id,
-                report_id,
-                conversation_id,
-                message_id,
-                expected_status=expected_status,
+                matter, context.principal_id, report_id,
+                conversation_id, message_id, expected_status=expected_status,
             )
         except KeyError as exc:
             raise HTTPException(404, "Answer or report not found") from exc
@@ -404,13 +322,9 @@ def install_report_routes(
             return app_context.report_edit_recovery(request, slug, report_id, error=str(exc),
                                         status_code=409 if isinstance(exc, ReportEditConflict) else 400)
         app_context.audit(
-            request,
-            "report.answer_add",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report_section",
-            object_id=section.section_id,
+            request, "report.answer_add", "success",
+            context=context, matter=matter,
+            object_type="report_section", object_id=section.section_id,
         )
         return RedirectResponse(
             app_context.query_url(
@@ -427,28 +341,18 @@ def install_report_routes(
         dependencies=[Depends(require_csrf)],
     )
     def update_matter_report_section(
-        request: Request,
-        slug: str,
-        report_id: str,
-        section_id: str,
-        heading: str = Form(..., max_length=200),
-        body: str = Form("", max_length=50_000),
-        expected_updated_at: str = Form("", max_length=64),
-        expected_status: str = Form("", max_length=16),
+        request: Request, slug: str, report_id: str,
+        section_id: str, heading: str = Form(..., max_length=200), body: str = Form("", max_length=50_000),
+        expected_updated_at: str = Form("", max_length=64), expected_status: str = Form("", max_length=16),
     ):
         context = app_context.auth_context(request)
         matter = app_context.authorized_matter(request, slug)
         draft = dict(heading=heading, body=body)
         try:
             section = app_context.bench.workspace.update_report_section(
-                matter.matter_id,
-                report_id,
-                section_id,
-                context.principal_id,
-                expected_updated_at=expected_updated_at,
-                expected_status=expected_status,
-                heading=heading,
-                body=body,
+                matter.matter_id, report_id, section_id,
+                context.principal_id, expected_updated_at=expected_updated_at,
+                expected_status=expected_status, heading=heading, body=body,
             )
         except KeyError:
             return app_context.report_edit_recovery(request, slug, report_id, error="Report unavailable.", mode="section", draft=draft, section_id=section_id)
@@ -456,18 +360,12 @@ def install_report_routes(
             return app_context.report_edit_recovery(request, slug, report_id, error=str(exc), mode="section", draft=draft, section_id=section_id,
                                         status_code=409 if isinstance(exc, ReportEditConflict) else 400)
         app_context.audit(
-            request,
-            "report.section_update",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report_section",
-            object_id=section.section_id,
+            request, "report.section_update", "success",
+            context=context, matter=matter,
+            object_type="report_section", object_id=section.section_id,
         )
         return RedirectResponse(
-            app_context.query_url(
-                f"/matters/{slug}/reports", report=report_id, notice="Section saved"
-            )
+            app_context.query_url(f"/matters/{slug}/reports", report=report_id, notice="Section saved")
             + f"#{section.section_id}",
             status_code=303,
         )
@@ -477,23 +375,16 @@ def install_report_routes(
         dependencies=[Depends(require_csrf)],
     )
     def move_matter_report_section(
-        request: Request,
-        slug: str,
-        report_id: str,
-        section_id: str,
-        direction: str = Form(..., max_length=8),
+        request: Request, slug: str, report_id: str,
+        section_id: str, direction: str = Form(..., max_length=8),
         expected_updated_at: str = Form("", max_length=64),
     ):
         context = app_context.auth_context(request)
         try:
             matter = app_context.authorized_matter(request, slug)
             app_context.bench.workspace.move_report_section(
-                matter.matter_id,
-                report_id,
-                section_id,
-                context.principal_id,
-                direction,
-                expected_updated_at=expected_updated_at,
+                matter.matter_id, report_id, section_id,
+                context.principal_id, direction, expected_updated_at=expected_updated_at,
             )
         except KeyError as exc:
             raise HTTPException(404, "Report section not found") from exc
@@ -502,8 +393,7 @@ def install_report_routes(
                                         status_code=409 if isinstance(exc, ReportEditConflict) else 400)
 
         return RedirectResponse(
-            app_context.query_url(f"/matters/{slug}/reports", report=report_id)
-            + f"#{section_id}",
+            app_context.query_url(f"/matters/{slug}/reports", report=report_id) + f"#{section_id}",
             status_code=303,
         )
 
@@ -513,18 +403,14 @@ def install_report_routes(
     )
     def delete_matter_report_section(
         request: Request, slug: str, report_id: str, section_id: str,
-        expected_updated_at: str = Form("", max_length=64),
-        expected_status: str = Form("", max_length=16),
+        expected_updated_at: str = Form("", max_length=64), expected_status: str = Form("", max_length=16),
     ):
         context = app_context.auth_context(request)
         try:
             matter = app_context.authorized_matter(request, slug)
             app_context.bench.workspace.delete_report_section(
-                matter.matter_id,
-                report_id,
-                section_id,
-                context.principal_id,
-                expected_updated_at=expected_updated_at,
+                matter.matter_id, report_id, section_id,
+                context.principal_id, expected_updated_at=expected_updated_at,
                 expected_status=expected_status,
             )
         except KeyError as exc:
@@ -532,31 +418,19 @@ def install_report_routes(
         except WorkspaceProblem as exc:
             return app_context.report_edit_recovery(request, slug, report_id, error=str(exc))
         app_context.audit(
-            request,
-            "report.section_delete",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report_section",
+            request, "report.section_delete", "success",
+            context=context, matter=matter, object_type="report_section",
             object_id=section_id,
             details={"state": "deleted"},
         )
         return RedirectResponse(
-            app_context.query_url(
-                f"/matters/{slug}/reports",
-                report=report_id,
-                notice="Section removed",
-            ),
+            app_context.query_url(f"/matters/{slug}/reports", report=report_id, notice="Section removed"),
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/reports/{report_id}/delete",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/reports/{report_id}/delete", dependencies=[Depends(require_csrf)])
     def delete_matter_report(
-        request: Request, slug: str, report_id: str,
-        expected_updated_at: str = Form("", max_length=64),
+        request: Request, slug: str, report_id: str, expected_updated_at: str = Form("", max_length=64),
     ):
         context = app_context.auth_context(request)
         try:
@@ -569,12 +443,8 @@ def install_report_routes(
         except WorkspaceProblem as exc:
             return app_context.report_edit_recovery(request, slug, report_id, error=str(exc))
         app_context.audit(
-            request,
-            "report.delete",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report",
+            request, "report.delete", "success",
+            context=context, matter=matter, object_type="report",
             object_id=deleted.report_id,
             details={"state": "deleted"},
         )
@@ -588,8 +458,7 @@ def install_report_routes(
         dependencies=[Depends(require_matter_response_lease)],
     )
     def export_matter_report(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         report_id: str,
         format_name: str = Query("docx", alias="format", pattern="^(docx|markdown)$"),
     ):
@@ -607,20 +476,14 @@ def install_report_routes(
                 )
                 for section in sections
             )
-            artifact = app_context.bench.export_report_work_product(
-                matter, report, entries, format_name
-            )
+            artifact = app_context.bench.export_report_work_product(matter, report, entries, format_name)
         except KeyError as exc:
             raise HTTPException(404, "Report not found") from exc
         except ExportProblem as exc:
             return PlainTextResponse(str(exc), status_code=400)
         app_context.audit(
-            request,
-            "report.export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report",
+            request, "report.export", "success",
+            context=context, matter=matter, object_type="report",
             object_id=report.report_id,
             details={"format": format_name, "count": len(entries)},
         )

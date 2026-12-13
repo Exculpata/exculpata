@@ -3,9 +3,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import argparse
 import hashlib
@@ -89,15 +87,12 @@ ARTIFACT_NAMES = ('navigation-timeouts.json',) + tuple(
     'delete-without-export-window-1440.png', 'delete-without-export-window-430.png',
     'delete-without-export-final-1440.png', 'delete-without-export-final-430.png',
     'notes-constrained-with-assistant.png', 'sources-mobile-actions-390.png',
-    'one-box-home-430.png', 'one-box-answer-430.png',
-    'deeper-investigation-offer-430.png',
+    'one-box-home-430.png', 'one-box-answer-430.png', 'deeper-investigation-offer-430.png',
     'briefing-sections-430.png', 'briefing-question-430.png',
     'sources-mobile-actions-320.png',
     'notes-suggestion-original-support.png', 'root-font-200-percent.png',
-    'text-spacing.png', 'notes-balanced-4k.png',
-    'zoom-125-notes.png', 'zoom-125-sources.png',
-    'zoom-150-notes.png', 'zoom-150-sources.png',
-    'zoom-200-notes.png', 'zoom-200-sources.png',
+    'text-spacing.png', 'notes-balanced-4k.png', 'zoom-125-notes.png', 'zoom-125-sources.png',
+    'zoom-150-notes.png', 'zoom-150-sources.png', 'zoom-200-notes.png', 'zoom-200-sources.png',
     'zoom-400-notes.png', 'zoom-400-sources.png',
     'context-supplied-mobile.png', 'context-dark-desktop.png', 'context-light-desktop.png', 'context-dusk-desktop.png', 'context-dusk-mobile.png',
     'knowledge-dark-desktop.png', 'knowledge-light-desktop.png', 'knowledge-dusk-desktop.png', 'knowledge-dusk-mobile.png',

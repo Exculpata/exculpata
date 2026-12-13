@@ -31,15 +31,9 @@ FRAME_OCR_LIMITATIONS = (
 )
 
 _FAILURE_CATEGORIES = {
-    "decode_unavailable",
-    "decode_timeout",
-    "decode_failed",
-    "unsafe_frame",
-    "duplicate_frame",
-    "ocr_unavailable",
-    "ocr_timeout",
-    "ocr_failed",
-    "ocr_output_too_large",
+    "decode_unavailable", "decode_timeout", "decode_failed",
+    "unsafe_frame", "duplicate_frame", "ocr_unavailable",
+    "ocr_timeout", "ocr_failed", "ocr_output_too_large",
 }
 
 
@@ -142,9 +136,7 @@ FrameDecoder = Callable[..., DecodedVideoFrame]
 FrameRecognizer = Callable[..., str]
 
 
-def plan_sample_times(
-    duration_ms: int, *, policy: FrameOcrPolicy = FrameOcrPolicy()
-) -> tuple[int, ...]:
+def plan_sample_times(duration_ms: int, *, policy: FrameOcrPolicy = FrameOcrPolicy()) -> tuple[int, ...]:
     """Return deterministic, timeline-spread seek targets without large ranges."""
 
     if isinstance(duration_ms, bool) or not isinstance(duration_ms, int) or duration_ms <= 0:
@@ -160,10 +152,7 @@ def plan_sample_times(
         return (0,)
     # Spread a capped sample across the whole recording instead of silently
     # checking only its beginning.
-    return tuple(
-        round(index * last_ms / (policy.max_frames - 1))
-        for index in range(policy.max_frames)
-    )
+    return tuple(round(index * last_ms / (policy.max_frames - 1)) for index in range(policy.max_frames))
 
 
 def _opaque_identifier(value: str, label: str) -> str:
@@ -192,14 +181,9 @@ def _recognized_text(value: str, *, maximum: int) -> str:
 
 
 def run_sampled_frame_ocr(
-    *,
-    matter_id: str,
-    document_id: str,
-    source_version_id: str,
-    duration_ms: int,
-    decode_frame: FrameDecoder,
-    recognize_frame: FrameRecognizer,
-    policy: FrameOcrPolicy = FrameOcrPolicy(),
+    *, matter_id: str, document_id: str,
+    source_version_id: str, duration_ms: int, decode_frame: FrameDecoder,
+    recognize_frame: FrameRecognizer, policy: FrameOcrPolicy = FrameOcrPolicy(),
 ) -> FrameOcrResult:
     """Run a bounded adapter contract and return exact, non-searchable evidence.
 
@@ -219,9 +203,7 @@ def run_sampled_frame_ocr(
 
     for requested_ms in planned:
         try:
-            frame = decode_frame(
-                requested_ms, timeout_seconds=policy.step_timeout_seconds
-            )
+            frame = decode_frame(requested_ms, timeout_seconds=policy.step_timeout_seconds)
         except FrameOcrStepError as exc:
             failures.append(FrameOcrFailure(requested_ms, exc.category))
             continue
@@ -257,10 +239,7 @@ def run_sampled_frame_ocr(
 
         try:
             text = _recognized_text(
-                recognize_frame(
-                    frame.image_bytes,
-                    timeout_seconds=policy.step_timeout_seconds,
-                ),
+                recognize_frame(frame.image_bytes, timeout_seconds=policy.step_timeout_seconds),
                 maximum=policy.max_text_chars,
             )
         except FrameOcrStepError as exc:
@@ -284,11 +263,8 @@ def run_sampled_frame_ocr(
         evidence.append(
             FrameOcrEvidence(
                 evidence_id=f"video-frame-{digest}",
-                matter_id=matter,
-                document_id=document,
-                source_version_id=version,
-                requested_time_ms=requested_ms,
-                presentation_time_ms=frame.presentation_time_ms,
+                matter_id=matter, document_id=document, source_version_id=version,
+                requested_time_ms=requested_ms, presentation_time_ms=frame.presentation_time_ms,
                 frame_number=frame.frame_number,
                 location=(
                     f"video frame {_timestamp(frame.presentation_time_ms)} "
@@ -307,9 +283,6 @@ def run_sampled_frame_ocr(
     else:
         state = "no_text"
     return FrameOcrResult(
-        state=state,
-        planned_frame_count=len(planned),
-        decoded_frame_count=decoded_count,
-        evidence=tuple(evidence),
-        failures=tuple(failures),
+        state=state, planned_frame_count=len(planned), decoded_frame_count=decoded_count,
+        evidence=tuple(evidence), failures=tuple(failures),
     )

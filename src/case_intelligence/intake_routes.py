@@ -196,10 +196,7 @@ def install_intake_routes(
             object_type="matter", object_id=matter.matter_id, details={"kind": "intake_receipt", "format": format_name})
         return download_response(request, artifact)
 
-    @app.post(
-        "/matters/{slug}/upload-preflight",
-        dependencies=[Depends(require_csrf_header)],
-    )
+    @app.post("/matters/{slug}/upload-preflight", dependencies=[Depends(require_csrf_header)])
     async def loose_file_upload_preflight(request: Request, slug: str):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
@@ -241,19 +238,13 @@ def install_intake_routes(
         selected = payload["files"]
         if not 1 <= len(selected) <= MAX_UPLOAD_INTAKE_ITEMS:
             return JSONResponse(
-                {
-                    "message": (
-                        f"Choose between 1 and {MAX_UPLOAD_INTAKE_ITEMS:,} files "
-                        "to review."
-                    )
-                },
+                {"message": (f"Choose between 1 and {MAX_UPLOAD_INTAKE_ITEMS:,} files " "to review.")},
                 status_code=413 if len(selected) > MAX_UPLOAD_INTAKE_ITEMS else 400,
                 headers={"Cache-Control": "no-store"},
             )
         selection_nonce = payload.get("selection_nonce")
         if "selection_nonce" in payload and (
-            not isinstance(selection_nonce, str)
-            or re.fullmatch(r"[0-9a-f]{32}", selection_nonce) is None
+            not isinstance(selection_nonce, str) or re.fullmatch(r"[0-9a-f]{32}", selection_nonce) is None
         ):
             return JSONResponse(
                 {"message": "The selected-file review request is invalid."},
@@ -269,14 +260,8 @@ def install_intake_routes(
             or (
                 bool(checkpoint_session_id)
                 and (
-                    re.fullmatch(
-                        r"upload-session-[0-9a-f]{32}", checkpoint_session_id
-                    )
-                    is None
-                    or re.fullmatch(
-                        r"source-collection-[0-9a-f]{32}", checkpoint_collection_id
-                    )
-                    is None
+                    re.fullmatch(r"upload-session-[0-9a-f]{32}", checkpoint_session_id) is None
+                    or re.fullmatch(r"source-collection-[0-9a-f]{32}", checkpoint_collection_id) is None
                 )
             )
         ):
@@ -285,14 +270,11 @@ def install_intake_routes(
                 status_code=400,
                 headers={"Cache-Control": "no-store"},
             )
-        scanner_projection = await run_in_threadpool(
-            scanner_status, bench.malware_scanner
-        )
+        scanner_projection = await run_in_threadpool(scanner_status, bench.malware_scanner)
         result = evaluate_loose_file_preflight(
             selected,
             document_limit=bench.storage_policy.document_file_bytes,
-            media_limit=bench.storage_policy.media_file_bytes,
-            malware_scan_mode=bench.malware_scan_mode,
+            media_limit=bench.storage_policy.media_file_bytes, malware_scan_mode=bench.malware_scan_mode,
             scanner_ready=scanner_projection.ready,
             duplicate_token_scope=(
                 f"{LEGACY_STEM}:loose-file-preflight:v1:{matter.matter_id}:{selection_nonce}"
@@ -302,9 +284,7 @@ def install_intake_routes(
         )
         try:
             capacity = await run_in_threadpool(
-                bench.upload_preflight_capacity_projection,
-                matter,
-                context.principal_id,
+                bench.upload_preflight_capacity_projection, matter, context.principal_id,
                 checkpoint_session_id=checkpoint_session_id,
                 checkpoint_collection_id=checkpoint_collection_id,
             )
@@ -316,22 +296,13 @@ def install_intake_routes(
                 headers={"Cache-Control": "no-store"},
             )
         audit(
-            request,
-            "source.upload_preflight",
-            "success",
-            context=context,
-            matter=matter,
-            details={
-                "count": result["selected_count"],
-                "result_count": len(result["eligible_indexes"]),
-            },
+            request, "source.upload_preflight", "success",
+            context=context, matter=matter,
+            details={"count": result["selected_count"], "result_count": len(result["eligible_indexes"])},
         )
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
-    @app.post(
-        "/matters/{slug}/upload-sessions",
-        dependencies=[Depends(require_csrf_header)],
-    )
+    @app.post("/matters/{slug}/upload-sessions", dependencies=[Depends(require_csrf_header)])
     async def create_upload_session(request: Request, slug: str):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
@@ -346,24 +317,16 @@ def install_intake_routes(
                 if int(content_length) > 6 * 1024 * 1024:
                     raise ValueError
             except ValueError:
-                return JSONResponse(
-                    {"message": "The upload file list is too large."}, status_code=413
-                )
+                return JSONResponse({"message": "The upload file list is too large."}, status_code=413)
         raw = await request.body()
         if len(raw) > 6 * 1024 * 1024:
-            return JSONResponse(
-                {"message": "The upload file list is too large."}, status_code=413
-            )
+            return JSONResponse({"message": "The upload file list is too large."}, status_code=413)
         try:
             payload = json.loads(raw)
         except (UnicodeDecodeError, json.JSONDecodeError):
-            return JSONResponse(
-                {"message": "The selected-file list could not be read."}, status_code=400
-            )
+            return JSONResponse({"message": "The selected-file list could not be read."}, status_code=400)
         if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
-            return JSONResponse(
-                {"message": "Choose one or more supported files."}, status_code=400
-            )
+            return JSONResponse({"message": "Choose one or more supported files."}, status_code=400)
         selected = payload["files"]
         if not 1 <= len(selected) <= MAX_UPLOAD_SESSION_ITEMS:
             return JSONResponse(
@@ -411,9 +374,7 @@ def install_intake_routes(
                 media_type = canonical_media_type(suffix)
                 prepared.append(
                     {
-                        "display_name": filename,
-                        "relative_path": relative_path,
-                        "media_type": media_type,
+                        "display_name": filename, "relative_path": relative_path, "media_type": media_type,
                         "expected_size": raw_size,
                     }
                 )
@@ -463,9 +424,7 @@ def install_intake_routes(
         if resume_session_id:
             requested_manifest = tuple(
                 (
-                    str(item["display_name"]),
-                    str(item["relative_path"]),
-                    str(item["media_type"]),
+                    str(item["display_name"]), str(item["relative_path"]), str(item["media_type"]),
                     int(item["expected_size"]),
                 )
                 for item in prepared
@@ -475,12 +434,7 @@ def install_intake_routes(
                     matter.matter_id, context.principal_id, resume_session_id
                 )
                 existing_manifest = tuple(
-                    (
-                        item.display_name,
-                        item.relative_path,
-                        item.media_type,
-                        item.expected_size,
-                    )
+                    (item.display_name, item.relative_path, item.media_type, item.expected_size)
                     for item in existing_items
                 )
             except KeyError:
@@ -507,53 +461,34 @@ def install_intake_routes(
                 matter, context.principal_id, resume_session_id
             )
             audit(
-                request,
-                "source.upload_resume",
-                "success",
-                context=context,
-                matter=matter,
-                object_type="upload_session",
+                request, "source.upload_resume", "success",
+                context=context, matter=matter, object_type="upload_session",
                 object_id=session.upload_session_id,
                 details={"count": session.item_count, "state": session.state},
             )
-            return JSONResponse(
-                upload_projection(matter, session, existing_items), status_code=200
-            )
+            return JSONResponse(upload_projection(matter, session, existing_items), status_code=200)
 
         collection_name = str(payload.get("collection_name") or "Uploaded sources")
         try:
             session, items = bench.create_upload_session(
-                matter,
-                context.principal_id,
-                collection_name,
-                prepared,
-                collection_id=collection_id,
-                intake_receipt_id=intake_receipt_id,
-                intake_ordinals=intake_ordinals,
+                matter, context.principal_id, collection_name,
+                prepared, collection_id=collection_id,
+                intake_receipt_id=intake_receipt_id, intake_ordinals=intake_ordinals,
             )
         except UploadProblem as exc:
             return JSONResponse({"message": str(exc)}, status_code=exc.status_code)
         except (WorkspaceProblem, KeyError) as exc:
             return JSONResponse({"message": str(exc)}, status_code=400)
         audit(
-            request,
-            "source.upload_session_create",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="upload_session",
+            request, "source.upload_session_create", "success",
+            context=context, matter=matter, object_type="upload_session",
             object_id=session.upload_session_id,
             details={"count": session.item_count, "state": session.state},
         )
         return JSONResponse(upload_projection(matter, session, items), status_code=201)
 
     @app.get("/matters/{slug}/upload-sessions/{session_id}")
-    def upload_session_status(
-        request: Request,
-        slug: str,
-        session_id: str,
-        compact: bool = Query(False),
-    ):
+    def upload_session_status(request: Request, slug: str, session_id: str, compact: bool = Query(False)):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
@@ -562,9 +497,7 @@ def install_intake_routes(
                     matter.matter_id, context.principal_id, session_id
                 )
                 return upload_compact_projection(matter, session)
-            session, items = reconcile_upload_session(
-                matter, context.principal_id, session_id
-            )
+            session, items = reconcile_upload_session(matter, context.principal_id, session_id)
         except KeyError as exc:
             raise HTTPException(404, "Upload collection not found") from exc
         return upload_projection(matter, session, items)
@@ -578,18 +511,14 @@ def install_intake_routes(
         dependencies=[Depends(require_csrf_header)],
     )
     async def upload_source_chunk(
-        request: Request,
-        slug: str,
-        session_id: str,
+        request: Request, slug: str, session_id: str,
         item_id: str,
         x_upload_offset: str = Header("", alias="X-Upload-Offset"),
     ):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            item = bench.workspace.upload_item(
-                matter.matter_id, context.principal_id, session_id, item_id
-            )
+            item = bench.workspace.upload_item(matter.matter_id, context.principal_id, session_id, item_id)
         except KeyError as exc:
             raise HTTPException(404, "Upload item not found") from exc
         if item.state == "queued":
@@ -607,9 +536,7 @@ def install_intake_routes(
             if offset < 0:
                 raise ValueError
         except ValueError:
-            return JSONResponse(
-                {"message": "The upload offset is invalid."}, status_code=400
-            )
+            return JSONResponse({"message": "The upload offset is invalid."}, status_code=400)
         content_length = request.headers.get("content-length", "")
         if content_length:
             try:
@@ -638,40 +565,26 @@ def install_intake_routes(
                 if item.state not in {'pending', 'uploading'}:
                     raise UploadProblem('This upload item is not accepting more data.', 409)
                 bench.ensure_upload_write_capacity()
-                actual = store.resumable_size(
-                    item.upload_item_id, expected_size=item.expected_size
-                )
+                actual = store.resumable_size(item.upload_item_id, expected_size=item.expected_size)
                 if actual > item.received_size:
                     item = bench.workspace.set_upload_item_offset(
-                        matter.matter_id,
-                        context.principal_id,
-                        session_id,
-                        item_id,
-                        item.received_size,
-                        actual,
+                        matter.matter_id, context.principal_id, session_id,
+                        item_id, item.received_size, actual,
                     )
                 elif actual < item.received_size:
                     raise UploadProblem(
                         "The saved upload is incomplete. Start a new upload collection.", 409
                     )
                 if offset != item.received_size:
-                    raise UploadProblem(
-                        f"Resume this source at byte {item.received_size}.", 409
-                    )
+                    raise UploadProblem(f"Resume this source at byte {item.received_size}.", 409)
                 require_live_upload(request)
                 new_size = store.append_resumable_chunk(
-                    item.upload_item_id,
-                    offset=offset,
-                    expected_size=item.expected_size,
-                    chunk=bytes(body),
+                    item.upload_item_id, offset=offset,
+                    expected_size=item.expected_size, chunk=bytes(body),
                 )
                 item = bench.workspace.set_upload_item_offset(
-                    matter.matter_id,
-                    context.principal_id,
-                    session_id,
-                    item_id,
-                    item.received_size,
-                    new_size,
+                    matter.matter_id, context.principal_id, session_id,
+                    item_id, item.received_size, new_size,
                 )
                 session = bench.workspace.upload_session_record(
                     matter.matter_id, context.principal_id, session_id
@@ -679,25 +592,18 @@ def install_intake_routes(
         except KeyError as exc:
             raise HTTPException(404, "Upload item not found") from exc
         except (UploadProblem, WorkspaceProblem) as exc:
-            return JSONResponse(
-                {"message": str(exc)},
-                status_code=getattr(exc, "status_code", 409),
-            )
+            return JSONResponse({"message": str(exc)}, status_code=getattr(exc, "status_code", 409))
         return upload_delta_projection(matter, session, item)
 
     @app.post(
         "/matters/{slug}/upload-sessions/{session_id}/items/{item_id}/finalize",
         dependencies=[Depends(require_csrf_header)],
     )
-    def finalize_uploaded_source(
-        request: Request, slug: str, session_id: str, item_id: str
-    ):
+    def finalize_uploaded_source(request: Request, slug: str, session_id: str, item_id: str):
         context = auth_context(request)
         try:
             matter = authorized_matter(request, slug)
-            item = bench.workspace.upload_item(
-                matter.matter_id, context.principal_id, session_id, item_id
-            )
+            item = bench.workspace.upload_item(matter.matter_id, context.principal_id, session_id, item_id)
         except KeyError as exc:
             raise HTTPException(404, "Upload item not found") from exc
         if item.state == "queued":
@@ -708,28 +614,19 @@ def install_intake_routes(
         store = bench.source_store(matter)
         try:
             document = store.finalize_resumable_upload(
-                item.upload_item_id,
-                display_name=item.display_name,
-                relative_path=item.relative_path,
-                content_type=item.media_type,
-                expected_size=item.expected_size,
+                item.upload_item_id, display_name=item.display_name, relative_path=item.relative_path,
+                content_type=item.media_type, expected_size=item.expected_size,
                 check_authority=lambda: require_live_upload(request),
             )
             media_source = is_media_type(document.media_type)
             item, _ = bench.workspace.finish_upload_item(
-                matter.matter_id,
-                context.principal_id,
-                session_id,
-                item_id,
-                document.document_id,
-                queue_ingestion=not media_source,
+                matter.matter_id, context.principal_id, session_id,
+                item_id, document.document_id, queue_ingestion=not media_source,
                 source_version_id=document.version_id,
                 media_details=(
                     {
-                        "source_version_id": document.version_id,
-                        "source_sha256": document.digest,
-                        "byte_size": document.size,
-                        "media_type": document.media_type,
+                        "source_version_id": document.version_id, "source_sha256": document.digest,
+                        "byte_size": document.size, "media_type": document.media_type,
                         "duration_ms": document.duration_ms,
                     }
                     if media_source
@@ -760,9 +657,7 @@ def install_intake_routes(
                 logging.getLogger(__name__).debug("Upload staging discard skipped (%s)", type(cleanup_exc).__name__)
             try:
                 bench.workspace.fail_upload_item(
-                    matter.matter_id,
-                    context.principal_id,
-                    session_id,
+                    matter.matter_id, context.principal_id, session_id,
                     item_id,
                     exc.durable_reason if isinstance(exc, LoadFileUploadProblem) else str(exc),
                 )
@@ -772,12 +667,8 @@ def install_intake_routes(
         except WorkspaceProblem as exc:
             return JSONResponse({"message": str(exc)}, status_code=409)
         audit(
-            request,
-            "source.upload_item_queue",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="upload_session",
+            request, "source.upload_item_queue", "success",
+            context=context, matter=matter, object_type="upload_session",
             object_id=session_id,
             details={"count": 1, "state": "queued"},
         )
@@ -805,26 +696,17 @@ def install_intake_routes(
         except WorkspaceProblem as exc:
             return JSONResponse({"message": str(exc)}, status_code=409)
         audit(
-            request,
-            "source.upload_session_cancel",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="upload_session",
+            request, "source.upload_session_cancel", "success",
+            context=context, matter=matter, object_type="upload_session",
             object_id=session_id,
             details={"count": len(cancelled), "state": "cancelled"},
         )
         return upload_projection(matter, session, items)
 
-    @app.post(
-        "/matters/{slug}/uploads",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/uploads", dependencies=[Depends(require_csrf)])
     def upload_sources(
-        request: Request,
-        slug: str,
-        files: list[UploadFile] = File(...),
-        collection_name: str = Form("Uploaded sources"),
+        request: Request, slug: str,
+        files: list[UploadFile] = File(...), collection_name: str = Form("Uploaded sources"),
     ):
         context = auth_context(request)
         try:
@@ -862,11 +744,8 @@ def install_intake_routes(
                 before = set(store.documents)
                 document, used = store.store_stream(
                     upload.filename or "",
-                    upload.content_type,
-                    upload.file,
-                    request_used=used,
-                    retain_extraction_failure=True,
-                    defer_processing=bench.background_ingestion,
+                    upload.content_type, upload.file, request_used=used,
+                    retain_extraction_failure=True, defer_processing=bench.background_ingestion,
                 )
                 if document.document_id not in before:
                     created.append(document.document_id)
@@ -882,19 +761,15 @@ def install_intake_routes(
         if created:
             try:
                 collection = bench.workspace.create_source_collection(
-                    matter.matter_id,
-                    collection_name,
-                    "upload",
-                    context.principal_id,
+                    matter.matter_id, collection_name,
+                    "upload", context.principal_id,
                 )
                 bench.workspace.register_source_organizations(
-                    matter.matter_id,
-                    collection.collection_id,
+                    matter.matter_id, collection.collection_id,
                     tuple(
                         (
                             document_id,
-                            store.get(document_id).relative_path
-                            or store.get(document_id).display_name,
+                            store.get(document_id).relative_path or store.get(document_id).display_name,
                         )
                         for document_id in created
                     ),
@@ -902,9 +777,7 @@ def install_intake_routes(
                 )
             except Exception:
                 for document_id in created:
-                    bench.workspace.remove_source_organization(
-                        matter.matter_id, document_id
-                    )
+                    bench.workspace.remove_source_organization(matter.matter_id, document_id)
                     store.remove(document_id)
                 return PlainTextResponse(
                     "The sources could not be organized. No new sources were added.",
@@ -919,14 +792,9 @@ def install_intake_routes(
                     document = store.get(document_id)
                     if is_media_type(document.media_type):
                         bench.workspace.queue_media_job(
-                            matter.matter_id,
-                            document.document_id,
-                            document.version_id,
-                            context.principal_id,
-                            source_sha256=document.digest,
-                            byte_size=document.size,
-                            media_type=document.media_type,
-                            duration_ms=document.duration_ms,
+                            matter.matter_id, document.document_id, document.version_id,
+                            context.principal_id, source_sha256=document.digest, byte_size=document.size,
+                            media_type=document.media_type, duration_ms=document.duration_ms,
                             maximum_byte_size=bench.storage_policy.media_file_bytes,
                         )
                     elif bench.background_ingestion:
@@ -935,9 +803,7 @@ def install_intake_routes(
                 for document_id in created:
                     bench.workspace.cancel_document_ingest_job(matter.matter_id, document_id)
                     bench.workspace.remove_media_document(matter.matter_id, document_id)
-                    bench.workspace.remove_source_organization(
-                        matter.matter_id, document_id
-                    )
+                    bench.workspace.remove_source_organization(matter.matter_id, document_id)
                     store.remove(document_id)
                 return PlainTextResponse(
                     "The sources could not be queued. No new sources were added.",
@@ -957,32 +823,20 @@ def install_intake_routes(
                 bench.index_document(matter, document_id)
         path = f"/matters/{slug}/setup"
         audit(
-            request,
-            "source.upload",
-            "success",
+            request, "source.upload", "success",
             matter=matter,
-            details={
-                "count": len(created),
-                "state": "queued" if needs_queue else "ready",
-            },
+            details={"count": len(created), "state": "queued" if needs_queue else "ready"},
         )
         return RedirectResponse(
             _query_url(
-                path,
-                view="list",
+                path, view="list",
                 collection=(collection.collection_id if collection is not None else ""),
-                notice=(
-                    f"{len(created)} source(s) "
-                    + ("queued" if needs_queue else "added")
-                ),
+                notice=(f"{len(created)} source(s) " + ("queued" if needs_queue else "added")),
             ),
             status_code=303,
         )
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/retry",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/{token}/retry", dependencies=[Depends(require_csrf)])
     def retry_source(request: Request, slug: str, token: str):
         context = auth_context(request)
         try:
@@ -993,9 +847,7 @@ def install_intake_routes(
         except UploadProblem as exc:
             return PlainTextResponse(str(exc), status_code=exc.status_code)
         audit(
-            request,
-            "source.retry",
-            "success",
+            request, "source.retry", "success",
             matter=matter,
             details={"state": "queued" if bench.background_ingestion else "ready"},
         )
@@ -1003,10 +855,7 @@ def install_intake_routes(
             f"/matters/{slug}?notice=" + quote_plus("Processing retried"), status_code=303
         )
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/recording-check",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/{token}/recording-check", dependencies=[Depends(require_csrf)])
     async def decide_recording_check(request: Request, slug: str, token: str):
         context = auth_context(request)
         matter = authorized_matter(request, slug)
@@ -1051,9 +900,7 @@ def install_intake_routes(
             )
         recording_decisions_pending.add(matter.matter_id)
         try:
-            await anyio.to_thread.run_sync(
-                verify_and_decide, limiter=recording_decision_capacity
-            )
+            await anyio.to_thread.run_sync(verify_and_decide, limiter=recording_decision_capacity)
         except KeyError as exc:
             raise HTTPException(404, "Source not found") from exc
         except UploadProblem as exc:
@@ -1068,10 +915,7 @@ def install_intake_routes(
             bench.media.notify()
         return RedirectResponse(f"/matters/{slug}/sources/{token}", status_code=303)
 
-    @app.post(
-        "/matters/{slug}/sources/{token}/remove",
-        dependencies=[Depends(require_csrf)],
-    )
+    @app.post("/matters/{slug}/sources/{token}/remove", dependencies=[Depends(require_csrf)])
     def remove_source(slug: str, token: str, request: Request):
         if request.client is None or request.client.host not in {"127.0.0.1", "::1", "testclient"}:
             raise HTTPException(403, "This development action is available only on localhost.")
@@ -1084,16 +928,9 @@ def install_intake_routes(
             return PlainTextResponse(str(exc), status_code=exc.status_code)
         except RuntimeError as exc:
             raise HTTPException(503, "The source could not be removed safely. Try again.") from exc
-        audit(
-            request,
-            "source.remove",
-            "success",
-            matter=matter,
-        )
+        audit(request, "source.remove", "success", matter=matter)
         return RedirectResponse(
-            _query_url(
-                f"/matters/{slug}/setup", view="list", notice="Source removed"
-            ),
+            _query_url(f"/matters/{slug}/setup", view="list", notice="Source removed"),
             status_code=303,
         )
 

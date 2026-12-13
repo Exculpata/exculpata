@@ -37,9 +37,7 @@ def _compose(local: tuple[float, ...], parent: tuple[float, ...]) -> tuple[float
     )
 
 
-def _transformed_bounds(
-    rectangle: tuple[float, ...], matrix: tuple[float, ...],
-) -> tuple[float, ...]:
+def _transformed_bounds(rectangle: tuple[float, ...], matrix: tuple[float, ...]) -> tuple[float, ...]:
     left, bottom, right, top = rectangle
     if left >= right or bottom >= top:
         raise ValueError("invalid rectangle")
@@ -138,8 +136,7 @@ def page_image_evidence(page: object, reader: object) -> tuple[float, bool]:
                             clip, _transformed_bounds(_numbers(obj["/BBox"], 4), form_matrix),
                         )
                         form_resources = obj.get("/Resources", resources).get_object()
-                        walk(obj, form_resources, form_matrix, form_clip,
-                             ancestors | {id(obj)}, depth + 1)
+                        walk(obj, form_resources, form_matrix, form_clip, ancestors | {id(obj)}, depth + 1)
                         continue
                     if subtype != "/Image":
                         raise ValueError("unknown external object")
@@ -213,9 +210,7 @@ def _growth_budget(floor: int, ceiling: int, cap: int) -> int:
     return floor + (ceiling if ceiling <= room else room)
 
 
-def _lowest_accepted_address_space(
-    refused_soft: int, hard: int, ceiling: int, cap: int,
-) -> int | None:
+def _lowest_accepted_address_space(refused_soft: int, hard: int, ceiling: int, cap: int) -> int | None:
     """Lowest soft limit above ``refused_soft`` that this kernel accepts.
 
     xnu's ``vm_map_set_size_limit`` rejects a soft limit below the process's

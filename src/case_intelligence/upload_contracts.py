@@ -62,8 +62,7 @@ DOCUMENT_MEDIA_TYPES = {
 IMAGE_MEDIA_TYPES = {"image/jpeg", "image/png", "image/tiff"}
 EMAIL_MEDIA_TYPES = {"message/rfc822"}
 SPREADSHEET_MEDIA_TYPES = {
-    "text/csv",
-    "text/tab-separated-values",
+    "text/csv", "text/tab-separated-values",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 EXTENDED_SOURCE_SUFFIXES = {
@@ -141,10 +140,8 @@ def media_kind(media_type: str) -> str:
 
 
 def maximum_file_bytes(
-    suffix: str,
-    *,
-    document_limit: int = MAX_FILE_BYTES,
-    media_limit: int = MAX_MEDIA_FILE_BYTES,
+    suffix: str, *,
+    document_limit: int = MAX_FILE_BYTES, media_limit: int = MAX_MEDIA_FILE_BYTES,
 ) -> int:
     return media_limit if suffix.casefold() in MEDIA_TYPES else document_limit
 

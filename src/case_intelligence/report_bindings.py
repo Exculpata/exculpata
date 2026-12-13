@@ -5,12 +5,7 @@ import uuid
 from typing import Mapping
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
-from .store_records import (
-    MatterRecord,
-    WorkspaceProblem,
-    ReportEditConflict,
-    is_full_text_synthesis,
-)
+from .store_records import MatterRecord, WorkspaceProblem, ReportEditConflict, is_full_text_synthesis
 
 
 def build_report_bindings(
@@ -133,12 +128,8 @@ def build_report_bindings(
             status_code=status_code, headers={"Cache-Control": "no-store"})
 
     def add_report_material(
-        request: Request,
-        slug: str,
-        report_id: str,
-        origin: str,
-        origin_id: str,
-        expected_status: str,
+        request: Request, slug: str, report_id: str,
+        origin: str, origin_id: str, expected_status: str,
     ):
         context = auth_context(request)
         try:
@@ -163,20 +154,15 @@ def build_report_bindings(
             return report_edit_recovery(request, slug, report_id, error=str(exc),
                                         status_code=409 if isinstance(exc, ReportEditConflict) else 400)
         audit(
-            request,
-            "report.material_add",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="report_section",
+            request, "report.material_add", "success",
+            context=context, matter=matter, object_type="report_section",
             object_id=section.section_id,
             details={"type": origin},
         )
         return RedirectResponse(
             _query_url(
                 f"/matters/{slug}/reports",
-                report=report_id,
-                notice="Cited material added to report",
+                report=report_id, notice="Cited material added to report",
             )
             + f"#{section.section_id}",
             status_code=303,

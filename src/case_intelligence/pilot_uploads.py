@@ -18,9 +18,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from .malware_scan import MalwareScanner
-from .source_admission import (
-    LOAD_FILE_COMPLETION_MESSAGE, is_stored_load_file,
-)
+from .source_admission import LOAD_FILE_COMPLETION_MESSAGE, is_stored_load_file
 from .upload_contracts import (
     MAX_FILES as MAX_FILES, MAX_FILE_BYTES, MAX_MEDIA_FILE_BYTES, MAX_UPLOAD_SESSION_ITEMS as MAX_UPLOAD_SESSION_ITEMS,
     MAX_UPLOAD_INTAKE_ITEMS as MAX_UPLOAD_INTAKE_ITEMS, MAX_UPLOAD_SESSION_BYTES, MAX_RAW_REQUEST_BYTES, MAX_TEXT_CHARS, MAX_TEXT_UTF8_BYTES,
@@ -31,9 +29,7 @@ from .upload_contracts import (
     is_media_type, media_kind as media_kind,
     maximum_file_bytes, canonical_media_type as canonical_media_type,
 )
-from .pilot_records import (
-    PilotUnit, PilotDocument, PilotStoreChange,
-)
+from .pilot_records import PilotUnit, PilotDocument, PilotStoreChange
 from .source_ocr import PdfOcrResult as PdfOcrResult, pdf_ocr_mode, _ocr_pdf_page, _combine_pdf_text
 from .pilot_registry import SourceRegistryMixin
 from .upload_admission import UploadAdmissionMixin
@@ -133,17 +129,12 @@ class PilotStore(
     """Transactional per-matter source registry with atomic legacy migration."""
 
     def __init__(
-        self,
-        root: Path,
-        *,
-        document_file_limit: int = MAX_FILE_BYTES,
-        media_file_limit: int = MAX_MEDIA_FILE_BYTES,
+        self, root: Path, *,
+        document_file_limit: int = MAX_FILE_BYTES, media_file_limit: int = MAX_MEDIA_FILE_BYTES,
         upload_session_limit: int = MAX_UPLOAD_SESSION_BYTES,
         on_change: Callable[[PilotStoreChange], None] | None = None,
-        mutation_lock: threading.RLock | None = None,
-        malware_scanner: MalwareScanner | None = None,
-        malware_scan_mode: str = "extended",
-        read_only: bool = False,
+        mutation_lock: threading.RLock | None = None, malware_scanner: MalwareScanner | None = None,
+        malware_scan_mode: str = "extended", read_only: bool = False,
         write_check: Callable[[], None] | None = None,
     ) -> None:
         self._lock = mutation_lock or threading.RLock()
@@ -162,14 +153,8 @@ class PilotStore(
         if self.malware_scan_mode not in {"disabled", "extended", "all"}:
             raise ValueError("invalid malware scan mode")
         if (
-            min(
-                self.document_file_limit,
-                self.media_file_limit,
-                self.upload_session_limit,
-            )
-            <= 0
-            or max(self.document_file_limit, self.media_file_limit)
-            > self.upload_session_limit
+            min(self.document_file_limit, self.media_file_limit, self.upload_session_limit) <= 0
+            or max(self.document_file_limit, self.media_file_limit) > self.upload_session_limit
         ):
             raise ValueError("pilot upload limits are invalid")
         self.root = Path(root)
@@ -195,13 +180,7 @@ class PilotStore(
         self.incoming.mkdir(exist_ok=True)
         self.derived.mkdir(exist_ok=True)
         self.quarantine_root.mkdir(exist_ok=True)
-        for directory in (
-            self.files,
-            self.staging,
-            self.incoming,
-            self.derived,
-            self.quarantine_root,
-        ):
+        for directory in (self.files, self.staging, self.incoming, self.derived, self.quarantine_root):
             if directory.is_symlink() or not directory.is_dir():
                 raise RuntimeError("pilot storage directory is unsafe")
         self._reconcile_staging()
@@ -217,10 +196,7 @@ class PilotStore(
 
     def _ensure_active(self) -> None:
         if self._retired:
-            raise UploadProblem(
-                "This matter is being deleted and no longer accepts source changes.",
-                409,
-            )
+            raise UploadProblem("This matter is being deleted and no longer accepts source changes.", 409)
 
     def _ensure_writable(self) -> None:
         self._ensure_active()
@@ -231,9 +207,7 @@ class PilotStore(
 
     def maximum_file_bytes(self, suffix: str) -> int:
         return maximum_file_bytes(
-            suffix,
-            document_limit=self.document_file_limit,
-            media_limit=self.media_file_limit,
+            suffix, document_limit=self.document_file_limit, media_limit=self.media_file_limit,
         )
 
     @staticmethod
@@ -261,12 +235,9 @@ class PilotStore(
         return sum(character.isalnum() for character in value)
 
     def _extract(
-        self,
-        document: PilotDocument,
-        path: Path | None = None,
+        self, document: PilotDocument, path: Path | None = None,
         progress: Callable[[str, int, int], None] | None = None,
-        *,
-        ocr_mode_override: str | None = None,
+        *, ocr_mode_override: str | None = None,
     ) -> None:
         source = path or (self.files / document.stored_name)
         archive = document.media_type in ARCHIVE_MEDIA_TYPES.values()
@@ -289,9 +260,7 @@ class PilotStore(
             document.units = [
                 asdict(
                     PilotUnit(
-                        section.number,
-                        section.text,
-                        excerpt_digest=self._digest_text(section.text),
+                        section.number, section.text, excerpt_digest=self._digest_text(section.text),
                         location_label=section.label,
                     )
                 )
@@ -319,9 +288,7 @@ class PilotStore(
             document.units = [
                 asdict(
                     PilotUnit(
-                        section.number,
-                        section.text,
-                        excerpt_digest=self._digest_text(section.text),
+                        section.number, section.text, excerpt_digest=self._digest_text(section.text),
                         location_label=section.label,
                     )
                 )
@@ -351,9 +318,7 @@ class PilotStore(
             document.units = [
                 asdict(
                     PilotUnit(
-                        section.number,
-                        section.text,
-                        excerpt_digest=self._digest_text(section.text),
+                        section.number, section.text, excerpt_digest=self._digest_text(section.text),
                         location_label=section.label,
                     )
                 )
@@ -426,13 +391,7 @@ class PilotStore(
                                 text = combined
                     outcomes[outcome] = outcomes.get(outcome, 0) + 1
                 if text:
-                    units.append(
-                        PilotUnit(
-                            page.page_number,
-                            text,
-                            excerpt_digest=self._digest_text(text),
-                        )
-                    )
+                    units.append(PilotUnit(page.page_number, text, excerpt_digest=self._digest_text(text)))
                 if progress is not None:
                     progress("Recognizing pages" if attempted else "Extracting pages", page.page_number, len(pages))
             if len(units) > MAX_PDF_CHUNKS:
@@ -473,9 +432,7 @@ class PilotStore(
                 raise UploadProblem("The DOCX contains no searchable text.")
             units = [
                 PilotUnit(
-                    section.section_number,
-                    section.text,
-                    excerpt_digest=self._digest_text(section.text),
+                    section.section_number, section.text, excerpt_digest=self._digest_text(section.text),
                 )
                 for section in sections
             ]
@@ -539,11 +496,8 @@ class PilotStore(
         )
 
     def process(
-        self,
-        document_id: str,
-        *,
-        staged_source: Path | None = None,
-        staged_digest: str = "",
+        self, document_id: str, *,
+        staged_source: Path | None = None, staged_digest: str = "",
         progress: Callable[[str, int, int], None] | None = None,
         ocr_mode_override: str | None = None,
     ) -> PilotDocument:

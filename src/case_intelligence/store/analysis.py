@@ -5,11 +5,8 @@ import re
 import uuid
 from typing import Mapping, Sequence
 from ..store_records import (
-    AnalysisRunRecord,
-    ReviewFindingRecord,
-    ReviewFindingReferenceRecord,
-    SharedEditConflict,
-    WorkspaceProblem,
+    AnalysisRunRecord, ReviewFindingRecord, ReviewFindingReferenceRecord,
+    SharedEditConflict, WorkspaceProblem,
 )
 
 
@@ -36,25 +33,17 @@ class AnalysisStoreMixin:
         return self._analysis_run(row)
 
     def complete_analysis_run(
-        self,
-        analysis_id: str,
-        matter_id: str,
-        actor_id: str,
-        *,
-        source_count: int,
-        unit_count: int,
-        entity_count: int,
-        capped: bool,
-        findings: Sequence[Mapping[str, object]],
+        self, analysis_id: str, matter_id: str,
+        actor_id: str, *, source_count: int,
+        unit_count: int, entity_count: int,
+        capped: bool, findings: Sequence[Mapping[str, object]],
     ) -> AnalysisRunRecord:
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
         if not re.fullmatch(r"analysis-[0-9a-f]{32}", analysis_id):
             raise KeyError(analysis_id)
         if min(source_count, unit_count, entity_count) < 0:
             raise ValueError("invalid analysis counts")
-        prepared: list[
-            tuple[str, str, str, str, tuple[tuple[object, ...], ...]]
-        ] = []
+        prepared: list[tuple[str, str, str, str, tuple[tuple[object, ...], ...]]] = []
         for finding in findings:
             kind = str(finding.get("kind", ""))
             if kind not in {"comparison", "contradiction"}:
@@ -62,14 +51,10 @@ class AnalysisStoreMixin:
             signature = str(finding.get("signature", ""))
             if not re.fullmatch(r"[0-9a-f]{64}", signature):
                 raise ValueError("invalid review finding signature")
-            title = self._derived_text(
-                str(finding.get("title", "")), label="Finding title", maximum=200
-            )
+            title = self._derived_text(str(finding.get("title", "")), label="Finding title", maximum=200)
             summary = self._derived_text(
-                str(finding.get("summary", "")),
-                label="Finding summary",
-                maximum=4_000,
-                multiline=True,
+                str(finding.get("summary", "")), label="Finding summary",
+                maximum=4_000, multiline=True,
             )
             references = finding.get("references")
             if not isinstance(references, Sequence) or isinstance(references, (str, bytes)):
@@ -78,9 +63,7 @@ class AnalysisStoreMixin:
             for ordinal, reference in enumerate(references, 1):
                 if not isinstance(reference, Mapping):
                     raise ValueError("review finding reference is invalid")
-                document_id = self._source_document_id(
-                    str(reference.get("document_id", ""))
-                )
+                document_id = self._source_document_id(str(reference.get("document_id", "")))
                 source_version_id = str(reference.get("source_version_id", ""))
                 chunk_id = str(reference.get("chunk_id", ""))
                 excerpt_digest = str(reference.get("excerpt_digest", ""))
@@ -98,26 +81,17 @@ class AnalysisStoreMixin:
                     raise ValueError("review finding reference identity is invalid")
                 prepared_references.append(
                     (
-                        ordinal,
-                        document_id,
-                        source_version_id,
+                        ordinal, document_id, source_version_id,
                         self._safe_text(
-                            str(reference.get("source_name", "")),
-                            label="Finding source",
-                            maximum=2_048,
+                            str(reference.get("source_name", "")), label="Finding source", maximum=2_048,
                         ),
                         self._safe_text(
-                            str(reference.get("location", "")),
-                            label="Finding source location",
+                            str(reference.get("location", "")), label="Finding source location",
                             maximum=200,
                         ),
-                        unit_number,
-                        chunk_id,
-                        excerpt_digest,
+                        unit_number, chunk_id, excerpt_digest,
                         self._source_text(
-                            str(reference.get("excerpt", "")),
-                            label="Finding excerpt",
-                            maximum=6_000,
+                            str(reference.get("excerpt", "")), label="Finding excerpt", maximum=6_000,
                             multiline=True,
                         ),
                         support_token,
@@ -125,9 +99,7 @@ class AnalysisStoreMixin:
                 )
             if not 2 <= len(prepared_references) <= 10:
                 raise ValueError("review findings require two to ten source references")
-            prepared.append(
-                (kind, signature, title, summary, tuple(prepared_references))
-            )
+            prepared.append((kind, signature, title, summary, tuple(prepared_references)))
         now = self._now()
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
@@ -157,15 +129,9 @@ class AnalysisStoreMixin:
                         "created_by,created_at,updated_by,updated_at) "
                         "VALUES (?,?,?,?,?,?,'suggested',1,?,?,?,?)",
                         (
-                            finding_id,
-                            matter_id,
-                            kind,
-                            signature,
-                            title,
-                            summary,
-                            actor,
-                            now,
-                            actor,
+                            finding_id, matter_id, kind,
+                            signature, title, summary,
+                            actor, now, actor,
                             now,
                         ),
                     )
@@ -188,13 +154,7 @@ class AnalysisStoreMixin:
                     "source_name,location,unit_number,chunk_id,excerpt_digest,excerpt,"
                     "support_token,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     [
-                        (
-                            f"review-reference-{uuid.uuid4().hex}",
-                            finding_id,
-                            matter_id,
-                            *reference,
-                            now,
-                        )
+                        (f"review-reference-{uuid.uuid4().hex}", finding_id, matter_id, *reference, now)
                         for reference in references
                     ],
                 )
@@ -203,18 +163,14 @@ class AnalysisStoreMixin:
                 "unit_count=?,entity_count=?,finding_count=?,capped=?,message=?,finished_at=? "
                 "WHERE analysis_id=? AND matter_id=?",
                 (
-                    source_count,
-                    unit_count,
-                    entity_count,
-                    len(active_ids),
-                    int(capped),
+                    source_count, unit_count, entity_count,
+                    len(active_ids), int(capped),
                     (
                         "Review map refreshed within bounded scan limits."
                         if capped
                         else "Review map refreshed."
                     ),
-                    now,
-                    analysis_id,
+                    now, analysis_id,
                     matter_id,
                 ),
             )
@@ -226,15 +182,8 @@ class AnalysisStoreMixin:
             raise RuntimeError("analysis run completion did not persist")
         return self._analysis_run(row)
 
-    def fail_analysis_run(
-        self, analysis_id: str, matter_id: str, message: str
-    ) -> None:
-        value = self._safe_text(
-            message,
-            label="Analysis failure",
-            maximum=500,
-            required=False,
-        )
+    def fail_analysis_run(self, analysis_id: str, matter_id: str, message: str) -> None:
+        value = self._safe_text(message, label="Analysis failure", maximum=500, required=False)
         now = self._now()
         with self._lock, self.connection:
             self.connection.execute(
@@ -252,17 +201,14 @@ class AnalysisStoreMixin:
             ).fetchone()
         return self._analysis_run(row) if row is not None else None
 
-    def review_findings(
-        self, matter_id: str, *, kind: str = ""
-    ) -> tuple[ReviewFindingRecord, ...]:
+    def review_findings(self, matter_id: str, *, kind: str = "") -> tuple[ReviewFindingRecord, ...]:
         if kind and kind not in {"comparison", "contradiction"}:
             raise ValueError("invalid review finding kind")
         parameters: tuple[object, ...] = (matter_id, kind) if kind else (matter_id,)
         condition = " AND kind=?" if kind else ""
         with self._lock:
             rows = self._rows(
-                "SELECT * FROM workbench_review_finding WHERE matter_id=? AND active=1"
-                + condition
+                "SELECT * FROM workbench_review_finding WHERE matter_id=? AND active=1" + condition
                 + " ORDER BY CASE status WHEN 'confirmed' THEN 0 WHEN 'needs_review' THEN 1 "
                 "WHEN 'suggested' THEN 2 ELSE 3 END,updated_at DESC,finding_id",
                 parameters,

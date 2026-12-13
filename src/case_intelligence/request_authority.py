@@ -84,14 +84,9 @@ def install_request_authority(
 ):
     """Mount identity before route registration and wrap its final response send."""
     def audit(
-        request: Request,
-        action: str,
-        outcome: str,
-        *,
-        context: AuthContext | None = None,
-        matter: MatterRecord | None = None,
-        object_type: str | None = None,
-        object_id: str | None = None,
+        request: Request, action: str, outcome: str,
+        *, context: AuthContext | None = None, matter: MatterRecord | None = None,
+        object_type: str | None = None, object_id: str | None = None,
         details: Mapping[str, object] | None = None,
     ) -> None:
         current = context or getattr(request.state, "auth", None)
@@ -103,11 +98,8 @@ def install_request_authority(
             session_id=session.session_id if session is not None else None,
             matter_id=matter.matter_id if matter is not None else None,
             request_id=getattr(request.state, "request_id", f"request-{uuid.uuid4().hex}"),
-            action=action,
-            outcome=outcome,
-            object_type=object_type,
-            object_id=object_id,
-            details=details,
+            action=action, outcome=outcome, object_type=object_type,
+            object_id=object_id, details=details,
         )
 
     @app.exception_handler(_MatterAuthorityDenied)
@@ -149,27 +141,16 @@ def install_request_authority(
         if not public:
             context = identity.resolve(request.cookies.get(SESSION_COOKIE))
             if context is not None and identity.auth_mode == "kerberos":
-                bound_context = identity.bind_kerberos_request(
-                    context,
-                    *kerberos_headers(request.headers),
-                )
+                bound_context = identity.bind_kerberos_request(context, *kerberos_headers(request.headers))
                 if bound_context is None:
                     audit(
-                        request,
-                        "auth.session_binding",
-                        "denied",
-                        context=context,
-                        object_type="session",
-                        object_id=(
-                            context.session.session_id
-                            if context.session is not None
-                            else None
-                        ),
+                        request, "auth.session_binding", "denied",
+                        context=context, object_type="session",
+                        object_id=(context.session.session_id if context.session is not None else None),
                         details={"auth_method": "spnego"},
                     )
                     if identity.kerberos_session_identity_matches(
-                        context,
-                        *kerberos_headers(request.headers),
+                        context, *kerberos_headers(request.headers),
                     ):
                         identity.logout(context)
                     context = None
@@ -199,17 +180,14 @@ def install_request_authority(
                        release_clip=release_clip)
 
     async def require_csrf(
-        request: Request,
-        csrf_token: str | None = Form(None),
+        request: Request, csrf_token: str | None = Form(None),
         x_csrf_token: str | None = Header(None, alias="X-CSRF-Token"),
     ) -> None:
         context = auth_context(request)
         submitted = x_csrf_token or csrf_token
         if not identity.csrf_valid(context, submitted):
             audit(
-                request,
-                "security.csrf",
-                "denied",
+                request, "security.csrf", "denied",
                 context=context,
                 details={"auth_method": context.auth_method},
             )
@@ -222,9 +200,7 @@ def install_request_authority(
         context = auth_context(request)
         if not identity.csrf_valid(context, x_csrf_token):
             audit(
-                request,
-                "security.csrf",
-                "denied",
+                request, "security.csrf", "denied",
                 context=context,
                 details={"auth_method": context.auth_method},
             )
@@ -247,10 +223,8 @@ def install_request_authority(
         return matter
 
     def authorized_matter(
-        request: Request,
-        slug: str,
-        *,
-        allow_administrator_write: bool = False,
+        request: Request, slug: str,
+        *, allow_administrator_write: bool = False,
     ) -> MatterRecord:
         context = auth_context(request)
         try:
@@ -261,51 +235,32 @@ def install_request_authority(
                 audit(request, "matter.access", "denied", context=context)
                 raise HTTPException(404, "Matter not found") from exc
         try:
-            matter = resolve_matter(
-                slug,
-                context.principal_id,
-                administrator=True,
-            )
+            matter = resolve_matter(slug, context.principal_id, administrator=True)
         except KeyError as exc:
             audit(request, "matter.access", "denied", context=context)
             raise HTTPException(404, "Matter not found") from exc
         if request.method not in {"GET", "HEAD"} and not allow_administrator_write:
             audit(
-                request,
-                "matter.admin_write",
-                "denied",
-                context=context,
-                matter=matter,
+                request, "matter.admin_write", "denied",
+                context=context, matter=matter,
                 details={"role": "administrator"},
             )
-            raise HTTPException(
-                403,
-                "Administrator review is read-only until you join the case team.",
-            )
+            raise HTTPException(403, "Administrator review is read-only until you join the case team.")
         audit(
-            request,
-            "matter.admin_access",
-            "success",
-            context=context,
-            matter=matter,
+            request, "matter.admin_access", "success",
+            context=context, matter=matter,
             details={"role": "administrator"},
         )
         request.state.administrator_matter_override = matter.matter_id
         return bind_matter_delivery(request, matter, context, override=True)
 
-    def require_matter_response_lease(
-        request: Request, slug: str
-    ) -> Iterator[None]:
+    def require_matter_response_lease(request: Request, slug: str) -> Iterator[None]:
         """Admit an active source-bearing response."""
 
         matter = authorized_matter(request, slug)
-        yield from response_lease(
-            request, matter, allowed_states=frozenset({"active"})
-        )
+        yield from response_lease(request, matter, allowed_states=frozenset({"active"}))
 
-    def require_matter_bundle_response_lease(
-        request: Request, slug: str
-    ) -> Iterator[None]:
+    def require_matter_bundle_response_lease(request: Request, slug: str) -> Iterator[None]:
         """Retain the final bundle opportunity after a failed purge attempt."""
 
         context = auth_context(request)
@@ -316,9 +271,7 @@ def install_request_authority(
             closure = True
             try:
                 matter, lifecycle = closure_matter(
-                    slug,
-                    context.principal_id,
-                    administrator_override=context.is_administrator,
+                    slug, context.principal_id, administrator_override=context.is_administrator,
                 )
             except KeyError as exc:
                 audit(request, "matter.access", "denied", context=context)
@@ -327,31 +280,25 @@ def install_request_authority(
                 audit(request, "matter.access", "denied", context=context)
                 raise HTTPException(404, "Matter not found")
             administrator_override = bool(
-                context.is_administrator
-                and matter.owner_id != context.principal_id
+                context.is_administrator and matter.owner_id != context.principal_id
             )
             if administrator_override:
                 audit(
-                    request,
-                    "matter.admin_access",
-                    "success",
-                    context=context,
-                    matter=matter,
+                    request, "matter.admin_access", "success",
+                    context=context, matter=matter,
                     details={"role": "administrator"},
                 )
                 request.state.administrator_matter_override = matter.matter_id
         bind_matter_delivery(request, matter, context, override=administrator_override, closure=closure)
         yield from response_lease(
-            request,
-            matter,
+            request, matter,
             allowed_states=frozenset({"active", "closing", "purge_failed"}),
         )
 
     def refresh_context_authority(request, slug, original, administrator_override, *, require_administrator=False, closure=False):
         current = identity.resolve(request.cookies.get(SESSION_COOKIE), read_only=True)
         if current is not None and identity.auth_mode == "kerberos":
-            current = identity.bind_kerberos_request(current,
-                *kerberos_headers(request.headers))
+            current = identity.bind_kerberos_request(current, *kerberos_headers(request.headers))
         try:
             if (current is None or current.principal_id != original.principal_id
                     or not current.principal.active

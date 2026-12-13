@@ -19,14 +19,9 @@ PACKAGES = (
 )
 MIRRORS = Path("/etc/apt/apt-mirrors.txt")
 SOURCES = Path("/etc/apt/sources.list.d/ubuntu.sources")
-OFFICIAL_MIRRORS = (
-    "https://archive.ubuntu.com/ubuntu/",
-    "https://security.ubuntu.com/ubuntu/",
-)
+OFFICIAL_MIRRORS = ("https://archive.ubuntu.com/ubuntu/", "https://security.ubuntu.com/ubuntu/")
 ACQUIRE_OPTIONS = (
-    "-o", "Acquire::Retries=1",
-    "-o", "Acquire::http::Timeout=15",
-    "-o", "Acquire::https::Timeout=15",
+    "-o", "Acquire::Retries=1", "-o", "Acquire::http::Timeout=15", "-o", "Acquire::https::Timeout=15",
 )
 
 
@@ -123,8 +118,7 @@ def official_mirrors(mirrors: Path, sources: Path):
                        stdout=subprocess.DEVNULL, check=True)
         yield
     finally:
-        subprocess.run(["sudo", "tee", str(mirrors)], input=original,
-                       stdout=subprocess.DEVNULL, check=True)
+        subprocess.run(["sudo", "tee", str(mirrors)], input=original, stdout=subprocess.DEVNULL, check=True)
 
 
 def install_command(source_options: tuple[str, ...] = (), packages: tuple[str, ...] = PACKAGES,

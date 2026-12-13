@@ -110,12 +110,7 @@ def is_binary_bytes(data: bytes) -> bool:
 _is_binary_bytes = is_binary_bytes
 
 
-def scan_tree(
-    root: Path,
-    *,
-    rules: WordingRules,
-    sanitize_location=None,
-) -> list[WordingFinding]:
+def scan_tree(root: Path, *, rules: WordingRules, sanitize_location=None) -> list[WordingFinding]:
     """Scan text files in the working tree, ignoring binary media and binary blobs."""
     findings: list[WordingFinding] = []
     for directory, names, files in os.walk(root, followlinks=False):
@@ -150,10 +145,8 @@ def scan_tree(
 
 
 def scan_commit_messages(
-    root: Path,
-    *,
-    rules: WordingRules,
-    commit_range: str | None = None,
+    root: Path, *,
+    rules: WordingRules, commit_range: str | None = None,
 ) -> list[WordingFinding]:
     """Scan commit messages in the pushed/new commit range (never pre-cutoff history)."""
     if not (root / ".git").exists():

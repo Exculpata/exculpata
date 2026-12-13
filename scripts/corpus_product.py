@@ -51,8 +51,7 @@ class CorpusExtractiveGenerator:
         scores = [len(terms & _terms(item.excerpt)) for item in evidence]
         maximum = max(scores, default=0)
         evidence = tuple(item for item, score in zip(evidence, scores, strict=True) if score == maximum and score > 0)
-        citations = tuple(Citation(item.source_name, item.location, item.excerpt, "")
-                          for item in evidence)
+        citations = tuple(Citation(item.source_name, item.location, item.excerpt, "") for item in evidence)
         selected = ExtractiveAnswerProvider().answer(question, citations).citations
         return {
             "answerable": bool(selected),
@@ -123,8 +122,7 @@ def _import_transcript(bench, matter, document, segments, actor):
             raise RuntimeError("Corpus transcript job could not be claimed")
         bench.workspace.import_media_transcript(job.media_job_id, segments=[{
             "external_segment_id": f"corpus-segment-{index}",
-            "start_ms": round(segment["start"] * 1000),
-            "end_ms": round(segment["end"] * 1000),
+            "start_ms": round(segment["start"] * 1000), "end_ms": round(segment["end"] * 1000),
             "speaker_cluster": segment.get("speaker", "UNKNOWN"),
             "model_text": segment["text"],
         } for index, segment in enumerate(segments, 1)], warnings=[], quality={}, provenance={})
@@ -151,8 +149,7 @@ def _citation(bench, matter, citation, aliases):
              and value.get("source_name") == document.display_name
              and document.state == "ready" and document.version_id == value["source_version_id"]
              and unit.excerpt_digest == value["excerpt_digest"]
-             and all(field in value and type(value[field]) is type(locator)
-                     and value[field] == locator
+             and all(field in value and type(value[field]) is type(locator) and value[field] == locator
                      for field, locator in (("line_start", unit.line_start), ("line_end", unit.line_end)))
              and support.lines == tuple(excerpt.splitlines())
              and support.location == value["location"]

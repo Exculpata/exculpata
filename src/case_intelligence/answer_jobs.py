@@ -32,9 +32,7 @@ class _AnswerCancelled(RuntimeError):
 
 StageReporter = Callable[[str, str], None]
 CancellationProbe = Callable[[], bool]
-AnswerProcessor = Callable[
-    [AnswerJobRecord, StageReporter, CancellationProbe], AnswerResult
-]
+AnswerProcessor = Callable[[AnswerJobRecord, StageReporter, CancellationProbe], AnswerResult]
 AnswerFinisher = Callable[[AnswerJobRecord, AnswerResult], object]
 
 
@@ -42,20 +40,14 @@ class AnswerCoordinator:
     """Claim fair SQLite jobs and run grounded answering outside HTTP threads."""
 
     def __init__(
-        self,
-        workspace: WorkspaceStore,
-        *,
-        process: AnswerProcessor,
-        finish: AnswerFinisher | None = None,
-        workers: int = 2,
+        self, workspace: WorkspaceStore, *,
+        process: AnswerProcessor, finish: AnswerFinisher | None = None, workers: int = 2,
     ) -> None:
         self.workspace = workspace
         self.process = process
         self.finish = finish or (
             lambda job, result: self.workspace.finish_answer_job(
-                job.job_id,
-                content=result.content,
-                payload=result.payload,
+                job.job_id, content=result.content, payload=result.payload,
             )
         )
         self.worker_count = min(max(int(workers), 1), 4)
@@ -96,9 +88,7 @@ class AnswerCoordinator:
             return self.workspace.answer_cancellation_requested(job.job_id)
 
         def stage(stage_key: str, message: str) -> None:
-            if cancelled() or not self.workspace.update_answer_job_stage(
-                job.job_id, stage_key, message
-            ):
+            if cancelled() or not self.workspace.update_answer_job_stage(job.job_id, stage_key, message):
                 raise _AnswerCancelled()
 
         try:

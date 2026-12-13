@@ -24,10 +24,7 @@ from .matching import attempt_dependencies_fresh, dat_text_paths, path_key
 MAX_ORDINAL = 9_223_372_036_854_775_807
 MAX_BATCH_RECORDS = 256
 MAX_BATCH_BYTES = 4 * 1024 * 1024
-TABLES = {
-    "document": "workbench_discovery_dat_record",
-    "page": "workbench_discovery_opt_page",
-}
+TABLES = {"document": "workbench_discovery_dat_record", "page": "workbench_discovery_opt_page"}
 STATUSES = frozenset({"building", "complete", "failed", "stale"})
 COUNT_NAMES = ("accepted", "rejected", "matched", "unmatched", "conflicted")
 UNCHANGED = object()

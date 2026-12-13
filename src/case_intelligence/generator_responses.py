@@ -5,10 +5,8 @@ from typing import Callable, Mapping, Sequence
 
 from .generation_errors import GenerationUnavailable, GeneratorFailureDiagnostic
 from .generator_schema import (
-    openai_assistant_api,
-    openai_response_format,
-    openai_responses_text_format,
-    openai_wire_dialect,
+    openai_assistant_api, openai_response_format,
+    openai_responses_text_format, openai_wire_dialect,
 )
 
 
@@ -18,13 +16,9 @@ def uses_openai_responses(server: str, model: str, endpoint: str) -> bool:
 
 
 def build_responses_request(
-    model: str,
-    messages: Sequence[Mapping[str, object]],
-    *,
-    schema_name: str,
-    schema: Mapping[str, object],
-    server: str,
-    max_output_tokens: int,
+    model: str, messages: Sequence[Mapping[str, object]], *,
+    schema_name: str, schema: Mapping[str, object],
+    server: str, max_output_tokens: int,
 ) -> dict[str, object]:
     """Build a stateless, tool-free POST /v1/responses payload with strict text.format schema."""
     instructions: list[str] = []
@@ -68,8 +62,7 @@ def extract_responses_text(response: Mapping[str, object]) -> str | None:
 
 
 def parse_responses_message(
-    response: Mapping[str, object],
-    *,
+    response: Mapping[str, object], *,
     parse_content: Callable[[object], Mapping[str, object]],
 ) -> Mapping[str, object]:
     """Parse structured JSON content from a Responses API payload or fail closed."""
@@ -110,27 +103,18 @@ def responses_finish_reason(response: Mapping[str, object]) -> str:
 
 
 def build_openai_structured_request(
-    *,
-    endpoint: str,
-    model: str,
-    schema_server: str,
-    messages: Sequence[Mapping[str, object]],
-    schema_name: str,
-    schema: Mapping[str, object],
-    max_tokens: int,
-    thinking: bool,
-    temperature: float,
+    *, endpoint: str, model: str,
+    schema_server: str, messages: Sequence[Mapping[str, object]], schema_name: str,
+    schema: Mapping[str, object], max_tokens: int,
+    thinking: bool, temperature: float,
 ) -> tuple[str, dict[str, object]]:
     """Return (url, payload) for either OpenAI Responses or Chat Completions structured calls."""
     if uses_openai_responses(schema_server, model, endpoint):
         return (
             f"{endpoint}/v1/responses",
             build_responses_request(
-                model,
-                messages,
-                schema_name=schema_name,
-                schema=schema,
-                server=schema_server,
+                model, messages, schema_name=schema_name,
+                schema=schema, server=schema_server,
                 max_output_tokens=max_tokens,
             ),
         )

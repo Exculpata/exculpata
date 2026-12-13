@@ -7,11 +7,7 @@ from fastapi import HTTPException, Request
 from .answer_presentation import answer_failure_notice
 from .identity import AuthContext
 from .evidence_contracts import format_timestamp
-from .source_admission import (
-    LOAD_FILE_COMPLETION_MESSAGE,
-    display_load_file_reason,
-    is_stored_load_file,
-)
+from .source_admission import LOAD_FILE_COMPLETION_MESSAGE, display_load_file_reason, is_stored_load_file
 from .upload_contracts import MAX_UPLOAD_CHUNK_BYTES, is_media_type
 from .store_records import AnswerJobRecord, MatterRecord, UploadItemRecord
 
@@ -21,14 +17,10 @@ def build_activity_projections(
     _source_review_return_href, auth_context, bench,
 ):
     def upload_projection(
-        matter: MatterRecord,
-        session,
-        items: Sequence[UploadItemRecord],
+        matter: MatterRecord, session, items: Sequence[UploadItemRecord],
     ) -> dict[str, object]:
         store = bench.source_store(matter)
-        collection = bench.workspace.source_collection(
-            matter.matter_id, session.collection_id
-        )
+        collection = bench.workspace.source_collection(matter.matter_id, session.collection_id)
         received_bytes = sum(item.received_size for item in items)
         queued = sum(item.state == "queued" for item in items)
         failed = sum(item.state in {"failed", "cancelled"} for item in items)
@@ -39,22 +31,16 @@ def build_activity_projections(
                 display_message = display_load_file_reason(item.message)
             work_state = item.state
             work_stage = display_message or "Waiting for upload"
-            work_progress = (
-                item.received_size / item.expected_size if item.expected_size else 0.0
-            )
+            work_progress = (item.received_size / item.expected_size if item.expected_size else 0.0)
             review_url = ""
             media_source = is_media_type(item.media_type)
             if item.document_id:
                 try:
                     document = store.get(item.document_id)
-                    review_url = (
-                        f"/matters/{matter.slug}/sources/{store.action_token(document)}"
-                    )
+                    review_url = (f"/matters/{matter.slug}/sources/{store.action_token(document)}")
                     if media_source:
                         job = bench.workspace.media_job(
-                            matter.matter_id,
-                            document.document_id,
-                            document.version_id,
+                            matter.matter_id, document.document_id, document.version_id,
                         )
                         if job is not None:
                             work_state = (
@@ -62,31 +48,23 @@ def build_activity_projections(
                                 if job.state == "running"
                                 else "queued"
                                 if job.state == "queued"
-                                else "ready"
-                                if job.state in {"succeeded", "degraded"}
-                                else "attention"
+                                else "ready" if job.state in {"succeeded", "degraded"} else "attention"
                             )
                             work_stage = job.stage
                             work_progress = job.progress
                     else:
-                        job = bench.workspace.ingest_job(
-                            matter.matter_id, document.document_id
-                        )
+                        job = bench.workspace.ingest_job(matter.matter_id, document.document_id)
                         if job is not None:
                             work_state = (
                                 "processing"
                                 if job.state == "running"
                                 else "queued"
                                 if job.state == "queued"
-                                else "ready"
-                                if job.state == "succeeded"
-                                else "attention"
+                                else "ready" if job.state == "succeeded" else "attention"
                             )
                             work_stage = job.stage
                             work_progress = (
-                                job.completed_units / job.total_units
-                                if job.total_units
-                                else 0.0
+                                job.completed_units / job.total_units if job.total_units else 0.0
                             )
                     if document.state == "ready":
                         stored_only = is_stored_load_file(document.origin, document.media_type, document.display_name)
@@ -112,18 +90,11 @@ def build_activity_projections(
                 work_stage = display_message or "Upload needs attention"
             projected_items.append(
                 {
-                    "upload_item_id": item.upload_item_id,
-                    "ordinal": item.ordinal,
-                    "display_name": item.display_name,
-                    "relative_path": item.relative_path,
-                    "media_type": item.media_type,
-                    "expected_size": item.expected_size,
-                    "received_size": item.received_size,
-                    "state": item.state,
-                    "message": display_message,
-                    "is_media": media_source,
-                    "work_state": work_state,
-                    "work_stage": work_stage,
+                    "upload_item_id": item.upload_item_id, "ordinal": item.ordinal,
+                    "display_name": item.display_name, "relative_path": item.relative_path,
+                    "media_type": item.media_type, "expected_size": item.expected_size,
+                    "received_size": item.received_size, "state": item.state, "message": display_message,
+                    "is_media": media_source, "work_state": work_state, "work_stage": work_stage,
                     "work_progress": max(0.0, min(float(work_progress), 1.0)),
                     "review_url": review_url,
                     "chunk_url": (
@@ -136,14 +107,9 @@ def build_activity_projections(
                     ),
                 }
             )
-        processing_count = sum(
-            item["work_state"] in {"queued", "processing"}
-            for item in projected_items
-        )
+        processing_count = sum(item["work_state"] in {"queued", "processing"} for item in projected_items)
         ready_count = sum(item["work_state"] == "ready" for item in projected_items)
-        attention_count = sum(
-            item["work_state"] == "attention" for item in projected_items
-        )
+        attention_count = sum(item["work_state"] == "attention" for item in projected_items)
         review_ready = bool(projected_items) and all(
             item["state"] in {"queued", "failed", "cancelled"}
             for item in projected_items
@@ -180,16 +146,13 @@ def build_activity_projections(
             ),
             "library_url": _query_url(
                 f"/matters/{matter.slug}/setup",
-                view="list",
-                collection=session.collection_id,
+                view="list", collection=session.collection_id,
             ),
             "items": projected_items,
         }
 
     def upload_delta_projection(
-        matter: MatterRecord,
-        session,
-        item: UploadItemRecord,
+        matter: MatterRecord, session, item: UploadItemRecord,
     ) -> dict[str, object]:
         """Return one changed item plus database-native session aggregates."""
 
@@ -206,9 +169,7 @@ def build_activity_projections(
         )
         return projection
 
-    def upload_compact_projection(
-        matter: MatterRecord, session
-    ) -> dict[str, object]:
+    def upload_compact_projection(matter: MatterRecord, session) -> dict[str, object]:
         """Return bounded polling state regardless of upload-session size."""
 
         projection = upload_projection(matter, session, ())
@@ -234,32 +195,22 @@ def build_activity_projections(
         attention_summaries = [
             summary for summary in summaries if summary.state == "failed"
         ]
-        active_source_ids = {
-            item.document_id for item in (*active_jobs, *active_summaries)
-        }
-        attention_source_ids = {
-            item.document_id for item in (*attention_jobs, *attention_summaries)
-        }
+        active_source_ids = {item.document_id for item in (*active_jobs, *active_summaries)}
+        attention_source_ids = {item.document_id for item in (*attention_jobs, *attention_summaries)}
         projected: list[dict[str, object]] = []
         projected_ids: set[str] = set()
 
         for job in (*active_jobs, *attention_jobs):
             try:
-                row = bench.workspace.source_catalog_record(
-                    matter.matter_id, job.document_id
-                )
+                row = bench.workspace.source_catalog_record(matter.matter_id, job.document_id)
                 if row.version_id != job.source_version_id:
                     continue
             except KeyError:
                 continue
             projected.append(
                 {
-                    "document_id": job.document_id,
-                    "state": job.display_state,
-                    "stage": job.stage,
-                    "progress": job.progress,
-                    "message": job.message,
-                    "source_name": row.display_name,
+                    "document_id": job.document_id, "state": job.display_state, "stage": job.stage,
+                    "progress": job.progress, "message": job.message, "source_name": row.display_name,
                     "review_url": f"/matters/{matter.slug}/sources/{row.action_token}",
                     "updated_at": job.updated_at,
                 }
@@ -272,9 +223,7 @@ def build_activity_projections(
             if len(projected) >= 25 or summary.document_id in projected_ids:
                 continue
             try:
-                row = bench.workspace.source_catalog_record(
-                    matter.matter_id, summary.document_id
-                )
+                row = bench.workspace.source_catalog_record(matter.matter_id, summary.document_id)
                 if row.version_id != summary.source_version_id:
                     continue
             except KeyError:
@@ -290,12 +239,9 @@ def build_activity_projections(
                 message = "The transcript is searchable while its orientation overview is created."
             projected.append(
                 {
-                    "document_id": summary.document_id,
-                    "state": summary.state,
-                    "stage": stage,
+                    "document_id": summary.document_id, "state": summary.state, "stage": stage,
                     "progress": 0.99 if summary.state == "running" else 0.98,
-                    "message": message,
-                    "source_name": row.display_name,
+                    "message": message, "source_name": row.display_name,
                     "review_url": f"/matters/{matter.slug}/sources/{row.action_token}",
                     "updated_at": summary.updated_at,
                 }
@@ -305,17 +251,12 @@ def build_activity_projections(
         if not projected and ready_jobs:
             job = max(ready_jobs, key=lambda item: item.updated_at)
             try:
-                row = bench.workspace.source_catalog_record(
-                    matter.matter_id, job.document_id
-                )
+                row = bench.workspace.source_catalog_record(matter.matter_id, job.document_id)
                 if row.version_id == job.source_version_id:
                     projected.append(
                         {
-                            "document_id": job.document_id,
-                            "state": job.state,
-                            "stage": job.stage,
-                            "progress": job.progress,
-                            "message": job.message,
+                            "document_id": job.document_id, "state": job.state, "stage": job.stage,
+                            "progress": job.progress, "message": job.message,
                             "source_name": row.display_name,
                             "review_url": f"/matters/{matter.slug}/sources/{row.action_token}",
                             "updated_at": job.updated_at,
@@ -330,9 +271,7 @@ def build_activity_projections(
             "total_count": len(jobs),
             "items": projected,
             "status_url": f"/matters/{matter.slug}/media-activity",
-            "library_url": _query_url(
-                f"/matters/{matter.slug}/setup", view="list", kind="AUDIO"
-            ),
+            "library_url": _query_url(f"/matters/{matter.slug}/setup", view="list", kind="AUDIO"),
         }
 
     def source_catalog_href(matter: MatterRecord, row, locator: int = 0) -> str:
@@ -341,9 +280,7 @@ def build_activity_projections(
             return _query_url(base, start_ms=str(locator) if locator else "")
         return _query_url(base, unit=str(max(locator, 1)) if locator else "")
 
-    def source_catalog_projection(
-        matter: MatterRecord, row, *, locator: int = 0
-    ) -> dict[str, object]:
+    def source_catalog_projection(matter: MatterRecord, row, *, locator: int = 0) -> dict[str, object]:
         if row.kind in {"AUDIO", "VIDEO"} and locator:
             position = format_timestamp(locator)
         elif locator:
@@ -446,8 +383,7 @@ def build_activity_projections(
                    for folder in child_folders.items],
             more=child_folders.total > len(child_folders.items))
         return dict(items=items, previous=previous, next=following, library=library,
-            scope_labels=scope_labels, folders=folders,
-            context=encoded, position=position,
+            scope_labels=scope_labels, folders=folders, context=encoded, position=position,
             library_href=_query_url(f"/matters/{matter.slug}/setup", **values) + "#source-library")
 
     def matter_resume_projection(
@@ -470,14 +406,10 @@ def build_activity_projections(
             item: dict[str, object] | None = None
             if activity.activity_kind == "source":
                 try:
-                    source = bench.workspace.source_catalog_record(
-                        matter.matter_id, activity.object_id
-                    )
+                    source = bench.workspace.source_catalog_record(matter.matter_id, activity.object_id)
                 except KeyError:
                     continue
-                item = source_catalog_projection(
-                    matter, source, locator=activity.locator
-                )
+                item = source_catalog_projection(matter, source, locator=activity.locator)
                 item["category"] = "Source review"
             elif activity.activity_kind == "conversation":
                 conversation = conversations.get(activity.object_id)
@@ -525,15 +457,11 @@ def build_activity_projections(
                     href = f"/matters/{matter.slug}/reports"
                 else:
                     try:
-                        report = bench.workspace.report(
-                            matter.matter_id, activity.object_id
-                        )
+                        report = bench.workspace.report(matter.matter_id, activity.object_id)
                     except KeyError:
                         continue
                     title = report.title
-                    href = _query_url(
-                        f"/matters/{matter.slug}/reports", report=report.report_id
-                    )
+                    href = _query_url(f"/matters/{matter.slug}/reports", report=report.report_id)
                 item = {
                     "object_id": activity.object_id,
                     "kind": "REPORT",
@@ -552,21 +480,13 @@ def build_activity_projections(
         request: Request, matter: MatterRecord, job: AnswerJobRecord
     ) -> dict[str, object]:
         context = auth_context(request)
-        job = bench.workspace.get_answer_job(
-            matter.matter_id, context.principal_id, job.job_id
-        )
+        job = bench.workspace.get_answer_job(matter.matter_id, context.principal_id, job.job_id)
         stage_label = ANSWER_STAGE_LABELS[job.stage]
         if job.state == "running" and job.stage == "queued":
             stage_label = "Starting your answer"
-        workspace_url = _query_url(
-            f"/matters/{matter.slug}", conversation=job.conversation_id
-        ) + "#latest"
-        conversation = bench.workspace.get_conversation(
-            matter.matter_id, job.conversation_id
-        )
-        fragment_url = _query_url(
-            f"/matters/{matter.slug}/assistant", conversation=job.conversation_id
-        )
+        workspace_url = _query_url(f"/matters/{matter.slug}", conversation=job.conversation_id) + "#latest"
+        conversation = bench.workspace.get_conversation(matter.matter_id, job.conversation_id)
+        fragment_url = _query_url(f"/matters/{matter.slug}/assistant", conversation=job.conversation_id)
         projected = {
             "job_id": job.job_id,
             "conversation_id": job.conversation_id,
@@ -590,9 +510,7 @@ def build_activity_projections(
             "retry_url": f"/matters/{matter.slug}/answer-jobs/{job.job_id}/retry",
             "workspace_url": workspace_url,
             "fragment_url": fragment_url,
-            "open_url": _query_url(
-                f"/matters/{matter.slug}", conversation=job.conversation_id
-            )
+            "open_url": _query_url(f"/matters/{matter.slug}", conversation=job.conversation_id)
             + "#evidence-conversation",
             "events": [
                 {

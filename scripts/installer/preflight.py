@@ -41,8 +41,7 @@ class PreflightResult:
 
 
 def _collect_preflight(models: str, args: argparse.Namespace | None = None, *,
-                       model_args: argparse.Namespace | None = None,
-                       needs_model_staging: bool = True,
+                       model_args: argparse.Namespace | None = None, needs_model_staging: bool = True,
                        defer_gpu_free_check: bool = False) -> PreflightResult:
     checks: list[PreflightCheck] = []
     devices: tuple[GpuDevice, ...] = ()
@@ -130,8 +129,7 @@ def _collect_preflight(models: str, args: argparse.Namespace | None = None, *,
             "Stage the selected AI capabilities",
             "Choose --transcription-languages en, es, or en,es. Enable diarization only with --models transcription or all.")
         if any((
-            getattr(options, "external_generator", None),
-            getattr(options, "external_generator_url", None),
+            getattr(options, "external_generator", None), getattr(options, "external_generator_url", None),
             getattr(options, "external_generator_model", None),
             (getattr(options, "generator_egress_pins", "") or "").strip(),
         )):
@@ -312,8 +310,7 @@ def _collect_preflight(models: str, args: argparse.Namespace | None = None, *,
                 if name == "node-storage":
                     capacity_observed, capacity_capability, capacity_remedy = capacity._capacity_messages(storage_plan)
                     add("capacity-target", free is not None and free >= storage_plan.capacity_target_gib,
-                        capacity_observed,
-                        capacity_capability,
+                        capacity_observed, capacity_capability,
                         capacity_remedy, blocking=False)
             except (OSError, RuntimeError, KeyError, ValueError):
                 add(name, False, "Directory metadata unavailable", "Inspect storage before installation",
@@ -419,8 +416,7 @@ def _render_preflight(console: Console, result: PreflightResult) -> None:
 
 
 def _preflight(console: Console, *, models: str, dry_run: bool,
-               args: argparse.Namespace | None = None,
-               model_args: argparse.Namespace | None = None,
+               args: argparse.Namespace | None = None, model_args: argparse.Namespace | None = None,
                needs_model_staging: bool = True,
                defer_gpu_free_check: bool = False) -> tuple[GpuDevice, ...]:
     result = _collect_preflight(models, args, model_args=model_args,

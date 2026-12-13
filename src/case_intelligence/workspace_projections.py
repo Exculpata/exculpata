@@ -11,11 +11,8 @@ from .identity import AuthContext
 from .source_admission import LOAD_FILE_COVERAGE_MESSAGE
 from .pilot_uploads import PilotStore
 from .store_records import (
-    AnswerJobRecord,
-    MatterReadinessRecord,
-    MatterRecord,
-    ResearchJobRecord,
-    ReviewRunRecord,
+    AnswerJobRecord, MatterReadinessRecord, MatterRecord,
+    ResearchJobRecord, ReviewRunRecord,
 )
 
 
@@ -24,8 +21,7 @@ def build_workspace_projections(
     requested_path,
 ):
     def matter_readiness_projection(
-        matter: MatterRecord,
-        record: MatterReadinessRecord | None = None,
+        matter: MatterRecord, record: MatterReadinessRecord | None = None,
         *, store: PilotStore | None = None,
     ) -> dict[str, object]:
         readiness = record or bench.workspace.matter_readiness(matter.matter_id)
@@ -123,37 +119,17 @@ def build_workspace_projections(
         active_work = tuple(
             item
             for item in (
-                {
-                    "key": "uploading",
-                    "label": "Uploading",
-                    "count": readiness.uploading_count,
-                },
-                {
-                    "key": "extracting",
-                    "label": "Reading & OCR",
-                    "count": readiness.extracting_count,
-                },
-                {
-                    "key": "transcribing",
-                    "label": "Transcribing",
-                    "count": readiness.transcribing_count,
-                },
-                {
-                    "key": "indexing",
-                    "label": "Preparing source search",
-                    "count": readiness.indexing_count,
-                },
+                {"key": "uploading", "label": "Uploading", "count": readiness.uploading_count},
+                {"key": "extracting", "label": "Reading & OCR", "count": readiness.extracting_count},
+                {"key": "transcribing", "label": "Transcribing", "count": readiness.transcribing_count},
+                {"key": "indexing", "label": "Preparing source search", "count": readiness.indexing_count},
             )
             if int(item["count"])
         )
 
         def stage(
-            key: str,
-            label: str,
-            description: str,
-            completed: int,
-            *,
-            working: int = 0,
+            key: str, label: str, description: str,
+            completed: int, *, working: int = 0,
         ) -> dict[str, object]:
             if readiness.total_count == 0:
                 state = "waiting"
@@ -190,32 +166,25 @@ def build_workspace_projections(
 
         stages = (
             stage(
-                "saved",
-                "Saved",
-                "Securely received by this matter.",
-                readiness.saved_count,
-                working=readiness.uploading_count,
+                "saved", "Saved", "Securely received by this matter.",
+                readiness.saved_count, working=readiness.uploading_count,
             ),
             stage(
-                "text",
-                "Text, OCR & transcripts",
+                "text", "Text, OCR & transcripts",
                 "Reading documents and transcribing recordings.",
                 readiness.extracted_count,
                 working=readiness.extracting_count + readiness.transcribing_count,
             ),
             stage(
-                "index",
-                "Source search",
+                "index", "Source search",
                 "Building word and meaning search.",
-                readiness.searchable_count,
-                working=readiness.indexing_count,
+                readiness.searchable_count, working=readiness.indexing_count,
             ),
             stage(
                 "ready",
                 "Ready for questions",
                 "Available to grounded search and conversation.",
-                readiness.searchable_count,
-                working=readiness.processing_count,
+                readiness.searchable_count, working=readiness.processing_count,
             ),
         )
         overview_note = ""
@@ -352,18 +321,12 @@ def build_workspace_projections(
         return DEFAULT_ASSISTANT_SUGGESTIONS
 
     def assistant_context(
-        request: Request,
-        matter: MatterRecord,
-        context: AuthContext,
-        *,
-        membership_present: bool,
-        readiness: Mapping[str, object],
+        request: Request, matter: MatterRecord, context: AuthContext,
+        *, membership_present: bool, readiness: Mapping[str, object],
     ) -> dict[str, object] | None:
         if not membership_present:
             return None
-        conversations = bench.workspace.conversations(
-            matter.matter_id, include_archived=False
-        )
+        conversations = bench.workspace.conversations(matter.matter_id, include_archived=False)
         if not conversations:
             return None
         conversation_summaries = tuple(
@@ -392,18 +355,14 @@ def build_workspace_projections(
             )
             conversation_choices = (*conversation_choices, selected_summary)
         latest_job = bench.workspace.latest_answer_job(
-            matter.matter_id,
-            conversation.conversation_id,
-            context.principal_id,
+            matter.matter_id, conversation.conversation_id, context.principal_id,
         )
         projected_job = (
             answer_projection(request, matter, latest_job)
             if latest_job is not None and latest_job.state != "succeeded"
             else None
         )
-        requested_presentation = request.query_params.get(
-            "assistant_presentation", ""
-        )
+        requested_presentation = request.query_params.get("assistant_presentation", "")
         if requested_presentation in {"matter", "quick"}:
             presentation = requested_presentation
         elif request.url.path.endswith(("/research", "/full-review")):
@@ -442,14 +401,10 @@ def build_workspace_projections(
             "request_key": f"answer-request-{uuid.uuid4().hex}",
             "fragment_url": _query_url(
                 f"/matters/{matter.slug}/assistant",
-                conversation=conversation.conversation_id,
-                assistant_presentation=presentation,
+                conversation=conversation.conversation_id, assistant_presentation=presentation,
                 assistant_from=page,
             ),
-            "open_url": _query_url(
-                f"/matters/{matter.slug}",
-                conversation=conversation.conversation_id,
-            )
+            "open_url": _query_url(f"/matters/{matter.slug}", conversation=conversation.conversation_id)
             + "#evidence-conversation",
             "new_conversation_url": f"/matters/{matter.slug}/conversations",
             "presentation": presentation,
@@ -457,9 +412,7 @@ def build_workspace_projections(
             "display_label": "Quick question" if presentation == "quick" else "Matter assistant",
         }
 
-    def activity_center_projection(
-        context: AuthContext, *, active_slug: str = ""
-    ) -> dict[str, object]:
+    def activity_center_projection(context: AuthContext, *, active_slug: str = "") -> dict[str, object]:
         """Project content-minimized work status across a member's matters."""
 
         active_states = {"queued", "running"}
@@ -471,29 +424,17 @@ def build_workspace_projections(
         answers_by_matter: dict[str, list[AnswerJobRecord]] = {}
         research_by_matter: dict[str, list[ResearchJobRecord]] = {}
         reviews_by_matter: dict[str, list[ReviewRunRecord]] = {}
-        for job in bench.workspace.answer_jobs_for_actor(
-            context.principal_id, limit=150
-        ):
+        for job in bench.workspace.answer_jobs_for_actor(context.principal_id, limit=150):
             answers_by_matter.setdefault(job.matter_id, []).append(job)
-        for job in bench.workspace.research_jobs_for_actor(
-            context.principal_id, limit=150
-        ):
+        for job in bench.workspace.research_jobs_for_actor(context.principal_id, limit=150):
             research_by_matter.setdefault(job.matter_id, []).append(job)
-        for run in bench.workspace.review_runs_for_actor(
-            context.principal_id, limit=150
-        ):
+        for run in bench.workspace.review_runs_for_actor(context.principal_id, limit=150):
             reviews_by_matter.setdefault(run.matter_id, []).append(run)
 
         def append_item(
-            *,
-            matter: MatterRecord,
-            kind: str,
-            activity_key: str,
-            title: str,
-            detail: str,
-            state: str,
-            href: str,
-            updated_at: str,
+            *, matter: MatterRecord, kind: str,
+            activity_key: str, title: str, detail: str,
+            state: str, href: str, updated_at: str,
         ) -> None:
             nonlocal active_count, attention_count
             if state in active_states:
@@ -515,33 +456,23 @@ def build_workspace_projections(
                 state_label = state.replace("_", " ").title() or "Saved"
             items.append(
                 {
-                    "matter_name": matter.display_name,
-                    "matter_slug": matter.slug,
-                    "kind": kind,
-                    "activity_key": activity_key,
-                    "title": title,
-                    "detail": detail,
-                    "state": state,
-                    "state_label": state_label,
-                    "tone": tone,
-                    "href": href,
-                    "updated_at": updated_at,
+                    "matter_name": matter.display_name, "matter_slug": matter.slug, "kind": kind,
+                    "activity_key": activity_key, "title": title, "detail": detail,
+                    "state": state, "state_label": state_label, "tone": tone,
+                    "href": href, "updated_at": updated_at,
                 }
             )
 
         for matter in matters[:50]:
             readiness = matter_readiness_projection(matter)
             if matter.slug == active_slug or readiness["state"] in {
-                "preparing",
-                "attention",
+                "preparing", "attention",
             } or (readiness["state"] == "review" and readiness["recording_review_count"]):
                 readiness_state = str(readiness["state"])
                 append_item(
-                    matter=matter,
-                    kind="Source preparation",
+                    matter=matter, kind="Source preparation",
                     activity_key=f"sources:{matter.matter_id}",
-                    title=str(readiness["headline"]),
-                    detail=str(readiness["summary"]),
+                    title=str(readiness["headline"]), detail=str(readiness["summary"]),
                     state=(
                         "running"
                         if readiness_state == "preparing"
@@ -551,9 +482,7 @@ def build_workspace_projections(
                         if readiness_state == "review" and readiness["recording_review_count"]
                         else "playback_only"
                         if readiness_state == "review"
-                        else "ready"
-                        if readiness_state == "ready"
-                        else "saved"
+                        else "ready" if readiness_state == "ready" else "saved"
                     ),
                     href=str(readiness["action_url"] or readiness["sources_url"]),
                     updated_at=str(readiness["updated_at"]),
@@ -567,71 +496,52 @@ def build_workspace_projections(
                 ):
                     continue
                 append_item(
-                    matter=matter,
-                    kind="Focused answer",
+                    matter=matter, kind="Focused answer",
                     activity_key=f"answer:{job.job_id}",
-                    title="Focused answer",
-                    detail=answer_failure_notice(job.message),
-                    state=job.state,
-                    href=_query_url(
-                        f"/matters/{matter.slug}",
-                        conversation=job.conversation_id,
-                    )
+                    title="Focused answer", detail=answer_failure_notice(job.message), state=job.state,
+                    href=_query_url(f"/matters/{matter.slug}", conversation=job.conversation_id)
                     + "#latest",
                     updated_at=job.updated_at,
                 )
 
-            for index, job in enumerate(
-                research_by_matter.get(matter.matter_id, [])[:3]
-            ):
+            for index, job in enumerate(research_by_matter.get(matter.matter_id, [])[:3]):
                 if not (
                     job.state in active_states | attention_states
                     or (matter.slug == active_slug and index == 0)
                 ):
                     continue
                 append_item(
-                    matter=matter,
-                    kind="Investigation",
+                    matter=matter, kind="Investigation",
                     activity_key=f"research:{job.job_id}",
-                    title=job.title,
-                    detail=job.message,
-                    state=job.state,
-                    href=_query_url(
-                        f"/matters/{matter.slug}/research", job=job.job_id
-                    ),
+                    title=job.title, detail=job.message, state=job.state,
+                    href=_query_url(f"/matters/{matter.slug}/research", job=job.job_id),
                     updated_at=job.updated_at,
                 )
 
-            for index, run in enumerate(
-                reviews_by_matter.get(matter.matter_id, [])[:3]
-            ):
+            for index, run in enumerate(reviews_by_matter.get(matter.matter_id, [])[:3]):
                 if not (
                     run.state in active_states | attention_states
                     or (matter.slug == active_slug and index == 0)
                 ):
                     continue
                 append_item(
-                    matter=matter,
-                    kind="Every-source check",
+                    matter=matter, kind="Every-source check",
                     activity_key=f"review:{run.run_id}",
                     title=(
                         f"Every-source check · {run.snapshot_count:,} source"
                         f"{'s' if run.snapshot_count != 1 else ''}"
                     ),
-                    detail=run.message,
-                    state=run.state,
+                    detail=run.message, state=run.state,
                     href=_query_url(
                         f"/matters/{matter.slug}/full-review",
-                        criterion=run.criterion_id,
-                        run=run.run_id,
+                        criterion=run.criterion_id, run=run.run_id,
                     ),
                     updated_at=run.updated_at,
                 )
 
         items.sort(
             key=lambda item: (
-                str(item["state"]) in attention_states,
-                str(item["state"]) in active_states,
+                str(item["state"]) in attention_states, str(item["state"]) in active_states,
                 str(item["updated_at"]),
             ),
             reverse=True,
@@ -664,60 +574,39 @@ def build_workspace_projections(
         }
 
     def base_context(
-        request: Request,
-        active: MatterRecord | None = None,
-        *,
-        readiness: dict[str, object] | None = None,
-        include_assistant: bool = True,
+        request: Request, active: MatterRecord | None = None, *,
+        readiness: dict[str, object] | None = None, include_assistant: bool = True,
     ) -> dict[str, object]:
         from .case_lifecycle_notices import closing_notices
         context = auth_context(request)
         membership = None
         if active is not None:
             try:
-                membership = bench.workspace.membership(
-                    active.matter_id, context.principal_id
-                )
+                membership = bench.workspace.membership(active.matter_id, context.principal_id)
             except KeyError:
                 membership = None
         is_matter_owner = membership is not None and membership.role == "owner"
-        administrator_view = bool(
-            active is not None
-            and membership is None
-            and context.is_administrator
-        )
-        matters = bench.matters(
-            context.principal_id,
-            administrator=context.is_administrator,
-        )
+        administrator_view = bool(active is not None and membership is None and context.is_administrator)
+        matters = bench.matters(context.principal_id, administrator=context.is_administrator)
         matter_navigation = tuple(
             {"matter": item, "retention": bench.retention_projection(item)}
             for item in matters
         )
-        active_retention = (
-            bench.retention_projection(active) if active is not None else None
-        )
+        active_retention = (bench.retention_projection(active) if active is not None else None)
         active_lifecycle = (
-            bench.workspace.matter_lifecycle(active.matter_id)
-            if active is not None
-            else None
+            bench.workspace.matter_lifecycle(active.matter_id) if active is not None else None
         )
         active_readiness = (
             readiness
             if readiness is not None
             else matter_readiness_projection(active)
-            if active is not None
-            and active_lifecycle is not None
-            and active_lifecycle.state == "active"
+            if active is not None and active_lifecycle is not None and active_lifecycle.state == "active"
             else None
         )
         assistant = (
             assistant_context(
-                request,
-                active,
-                context,
-                membership_present=membership is not None,
-                readiness=active_readiness,
+                request, active, context,
+                membership_present=membership is not None, readiness=active_readiness,
             )
             if include_assistant and active is not None and active_readiness is not None
             else None
@@ -725,9 +614,7 @@ def build_workspace_projections(
         preference = bench.workspace.principal_preference(context.principal_id)
         initial_activity_count = 0
         if active_readiness is not None and active_readiness["state"] in {
-            "preparing",
-            "attention",
-            "review",
+            "preparing", "attention", "review",
         } and (active_readiness["state"] != "review" or active_readiness["recording_review_count"]):
             initial_activity_count += 1
         if assistant and assistant["active_answer"]:
@@ -767,13 +654,9 @@ def build_workspace_projections(
             "session_action_label": (
                 "Close Exculpata" if identity.auth_mode == "kerberos" else "Sign out"
             ),
-            "activity_url": _query_url(
-                "/activity", matter=active.slug if active is not None else ""
-            ),
+            "activity_url": _query_url("/activity", matter=active.slug if active is not None else ""),
             "activity_initial_count": initial_activity_count,
             "capabilities": bench.capabilities(),
         }
 
-    return (
-        activity_center_projection, assistant_context, base_context, matter_readiness_projection,
-    )
+    return (activity_center_projection, assistant_context, base_context, matter_readiness_projection)

@@ -47,12 +47,8 @@ def changed_source(*, before_search: bool = False) -> ReviewDecisionResult:
 
 
 def review_passages(
-    decision: ReviewDecisionRecord,
-    *,
-    authorize: Callable[[], None],
-    cancelled: Callable[[], bool],
-    current: Callable[[], bool],
-    retrieve: Callable[[], Sequence[Passage]],
+    decision: ReviewDecisionRecord, *, authorize: Callable[[], None],
+    cancelled: Callable[[], bool], current: Callable[[], bool], retrieve: Callable[[], Sequence[Passage]],
     resolve: Callable[[Passage], Passage | None],
     classify: Callable[[Mapping[str, Passage]], Classification],
     serialize: Callable[[Passage], Mapping[str, object]],
@@ -116,12 +112,10 @@ def review_passages(
         )
     if classification.decision == "include":
         return ReviewDecisionResult(
-            "included",
-            classification.rationale[:4_000],
+            "included", classification.rationale[:4_000],
             [serialize(checked[identifier]) for identifier in classification.used_evidence_ids],
         )
     return ReviewDecisionResult(
-        "excluded",
-        classification.rationale,
+        "excluded", classification.rationale,
         [serialize(item) for item in tuple(checked.values())[:4]],
     )

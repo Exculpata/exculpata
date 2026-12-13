@@ -25,20 +25,11 @@ from .evidence_contracts import UNVALIDATED_MODEL_LABEL
 
 
 _PORTABLE_REVIEW_METRICS = (
-    "sample_total",
-    "reviewed_total",
-    "adjudicated_total",
-    "uncertain_total",
-    "unscored_total",
-    "true_positive",
-    "false_positive",
-    "false_negative",
-    "true_negative",
-    "precision",
-    "recall",
-    "elusion",
-    "richness",
-    "error_rate",
+    "sample_total", "reviewed_total", "adjudicated_total",
+    "uncertain_total", "unscored_total", "true_positive",
+    "false_positive", "false_negative", "true_negative",
+    "precision", "recall", "elusion",
+    "richness", "error_rate",
 )
 
 
@@ -71,8 +62,7 @@ def _review_citation_text(citation: Mapping[str, str]) -> str:
     return " — ".join(
         part
         for part in (
-            citation.get("source_name", ""),
-            citation.get("location", ""),
+            citation.get("source_name", ""), citation.get("location", ""),
             _plain(citation.get("excerpt", "")),
         )
         if part
@@ -80,11 +70,8 @@ def _review_citation_text(citation: Mapping[str, str]) -> str:
 
 
 def _validate_review_export_scope(
-    matter: MatterRecord,
-    criterion: ReviewCriterionRecord,
-    version: ReviewCriterionVersionRecord,
-    run: ReviewRunRecord,
-    decisions: Sequence[ReviewDecisionRecord],
+    matter: MatterRecord, criterion: ReviewCriterionRecord, version: ReviewCriterionVersionRecord,
+    run: ReviewRunRecord, decisions: Sequence[ReviewDecisionRecord],
     *, frozen_text_sources: Sequence[SourceCatalogRecord] | None = None,
 ) -> None:
     if (
@@ -105,9 +92,7 @@ def _validate_review_export_scope(
         if item.matter_id != matter.matter_id or item.run_id != run.run_id:
             raise ExportProblem("The source check crossed a matter boundary.")
         if item.machine_decision == "included" and not item.citations:
-            raise ExportProblem(
-                "An included source-check decision has no exact source support."
-            )
+            raise ExportProblem("An included source-check decision has no exact source support.")
         for citation in item.citations:
             if not isinstance(citation, Mapping):
                 raise ExportProblem("A source-check citation is invalid.")
@@ -131,9 +116,7 @@ def _validate_review_export_scope(
                 or unit_number < 1
                 or evidence_kind not in {"document", "transcript"}
             ):
-                raise ExportProblem(
-                    "A source-check citation does not have an exact location."
-                )
+                raise ExportProblem("A source-check citation does not have an exact location.")
             if frozen_text_sources is not None:
                 source = frozen.get(item.document_id)
                 if (source is None or source.source_state != "ready"
@@ -149,22 +132,16 @@ def _validate_review_export_scope(
             if (
                 _plain(citation.get("matter_id")) != matter.matter_id
                 or _plain(citation.get("document_id")) != item.document_id
-                or _plain(citation.get("source_version_id"))
-                != item.source_version_id
+                or _plain(citation.get("source_version_id")) != item.source_version_id
                 or source_name != item.source_name
             ):
                 raise ExportProblem("A source-check citation did not match its source.")
 
 
 def export_full_review(
-    matter: MatterRecord,
-    criterion: ReviewCriterionRecord,
-    version: ReviewCriterionVersionRecord,
-    run: ReviewRunRecord,
-    decisions: Sequence[ReviewDecisionRecord],
-    metrics: Mapping[str, object],
-    format_name: str,
-    *,
+    matter: MatterRecord, criterion: ReviewCriterionRecord, version: ReviewCriterionVersionRecord,
+    run: ReviewRunRecord, decisions: Sequence[ReviewDecisionRecord], metrics: Mapping[str, object],
+    format_name: str, *,
     exported_at: str | None = None,
     frozen_text_sources: Sequence[SourceCatalogRecord] | None = None,
 ) -> ExportArtifact:
@@ -189,18 +166,13 @@ def export_full_review(
             citations = _portable_review_citations(item.citations)
             writer.writerow(
                 (
-                    item.ordinal,
-                    _csv_safe(item.source_name),
-                    _csv_safe(item.source_kind),
+                    item.ordinal, _csv_safe(item.source_name), _csv_safe(item.source_kind),
                     _staff_label(item.machine_decision),
                     _csv_safe(model_notice + ": " + review_rejection_notice(item.rationale)),
-                    _csv_safe(
-                        "; ".join(_review_citation_text(citation) for citation in citations)
-                    ),
+                    _csv_safe("; ".join(_review_citation_text(citation) for citation in citations)),
                     _csv_safe(review_rejection_notice(item.error_message)),
                     "yes" if item.validation_sample else "no",
-                    _staff_label(item.human_decision),
-                    _csv_safe(item.human_note),
+                    _staff_label(item.human_decision), _csv_safe(item.human_note),
                     item.reviewed_at or "",
                 )
             )
@@ -213,65 +185,49 @@ def export_full_review(
             {
                 "schema": name_value("format_source_check_v1"),
                 "product": f"{LEGACY_PRODUCT}",
-                "exported_at": created,
-                "model_notice": model_notice,
+                "exported_at": created, "model_notice": model_notice,
                 "matter": {"name": matter.display_name},
                 "criterion": {
-                    "title": criterion.title,
-                    "version": version.version_number,
-                    "instructions": version.instructions,
-                    "include_guidance": version.include_guidance,
+                    "title": criterion.title, "version": version.version_number,
+                    "instructions": version.instructions, "include_guidance": version.include_guidance,
                     "exclude_guidance": version.exclude_guidance,
                 },
                 "check": {
-                    "scope": "Every source"
-                    if run.run_kind == "full"
-                    else "Representative sample",
-                    "status": _staff_label(run.state),
-                    "snapshot_count": run.snapshot_count,
-                    "reviewed_count": run.reviewed_count,
-                    "included_count": run.included_count,
-                    "excluded_count": run.excluded_count,
-                    "attention_count": run.attention_count,
-                    "created_at": run.created_at,
-                    "finished_at": run.finished_at,
+                    "scope": "Every source" if run.run_kind == "full" else "Representative sample",
+                    "status": _staff_label(run.state), "snapshot_count": run.snapshot_count,
+                    "reviewed_count": run.reviewed_count, "included_count": run.included_count,
+                    "excluded_count": run.excluded_count, "attention_count": run.attention_count,
+                    "created_at": run.created_at, "finished_at": run.finished_at,
                 },
-                "validation_metrics": {
-                    key: metrics.get(key) for key in _PORTABLE_REVIEW_METRICS
-                },
+                "validation_metrics": {key: metrics.get(key) for key in _PORTABLE_REVIEW_METRICS},
                 "decisions": [
                     {
-                        "ordinal": item.ordinal,
-                        "source_name": item.source_name,
+                        "ordinal": item.ordinal, "source_name": item.source_name,
                         "source_kind": item.source_kind,
                         f"{LEGACY_STEM}_label": _staff_label(item.machine_decision),
                         "rationale": review_rejection_notice(item.rationale),
                         "citations": _portable_review_citations(item.citations),
                         "attention_note": review_rejection_notice(item.error_message),
                         "validation_sample": bool(item.validation_sample),
-                        "staff_decision": _staff_label(item.human_decision),
-                        "staff_note": item.human_note,
+                        "staff_decision": _staff_label(item.human_decision), "staff_note": item.human_note,
                         "reviewed_at": item.reviewed_at,
                     }
                     for item in decisions
                 ],
             },
-            ensure_ascii=False,
-            indent=2,
+            ensure_ascii=False, indent=2,
         ).encode("utf-8")
         if len(body) > MAX_WORKFLOW_EXPORT_BYTES:
             raise ExportProblem("This review is too large to export as one JSON file.")
         return ExportArtifact(body, JSON_MEDIA_TYPE, stem + ".json")
     blocks: list[ExportBlock] = [
-        ExportBlock(criterion.title, "title"),
-        ExportBlock(model_notice, "note"),
+        ExportBlock(criterion.title, "title"), ExportBlock(model_notice, "note"),
         ExportBlock(matter.display_name, "subtitle"),
         ExportBlock(
             f"Every-source check v{version.version_number} exported from {PRODUCT_NAME} at {created}.",
             "metadata",
         ),
-        ExportBlock("Saved criterion", "heading1"),
-        ExportBlock(version.instructions),
+        ExportBlock("Saved criterion", "heading1"), ExportBlock(version.instructions),
         ExportBlock("Check totals", "heading1"),
         ExportBlock(f"Frozen searchable population: {run.snapshot_count:,}", "bullet"),
         ExportBlock(f"Included: {run.included_count:,}", "bullet"),
@@ -298,8 +254,7 @@ def export_full_review(
             ExportBlock(
                 f"This readable summary includes the first {len(readable_decisions):,} of "
                 f"{len(decisions):,} source decisions. Use the complete CSV or JSON export "
-                "for the full every-source ledger.",
-                "note",
+                "for the full every-source ledger.", "note",
             )
         )
     for item in readable_decisions:
@@ -323,12 +278,7 @@ def export_full_review(
             portable_citation = _portable_review_citation(citation)
             if portable_citation is None:
                 continue
-            blocks.append(
-                ExportBlock(
-                    f"Source: {_review_citation_text(portable_citation)}",
-                    "citation",
-                )
-            )
+            blocks.append(ExportBlock(f"Source: {_review_citation_text(portable_citation)}", "citation"))
     blocks.append(
         ExportBlock(
             "Exculpata labels do not replace attorney or reviewer judgment. Preserve the criterion version, validate a representative sample, and verify source support.",

@@ -27,8 +27,7 @@ def install_timeline_routes(app, *, bench, authorized_matter, auth_context, requ
                 lambda document, unit, ordinal: bench._candidate(matter, document, unit, ordinal),
                 coverage_records=coverage_records)
             payload = build_timeline(units, support_token=bench._support_token,
-                                     total_unit_count=total_unit_count,
-                                     coverage_complete=coverage_complete,
+                                     total_unit_count=total_unit_count, coverage_complete=coverage_complete,
                                      coverage_records=coverage_records).payload()
             if not for_export:
                 payload['generated_at'] = datetime.now(timezone.utc).isoformat()

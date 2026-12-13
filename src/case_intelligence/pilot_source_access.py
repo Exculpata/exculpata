@@ -6,11 +6,7 @@ import sqlite3
 
 from .pilot_records import PilotDocument
 
-_SOURCE_REGISTRY_MARKER = {
-    "version": 5,
-    "storage": "source-registry.sqlite3",
-    "schema_version": 1,
-}
+_SOURCE_REGISTRY_MARKER = {"version": 5, "storage": "source-registry.sqlite3", "schema_version": 1}
 
 
 def load_readonly_registry(store):
@@ -62,9 +58,7 @@ def load_source_registry(self) -> None:
         if self.manifest_path.is_symlink() or not self.manifest_path.is_file():
             raise RuntimeError("pilot manifest is not a regular file")
         try:
-            manifest_payload = json.loads(
-                self.manifest_path.read_text(encoding="utf-8")
-            )
+            manifest_payload = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             raise RuntimeError("pilot manifest could not be loaded") from exc
 
@@ -76,9 +70,7 @@ def load_source_registry(self) -> None:
                 "version"
             ) not in {2, 3, 4, 5}:
                 raise RuntimeError("pilot manifest could not be loaded")
-            if manifest_payload.get("version") == 5 and (
-                manifest_payload != _SOURCE_REGISTRY_MARKER
-            ):
+            if manifest_payload.get("version") == 5 and (manifest_payload != _SOURCE_REGISTRY_MARKER):
                 raise RuntimeError("pilot manifest could not be loaded")
     elif manifest_payload is not None:
         if not isinstance(manifest_payload, dict):
@@ -90,10 +82,7 @@ def load_source_registry(self) -> None:
         ):
             raise RuntimeError("pilot manifest could not be loaded")
         try:
-            loaded = [
-                self._decode_document(item)
-                for item in manifest_payload["documents"]
-            ]
+            loaded = [self._decode_document(item) for item in manifest_payload["documents"]]
         except (TypeError, ValueError) as exc:
             raise RuntimeError("pilot manifest could not be loaded") from exc
         legacy = True
@@ -132,9 +121,7 @@ def load_source_registry(self) -> None:
         elif document.playback_state == "processing":
             document.playback_state = "queued"
             document.playback_message = "Browser playback preparation will resume."
-        elif document.playback_state == "ready" and not self._playback_file_is_safe(
-            document
-        ):
+        elif document.playback_state == "ready" and not self._playback_file_is_safe(document):
             document.playback_name = ""
             document.playback_media_type = ""
             document.playback_size = 0

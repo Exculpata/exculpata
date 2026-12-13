@@ -49,9 +49,7 @@ class InMemoryEvalBackend:
     """Deterministic MatterToolBackend backed by a rendered synthetic discovery corpus."""
 
     def __init__(
-        self,
-        matter_id: str,
-        docs: Sequence[_EvalDoc],
+        self, matter_id: str, docs: Sequence[_EvalDoc],
         *,
         email_threads: Mapping[str, Sequence[Mapping[str, object]]] = (),
         transcript_cues: Mapping[str, Sequence[Mapping[str, object]]] = (),
@@ -119,11 +117,8 @@ class InMemoryEvalBackend:
         hits.sort(key=lambda item: (-item.score, item.document_id, item.location))
         page = hits[offset:offset + limit]
         return SearchResponse(
-            hits=tuple(page),
-            total_matches=len(hits),
-            offset=offset,
-            has_more=(offset + len(page) < len(hits)),
-            excluded_unavailable_count=excluded_unavailable,
+            hits=tuple(page), total_matches=len(hits), offset=offset,
+            has_more=(offset + len(page) < len(hits)), excluded_unavailable_count=excluded_unavailable,
         )
 
     def read_source(self, matter_id: str, document_id: str, *, start_page: int = 1, end_page: int | None = None):
@@ -661,14 +656,9 @@ class _ScriptedEvalModel:
 
 
 def run_evaluation(
-    client,
-    *,
-    seed: int = 7,
-    tool_style: str = "openai",
-    max_turns: int = 12,
-    backend: str | None = None,
-    model: str | None = None,
-    suite: str = "stock-ownership",
+    client, *, seed: int = 7,
+    tool_style: str = "openai", max_turns: int = 12, backend: str | None = None,
+    model: str | None = None, suite: str = "stock-ownership",
 ) -> dict[str, object]:
     if suite == "extended":
         cases, backend_impl = build_extended_eval_suite(seed=seed)
@@ -752,13 +742,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                   if args.backend == "openai" else OllamaAssistantClient(args.url, args.model, api_key=args.api_key))
         style, model_name = args.backend, args.model
     report = run_evaluation(
-        client,
-        seed=args.seed,
-        tool_style=style,
-        max_turns=args.max_turns,
-        backend=args.backend,
-        model=model_name,
-        suite=args.suite,
+        client, seed=args.seed, tool_style=style,
+        max_turns=args.max_turns, backend=args.backend,
+        model=model_name, suite=args.suite,
     )
     md = render_markdown(report)
     try:

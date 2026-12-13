@@ -41,10 +41,8 @@ def source_store(bench, matter, *, archive=False):
             media_file_limit=bench.storage_policy.media_file_bytes,
             upload_session_limit=bench.storage_policy.upload_session_bytes,
             on_change=None if frozen else lambda change: bench._apply_source_store_change(matter, change),
-            mutation_lock=source_lock(bench, matter.matter_id),
-            malware_scanner=bench.malware_scanner,
-            malware_scan_mode=bench.malware_scan_mode,
-            read_only=frozen,
+            mutation_lock=source_lock(bench, matter.matter_id), malware_scanner=bench.malware_scanner,
+            malware_scan_mode=bench.malware_scan_mode, read_only=frozen,
             write_check=lambda: ensure_writable(bench, matter.matter_id),
         )
         if archive:

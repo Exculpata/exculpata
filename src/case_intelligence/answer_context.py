@@ -4,9 +4,7 @@ All repository operations use the caller's source guard and control transaction.
 No selection is consulted again when executing an accepted job.
 """
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 from .matter_context_repository import serialized
 from .store_records import WorkspaceProblem

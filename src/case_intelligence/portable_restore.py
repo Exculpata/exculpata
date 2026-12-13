@@ -44,9 +44,7 @@ def _principal(ws, actor_id):
         actor = ws.get_principal(actor_id)
     except KeyError:
         raise PermissionError("Account unavailable.") from None
-    if not actor.active or not ws.principal_enabled(
-        actor.provider, actor.provider_subject
-    ):
+    if not actor.active or not ws.principal_enabled(actor.provider, actor.provider_subject):
         raise PermissionError("Account unavailable.")
 
 
@@ -64,14 +62,9 @@ def _owner(ws, matter_id, actor_id):
 
 def _audit(ws, matter_id, actor_id, action, outcome):
     ws.append_audit_event(
-        actor_principal_id=actor_id,
-        matter_id=matter_id,
-        request_id=uuid.uuid4().hex,
-        session_id=None,
-        action=action,
-        outcome=outcome,
-        object_type="matter",
-        object_id=matter_id,
+        actor_principal_id=actor_id, matter_id=matter_id, request_id=uuid.uuid4().hex,
+        session_id=None, action=action, outcome=outcome,
+        object_type="matter", object_id=matter_id,
     )
 
 
@@ -81,11 +74,8 @@ def _records(sources, snapshot):
             dict(kind="private", id="preserved-content", sha256=snapshot),
             *(
                 dict(
-                    kind="original",
-                    id=s["document_id"],
-                    sha256=s["digest"],
-                    version=s["version_id"],
-                    path="originals/" + s["document_id"],
+                    kind="original", id=s["document_id"], sha256=s["digest"],
+                    version=s["version_id"], path="originals/" + s["document_id"],
                     media_type=s["media_type"],
                 )
                 for s in sources
@@ -130,9 +120,7 @@ def _verify(path, limit):
     with zipfile.ZipFile(path) as bundle:
         sources = list(_jsonl(bundle, _SOURCES_MEMBER))
         proof = manifest["proof"]
-        if proof["records"] != _records(
-            sources, manifest["snapshot_digest"]
-        ) or not verify_disclosure(
+        if proof["records"] != _records(sources, manifest["snapshot_digest"]) or not verify_disclosure(
             proof, _Originals(bundle), expected_root=proof["root_sha256"]
         ):
             raise ValueError("Portable evidence commitment failed.")
@@ -155,8 +143,7 @@ def _verify(path, limit):
                 if (
                     not isinstance(row, dict)
                     or set(row) != fields
-                    or row.get("matter_id", manifest["matter_id"])
-                    != manifest["matter_id"]
+                    or row.get("matter_id", manifest["matter_id"]) != manifest["matter_id"]
                     or any(row[k] not in (None, "") and not re.fullmatch(
                         r"actor-[0-9a-f]{24}", row[k]
                     ) for k in attribution)
@@ -177,30 +164,19 @@ def export_matter(bench, matter_id: str, actor_id: str, passphrase: str) -> byte
             _owner(ws, matter_id, actor_id)
             if sum(d.size for d in store.documents.values()) > limit:
                 raise ValueError("Originals exceed the portable snapshot budget.")
-            entries, counts, snapshot = archive._build(
-                bench, matter, store, root, archive_path=path
-            )
+            entries, counts, snapshot = archive._build(bench, matter, store, root, archive_path=path)
             with zipfile.ZipFile(path, "a", compression=zipfile.ZIP_STORED) as bundle:
-                proof = merkle_evidence(
-                    _records(_jsonl(bundle, _SOURCES_MEMBER), snapshot)
-                )
+                proof = merkle_evidence(_records(_jsonl(bundle, _SOURCES_MEMBER), snapshot))
                 manifest = dict(
-                    format=archive.FORMAT,
-                    purpose=_SCHEMA,
-                    matter_id=matter_id,
-                    snapshot_digest=snapshot,
-                    entries=entries,
-                    table_rows=counts,
-                    coverage=coverage_manifest(),
-                    source_coverage=archive.source_coverage_manifest(),
+                    format=archive.FORMAT, purpose=_SCHEMA, matter_id=matter_id,
+                    snapshot_digest=snapshot, entries=entries, table_rows=counts,
+                    coverage=coverage_manifest(), source_coverage=archive.source_coverage_manifest(),
                     payload_coverage=archive.payload_coverage_manifest(),
                     proof=proof,
                 )
                 encoded = archive._json(manifest)
                 if len(encoded) > archive.MAX_MANIFEST_BYTES:
-                    raise ValueError(
-                        "Portable snapshot metadata exceeds the manifest budget."
-                    )
+                    raise ValueError("Portable snapshot metadata exceeds the manifest budget.")
                 archive._budget(bench, root).check(len(encoded))
                 bundle.writestr(MANIFEST_MEMBER, encoded)
         os.chmod(path, 0o600)
@@ -264,18 +240,13 @@ def _register_collections(ws, key, actor, groups, reissued):
             title = "Pending import " + uuid.uuid4().hex if tied else name
             with matter_unit_of_work(scope, ws, key, actor):
                 _owner(ws, key, actor)
-                collection = ws._create_source_collection_locked(
-                    key, title, "migrated", actor, stamp
-                )
+                collection = ws._create_source_collection_locked(key, title, "migrated", actor, stamp)
                 fresh.append(collection.collection_id)
         for group, (name, members) in zip(sorted(fresh), batches, strict=True):
             if tied:
                 ws.rename_source_collection(key, group, name, actor)
             if members:
-                links = [
-                    (reissued[k].document_id, reissued[k].relative_path)
-                    for k in members
-                ]
+                links = [(reissued[k].document_id, reissued[k].relative_path) for k in members]
                 ws.register_source_organizations(key, group, links, actor)
                 expected.update((doc_id, group) for doc_id, _ in links)
     actual = {o.document_id: o.collection_id for o in ws.source_organizations(key)}
@@ -285,9 +256,7 @@ def _register_collections(ws, key, actor, groups, reissued):
 
 def _readmit(store, stream, row):
     """Use intake occurrence IDs so two deliveries may use the exact same path."""
-    path, name, _, _ = PilotStore.validate_relative_upload_path(
-        row["relative_path"] or row["display_name"]
-    )
+    path, name, _, _ = PilotStore.validate_relative_upload_path(row["relative_path"] or row["display_name"])
     item_id = "upload-item-" + uuid.uuid4().hex
     offset = 0
     try:
@@ -296,11 +265,8 @@ def _readmit(store, stream, row):
                 item_id, offset=offset, expected_size=row["size"], chunk=chunk
             )
         document = store.finalize_resumable_upload(
-            item_id,
-            display_name=name,
-            relative_path=path,
-            content_type=row["media_type"],
-            expected_size=row["size"],
+            item_id, display_name=name, relative_path=path,
+            content_type=row["media_type"], expected_size=row["size"],
         )
     finally:
         store.discard_resumable_upload(item_id)
@@ -335,12 +301,8 @@ def _admit(bench, matter, actor_id, bundle, sources, groups):
             document = reissued.get(row["document_id"])
             if document and row["source_role"] != "unclassified":
                 roles.update(
-                    key,
-                    actor_id,
-                    store.action_token(document),
-                    expected_revision=0,
-                    source_role=row["source_role"],
-                    request_id=uuid.uuid4().hex,
+                    key, actor_id, store.action_token(document),
+                    expected_revision=0, source_role=row["source_role"], request_id=uuid.uuid4().hex,
                 )
     for document in reissued.values():
         _owner(ws, key, actor_id)
@@ -351,12 +313,7 @@ def _admit(bench, matter, actor_id, bundle, sources, groups):
 def _matches(bench, matter, sources, reissued, bundle):
     # Old support tokens are deliberately non-capabilities. Rebind only the
     # exact same unit and digest of an independently readmitted original.
-    tables = (
-        "entity_mention",
-        "assertion_account",
-        "notebook_reference",
-        "report_citation",
-    )
+    tables = ("entity_mention", "assertion_account", "notebook_reference", "report_citation")
     needed = {r["document_id"] for t in tables for r in _rows(bundle, t)}
     (old_matter,) = _rows(bundle, "matter")
     old_id = old_matter["matter_id"]
@@ -372,41 +329,22 @@ def _matches(bench, matter, sources, reissued, bundle):
             candidate = bench._candidate(matter, doc, unit, ordinal)
             if candidate.evidence_kind == "document":
                 old_source = replace(
-                    candidate,
-                    matter_id=old_id,
-                    document_id=old,
-                    source_version_id=row["version_id"],
+                    candidate, matter_id=old_id,
+                    document_id=old, source_version_id=row["version_id"],
                 )
                 token = reference(old_id, bench._legacy_support_token(old_source))
                 tokens[old, row["version_id"], token, ref["location"]] = ref
-            index[
-                old,
-                row["version_id"],
-                ref["chunk_id"],
-                ref["excerpt_digest"],
-                ref["location"],
-            ] = ref
+            index[old, row["version_id"], ref["chunk_id"], ref["excerpt_digest"], ref["location"],] = ref
 
     def resolve(row):
         if "kind" in row:
             if row["kind"] != "source":
                 return None
-            token = (
-                row["document_id"],
-                row["source_version_id"],
-                row["support_token"],
-                row["location"],
-            )
+            token = (row["document_id"], row["source_version_id"], row["support_token"], row["location"])
             return tokens.get(token)
         key = tuple(
             row[k]
-            for k in (
-                "document_id",
-                "source_version_id",
-                "chunk_id",
-                "excerpt_digest",
-                "location",
-            )
+            for k in ("document_id", "source_version_id", "chunk_id", "excerpt_digest", "location")
         )
         return index.get(key)
 
@@ -423,11 +361,8 @@ def _entities(bench, matter, actor, bundle, resolve, gaps):
             gaps["Historical dismissed and suggested entities"] += 1
             continue
         entity = service.create(
-            matter.matter_id,
-            actor,
-            display_name=entry["display_name"],
-            entity_type=entry["entity_type"],
-            aliases="\n".join(entry["aliases_json"]),
+            matter.matter_id, actor, display_name=entry["display_name"],
+            entity_type=entry["entity_type"], aliases="\n".join(entry["aliases_json"]),
             status="needs_review",
         )
         for link in mentions[original]:
@@ -436,11 +371,8 @@ def _entities(bench, matter, actor, bundle, resolve, gaps):
                 gaps["Historical entity mentions"] += 1
                 continue
             entity = service.attach(
-                matter.matter_id,
-                actor,
-                entity["entity_id"],
-                expected_revision=entity["revision"],
-                support=ref["support_token"],
+                matter.matter_id, actor, entity["entity_id"],
+                expected_revision=entity["revision"], support=ref["support_token"],
             )
         entities[original] = entity
     return entities
@@ -466,8 +398,7 @@ def _assertions(bench, matter, actor, bundle, resolve, entities, gaps):
             continue
         bindings = [
             dict(
-                entity_id=entities[row["entity_id"]]["entity_id"],
-                role=row["role"],
+                entity_id=entities[row["entity_id"]]["entity_id"], role=row["role"],
                 expected_revision=entities[row["entity_id"]]["revision"],
             )
             for row in roles[key]
@@ -475,33 +406,18 @@ def _assertions(bench, matter, actor, bundle, resolve, entities, gaps):
         first, link = linked[0]
         fields = {
             k: entry[k]
-            for k in (
-                "title",
-                "statement",
-                "record_type",
-                "raw_date",
-                "date_uncertainty",
-                "sort_date",
-            )
+            for k in ("title", "statement", "record_type", "raw_date", "date_uncertainty", "sort_date")
         }
         record = service.create(
-            matter.matter_id,
-            actor,
-            support=first["support_token"],
-            roles=bindings,
-            attributed_to=link["attributed_to"],
-            status="needs_review",
-            **fields,
+            matter.matter_id, actor, support=first["support_token"],
+            roles=bindings, attributed_to=link["attributed_to"],
+            status="needs_review", **fields,
         )
         for ref, row in linked[1:]:
             record = service.attach(
-                matter.matter_id,
-                actor,
-                record["assertion_id"],
-                expected_revision=record["revision"],
-                support=ref["support_token"],
-                stance=row["stance"],
-                attributed_to=row["attributed_to"],
+                matter.matter_id, actor, record["assertion_id"],
+                expected_revision=record["revision"], support=ref["support_token"],
+                stance=row["stance"], attributed_to=row["attributed_to"],
             )
 
 
@@ -514,14 +430,9 @@ def _notes(bench, matter, actor, bundle, resolve, gaps):
             gaps["Historical notes with dismissed or unavailable support"] += 1
             continue
         ws.create_notebook_item(
-            key,
-            actor,
-            item_type=entry["item_type"],
-            title=entry["title"],
-            body=entry["body"],
-            date_label=entry["date_label"],
-            status="needs_review",
-            references=links,
+            key, actor, item_type=entry["item_type"],
+            title=entry["title"], body=entry["body"], date_label=entry["date_label"],
+            status="needs_review", references=links,
         )
     sections = _group(bundle, "report_section", "report_id")
     citations = _group(bundle, "report_citation", "section_id")
@@ -538,20 +449,15 @@ def _notes(bench, matter, actor, bundle, resolve, gaps):
             gaps["Historical reports without complete current support"] += 1
             continue
         draft = ws.create_report(
-            key,
-            actor,
+            key, actor,
             entry["title"],
             "Imported working draft. Check text and citations before use.",
         )
         for section in parts:
             ws.add_report_section(
-                key,
-                draft.report_id,
-                actor,
-                expected_status="draft",
-                heading=section["heading"],
-                body=section["body"],
-                citations=linked[section["section_id"]],
+                key, draft.report_id, actor,
+                expected_status="draft", heading=section["heading"],
+                body=section["body"], citations=linked[section["section_id"]],
             )
         gaps["Draft reports requiring citation review"] += 1
 
@@ -562,19 +468,14 @@ def _drafts(bench, matter, actor, bundle, reissued, gaps):
 
     for row in _rows(bundle, "matter_purpose"):
         bench.workspace.update_matter_purpose(
-            matter.matter_id,
-            actor,
-            expected_revision=0,
-            objective=row["objective"],
-            background=row["background"],
-            request_id=uuid.uuid4().hex,
+            matter.matter_id, actor, expected_revision=0,
+            objective=row["objective"], background=row["background"], request_id=uuid.uuid4().hex,
         )
     rows = list(_rows(bundle, "trial_review"))
     if rows:
         backend = WorkbenchToolBackend(bench, actor)
         count = import_trial_drafts(
-            backend,
-            matter.matter_id,
+            backend, matter.matter_id,
             rows,
             {old: doc.document_id for old, doc in reissued.items()},
         )
@@ -600,9 +501,7 @@ def _restore(bench, actor, name, manifest, sources, bundle, check_session):
     # incomplete copy. Never delete a case or grant exit consent as rollback.
     check_session()
     matter = bench.create_matter(
-        INCOMPLETE_PORTABLE_IMPORT,
-        "Imported working copy. Review its handoff record.",
-        actor,
+        INCOMPLETE_PORTABLE_IMPORT, "Imported working copy. Review its handoff record.", actor,
     )
     key = matter.matter_id
     lease = bench.begin_matter_response(matter)
@@ -632,31 +531,16 @@ def _restore(bench, actor, name, manifest, sources, bundle, check_session):
             *(f"{label}: {count}" for label, count in sorted(gaps.items())),
         ]
         ws.create_notebook_item(
-            key,
-            actor,
-            item_type="note",
-            title="Portable handoff record",
-            body="\n".join(text),
-            status="needs_review",
-            pinned=True,
+            key, actor, item_type="note",
+            title="Portable handoff record", body="\n".join(text),
+            status="needs_review", pinned=True,
         )
         check_session()
         return ws.rename_matter(
-            matter.slug,
-            actor,
-            title,
-            expected_name=matter.display_name,
-            request_id=uuid.uuid4().hex,
-            complete_portable_import=True,
+            matter.slug, actor, title,
+            expected_name=matter.display_name, request_id=uuid.uuid4().hex, complete_portable_import=True,
         )
-    except (
-        KeyError,
-        ValueError,
-        RuntimeError,
-        OSError,
-        PermissionError,
-        TypeError,
-    ) as exc:
+    except (KeyError, ValueError, RuntimeError, OSError, PermissionError, TypeError) as exc:
         _audit(ws, key, actor, "matter.portable_restore", "failure")
         raise WorkspaceProblem(
             "Import interrupted. Inspect the separate incomplete copy before retrying."
@@ -692,13 +576,8 @@ def restore_matter(
             with zipfile.ZipFile(path) as bundle:
                 return _restore(bench, actor_id, name, manifest, sources, bundle, check_session)
         except (
-            TypeError,
-            KeyError,
-            IndexError,
-            AttributeError,
-            NotImplementedError,
-            json.JSONDecodeError,
-            RecursionError,
-            zipfile.BadZipFile,
+            TypeError, KeyError, IndexError,
+            AttributeError, NotImplementedError, json.JSONDecodeError,
+            RecursionError, zipfile.BadZipFile,
         ) as exc:
             raise ValueError("Invalid portable snapshot.") from exc

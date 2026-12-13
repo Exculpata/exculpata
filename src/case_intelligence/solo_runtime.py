@@ -20,11 +20,8 @@ from urllib.parse import urlsplit
 
 from .external_generator import _destination_reason
 from .generator_config import (
-    SOLO_LOOPBACK_ENV,
-    generator_literal,
-    generator_pins,
-    solo_loopback_generator,
-    validate_generator_url,
+    SOLO_LOOPBACK_ENV, generator_literal, generator_pins,
+    solo_loopback_generator, validate_generator_url,
 )
 from .local_tools import local_tool_capabilities
 from .managed_storage import StoragePolicy
@@ -45,17 +42,13 @@ SOLO_DEMO_CORPORA = {
         "Meridian Ledger synthetic discovery",
     ),
     "harbor-street": (
-        "Harbor Street",
-        "Synthetic parcel-transfer discovery demo",
-        "Harbor Street synthetic discovery",
+        "Harbor Street", "Synthetic parcel-transfer discovery demo", "Harbor Street synthetic discovery",
     ),
 }
 _SOLO_PREVIEW_ACTOR_ID = "development-taylor-morgan"
 _AMBIENT_POSTGRES_ENV_VARS = (
-    "CASE_INTELLIGENCE_POSTGRES_DSN",
-    "CASE_INTELLIGENCE_POSTGRES_DSN_FILE",
-    "CASE_REVIEW_POSTGRES_DSN",
-    "CASE_REVIEW_POSTGRES_DSN_FILE",
+    "CASE_INTELLIGENCE_POSTGRES_DSN", "CASE_INTELLIGENCE_POSTGRES_DSN_FILE",
+    "CASE_REVIEW_POSTGRES_DSN", "CASE_REVIEW_POSTGRES_DSN_FILE",
 )
 
 
@@ -218,15 +211,10 @@ def _read_api_key_from_stdin() -> str:
 
 
 def resolve_solo_generator_config(
-    *,
-    external_generator: str | None = None,
-    external_generator_url: str | None = None,
-    external_generator_model: str | None = None,
-    generator_egress_pins: str | None = None,
-    confirm_remote_generator: bool = False,
-    external_generator_api_key_stdin: bool = False,
-    local_llm: str | None = None,
-    local_llm_model: str | None = None,
+    *, external_generator: str | None = None, external_generator_url: str | None = None,
+    external_generator_model: str | None = None, generator_egress_pins: str | None = None,
+    confirm_remote_generator: bool = False, external_generator_api_key_stdin: bool = False,
+    local_llm: str | None = None, local_llm_model: str | None = None,
     local_llm_port: int | None = None,
     environ: dict[str, str] | os._Environ[str] | None = None,
 ) -> SoloGeneratorConfig | None:
@@ -234,11 +222,8 @@ def resolve_solo_generator_config(
     env = os.environ if environ is None else environ
     has_external_flag = any(
         (
-            external_generator,
-            external_generator_url,
-            external_generator_model,
-            generator_egress_pins,
-            confirm_remote_generator,
+            external_generator, external_generator_url, external_generator_model,
+            generator_egress_pins, confirm_remote_generator,
             external_generator_api_key_stdin,
         )
     )
@@ -258,10 +243,8 @@ def resolve_solo_generator_config(
             raise ValueError("Specify --local-llm-model (e.g. an installed model tag from Ollama, llama.cpp, or LM Studio).")
         url = f"http://{LOOPBACK_HOST}:{port}"
         config = SoloGeneratorConfig(
-            server=server,
-            model=model,
-            url=url,
-            local_loopback=True,
+            server=server, model=model,
+            url=url, local_loopback=True,
         )
         config.validate()
         return config
@@ -287,13 +270,9 @@ def resolve_solo_generator_config(
         elif not api_key and norm_server == "gemini":
             api_key = env.get("GEMINI_API_KEY", "").strip()
     config = SoloGeneratorConfig(
-        server=server,
-        model=model,
-        url=url,
-        api_key=api_key,
-        api_key_file=api_key_file,
-        egress_pins=pins,
-        confirm_remote=confirmed,
+        server=server, model=model, url=url,
+        api_key=api_key, api_key_file=api_key_file,
+        egress_pins=pins, confirm_remote=confirmed,
     )
     config.validate()
     return config
@@ -378,11 +357,8 @@ class SoloEgressRelay:
         port = _allocate_loopback_port()
         process = subprocess.Popen(
             [sys.executable, str(script)],
-            env=self._relay_env(port),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
+            env=self._relay_env(port), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, text=True,
         )
         self._process = process
         self.port = port
@@ -562,8 +538,7 @@ def seed_solo_demo_matter(config: SoloConfig, *, timeout_seconds: float = 30.0) 
             json={
                 "selection_key": uuid.uuid4().hex,
                 "selection_fingerprint": hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest(),
-                "selected_count": len(files),
-                "eligible_indexes": indexes,
+                "selected_count": len(files), "eligible_indexes": indexes,
                 "collection_name": collection_name,
             },
         )
@@ -581,10 +556,8 @@ def seed_solo_demo_matter(config: SoloConfig, *, timeout_seconds: float = 30.0) 
         session_resp = client.post(
             prefix + "/upload-sessions",
             json={
-                "files": files,
-                "collection_name": collection_name,
-                "intake_receipt_id": receipt["receipt_id"],
-                "intake_ordinals": indexes,
+                "files": files, "collection_name": collection_name,
+                "intake_receipt_id": receipt["receipt_id"], "intake_ordinals": indexes,
             },
         )
         if session_resp.status_code != 201:
@@ -592,8 +565,7 @@ def seed_solo_demo_matter(config: SoloConfig, *, timeout_seconds: float = 30.0) 
         session = session_resp.json()
         for path, item in zip(paths, session["items"], strict=True):
             put = client.put(
-                item["chunk_url"],
-                content=path.read_bytes(),
+                item["chunk_url"], content=path.read_bytes(),
                 headers={"Content-Type": "application/octet-stream", "X-Upload-Offset": "0"},
             )
             if put.status_code != 200:
@@ -690,15 +662,9 @@ def build_solo_app(config: SoloConfig):
         else StoragePolicy.from_environment()
     )
     return create_workbench_app(
-        root,
-        auth_mode=config.auth_mode,
-        secure_cookie=False,
-        learned_retrieval=False,
-        background_ingestion=True,
-        ingestion_workers=1,
-        answer_workers=1,
-        storage_policy=policy,
-        malware_scan_mode="disabled",
+        root, auth_mode=config.auth_mode, secure_cookie=False,
+        learned_retrieval=False, background_ingestion=True, ingestion_workers=1,
+        answer_workers=1, storage_policy=policy, malware_scan_mode="disabled",
     )
 
 
@@ -725,10 +691,8 @@ def sync_solo_production_index(app) -> None:
 
 
 def run_solo(
-    config: SoloConfig,
-    *,
-    capabilities: SoloCapabilities | None = None,
-    dry_run: bool = False,
+    config: SoloConfig, *,
+    capabilities: SoloCapabilities | None = None, dry_run: bool = False,
 ) -> int:
     """Validate, initialize, and start the native solo loopback workspace."""
     if capabilities is not None:
@@ -798,13 +762,7 @@ def run_solo(
         print("Upgrade to the hardened multi-user Docker stack anytime with: ./install --docker")
         import uvicorn
 
-        uvicorn.run(
-            app,
-            host=config.host,
-            port=config.port,
-            access_log=False,
-            proxy_headers=False,
-        )
+        uvicorn.run(app, host=config.host, port=config.port, access_log=False, proxy_headers=False)
     return 0
 
 
@@ -816,57 +774,47 @@ def register_solo_up_parser(commands, handler) -> None:
     up.add_argument("--auth", choices=("preview", "local"), default="preview", help="solo authentication mode")
     up.add_argument("--dry-run", action="store_true", help="validate solo options without starting the server")
     up.add_argument(
-        "--demo",
-        choices=tuple(SOLO_DEMO_CORPORA),
+        "--demo", choices=tuple(SOLO_DEMO_CORPORA),
         default=None,
         help="seed a checked-in synthetic walkthrough matter (meridian-ledger or harbor-street) if workspace is empty",
     )
     up.add_argument(
-        "--local-llm",
-        choices=SOLO_LOCAL_LLM_SERVERS,
+        "--local-llm", choices=SOLO_LOCAL_LLM_SERVERS,
         default=None,
         help="connect directly to a local loopback model server (ollama, llamacpp, lmstudio)",
     )
     up.add_argument(
-        "--local-llm-model",
-        default=None,
+        "--local-llm-model", default=None,
         help="model identifier served by the local loopback LLM server",
     )
     up.add_argument(
-        "--local-llm-port",
-        type=int,
+        "--local-llm-port", type=int,
         default=None,
         help="explicit loopback TCP port for --local-llm (defaults: ollama 11434, llamacpp 8080, lmstudio 1234)",
     )
     up.add_argument(
-        "--external-generator",
-        choices=SOLO_GENERATOR_SERVERS,
+        "--external-generator", choices=SOLO_GENERATOR_SERVERS,
         default=None,
         help="optional HTTPS model server dialect (openai, ollama, vllm, llamacpp, lmstudio)",
     )
     up.add_argument(
-        "--external-generator-url",
-        default=None,
+        "--external-generator-url", default=None,
         help="HTTPS origin of the model server (defaults to https://api.openai.com for --external-generator openai)",
     )
     up.add_argument(
-        "--external-generator-model",
-        default=None,
+        "--external-generator-model", default=None,
         help="model identifier served by the configured endpoint (e.g. gpt-4o)",
     )
     up.add_argument(
-        "--generator-egress-pins",
-        default=None,
+        "--generator-egress-pins", default=None,
         help="reviewed private IP pin JSON for LAN servers (issuer URL and reviewed IP addresses)",
     )
     up.add_argument(
-        "--confirm-remote-generator",
-        action="store_true",
+        "--confirm-remote-generator", action="store_true",
         help="confirm sending approved matter excerpts to a remote cloud model API",
     )
     up.add_argument(
-        "--external-generator-api-key-stdin",
-        action="store_true",
+        "--external-generator-api-key-stdin", action="store_true",
         help="read the model server API key from stdin instead of OPENAI_API_KEY / environment",
     )
     up.add_argument("--docker", action="store_true", help="request Docker Compose deployment instead of native solo")

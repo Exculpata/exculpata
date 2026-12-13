@@ -23,12 +23,8 @@ class IngestionCoordinator:
     """Claim SQLite jobs and run extraction/indexing outside request threads."""
 
     def __init__(
-        self,
-        workspace: WorkspaceStore,
-        registry: SourceLocationRegistry,
-        staging_root: Path,
-        *,
-        resolve_matter: Callable[[str], MatterRecord],
+        self, workspace: WorkspaceStore, registry: SourceLocationRegistry,
+        staging_root: Path, *, resolve_matter: Callable[[str], MatterRecord],
         resolve_store: Callable[[MatterRecord], PilotStore],
         index_document: Callable[[MatterRecord, PilotDocument], None],
         workers: int = 2,
@@ -126,33 +122,23 @@ class IngestionCoordinator:
                     raise SourceLocationProblem("The queued source metadata no longer matches this matter.")
                 self.workspace.update_ingest_job(job.job_id, stage="Copying confirmed source")
                 item = SourceScanItem(
-                    document.relative_path,
-                    Path(document.relative_path).name,
-                    document.media_type,
-                    document.size,
-                    document.stable_device,
-                    document.stable_inode,
-                    document.stable_mtime_ns,
+                    document.relative_path, Path(document.relative_path).name, document.media_type,
+                    document.size, document.stable_device,
+                    document.stable_inode, document.stable_mtime_ns,
                 )
-                staged = self.registry.stage(
-                    document.source_location_id, item, self.staging_root
-                )
+                staged = self.registry.stage(document.source_location_id, item, self.staging_root)
                 staged_path = staged.path
                 staged_digest = staged.sha256
 
             def progress(stage: str, completed: int, total: int) -> None:
                 self.workspace.update_ingest_job(
-                    job.job_id,
-                    stage=stage,
-                    completed_units=completed,
-                    total_units=total,
+                    job.job_id, stage=stage,
+                    completed_units=completed, total_units=total,
                 )
 
             document = store.process(
-                job.document_id,
-                staged_source=staged_path,
-                staged_digest=staged_digest,
-                progress=progress,
+                job.document_id, staged_source=staged_path,
+                staged_digest=staged_digest, progress=progress,
             )
             if document.state not in {"ready", "needs_ocr"}:
                 raise UploadProblem(document.message or "Processing did not finish.")
@@ -162,8 +148,7 @@ class IngestionCoordinator:
                 self.workspace.update_ingest_job(
                     job.job_id,
                     stage="Indexing for search",
-                    completed_units=document.total_units,
-                    total_units=document.total_units,
+                    completed_units=document.total_units, total_units=document.total_units,
                 )
                 self.index_document(matter, document)
                 terminal = (True, document.message)
@@ -172,10 +157,7 @@ class IngestionCoordinator:
         except (UploadProblem, SourceLocationProblem) as exc:
             terminal = (False, self._mark_failed(job, str(exc)))
         except Exception:
-            terminal = (
-                False,
-                self._mark_failed(job, "Processing did not finish. Choose Try again."),
-            )
+            terminal = (False, self._mark_failed(job, "Processing did not finish. Choose Try again."))
         finally:
             cleanup_complete = True
             if staged_path is not None:
@@ -189,9 +171,7 @@ class IngestionCoordinator:
             if cleanup_complete and terminal is not None:
                 succeeded, message = terminal
                 try:
-                    self.workspace.finish_ingest_job(
-                        job.job_id, succeeded=succeeded, message=message
-                    )
+                    self.workspace.finish_ingest_job(job.job_id, succeeded=succeeded, message=message)
                 except Exception as exc:
                     LOGGER.debug("Ingest job completion update skipped (%s)", type(exc).__name__)
 

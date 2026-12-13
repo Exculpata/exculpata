@@ -43,8 +43,7 @@ def _answer_blocks(message: MessageRecord) -> list[ExportBlock]:
         blocks.append(ExportBlock(json.dumps(payload['context_supplied'], ensure_ascii=False, indent=2), 'note'))
     source_coverage = payload.get("source_coverage")
     if (
-        isinstance(source_coverage, Mapping)
-        and source_coverage.get("mode") == "partial"
+        isinstance(source_coverage, Mapping) and source_coverage.get("mode") == "partial"
     ):
         coverage_notice = _plain(source_coverage.get("notice"))
         if coverage_notice:
@@ -124,10 +123,7 @@ def _answer_blocks(message: MessageRecord) -> list[ExportBlock]:
     search_leads = payload.get("search_leads")
     if isinstance(search_leads, list) and search_leads:
         blocks.append(
-            ExportBlock(
-                "Saved search leads (direct review — leads, not verified findings):",
-                "note",
-            )
+            ExportBlock("Saved search leads (direct review — leads, not verified findings):", "note")
         )
         for item in search_leads[:25]:
             if not isinstance(item, Mapping):
@@ -181,36 +177,25 @@ def _answer_blocks(message: MessageRecord) -> list[ExportBlock]:
 
 
 def answer_blocks(
-    matter: MatterRecord,
-    conversation: ConversationRecord,
-    answer: MessageRecord,
-    question: MessageRecord | None = None,
-    *,
-    exported_at: str | None = None,
-    presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
+    matter: MatterRecord, conversation: ConversationRecord, answer: MessageRecord,
+    question: MessageRecord | None = None, *,
+    exported_at: str | None = None, presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
 ) -> tuple[ExportBlock, ...]:
     if (
         conversation.matter_id != matter.matter_id
         or answer.role != "assistant"
         or answer.conversation_id != conversation.conversation_id
         or (
-            question is not None
-            and question.conversation_id != conversation.conversation_id
+            question is not None and question.conversation_id != conversation.conversation_id
         )
     ):
         raise ExportProblem("That saved item is not an assistant answer in this conversation.")
     blocks = [
-        ExportBlock(matter.display_name, "title"),
-        ExportBlock(conversation.title, "subtitle"),
+        ExportBlock(matter.display_name, "title"), ExportBlock(conversation.title, "subtitle"),
         ExportBlock(f"Exported from {PRODUCT_NAME} at {exported_at or _now()}.", "metadata"),
     ]
     if question is not None:
-        blocks.extend(
-            (
-                ExportBlock("Question", "heading1"),
-                ExportBlock(question.content),
-            )
-        )
+        blocks.extend((ExportBlock("Question", "heading1"), ExportBlock(question.content)))
     blocks.append(ExportBlock(f"{PRODUCT_NAME} answer", "heading1"))
     if presentation_notice:
         blocks.append(ExportBlock(presentation_notice, "note"))
@@ -225,24 +210,16 @@ def answer_blocks(
 
 
 def conversation_blocks(
-    matter: MatterRecord,
-    conversation: ConversationRecord,
-    messages: Sequence[MessageRecord],
-    *,
-    exported_at: str | None = None,
-    presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
+    matter: MatterRecord, conversation: ConversationRecord, messages: Sequence[MessageRecord],
+    *, exported_at: str | None = None, presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
 ) -> tuple[ExportBlock, ...]:
     if (
         conversation.matter_id != matter.matter_id
-        or any(
-            message.conversation_id != conversation.conversation_id
-            for message in messages
-        )
+        or any(message.conversation_id != conversation.conversation_id for message in messages)
     ):
         raise ExportProblem("Conversation export crossed a matter boundary.")
     blocks = [
-        ExportBlock(matter.display_name, "title"),
-        ExportBlock(conversation.title, "subtitle"),
+        ExportBlock(matter.display_name, "title"), ExportBlock(conversation.title, "subtitle"),
         ExportBlock(f"Exported from {PRODUCT_NAME} at {exported_at or _now()}.", "metadata"),
     ]
     question_number = 0
@@ -256,9 +233,7 @@ def conversation_blocks(
             blocks.append(ExportBlock(message.content))
         else:
             answer_number += 1
-            blocks.append(
-                ExportBlock(f"{PRODUCT_NAME} answer {answer_number}", "heading1")
-            )
+            blocks.append(ExportBlock(f"{PRODUCT_NAME} answer {answer_number}", "heading1"))
             blocks.extend(_answer_blocks(message))
     if not messages:
         blocks.append(ExportBlock("This conversation does not contain any messages yet.", "note"))
@@ -272,14 +247,9 @@ def conversation_blocks(
 
 
 def export_answer(
-    matter: MatterRecord,
-    conversation: ConversationRecord,
-    answer: MessageRecord,
-    question: MessageRecord | None,
-    format_name: str,
-    *,
-    exported_at: str | None = None,
-    presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
+    matter: MatterRecord, conversation: ConversationRecord, answer: MessageRecord,
+    question: MessageRecord | None, format_name: str, *,
+    exported_at: str | None = None, presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
 ) -> ExportArtifact:
     created = exported_at or _now()
     blocks = answer_blocks(matter, conversation, answer, question, exported_at=created,
@@ -289,13 +259,9 @@ def export_answer(
 
 
 def export_conversation(
-    matter: MatterRecord,
-    conversation: ConversationRecord,
-    messages: Sequence[MessageRecord],
-    format_name: str,
-    *,
-    exported_at: str | None = None,
-    presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
+    matter: MatterRecord, conversation: ConversationRecord, messages: Sequence[MessageRecord],
+    format_name: str, *,
+    exported_at: str | None = None, presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
 ) -> ExportArtifact:
     created = exported_at or _now()
     blocks = conversation_blocks(matter, conversation, messages, exported_at=created,
@@ -320,9 +286,7 @@ def _portable_message(message: MessageRecord) -> dict[str, object]:
         portable_coverage: dict[str, object] = {}
         if isinstance(source_coverage, Mapping):
             portable_coverage = {
-                "mode": "partial"
-                if source_coverage.get("mode") == "partial"
-                else "complete",
+                "mode": "partial" if source_coverage.get("mode") == "partial" else "complete",
                 "searchable_count": int(source_coverage.get("searchable_count") or 0),
                 "total_count": int(source_coverage.get("total_count") or 0),
                 "excluded_count": int(source_coverage.get("excluded_count") or 0),
@@ -332,32 +296,16 @@ def _portable_message(message: MessageRecord) -> dict[str, object]:
         portable_scope: dict[str, object] = {}
         if isinstance(review_scope, Mapping):
             scope_mode = _plain(review_scope.get("mode"))
-            if scope_mode not in {
-                "focused",
-                "focused_orientation",
-                "broader_orientation",
-            }:
+            if scope_mode not in {"focused", "focused_orientation", "broader_orientation"}:
                 scope_mode = "focused"
             portable_scope = {
                 "mode": scope_mode,
-                "collection_wide_request": bool(
-                    review_scope.get("collection_wide_request")
-                ),
-                "searchable_source_count": int(
-                    review_scope.get("searchable_source_count") or 0
-                ),
-                "candidate_passage_count": int(
-                    review_scope.get("candidate_passage_count") or 0
-                ),
-                "candidate_source_count": int(
-                    review_scope.get("candidate_source_count") or 0
-                ),
-                "cited_passage_count": int(
-                    review_scope.get("cited_passage_count") or 0
-                ),
-                "cited_source_count": int(
-                    review_scope.get("cited_source_count") or 0
-                ),
+                "collection_wide_request": bool(review_scope.get("collection_wide_request")),
+                "searchable_source_count": int(review_scope.get("searchable_source_count") or 0),
+                "candidate_passage_count": int(review_scope.get("candidate_passage_count") or 0),
+                "candidate_source_count": int(review_scope.get("candidate_source_count") or 0),
+                "cited_passage_count": int(review_scope.get("cited_passage_count") or 0),
+                "cited_source_count": int(review_scope.get("cited_source_count") or 0),
                 "notice": _plain(review_scope.get("notice")),
             }
             if review_scope.get("broad_summary_request"):
@@ -366,19 +314,13 @@ def _portable_message(message: MessageRecord) -> dict[str, object]:
         portable_modality: dict[str, object] = {}
         if isinstance(modality_coverage, Mapping):
             portable_modality = {
-                "result": "complete"
-                if modality_coverage.get("mode") == "complete"
-                else "partial",
+                "result": "complete" if modality_coverage.get("mode") == "complete" else "partial",
                 "requested": [
                     _plain(item)
-                    for item in modality_coverage.get(
-                        "requested_evidence_kinds", []
-                    )
+                    for item in modality_coverage.get("requested_evidence_kinds", [])
                     if _plain(item)
                 ]
-                if isinstance(
-                    modality_coverage.get("requested_evidence_kinds"), list
-                )
+                if isinstance(modality_coverage.get("requested_evidence_kinds"), list)
                 else [],
                 "used": [
                     _plain(item)
@@ -392,9 +334,7 @@ def _portable_message(message: MessageRecord) -> dict[str, object]:
                     for item in modality_coverage.get("missing_evidence_kinds", [])
                     if _plain(item)
                 ]
-                if isinstance(
-                    modality_coverage.get("missing_evidence_kinds"), list
-                )
+                if isinstance(modality_coverage.get("missing_evidence_kinds"), list)
                 else [],
                 "notice": _plain(modality_coverage_notice(modality_coverage.get("notice"))),
             }
@@ -459,8 +399,7 @@ def _portable_message(message: MessageRecord) -> dict[str, object]:
                         continue
                     portable_unsearched.append({
                         "source_name": _plain(u_item.get("source_name")),
-                        "kind": _plain(u_item.get("kind")),
-                        "reason": _plain(u_item.get("reason")),
+                        "kind": _plain(u_item.get("kind")), "reason": _plain(u_item.get("reason")),
                     })
             portable_truncated = [
                 _plain(t)

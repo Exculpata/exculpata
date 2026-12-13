@@ -5,9 +5,7 @@ No model selection, weight download, private runtime discovery or remote corpus
 is performed. A missing configured runtime leaves semantic acceptance outstanding.
 """
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import argparse
 import json
 from pathlib import Path

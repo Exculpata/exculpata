@@ -8,8 +8,7 @@ from decimal import Decimal, Inexact, InvalidOperation, localcontext
 from typing import Mapping, Sequence
 
 from .case_assistant_table_ops import (
-    compute_time_delta as _compute_time_delta,
-    format_decimal_value as _ops_format_decimal,
+    compute_time_delta as _compute_time_delta, format_decimal_value as _ops_format_decimal,
     format_exact_decimal_value as _ops_format_exact_decimal,
     parse_decimal_value as _ops_parse_decimal,
 )
@@ -18,15 +17,9 @@ from .case_assistant_verification import norm_num
 MAX_CALC_INPUTS = 5_000
 ALLOWED_CALC_OPS = frozenset(
     {
-        "sum",
-        "subtract",
-        "negate",
-        "multiply",
-        "divide",
-        "percent",
-        "days_between",
-        "minutes_between",
-        "seconds_between",
+        "sum", "subtract", "negate",
+        "multiply", "divide", "percent",
+        "days_between", "minutes_between", "seconds_between",
         "running_balance",
     }
 )
@@ -93,11 +86,8 @@ def _parse_ref(raw: Mapping[str, object]) -> SourceRef:
     if not (doc_id and source_name and location):
         raise AssistantToolError("Source reference requires document_id, source_name, and location.")
     return SourceRef(
-        doc_id,
-        source_name,
-        location,
-        str(raw.get("source_version_id", "")).strip(),
-        str(raw.get("excerpt_digest", "")).strip(),
+        doc_id, source_name, location,
+        str(raw.get("source_version_id", "")).strip(), str(raw.get("excerpt_digest", "")).strip(),
     )
 
 
@@ -135,12 +125,8 @@ def _parse_calc_inputs(raw_inputs: object) -> tuple[CalculationInput, ...]:
 
 
 def run_calculation(
-    operation: str,
-    *,
-    inputs: Sequence[Mapping[str, object]],
-    unit: str = "",
-    precision: int = 6,
-    receipt_id: str = "calc-1",
+    operation: str, *, inputs: Sequence[Mapping[str, object]],
+    unit: str = "", precision: int = 6, receipt_id: str = "calc-1",
 ) -> CalculationReceipt:
     if operation not in ALLOWED_CALC_OPS:
         raise AssistantToolError(f"Unsupported calculation operation: {operation!r}.")
@@ -156,23 +142,19 @@ def run_calculation(
         except ValueError as exc:
             raise AssistantToolError("days_between inputs must be ISO YYYY-MM-DD dates.") from exc
         return CalculationReceipt(
-            receipt_id,
-            operation,
+            receipt_id, operation,
             f"{parsed[1].value} - {parsed[0].value} = {delta} days",
             str(delta),
             unit or "days",
-            parsed,
-            precision,
+            parsed, precision,
         )
     if operation in {"minutes_between", "seconds_between"}:
         if len(parsed) != 2:
             raise AssistantToolError(f"{operation} requires exactly 2 timestamp or ISO-8601 datetime inputs.")
         try:
             expr, formatted, default_unit = _compute_time_delta(
-                operation,
-                parsed[0].value,
-                parsed[1].value,
-                precision=precision,
+                operation, parsed[0].value,
+                parsed[1].value, precision=precision,
             )
         except ValueError as exc:
             raise AssistantToolError(str(exc)) from exc
@@ -242,8 +224,7 @@ def _format_exact_decimal(value: Decimal) -> str:
 
 
 def collect_calc_premise_refs(
-    calc_ids: Sequence[str],
-    receipts: Mapping[str, CalculationReceipt],
+    calc_ids: Sequence[str], receipts: Mapping[str, CalculationReceipt],
 ) -> list[SourceRef]:
     """Follow only upstream inputs, retaining the unique unreferenced link from legacy receipts."""
 

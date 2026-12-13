@@ -30,8 +30,7 @@ PURPOSES: Mapping[str, tuple[str, str, str]] = {
         "Ask what an account reports, or what, if anything, the interviewee knows about it.",
     ),
     "discovery": (
-        "Discovery requests",
-        "Draft discovery requests",
+        "Discovery requests", "Draft discovery requests",
         "Draft specific discovery requests for records, logs, recordings, reports or other "
         "materials that these passages mention or imply exist. Each request should name the "
         "material and its time, place or people as the passages describe them. Begin each item "
@@ -46,8 +45,7 @@ _LIST_MARKER = re.compile(r"^(?:q(?:uestion)?\s*)?\d{1,2}\s*[.):-]\s+", re.IGNOR
 # first quote not followed by a letter or digit. So an unquoted possessive or
 # contraction (the driver's) is not a quotation, but a quotation containing one
 # ('it's red') is checked whole.
-_SINGLE_QUOTE_SPAN = re.compile(
-    r"(?<![\w'‘’])['‘’](\S.*?)['’](?!\w)")
+_SINGLE_QUOTE_SPAN = re.compile(r"(?<![\w'‘’])['‘’](\S.*?)['’](?!\w)")
 _APOSTROPHES = str.maketrans("‘’", "''")
 # A single quote where a quotation could open; one left after matched spans are
 # removed has no closing quote.

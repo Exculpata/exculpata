@@ -8,11 +8,8 @@ import re
 import uuid
 from typing import Mapping, Sequence
 from ..store_records import (
-    AnswerEventRecord,
-    AnswerJobRecord,
-    AnswerNotebookContextRecord,
-    MessageRecord,
-    WorkspaceProblem,
+    AnswerEventRecord, AnswerJobRecord, AnswerNotebookContextRecord,
+    MessageRecord, WorkspaceProblem,
 )
 
 
@@ -24,12 +21,8 @@ _PAYLOAD_LOGGER = logging.getLogger("case_intelligence.workspace_store.payload_b
 
 class AnswersStoreMixin:
     def _snapshot_notebook_scope_locked(
-        self,
-        matter_id: str,
-        job_id: str,
-        mode: str,
-        item_ids: Sequence[str],
-        now: str,
+        self, matter_id: str, job_id: str,
+        mode: str, item_ids: Sequence[str], now: str,
     ) -> tuple[AnswerNotebookContextRecord, ...]:
         if mode == "confirmed":
             rows = self._rows(
@@ -48,14 +41,10 @@ class AnswersStoreMixin:
             )
             by_id = {row["item_id"]: row for row in selected}
             if len(by_id) != len(item_ids):
-                raise WorkspaceProblem(
-                    "One or more selected notebook items are no longer available."
-                )
+                raise WorkspaceProblem("One or more selected notebook items are no longer available.")
             rows = [by_id[item_id] for item_id in item_ids]
         if not rows:
-            raise WorkspaceProblem(
-                "Choose at least one available notebook item for answer context."
-            )
+            raise WorkspaceProblem("Choose at least one available notebook item for answer context.")
         self.connection.execute(
             "INSERT INTO workbench_answer_notebook_scope(job_id,matter_id,mode,item_count,created_at) "
             "VALUES (?,?,?,?,?)",
@@ -65,15 +54,10 @@ class AnswersStoreMixin:
         for ordinal, row in enumerate(rows, 1):
             material = json.dumps(
                 {
-                    "item_type": row["item_type"],
-                    "status": row["status"],
-                    "title": row["title"],
-                    "body": row["body"],
-                    "date_label": row["date_label"],
+                    "item_type": row["item_type"], "status": row["status"], "title": row["title"],
+                    "body": row["body"], "date_label": row["date_label"],
                 },
-                ensure_ascii=False,
-                separators=(",", ":"),
-                sort_keys=True,
+                ensure_ascii=False, separators=(",", ":"), sort_keys=True,
             )
             digest = hashlib.sha256(material.encode("utf-8")).hexdigest()
             self.connection.execute(
@@ -94,13 +78,9 @@ class AnswersStoreMixin:
         return tuple(snapshots)
 
     def _append_answer_event_locked(
-        self,
-        job_id: str,
-        *,
-        state: str,
-        stage: str,
-        message: str,
-        created_at: str,
+        self, job_id: str, *,
+        state: str, stage: str,
+        message: str, created_at: str,
     ) -> None:
         ordinal = int(
             self.connection.execute(
@@ -114,9 +94,7 @@ class AnswersStoreMixin:
             (job_id, ordinal, state, stage, message, created_at),
         )
 
-    def get_answer_job(
-        self, matter_id: str, actor_id: str, job_id: str
-    ) -> AnswerJobRecord:
+    def get_answer_job(self, matter_id: str, actor_id: str, job_id: str) -> AnswerJobRecord:
         if not _ANSWER_JOB.fullmatch(job_id):
             raise KeyError(job_id)
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
@@ -129,9 +107,7 @@ class AnswersStoreMixin:
             raise KeyError(job_id)
         return self._answer_job(row)
 
-    def answer_events(
-        self, matter_id: str, actor_id: str, job_id: str
-    ) -> tuple[AnswerEventRecord, ...]:
+    def answer_events(self, matter_id: str, actor_id: str, job_id: str) -> tuple[AnswerEventRecord, ...]:
         self.get_answer_job(matter_id, actor_id, job_id)
         with self._lock:
             rows = self._rows(
@@ -155,9 +131,7 @@ class AnswersStoreMixin:
             return None
         return self._answer_job(row)
 
-    def answer_jobs(
-        self, matter_id: str, actor_id: str, *, limit: int = 25
-    ) -> tuple[AnswerJobRecord, ...]:
+    def answer_jobs(self, matter_id: str, actor_id: str, *, limit: int = 25) -> tuple[AnswerJobRecord, ...]:
         """Return recent answer work for one authorized matter member.
 
         The activity center projects only job state and navigation metadata;
@@ -175,9 +149,7 @@ class AnswersStoreMixin:
             )
         return tuple(self._answer_job(row) for row in rows)
 
-    def answer_jobs_for_actor(
-        self, actor_id: str, *, limit: int = 150
-    ) -> tuple[AnswerJobRecord, ...]:
+    def answer_jobs_for_actor(self, actor_id: str, *, limit: int = 150) -> tuple[AnswerJobRecord, ...]:
         """Return recent personal answer work across active memberships."""
 
         actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
@@ -225,11 +197,8 @@ class AnswersStoreMixin:
                         (state, stage, message, now, row["job_id"]),
                     )
                 self._append_answer_event_locked(
-                    row["job_id"],
-                    state=state,
-                    stage=stage,
-                    message=message,
-                    created_at=now,
+                    row["job_id"], state=state, stage=stage,
+                    message=message, created_at=now,
                 )
         return len(rows)
 
@@ -264,11 +233,8 @@ class AnswersStoreMixin:
             if changed != 1:
                 return None
             self._append_answer_event_locked(
-                row["job_id"],
-                state="running",
-                stage="queued",
-                message="Answering has started.",
-                created_at=now,
+                row["job_id"], state="running", stage="queued",
+                message="Answering has started.", created_at=now,
             )
             claimed = self.connection.execute(
                 "SELECT * FROM workbench_answer_job WHERE job_id=?", (row["job_id"],)
@@ -280,9 +246,7 @@ class AnswersStoreMixin:
             raise KeyError(job_id)
         if stage not in _ANSWER_ACTIVE_STAGES:
             raise ValueError("invalid active answer stage")
-        value = self._safe_text(
-            message, label="Answer status", maximum=240, required=False
-        )
+        value = self._safe_text(message, label="Answer status", maximum=240, required=False)
         now = self._now()
         with self._lock, self.connection:
             changed = self.connection.execute(
@@ -292,11 +256,8 @@ class AnswersStoreMixin:
             ).rowcount
             if changed == 1:
                 self._append_answer_event_locked(
-                    job_id,
-                    state="running",
-                    stage=stage,
-                    message=value,
-                    created_at=now,
+                    job_id, state="running", stage=stage,
+                    message=value, created_at=now,
                 )
                 return True
             row = self.connection.execute(
@@ -322,27 +283,18 @@ class AnswersStoreMixin:
         return bool(row["cancellation_requested"] or row["state"] == "cancelled")
 
     def finish_answer_job(
-        self,
-        job_id: str,
-        *,
-        content: str,
-        payload: Mapping[str, object],
+        self, job_id: str, *,
+        content: str, payload: Mapping[str, object],
     ) -> MessageRecord | None:
         """Commit one assistant message and success state atomically."""
 
-        value = self._derived_text(
-            content, label="Answer", maximum=20_000, multiline=True
-        )
+        value = self._derived_text(content, label="Answer", maximum=20_000, multiline=True)
         encoded = json.dumps(dict(payload), ensure_ascii=False, separators=(",", ":"))
         section_sizes: list[str] = []
         for section_key in (
-            "claims",
-            "search_leads",
-            "source_matches",
-            "source_coverage",
-            "search_coverage",
-            "search_subqueries",
-            "review_scope",
+            "claims", "search_leads", "source_matches",
+            "source_coverage", "search_coverage",
+            "search_subqueries", "review_scope",
         ):
             if section_key in payload and payload[section_key] is not None:
                 section_sizes.append(
@@ -389,13 +341,9 @@ class AnswersStoreMixin:
                 if row is None:
                     raise RuntimeError("completed answer message is missing")
                 return MessageRecord(
-                    row["message_id"],
-                    row["conversation_id"],
-                    int(row["ordinal"]),
-                    row["role"],
-                    row["content"],
-                    json.loads(row["payload_json"]),
-                    row["created_at"],
+                    row["message_id"], row["conversation_id"], int(row["ordinal"]),
+                    row["role"], row["content"],
+                    json.loads(row["payload_json"]), row["created_at"],
                 )
             if job["state"] != "running":
                 raise WorkspaceProblem("This answer request is no longer running.")
@@ -407,11 +355,8 @@ class AnswersStoreMixin:
                     (now, now, job_id),
                 )
                 self._append_answer_event_locked(
-                    job_id,
-                    state="cancelled",
-                    stage="cancelled",
-                    message="Answer cancelled.",
-                    created_at=now,
+                    job_id, state="cancelled", stage="cancelled",
+                    message="Answer cancelled.", created_at=now,
                 )
                 return None
             authorized = self.connection.execute(
@@ -451,11 +396,8 @@ class AnswersStoreMixin:
             if changed != 1:
                 raise RuntimeError("answer completion state changed unexpectedly")
             self._append_answer_event_locked(
-                job_id,
-                state="succeeded",
-                stage="complete",
-                message="Answer ready.",
-                created_at=now,
+                job_id, state="succeeded", stage="complete",
+                message="Answer ready.", created_at=now,
             )
             self._touch_conversation_locked(job["matter_id"], job["conversation_id"])
             self.connection.execute(
@@ -463,13 +405,9 @@ class AnswersStoreMixin:
                 (now, job["matter_id"]),
             )
         return MessageRecord(
-            message_id,
-            job["conversation_id"],
-            ordinal,
-            "assistant",
-            value,
-            dict(payload),
-            now,
+            message_id, job["conversation_id"], ordinal,
+            "assistant", value,
+            dict(payload), now,
         )
 
     def fail_answer_job(self, job_id: str, message: str, *, expected_attempt: int | None = None) -> AnswerJobRecord:
@@ -497,20 +435,15 @@ class AnswersStoreMixin:
                 (state, stage, final_message, now, now, job_id),
             )
             self._append_answer_event_locked(
-                job_id,
-                state=state,
-                stage=stage,
-                message=final_message,
-                created_at=now,
+                job_id, state=state, stage=stage,
+                message=final_message, created_at=now,
             )
             updated = self.connection.execute(
                 "SELECT * FROM workbench_answer_job WHERE job_id=?", (job_id,)
             ).fetchone()
         return self._answer_job(updated)
 
-    def cancel_answer_job(
-        self, matter_id: str, actor_id: str, job_id: str
-    ) -> AnswerJobRecord:
+    def cancel_answer_job(self, matter_id: str, actor_id: str, job_id: str) -> AnswerJobRecord:
         self.get_answer_job(matter_id, actor_id, job_id)
         now = self._now()
         with self._lock, self.connection:
@@ -538,20 +471,15 @@ class AnswersStoreMixin:
                 (state, stage, message, finished_at, now, job_id),
             )
             self._append_answer_event_locked(
-                job_id,
-                state=state,
-                stage=stage,
-                message=message,
-                created_at=now,
+                job_id, state=state, stage=stage,
+                message=message, created_at=now,
             )
             updated = self.connection.execute(
                 "SELECT * FROM workbench_answer_job WHERE job_id=?", (job_id,)
             ).fetchone()
         return self._answer_job(updated)
 
-    def retry_answer_job(
-        self, matter_id: str, actor_id: str, job_id: str
-    ) -> AnswerJobRecord:
+    def retry_answer_job(self, matter_id: str, actor_id: str, job_id: str) -> AnswerJobRecord:
         self.get_answer_job(matter_id, actor_id, job_id)
         now = self._now()
         with self._lock, self.connection:
@@ -573,9 +501,7 @@ class AnswersStoreMixin:
                 (current["conversation_id"], matter_id, job_id),
             ).fetchone()
             if active_answer is not None:
-                raise WorkspaceProblem(
-                    "This conversation already has an answer in progress."
-                )
+                raise WorkspaceProblem("This conversation already has an answer in progress.")
             active_research = self.connection.execute(
                 "SELECT 1 FROM workbench_research_job WHERE conversation_id=? "
                 "AND matter_id=? AND state IN ('queued','running') LIMIT 1",
@@ -593,20 +519,15 @@ class AnswersStoreMixin:
                 (now, job_id),
             )
             self._append_answer_event_locked(
-                job_id,
-                state="queued",
-                stage="queued",
-                message="Request queued to try again.",
-                created_at=now,
+                job_id, state="queued", stage="queued",
+                message="Request queued to try again.", created_at=now,
             )
             updated = self.connection.execute(
                 "SELECT * FROM workbench_answer_job WHERE job_id=?", (job_id,)
             ).fetchone()
         return self._answer_job(updated)
 
-    def answer_queue_position(
-        self, matter_id: str, actor_id: str, job_id: str
-    ) -> int | None:
+    def answer_queue_position(self, matter_id: str, actor_id: str, job_id: str) -> int | None:
         job = self.get_answer_job(matter_id, actor_id, job_id)
         if job.state != "queued":
             return None
@@ -627,13 +548,8 @@ class AnswersStoreMixin:
 
     def answer_counts(self) -> dict[str, int]:
         with self._lock:
-            rows = self._rows(
-                "SELECT state,COUNT(*) AS count FROM workbench_answer_job GROUP BY state"
-            )
-        counts = {
-            state: 0
-            for state in ("queued", "running", "succeeded", "failed", "cancelled")
-        }
+            rows = self._rows("SELECT state,COUNT(*) AS count FROM workbench_answer_job GROUP BY state")
+        counts = {state: 0 for state in ("queued", "running", "succeeded", "failed", "cancelled")}
         counts.update({row["state"]: int(row["count"]) for row in rows})
         return counts
 

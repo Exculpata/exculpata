@@ -21,12 +21,8 @@ from ..store_records import (
 class RecordDecoderMixin:
     @staticmethod
     def _safe_text(
-        value: str,
-        *,
-        label: str,
-        maximum: int,
-        required: bool = True,
-        multiline: bool = False,
+        value: str, *, label: str,
+        maximum: int, required: bool = True, multiline: bool = False,
     ) -> str:
         prepared = (value or "").replace("\r\n", "\n").replace("\r", "\n")
         normalized = unicodedata.normalize("NFC", prepared).strip()
@@ -122,9 +118,7 @@ class RecordDecoderMixin:
         return ConversationRecord(**dict(row))
 
     @staticmethod
-    def _conversation_organization(
-        row: sqlite3.Row,
-    ) -> ConversationOrganizationRecord:
+    def _conversation_organization(row: sqlite3.Row) -> ConversationOrganizationRecord:
         return ConversationOrganizationRecord(**dict(row))
 
     @staticmethod
@@ -154,15 +148,9 @@ class RecordDecoderMixin:
         values = dict(row)
         values["progress"] = float(values["progress"])
         values["degraded"] = int(values["degraded"])
-        values["warnings"] = tuple(
-            cls._decoded_json(values.pop("warnings_json"), list, "media warning")
-        )
-        values["quality"] = cls._decoded_json(
-            values.pop("quality_json"), dict, "media quality"
-        )
-        values["provenance"] = cls._decoded_json(
-            values.pop("provenance_json"), dict, "media provenance"
-        )
+        values["warnings"] = tuple(cls._decoded_json(values.pop("warnings_json"), list, "media warning"))
+        values["quality"] = cls._decoded_json(values.pop("quality_json"), dict, "media quality")
+        values["provenance"] = cls._decoded_json(values.pop("provenance_json"), dict, "media provenance")
         return MediaJobRecord(**values)
 
     @classmethod
@@ -171,9 +159,7 @@ class RecordDecoderMixin:
         values["warnings"] = tuple(
             cls._decoded_json(values.pop("warnings_json"), list, "transcript warning")
         )
-        values["quality"] = cls._decoded_json(
-            values.pop("quality_json"), dict, "transcript quality"
-        )
+        values["quality"] = cls._decoded_json(values.pop("quality_json"), dict, "transcript quality")
         values["provenance"] = cls._decoded_json(
             values.pop("provenance_json"), dict, "transcript provenance"
         )
@@ -185,9 +171,7 @@ class RecordDecoderMixin:
         values["attempts"] = int(values["attempts"])
         values["covered_segment_count"] = int(values["covered_segment_count"])
         values["total_segment_count"] = int(values["total_segment_count"])
-        values["payload"] = cls._decoded_json(
-            values.pop("payload_json"), dict, "media summary"
-        )
+        values["payload"] = cls._decoded_json(values.pop("payload_json"), dict, "media summary")
         return MediaSummaryRecord(**values)
 
     @staticmethod
@@ -237,14 +221,9 @@ class RecordDecoderMixin:
         values.pop("cataloged_at", None)
         values.pop("updated_at", None)
         for name in (
-            "completed_units",
-            "total_units",
-            "page_count",
-            "duration_ms",
-            "byte_size",
-            "retryable",
-            "removable",
-            "has_video",
+            "completed_units", "total_units", "page_count",
+            "duration_ms", "byte_size", "retryable",
+            "removable", "has_video",
         ):
             values[name] = int(values[name])
         return SourceCatalogRecord(**values)
@@ -329,13 +308,7 @@ class RecordDecoderMixin:
     @staticmethod
     def _analysis_run(row: sqlite3.Row) -> AnalysisRunRecord:
         values = dict(row)
-        for name in (
-            "source_count",
-            "unit_count",
-            "entity_count",
-            "finding_count",
-            "capped",
-        ):
+        for name in ("source_count", "unit_count", "entity_count", "finding_count", "capped"):
             values[name] = int(values[name])
         return AnalysisRunRecord(**values)
 
@@ -346,9 +319,7 @@ class RecordDecoderMixin:
         return ReviewFindingRecord(**values)
 
     @staticmethod
-    def _review_finding_reference(
-        row: sqlite3.Row,
-    ) -> ReviewFindingReferenceRecord:
+    def _review_finding_reference(row: sqlite3.Row) -> ReviewFindingReferenceRecord:
         values = dict(row)
         values["ordinal"] = int(values["ordinal"])
         values["unit_number"] = int(values["unit_number"])

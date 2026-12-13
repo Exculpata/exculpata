@@ -22,9 +22,7 @@ from .export_rendering import _now, safe_file_stem, _plain, _source_excerpt, _ar
 
 
 def _validate_research_export_scope(
-    matter: MatterRecord,
-    job: ResearchJobRecord,
-    result: Mapping[str, object],
+    matter: MatterRecord, job: ResearchJobRecord, result: Mapping[str, object],
 ) -> None:
     """Bind every derived investigation citation to its matter evidence ledger."""
 
@@ -55,30 +53,20 @@ def _validate_research_export_scope(
         line_start = item.get("line_start")
         line_end = item.get("line_end")
         required = (
-            _plain(item.get("document_id")),
-            _plain(item.get("source_version_id")),
-            _plain(item.get("source_name")),
-            _plain(item.get("location")),
-            _plain(excerpt),
-            _plain(item.get("evidence_kind")),
+            _plain(item.get("document_id")), _plain(item.get("source_version_id")),
+            _plain(item.get("source_name")), _plain(item.get("location")),
+            _plain(excerpt), _plain(item.get("evidence_kind")),
         )
         if matter_id != matter.matter_id:
             raise ExportProblem("Investigation export crossed a matter boundary.")
         optional_lines_are_valid = all(
-            value is None
-            or (
-                isinstance(value, int)
-                and not isinstance(value, bool)
-                and value >= 0
-            )
+            value is None or (isinstance(value, int) and not isinstance(value, bool) and value >= 0)
             for value in (line_start, line_end)
         )
         line_range_is_valid = (
             (line_start is None and line_end is None)
             or (
-                line_start is not None
-                and line_end is not None
-                and line_end >= line_start
+                line_start is not None and line_end is not None and line_end >= line_start
             )
         )
         if (
@@ -144,20 +132,14 @@ def _validate_research_export_scope(
             or location != _plain(source.get("location"))
             or evidence_kind != _plain(source.get("evidence_kind"))
         ):
-            raise ExportProblem(
-                "An investigation citation did not match its evidence ledger."
-            )
+            raise ExportProblem("An investigation citation did not match its evidence ledger.")
         for key in ("matter_id", "document_id", "source_version_id"):
             supplied = value.get(key)
             if supplied not in (None, "") and _plain(supplied) != _plain(source.get(key)):
-                raise ExportProblem(
-                    "An investigation citation did not match its evidence ledger."
-                )
+                raise ExportProblem("An investigation citation did not match its evidence ledger.")
         supplied_excerpt = value.get("excerpt")
         if supplied_excerpt not in (None, "") and supplied_excerpt != source.get("excerpt"):
-            raise ExportProblem(
-                "An investigation citation did not match its evidence ledger."
-            )
+            raise ExportProblem("An investigation citation did not match its evidence ledger.")
 
     def validate_citation_list(value: object) -> int:
         if not isinstance(value, list):
@@ -173,9 +155,7 @@ def _validate_research_export_scope(
             raise ExportProblem("The investigation answer is invalid.")
         introduction = value.get("introduction", "")
         missing_information = value.get("missing_information", "")
-        if not isinstance(introduction, str) or not isinstance(
-            missing_information, str
-        ):
+        if not isinstance(introduction, str) or not isinstance(missing_information, str):
             raise ExportProblem("The investigation answer is invalid.")
         citation_count = 0
         claims = value.get("claims", [])
@@ -183,23 +163,17 @@ def _validate_research_export_scope(
             raise ExportProblem("The investigation answer is invalid.")
         claim_texts: list[str] = []
         for claim in claims:
-            if not isinstance(claim, Mapping) or not isinstance(
-                claim.get("text", ""), str
-            ):
+            if not isinstance(claim, Mapping) or not isinstance(claim.get("text", ""), str):
                 raise ExportProblem("The investigation answer is invalid.")
             claim_texts.append(str(claim.get("text", "")))
             citation_count += validate_citation_list(claim.get("citations", []))
         limitation = value.get("limitation")
         limitation_text = ""
         if limitation is not None:
-            if not isinstance(limitation, Mapping) or not isinstance(
-                limitation.get("text", ""), str
-            ):
+            if not isinstance(limitation, Mapping) or not isinstance(limitation.get("text", ""), str):
                 raise ExportProblem("The investigation answer is invalid.")
             limitation_text = str(limitation.get("text", ""))
-            citation_count += validate_citation_list(
-                limitation.get("citations", [])
-            )
+            citation_count += validate_citation_list(limitation.get("citations", []))
         if "source_matches" in value:
             citation_count += validate_citation_list(value.get("source_matches"))
         if value.get("answerable") and citation_count == 0:
@@ -218,9 +192,7 @@ def _validate_research_export_scope(
         raise ExportProblem("The investigation answer is invalid.")
     _answer_citations, answer_text = validate_answer(answer)
     if result.get("summary") != answer_text:
-        raise ExportProblem(
-            "The investigation synthesis does not match its saved answer."
-        )
+        raise ExportProblem("The investigation synthesis does not match its saved answer.")
     hierarchy = result.get("hierarchical_synthesis")
     if hierarchy is not None or job.plan.get("synthesis_version") == 1:
         from .synthesis_receipts import validate_state, synthesis_answer
@@ -251,9 +223,7 @@ def _validate_research_export_scope(
             answer_citations, pass_text = validate_answer(item.get("answer"))
             citation_count += answer_citations
             if item.get("text") != pass_text:
-                raise ExportProblem(
-                    "An investigation finding does not match its saved answer."
-                )
+                raise ExportProblem("An investigation finding does not match its saved answer.")
         else:
             expected_text = {
                 "gap": "No searchable passage matched this part of the research plan.",
@@ -265,15 +235,11 @@ def _validate_research_export_scope(
                 ),
             }.get(item.get("status"))
             if expected_text is None or item.get("text") != expected_text:
-                raise ExportProblem(
-                    "An investigation finding does not match its verified result."
-                )
+                raise ExportProblem("An investigation finding does not match its verified result.")
         if "citations" in item:
             citation_count += validate_citation_list(item.get("citations"))
         if item.get("status") == "supported" and citation_count == 0:
-            raise ExportProblem(
-                "An investigation finding has no exact source support."
-            )
+            raise ExportProblem("An investigation finding has no exact source support.")
 
 
 def validate_research_basis(matter: MatterRecord, job: ResearchJobRecord) -> None:
@@ -282,12 +248,8 @@ def validate_research_basis(matter: MatterRecord, job: ResearchJobRecord) -> Non
 
 
 def export_research(
-    matter: MatterRecord,
-    job: ResearchJobRecord,
-    format_name: str,
-    *,
-    exported_at: str | None = None,
-    presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
+    matter: MatterRecord, job: ResearchJobRecord, format_name: str,
+    *, exported_at: str | None = None, presentation_notice: str = PDF_SAVED_RESULT_NOTICE,
 ) -> ExportArtifact:
     """Export one durable research run with its evidence and coverage ledger."""
 
@@ -340,12 +302,7 @@ def export_research(
                     for citation in mapping_items(claim.get("citations"))
                     if (safe := safe_citation(citation)) is not None
                 )
-                claims.append(
-                    {
-                        "text": _plain(claim.get("text")),
-                        "sources": sources,
-                    }
-                )
+                claims.append({"text": _plain(claim.get("text")), "sources": sources})
             safe_answer = {
                 "outcome": "Supported" if answer.get("answerable") else "Not supported",
                 "introduction": answer_introduction(_plain(answer.get("introduction"))),
@@ -367,9 +324,7 @@ def export_research(
             modality = answer.get("modality_coverage")
             if isinstance(modality, Mapping):
                 safe_answer["requested_source_coverage"] = {
-                    "result": "Complete"
-                    if modality.get("mode") == "complete"
-                    else "Partial",
+                    "result": "Complete" if modality.get("mode") == "complete" else "Partial",
                     "notice": _plain(modality_coverage_notice(modality.get("notice"))),
                 }
 
@@ -378,15 +333,9 @@ def export_research(
         if isinstance(coverage, Mapping):
             safe_coverage = {
                 "focused_searches": int(coverage.get("search_pass_count") or 0),
-                "passages_considered": int(
-                    coverage.get("candidate_passage_count") or 0
-                ),
-                "supporting_passages": int(
-                    coverage.get("evidence_passage_count") or 0
-                ),
-                "supporting_sources": int(
-                    coverage.get("evidence_source_count") or 0
-                ),
+                "passages_considered": int(coverage.get("candidate_passage_count") or 0),
+                "supporting_passages": int(coverage.get("evidence_passage_count") or 0),
+                "supporting_sources": int(coverage.get("evidence_source_count") or 0),
                 "scope": "One frozen full-text review" if coverage.get("scope") == "full_text_run" else "Selected source set"
                 if coverage.get("scope") == "source_set"
                 else "All searchable sources",
@@ -400,11 +349,9 @@ def export_research(
         for item in mapping_items(result.get("passes")):
             findings.append(
                 {
-                    "search": _plain(item.get("query")),
-                    "reason": _plain(item.get("reason")),
+                    "search": _plain(item.get("query")), "reason": _plain(item.get("reason")),
                     "retrieval_outcome": _plain(item.get("retrieval_outcome")),
-                    "hit_count": item.get("hit_count"),
-                    "selected_passages": item.get("selected_passages"),
+                    "hit_count": item.get("hit_count"), "selected_passages": item.get("selected_passages"),
                     "motivating_source": motivating_source(item.get("motivating_support_token")),
                     "status": _plain(item.get("status")).replace("_", " ").title(),
                     "finding": _plain(research_content(item.get("text"), item.get("answer"))),
@@ -427,16 +374,11 @@ def export_research(
                 "matter": {"name": matter.display_name},
                 **({"presentation_notice": presentation_notice} if presentation_notice else {}),
                 "investigation": {
-                    "review_notice": GENERATED_REVIEW_NOTICE,
-                    "title": job.title,
-                    "question": job.question,
-                    "status": job.state.replace("_", " ").title(),
-                    "created_at": job.created_at,
+                    "review_notice": GENERATED_REVIEW_NOTICE, "title": job.title, "question": job.question,
+                    "status": job.state.replace("_", " ").title(), "created_at": job.created_at,
                     "finished_at": job.finished_at,
                     "synthesis": _plain(research_content(result.get("summary"), result.get("answer"))),
-                    "answer": safe_answer,
-                    "coverage": safe_coverage,
-                    "review_budget": job.review_budget,
+                    "answer": safe_answer, "coverage": safe_coverage, "review_budget": job.review_budget,
                     "review_budget_description": job.review_budget_description,
                     **({"hierarchical_synthesis": safe_hierarchy} if safe_hierarchy is not None else {}),
                     **({"full_text_synthesis_input": result["full_text_synthesis_input"]}
@@ -450,18 +392,15 @@ def export_research(
                     "supporting_sources": supporting_sources,
                 },
             },
-            ensure_ascii=False,
-            indent=2,
+            ensure_ascii=False, indent=2,
         ).encode("utf-8")
         if len(body) > MAX_EXPORT_TEXT_CHARS:
             raise ExportProblem("This research run is too large to export as one JSON file.")
         return ExportArtifact(body, JSON_MEDIA_TYPE, stem + ".json")
     blocks: list[ExportBlock] = [
-        ExportBlock(job.title, "title"),
-        ExportBlock(matter.display_name, "subtitle"),
+        ExportBlock(job.title, "title"), ExportBlock(matter.display_name, "subtitle"),
         ExportBlock(f"Investigation exported from {PRODUCT_NAME} at {created}.", "metadata"),
-        ExportBlock("Research question", "heading1"),
-        ExportBlock(job.question),
+        ExportBlock("Research question", "heading1"), ExportBlock(job.question),
     ]
     blocks.append(ExportBlock(job.review_budget_description, "note"))
     if presentation_notice:
@@ -480,8 +419,7 @@ def export_research(
     if summary:
         blocks.extend((
             ExportBlock("Generated synthesis · needs review", "heading1"),
-            ExportBlock(GENERATED_REVIEW_NOTICE, "note"),
-            ExportBlock(summary),
+            ExportBlock(GENERATED_REVIEW_NOTICE, "note"), ExportBlock(summary),
         ))
         append_model_notes(blocks, result.get("answer"), ExportBlock)
     evidence_notice = _plain((result.get("answer") or {}).get("evidence_notice"))

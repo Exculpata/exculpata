@@ -33,8 +33,7 @@ def _parser() -> argparse.ArgumentParser:
         description="Provision or inspect a private Exculpata node.",
     )
     parser.add_argument(
-        "command",
-        nargs="?",
+        "command", nargs="?",
         choices=("install", "preflight", "doctor", "update", "backup", "restore", "uninstall"),
         default="install",
     )
@@ -42,20 +41,17 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--root", type=Path, help="exact installation state directory")
     parser.add_argument("--storage-root", type=Path, help="dedicated local or mounted-NAS matter storage directory")
     parser.add_argument(
-        "--storage-profile",
-        choices=("production", "evaluation"),
+        "--storage-profile", choices=("production", "evaluation"),
         default=None,
         help="production keeps the 100 GiB reserve; evaluation is a smaller reserve for synthetic data only",
     )
     parser.add_argument(
-        "--evaluation-reserve-gib",
-        type=int,
+        "--evaluation-reserve-gib", type=int,
         default=None,
         help="whole GiB evaluation reserve from 1 through 100 (default 10, or EXCULPATA_EVALUATION_RESERVE_GIB)",
     )
     parser.add_argument(
-        "--allow-evaluation-downgrade",
-        action="store_true",
+        "--allow-evaluation-downgrade", action="store_true",
         help="required to switch an existing production node to the evaluation storage profile",
     )
     parser.add_argument("--auth", choices=("local", "oidc", "kerberos"), default=None)
@@ -65,8 +61,7 @@ def _parser() -> argparse.ArgumentParser:
         help="new nodes use none; resume and update retain the installed model profile",
     )
     parser.add_argument(
-        "--external-generator",
-        choices=EXTERNAL_GENERATOR_SERVERS,
+        "--external-generator", choices=EXTERNAL_GENERATOR_SERVERS,
         help="connect answer generation to an operator-managed API server",
     )
     parser.add_argument("--generator-egress-pins", default="", help="reviewed exact address pins as JSON with issuer (generator URL) and addresses")
@@ -77,27 +72,18 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--confirm-remote-generator", action="store_true",
                         help="allow an answer server outside the local network to receive matter text")
     parser.add_argument(
-        "--gpu-layout",
-        choices=("auto", "shared", "split"),
-        default="auto",
-        help=argparse.SUPPRESS,
+        "--gpu-layout", choices=("auto", "shared", "split"),
+        default="auto", help=argparse.SUPPRESS,
     )
-    parser.add_argument(
-        "--generator-gpus",
-        help=argparse.SUPPRESS,
-    )
+    parser.add_argument("--generator-gpus", help=argparse.SUPPRESS)
     parser.add_argument("--transcription-gpu", help=argparse.SUPPRESS)
     parser.add_argument("--retrieval-gpu", help=argparse.SUPPRESS)
     parser.add_argument(
-        "--retrieval-device",
-        choices=("auto", "cpu", "cuda"),
-        default="auto", help=argparse.SUPPRESS,
+        "--retrieval-device", choices=("auto", "cpu", "cuda"), default="auto", help=argparse.SUPPRESS,
     )
     parser.add_argument(
-        "--review-model-profile",
-        choices=("auto", "portable", "quality"),
-        default="auto",
-        help=argparse.SUPPRESS,
+        "--review-model-profile", choices=("auto", "portable", "quality"),
+        default="auto", help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--model-tier", type=lambda value: value.strip().casefold(), choices=tuple(p["id"] for p in load_profiles()["profiles"]),
@@ -127,16 +113,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--password-stdin", action="store_true")
     parser.add_argument("--hf-token-stdin", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--accept-model-terms", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument(
-        "--transcription-languages",
-        default="en",
-        help=argparse.SUPPRESS,
-    )
-    parser.add_argument(
-        "--enable-diarization",
-        action="store_true",
-        help=argparse.SUPPRESS,
-    )
+    parser.add_argument("--transcription-languages", default="en", help=argparse.SUPPRESS)
+    parser.add_argument("--enable-diarization", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--diarization-backend", choices=("nemotron", "community-1"), default="nemotron", help=argparse.SUPPRESS)
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -206,12 +184,7 @@ def _collect_external_generator(console: Console, args: argparse.Namespace) -> G
         return _external_from_args(args)
     print("Answer generation can use your Ollama, llama.cpp, LM Studio, vLLM, or OpenAI-compatible API.")
     print("The server supplies the model.")
-    choice = _choose(
-        "Connect an answer server",
-        ("no", "yes"),
-        "no",
-        non_interactive=False,
-    )
+    choice = _choose("Connect an answer server", ("no", "yes"), "no", non_interactive=False)
     if choice != "yes":
         return None
     while True:
@@ -252,17 +225,13 @@ def _collect_external_generator(console: Console, args: argparse.Namespace) -> G
         args.external_generator_url = endpoint.url
         args.external_generator_model = endpoint.model
         args.confirm_remote_generator = endpoint.remote_confirmed
-        console.note(
-            f"external generator :: {endpoint.server} {endpoint.model} at {endpoint.url}"
-        )
+        console.note(f"external generator :: {endpoint.server} {endpoint.model} at {endpoint.url}")
         return endpoint
 
 
 def _apply_external_generator(
-    args: argparse.Namespace,
-    app_values: dict[str, object],
-    compose_values: dict[str, object],
-    paths: Mapping[str, Path],
+    args: argparse.Namespace, app_values: dict[str, object],
+    compose_values: dict[str, object], paths: Mapping[str, Path],
 ) -> GeneratorEndpoint | None:
     endpoint = _external_from_args(args)
     if endpoint is None:
@@ -434,8 +403,7 @@ def _saved_oidc_ca_valid(root: Path, value: str) -> bool:
     path = Path(value)
     # The standard app graph mounts this canonical credential directory. Do not
     # mistake a host path or a traversal outside that mount for a runtime file.
-    if (path.parent != Path(CONTAINER_SECRETS)
-            or path.name in {'', '.', '..'} or '..' in path.parts):
+    if (path.parent != Path(CONTAINER_SECRETS) or path.name in {'', '.', '..'} or '..' in path.parts):
         return False
     source = root / 'secrets' / path.name
     try:
@@ -509,19 +477,16 @@ def _add_solo_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPar
     parser.add_argument("--solo", action="store_true", help="launch a native loopback-only SQLite workspace without Docker")
     parser.add_argument("--port", type=int, default=8786, help="loopback TCP port for --solo mode (default 8786)")
     parser.add_argument(
-        "--local-llm",
-        choices=("ollama", "llamacpp", "lmstudio"),
+        "--local-llm", choices=("ollama", "llamacpp", "lmstudio"),
         default=None,
         help="connect native Solo directly to a loopback model server (ollama, llamacpp, lmstudio)",
     )
     parser.add_argument(
-        "--local-llm-model",
-        default=None,
+        "--local-llm-model", default=None,
         help="model identifier served by the local loopback LLM server",
     )
     parser.add_argument(
-        "--local-llm-port",
-        type=int,
+        "--local-llm-port", type=int,
         default=None,
         help="explicit loopback port for --local-llm (defaults: ollama 11434, llamacpp 8080, lmstudio 1234)",
     )

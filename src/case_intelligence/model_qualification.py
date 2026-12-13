@@ -67,13 +67,9 @@ def qualification_label(model_id: str, *, revision: str = "", registry: Mapping[
 
 
 def apply_harness_result(
-    registry: Mapping[str, object],
-    *,
-    model_id: str,
-    harness: str,
-    passed: bool,
-    evidence: str = "",
-    revision: str = "",
+    registry: Mapping[str, object], *, model_id: str,
+    harness: str, passed: bool,
+    evidence: str = "", revision: str = "",
 ) -> dict[str, object]:
     """Return a new registry. A failed result removes any pass for that model.
 

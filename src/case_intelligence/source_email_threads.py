@@ -10,10 +10,8 @@ from email.parser import BytesParser
 from pathlib import Path
 
 from case_intelligence.extended_extract import (
-    MAX_EMAIL_PARTS,
-    MAX_TEXT_CONTAINER_BYTES,
-    _decoded_email_part,
-    extract_email,
+    MAX_EMAIL_PARTS, MAX_TEXT_CONTAINER_BYTES,
+    _decoded_email_part, extract_email,
 )
 
 MAX_MESSAGES = 500
@@ -119,11 +117,9 @@ def _record(message: Message, source: str) -> EmailRecord:
     return EmailRecord(
         source=source,
         message_id=message_ids[0] if message_ids else None,
-        in_reply_to=_ids(message.get("In-Reply-To")),
-        references=_ids(message.get("References")),
+        in_reply_to=_ids(message.get("In-Reply-To")), references=_ids(message.get("References")),
         subject=" ".join(str(message.get("Subject", "")).split()),
-        body=body,
-        quoted_spans=detect_quoted_history(body),
+        body=body, quoted_spans=detect_quoted_history(body),
     )
 
 

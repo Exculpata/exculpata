@@ -20,17 +20,10 @@ from .witness_inconsistency import WitnessInconsistencyService
 
 
 def register_account_citation(
-    backend,
-    matter,
-    store,
-    *,
-    document_id: str,
-    source_name: str,
-    location: str,
-    source_version_id: str,
-    excerpt: str,
-    excerpt_digest: str = "",
-    support_token: str = "",
+    backend, matter, store,
+    *, document_id: str, source_name: str,
+    location: str, source_version_id: str, excerpt: str,
+    excerpt_digest: str = "", support_token: str = "",
 ) -> dict[str, object]:
     """Resolve and register a saved account's exact original citation in the backend citation cache."""
     wc = None
@@ -43,17 +36,11 @@ def register_account_citation(
             wc = None
     if wc is None:
         candidate = Candidate(
-            matter_id=matter.matter_id,
-            document_id=document_id,
+            matter_id=matter.matter_id, document_id=document_id,
             chunk_id=f"acct-{document_id[:8]}",
-            source_name=source_name,
-            page_number=1,
-            text=excerpt,
-            score=1.0,
-            line_start=None,
-            line_end=None,
-            source_version_id=source_version_id,
-            excerpt_digest=excerpt_digest,
+            source_name=source_name, page_number=1, text=excerpt,
+            score=1.0, line_start=None, line_end=None,
+            source_version_id=source_version_id, excerpt_digest=excerpt_digest,
             location_label=location or None,
         )
         wc = backend.bench._citation(matter, candidate, store=store)
@@ -76,13 +63,9 @@ def register_account_citation(
 
 
 def get_evidence_graph(
-    backend,
-    matter_id: str,
-    *,
-    entity_id: str = "",
-    name_query: str = "",
-    page: int = 1,
-    document_ids: frozenset[str] | None = None,
+    backend, matter_id: str, *,
+    entity_id: str = "", name_query: str = "",
+    page: int = 1, document_ids: frozenset[str] | None = None,
 ) -> Mapping[str, object]:
     """Traverse an entity's saved assertions, aliases, and supporting vs. competing accounts."""
     matter = backend.bench._matter_by_id(matter_id)
@@ -142,13 +125,10 @@ def get_evidence_graph(
             if not doc_id or not loc:
                 continue
             ref = register_account_citation(
-                backend,
-                matter,
-                store,
+                backend, matter, store,
                 document_id=doc_id,
                 source_name=str(acct.get("source_name") or ""),
-                location=loc,
-                source_version_id=ver,
+                location=loc, source_version_id=ver,
                 excerpt=str(acct.get("excerpt") or ""),
                 excerpt_digest=str(acct.get("excerpt_digest") or ""),
                 support_token=str(acct.get("support_token") or ""),
@@ -209,9 +189,7 @@ def _live_account_refs(backend, matter, store, items):
 
 
 def list_witness_inconsistencies(
-    backend,
-    matter_id: str,
-    *,
+    backend, matter_id: str, *,
     limit: int = 50, offset: int = 0, linked_tokens=None,
     document_ids: frozenset[str] | None = None,
 ) -> Mapping[str, object]:
@@ -335,11 +313,8 @@ def _reference_groups(store, document_ids, admitted, outside, excluded):
 
 
 def audit_missing_references(
-    backend,
-    matter_id: str,
-    *,
-    limit: int = 50, offset: int = 0,
-    document_ids: frozenset[str] | None = None,
+    backend, matter_id: str, *,
+    limit: int = 50, offset: int = 0, document_ids: frozenset[str] | None = None,
     changed_sources: set[str] | None = None,
 ) -> Mapping[str, object]:
     """Page the exact distinct labels. Only selected sources contribute text and citations."""
@@ -425,14 +400,9 @@ def audit_missing_references(
 
 
 def cross_reference_entity(
-    backend,
-    matter_id: str,
-    *,
-    entity_id: str = "",
-    name_query: str = "",
-    limit: int = 25,
-    offset: int = 0,
-    document_ids: frozenset[str] | None = None,
+    backend, matter_id: str, *,
+    entity_id: str = "", name_query: str = "", limit: int = 25,
+    offset: int = 0, document_ids: frozenset[str] | None = None,
 ) -> Mapping[str, object]:
     """Sweep an entity and its saved aliases across discovery sources with pagination and exact citations."""
     matter = backend.bench._matter_by_id(matter_id)
@@ -505,13 +475,9 @@ def cross_reference_entity(
                     continue
                 seen_keys.add(key)
                 deduped.append({
-                    "matched_term": term,
-                    "document_id": hit.document_id,
-                    "source_name": hit.source_name,
-                    "location": hit.location,
-                    "source_version_id": hit.source_version_id,
-                    "excerpt_digest": hit.excerpt_digest,
-                    "excerpt": hit.excerpt,
+                    "matched_term": term, "document_id": hit.document_id, "source_name": hit.source_name,
+                    "location": hit.location, "source_version_id": hit.source_version_id,
+                    "excerpt_digest": hit.excerpt_digest, "excerpt": hit.excerpt,
                 })
             if not resp.hits or not resp.has_more:
                 break
@@ -571,12 +537,8 @@ def _matches_range_filter(row: Mapping[str, object], decision_filter: str) -> bo
 
 
 def _read_ledger_range_findings(
-    backend,
-    matter_id: str,
-    run_id: str,
-    *,
-    decision_filter: str = "",
-    document_ids: frozenset[str] | None = None,
+    backend, matter_id: str, run_id: str,
+    *, decision_filter: str = "", document_ids: frozenset[str] | None = None,
 ) -> list[dict[str, object]]:
     workspace = getattr(getattr(backend, "bench", None), "workspace", None)
     if workspace is None or not (hasattr(workspace, "connection") and hasattr(workspace, "_lock")):
@@ -615,14 +577,9 @@ def _read_ledger_range_findings(
 
 
 def read_full_text_findings(
-    backend,
-    matter_id: str,
-    *,
-    run_id: str = "",
-    decision_filter: str = "",
-    limit: int = 50,
-    offset: int = 0,
-    document_ids: frozenset[str] | None = None,
+    backend, matter_id: str, *,
+    run_id: str = "", decision_filter: str = "", limit: int = 50,
+    offset: int = 0, document_ids: frozenset[str] | None = None,
 ) -> Mapping[str, object]:
     """Read saved whole-collection review runs, per-document decisions, range findings, and coverage counts."""
     runs = backend.bench.workspace.review_runs(matter_id, backend.actor_id)
@@ -671,10 +628,8 @@ def read_full_text_findings(
             state_key = str(item.machine_decision or "pending")
             counts[state_key] = counts.get(state_key, 0) + 1
             all_matched.append({
-                "document_id": item.document_id,
-                "source_name": item.source_name,
-                "machine_decision": item.machine_decision,
-                "human_decision": item.human_decision,
+                "document_id": item.document_id, "source_name": item.source_name,
+                "machine_decision": item.machine_decision, "human_decision": item.human_decision,
                 "rationale": item.rationale,
             })
         if page_no >= int(page_rec.total_pages) or not page_rec.items:
@@ -699,11 +654,8 @@ def read_full_text_findings(
             continue
         seen_refs.add(key)
         source_refs.append({
-            "document_id": rf["document_id"],
-            "source_name": rf["source_name"],
-            "location": rf["location"],
-            "source_version_id": rf["source_version_id"],
-            "excerpt_digest": rf["excerpt_digest"],
+            "document_id": rf["document_id"], "source_name": rf["source_name"], "location": rf["location"],
+            "source_version_id": rf["source_version_id"], "excerpt_digest": rf["excerpt_digest"],
         })
     return {
         "runs": run_summaries,

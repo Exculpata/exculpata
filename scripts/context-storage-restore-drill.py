@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Synthetic baseline upgrade, clean restore and matching-version rollback."""
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import argparse
 import json
 import os

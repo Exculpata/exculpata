@@ -7,9 +7,7 @@ documents before evaluating them; a query does not grant access to a population.
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 from collections import deque
 from dataclasses import dataclass, field
@@ -427,7 +425,5 @@ def parse_query(query: str, *, grammar_version: str = GRAMMAR_VERSION) -> Parsed
         raise QuerySyntaxError("Remove the unmatched closing parenthesis", parser.position)
     parsed = ParsedQuery(query, expression, grammar_version)
     if len(parsed.normalized) > MAX_QUERY_CHARS:
-        raise QuerySyntaxError(
-            f"Keep the normalized query within {MAX_QUERY_CHARS} characters", len(query)
-        )
+        raise QuerySyntaxError(f"Keep the normalized query within {MAX_QUERY_CHARS} characters", len(query))
     return parsed

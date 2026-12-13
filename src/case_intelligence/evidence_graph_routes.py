@@ -13,8 +13,7 @@ def install_evidence_graph_routes(app, *, assertions_for, authorized_matter,
                                   auth_context, templates, base_context):
     @app.get('/matters/{slug}/connections', response_class=HTMLResponse)
     def connections(request: Request, slug: str,
-                    entity_id: str = Query('', max_length=80),
-                    page: int = Query(1, ge=1, le=100_000),
+                    entity_id: str = Query('', max_length=80), page: int = Query(1, ge=1, le=100_000),
                     return_to: str = Query('', max_length=4000)):
         matter = authorized_matter(request, slug)
         actor = auth_context(request).principal_id

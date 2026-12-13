@@ -12,15 +12,11 @@ from typing import Callable, Sequence
 from .playback_process_helper import PlaybackChild, PlaybackProtectionUnavailable, PROTECTION_MESSAGE
 from .upload_contracts import UploadProblem, PlaybackChildStuck, is_media_type
 from .pilot_records import PilotUnit, PilotDocument
-from .source_playback import (
-    _processing_playback_message, _ready_playback_message, _probe_media,
-)
+from .source_playback import _processing_playback_message, _ready_playback_message, _probe_media
 
 
 class PlaybackMixin:
-    def queue_browser_playback(
-        self, document_id: str, *, retry: bool = False
-    ) -> PilotDocument:
+    def queue_browser_playback(self, document_id: str, *, retry: bool = False) -> PilotDocument:
         """Persist a video compatibility check without changing transcript state."""
 
         with self._lock:
@@ -29,9 +25,7 @@ class PlaybackMixin:
             if not is_media_type(document.media_type) or not document.has_video:
                 return document
             if (
-                document.playback_state == "ready"
-                and self._playback_file_is_safe(document)
-                and not retry
+                document.playback_state == "ready" and self._playback_file_is_safe(document) and not retry
             ):
                 return document
             if document.playback_state == "original" and not retry:
@@ -53,29 +47,19 @@ class PlaybackMixin:
             # lane, with container/headroom, so ``-fs`` does not truncate an
             # otherwise valid browser rendition near the end of the recording.
             duration_seconds = max(document.duration_ms / 1_000, 1)
-            bitrate_ceiling = round(
-                duration_seconds * (6_128_000 / 8) * 1.10
-            ) + 16 * 1024 * 1024
-            requested = max(
-                (document.size * 5) // 4,
-                bitrate_ceiling,
-                16 * 1024 * 1024,
-            )
+            bitrate_ceiling = round(duration_seconds * (6_128_000 / 8) * 1.10) + 16 * 1024 * 1024
+            requested = max((document.size * 5) // 4, bitrate_ceiling, 16 * 1024 * 1024)
             return max(1, min(requested, self.media_file_limit))
 
-    def browser_playback_source(
-        self, document_id: str
-    ) -> tuple[Path, str, int, bool]:
+    def browser_playback_source(self, document_id: str) -> tuple[Path, str, int, bool]:
         """Resolve the compatible rendition when ready, otherwise the original."""
 
         with self._lock:
             document = self.get(document_id)
             if document.playback_state == "ready" and self._playback_file_is_safe(document):
                 return (
-                    self.derived / document.playback_name,
-                    document.playback_media_type,
-                    document.playback_size,
-                    True,
+                    self.derived / document.playback_name, document.playback_media_type,
+                    document.playback_size, True,
                 )
             return self.source_path(document_id), document.media_type, document.size, False
 
@@ -91,14 +75,9 @@ class PlaybackMixin:
             return document
 
     def _prepare_browser_playback(
-        self,
-        document_id: str,
-        source_version_id: str,
-        *,
-        maximum_output_bytes: int,
-        cancelled: Callable[[], bool],
-        force_full: bool,
-        build_command: Callable,
+        self, document_id: str, source_version_id: str,
+        *, maximum_output_bytes: int, cancelled: Callable[[], bool],
+        force_full: bool, build_command: Callable,
     ) -> PilotDocument:
         """Prepare atomic browser playback while retaining the uploaded original."""
 
@@ -122,9 +101,7 @@ class PlaybackMixin:
             source_media_type = document.media_type
             source_duration_ms = document.duration_ms
 
-        temporary = self.derived / (
-            f".{document_id}-playback-{uuid.uuid4().hex}.tmp.mp4"
-        )
+        temporary = self.derived / (f".{document_id}-playback-{uuid.uuid4().hex}.tmp.mp4")
         final_name = f"{document_id}.playback.mp4"
         final = self.derived / final_name
         child = PlaybackChild(
@@ -145,16 +122,12 @@ class PlaybackMixin:
                     document.playback_media_type = source_media_type
                     document.playback_size = document.size
                     document.playback_state = "original"
-                    document.playback_message = (
-                        "The original video is ready without conversion."
-                    )
+                    document.playback_message = ("The original video is ready without conversion.")
                     self._save((document_id,))
                     return document
             if cancelled():
                 raise InterruptedError
-            selected_method = (
-                "full_transcode" if force_full else probe.playback_method
-            )
+            selected_method = ("full_transcode" if force_full else probe.playback_method)
             methods = [selected_method]
             if selected_method in {"remux", "audio_only"}:
                 # Containers occasionally carry details ffprobe cannot expose in
@@ -176,14 +149,7 @@ class PlaybackMixin:
                     document.playback_message = _processing_playback_message(method)
                     self._save((document_id,))
                 try:
-                    process = child.start(
-                        build_command(
-                            method,
-                            source,
-                            temporary,
-                            maximum_output_bytes,
-                        ),
-                    )
+                    process = child.start(build_command(method, source, temporary, maximum_output_bytes))
                     while process.poll() is None:
                         if cancelled():
                             child.stop()
@@ -192,25 +158,20 @@ class PlaybackMixin:
                     if process.returncode == 125:
                         raise PlaybackProtectionUnavailable
                     if process.returncode != 0:
-                        raise UploadProblem(
-                            "A browser-compatible video copy could not be prepared."
-                        )
+                        raise UploadProblem("A browser-compatible video copy could not be prepared.")
                     metadata = temporary.stat(follow_symlinks=False)
                     if (
                         not stat.S_ISREG(metadata.st_mode)
                         or metadata.st_size <= 0
                         or metadata.st_size > maximum_output_bytes
                     ):
-                        raise UploadProblem(
-                            "A browser-compatible video copy could not be prepared."
-                        )
+                        raise UploadProblem("A browser-compatible video copy could not be prepared.")
                     rendition = _probe_media(temporary, "video/mp4")
                     duration_tolerance = max(2_000, source_duration_ms // 100)
                     if (
                         not rendition.has_video
                         or not rendition.browser_compatible
-                        or rendition.duration_ms
-                        < max(source_duration_ms - duration_tolerance, 1)
+                        or rendition.duration_ms < max(source_duration_ms - duration_tolerance, 1)
                     ):
                         raise UploadProblem(
                             "A complete browser-compatible video copy could not be prepared."
@@ -227,9 +188,7 @@ class PlaybackMixin:
             if metadata is None or not completed_method:
                 if last_problem is not None:
                     raise last_problem
-                raise UploadProblem(
-                    "A browser-compatible video copy could not be prepared."
-                )
+                raise UploadProblem("A browser-compatible video copy could not be prepared.")
             os.chmod(temporary, 0o600, follow_symlinks=False)
             descriptor = os.open(temporary, os.O_RDONLY | os.O_NOFOLLOW)
             try:
@@ -273,9 +232,7 @@ class PlaybackMixin:
         finally:
             child.close()
 
-    def mark_media_processing(
-        self, document_id: str, *, stage: str, progress: float = 0
-    ) -> PilotDocument:
+    def mark_media_processing(self, document_id: str, *, stage: str, progress: float = 0) -> PilotDocument:
         with self._lock:
             self._ensure_writable()
             document = self.get(document_id)

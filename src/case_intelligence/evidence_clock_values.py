@@ -99,9 +99,7 @@ def without_clocks(text: str) -> str:
     return _DRIFT.sub(" ", _STAMP.sub(" ", text))
 
 
-_ISO = re.compile(
-    r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?", re.I,
-)
+_ISO = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?", re.I)
 
 
 def parse_iso_datetime(raw: str) -> datetime | None:

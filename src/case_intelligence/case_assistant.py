@@ -15,19 +15,11 @@ from .case_assistant_tools import (
     MatterToolRuntime, SourceRef, ToolCallRecord, ollama_tool_schemas, openai_tool_schemas,
 )
 from .case_assistant_verification import (
-    RECEIPT_DROP_REASONS, evidence_text, is_directive,
-    VERIFIER_OMISSION_REASONS,
-    extract_nums as _extract_nums,
-    freeze_reason_counts,
-    index_inspected_refs as _index_inspected_refs,
-    log_verifier_diagnostics,
-    needs_citation_schema_repair,
-    new_reason_counts,
-    date_input_grounded,
-    norm_num as _norm_num,
-    resolve_inspected_ref as _resolve_inspected_ref,
-    text_numbers_grounded,
-    time_input_grounded,
+    RECEIPT_DROP_REASONS, evidence_text, is_directive, VERIFIER_OMISSION_REASONS,
+    extract_nums as _extract_nums, freeze_reason_counts, index_inspected_refs as _index_inspected_refs,
+    log_verifier_diagnostics, needs_citation_schema_repair, new_reason_counts,
+    date_input_grounded, norm_num as _norm_num, resolve_inspected_ref as _resolve_inspected_ref,
+    text_numbers_grounded, time_input_grounded,
 )
 from .generation import DEFAULT_TIMEOUT_SECONDS, _bounded_assistant_request, _validate_endpoint
 from .generation_errors import GenerationUnavailable
@@ -292,11 +284,7 @@ def _serialize_messages_for_provider(messages: Sequence[Mapping[str, object]], *
         elif provider == "ollama" and isinstance(image_att, Mapping) and image_att.get("base64"):
             b64 = str(image_att.get("base64") or "")
             label = str(image_att.get("label") or "Inspected original page image.")
-            serialized.append({
-                "role": "user",
-                "content": label,
-                "images": [b64],
-            })
+            serialized.append({"role": "user", "content": label, "images": [b64]})
     return serialized
 
 
@@ -314,15 +302,9 @@ class OpenAIAssistantClient(_BaseAssistantClient):
     """OpenAI-compatible chat-with-tools adapter routed through the generator egress boundary."""
 
     def __init__(
-        self,
-        endpoint: str,
-        model: str,
-        *,
-        timeout: float = DEFAULT_TIMEOUT_SECONDS,
-        api_key: str = "",
-        opener=None,
-        schema_server: str = "vllm",
-        prompt_cache_key: str = "",
+        self, endpoint: str, model: str,
+        *, timeout: float = DEFAULT_TIMEOUT_SECONDS, api_key: str = "",
+        opener=None, schema_server: str = "vllm", prompt_cache_key: str = "",
     ) -> None:
         super().__init__(endpoint, model, timeout=timeout, api_key=api_key, opener=opener)
         self.schema_server = openai_wire_dialect(schema_server).server
@@ -425,14 +407,9 @@ class AnthropicAssistantClient(_BaseAssistantClient):
     schema_server = "anthropic"
 
     def __init__(
-        self,
-        endpoint: str,
-        model: str,
-        *,
-        timeout: float = DEFAULT_TIMEOUT_SECONDS,
-        api_key: str = "",
-        opener=None,
-        max_tokens: int = 4096,
+        self, endpoint: str, model: str,
+        *, timeout: float = DEFAULT_TIMEOUT_SECONDS, api_key: str = "",
+        opener=None, max_tokens: int = 4096,
     ) -> None:
         super().__init__(endpoint, model, timeout=timeout, api_key="", opener=opener)
         self._headers = {"anthropic-version": "2023-06-01"}
@@ -518,8 +495,7 @@ class AnthropicAssistantClient(_BaseAssistantClient):
         }
         if system_parts:
             payload["system"] = [{
-                "type": "text",
-                "text": "\n\n".join(system_parts),
+                "type": "text", "text": "\n\n".join(system_parts),
                 "cache_control": {"type": "ephemeral"},
             }]
         if tools:
@@ -539,11 +515,8 @@ class AnthropicAssistantClient(_BaseAssistantClient):
 
         response = _bounded_assistant_request(
             f"{self.endpoint}/v1/messages",
-            payload,
-            timeout=self.timeout,
-            payload_validator=validate_assistant_tool_payload,
-            headers=self._headers,
-            opener=self._opener,
+            payload, timeout=self.timeout, payload_validator=validate_assistant_tool_payload,
+            headers=self._headers, opener=self._opener,
         )
         blocks_out = response.get("content")
         if not isinstance(blocks_out, list):
@@ -580,13 +553,9 @@ class GeminiAssistantClient(_BaseAssistantClient):
     schema_server = "gemini"
 
     def __init__(
-        self,
-        endpoint: str,
-        model: str,
-        *,
-        timeout: float = DEFAULT_TIMEOUT_SECONDS,
-        api_key: str = "",
-        opener=None,
+        self, endpoint: str, model: str,
+        *, timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        api_key: str = "", opener=None,
     ) -> None:
         super().__init__(endpoint, model, timeout=timeout, api_key="", opener=opener)
         if not _GEMINI_MODEL_RE.fullmatch(self.model) or ".." in self.model:
@@ -617,10 +586,7 @@ class GeminiAssistantClient(_BaseAssistantClient):
                     resp_obj = parsed if isinstance(parsed, dict) else {"result": parsed}
                 except json.JSONDecodeError:
                     resp_obj = {"result": raw_content}
-                fn_resp: dict[str, object] = {
-                    "name": str(msg.get("name") or ""),
-                    "response": resp_obj,
-                }
+                fn_resp: dict[str, object] = {"name": str(msg.get("name") or ""), "response": resp_obj}
                 call_id = str(msg.get("tool_call_id") or "").strip()
                 if call_id and not call_id.startswith("gemini-call-"):
                     fn_resp["id"] = call_id
@@ -693,11 +659,8 @@ class GeminiAssistantClient(_BaseAssistantClient):
 
         response = _bounded_assistant_request(
             f"{self.endpoint}/v1beta/models/{self.model}:generateContent",
-            payload,
-            timeout=self.timeout,
-            payload_validator=validate_assistant_tool_payload,
-            headers=self._headers,
-            opener=self._opener,
+            payload, timeout=self.timeout, payload_validator=validate_assistant_tool_payload,
+            headers=self._headers, opener=self._opener,
         )
         candidates = response.get("candidates")
         first = candidates[0] if isinstance(candidates, list) and candidates and isinstance(candidates[0], Mapping) else None
@@ -747,12 +710,9 @@ def _inspected_text_for(inspected_texts: Mapping[tuple[str, ...], str], ref: Sou
 
 
 def _grounded_receipts(
-    receipts: Mapping[str, CalculationReceipt],
-    by_vkey: Mapping[tuple[str, str, str], SourceRef],
+    receipts: Mapping[str, CalculationReceipt], by_vkey: Mapping[tuple[str, str, str], SourceRef],
     by_doc_loc: Mapping[tuple[str, str], Sequence[SourceRef]],
-    inspected_texts: Mapping[tuple[str, ...], str],
-    *,
-    dropped_by_reason: dict[str, int] | None = None,
+    inspected_texts: Mapping[tuple[str, ...], str], *, dropped_by_reason: dict[str, int] | None = None,
 ) -> dict[str, CalculationReceipt]:
     """Accept only CalculationReceipts whose premises are grounded in inspected evidence or prior grounded receipts."""
     grounded: dict[str, CalculationReceipt] = {}
@@ -881,10 +841,8 @@ def verify_assistant_answer(
             if not isinstance(c, Mapping) or set(c).difference(SourceRef.__annotations__):
                 return None, "invalid_finding_shape"
             ref = _resolve_inspected_ref(
-                by_vkey, by_doc_loc,
-                str(c.get("document_id", "")).strip(),
-                str(c.get("location", "")).strip(),
-                str(c.get("source_version_id", "")).strip(),
+                by_vkey, by_doc_loc, str(c.get("document_id", "")).strip(),
+                str(c.get("location", "")).strip(), str(c.get("source_version_id", "")).strip(),
             )
             if ref is None or any(c.get(key) and c[key] != getattr(ref, key)
                                   for key in ("source_name", "excerpt_digest")):
@@ -950,11 +908,8 @@ def verify_assistant_answer(
                 finding_text = f"{_VISUAL_OBSERVATION_PREFIX} {finding_text}"
             verified.append(
                 AssistantFinding(
-                    finding_text,
-                    checked[0],
-                    checked[1],
-                    visual_machine_derived=bool(visual_digests),
-                    visual_image_digests=visual_digests,
+                    finding_text, checked[0], checked[1],
+                    visual_machine_derived=bool(visual_digests), visual_image_digests=visual_digests,
                 )
             )
         else:
@@ -1012,24 +967,18 @@ def verify_assistant_answer(
                 continue
             checked_prop, _prop_reason = _verify_item(
                 f"{title} {detail} {date_label}",
-                prop.get("citations"),
-                prop.get("calculation_ids"),
-                max_citations=12,
+                prop.get("citations"), prop.get("calculation_ids"), max_citations=12,
             )
             if checked_prop is None:
                 continue
             prop_cites, prop_calcs, _ = checked_prop
             verified_proposals.append({
-                **dict(prop),
-                "title": title,
-                "detail": detail,
+                **dict(prop), "title": title, "detail": detail,
                 "date_label": date_label,
                 "citations": [
                     {
-                        "document_id": ref.document_id,
-                        "source_name": ref.source_name,
-                        "location": ref.location,
-                        "source_version_id": ref.source_version_id,
+                        "document_id": ref.document_id, "source_name": ref.source_name,
+                        "location": ref.location, "source_version_id": ref.source_version_id,
                     }
                     for ref in prop_cites
                 ],
@@ -1046,8 +995,7 @@ def verify_assistant_answer(
         receipts=receipts, trace=runtime.trace, turns_used=turns_used, elapsed_ms=elapsed_ms,
         raw_proposals=tuple(verified_proposals),
         inspected_texts=MappingProxyType(dict(inspected_texts)),
-        omitted_by_reason=frozen_omitted,
-        receipts_dropped_by_reason=frozen_receipt_drops,
+        omitted_by_reason=frozen_omitted, receipts_dropped_by_reason=frozen_receipt_drops,
     )
 
 
@@ -1143,10 +1091,8 @@ def _compact_tool_payload(tool_name: str, raw_content: str) -> str:
 
 
 def _compact_tool_messages(
-    messages: Sequence[Mapping[str, object]],
-    *,
-    keep_recent_tool_turns: int = 4,
-    char_budget: int = 120_000,
+    messages: Sequence[Mapping[str, object]], *,
+    keep_recent_tool_turns: int = 4, char_budget: int = 120_000,
 ) -> list[dict[str, object]]:
     """Compact older role='tool' messages when total message volume exceeds char_budget."""
     total_chars = sum(len(str(m.get("content") or "")) for m in messages)
@@ -1480,8 +1426,7 @@ class CaseAssistant:
         result = verify_assistant_answer(
             parsed, runtime, inspected_texts, unavailable,
             turns_used=turns_used, budget_exhausted=budget_exhausted, elapsed_ms=round((time.monotonic() - started) * 1_000),
-            unavailable_count=unavailable_count,
-            visual_inspected_refs=visual_inspected_refs,
+            unavailable_count=unavailable_count, visual_inspected_refs=visual_inspected_refs,
         )
         bind = getattr(runtime.backend, "bind_proof", None)
         if callable(bind):

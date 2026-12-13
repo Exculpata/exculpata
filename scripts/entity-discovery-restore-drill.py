@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Content-free slice-16 -> slice-17 migration and clean rollback receipt."""
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import json
 import os
 from pathlib import Path

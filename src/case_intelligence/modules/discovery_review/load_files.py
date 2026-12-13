@@ -15,9 +15,7 @@ from types import MappingProxyType
 from typing import Iterable, Mapping
 
 from case_intelligence.source_load_files import LoadFileError, parse_dat, parse_opt
-from case_intelligence.source_image_load_files import (
-    detect_image_load_file, parse_dii, parse_lfp,
-)
+from case_intelligence.source_image_load_files import detect_image_load_file, parse_dii, parse_lfp
 from case_intelligence.modules.discovery_review.fields import (
     MAX_HEADER_CHARS, Definition, normalize_header,
 )
@@ -39,12 +37,9 @@ class _SourceFormat:
 SOURCE_FORMATS = MappingProxyType({
     "dat": _SourceFormat("document", comparison="exact", projection_priority=0,
                          matching_dependencies=("csv", "tsv")),
-    "opt": _SourceFormat("page", (0, 1, 2, 3, 6)),
-    "csv": _SourceFormat("document"),
-    "tsv": _SourceFormat("document"),
-    "lfp": _SourceFormat("page"),
-    "dii": _SourceFormat("document", projection_priority=10,
-                         matching_dependencies=("dat",)),
+    "opt": _SourceFormat("page", (0, 1, 2, 3, 6)), "csv": _SourceFormat("document"),
+    "tsv": _SourceFormat("document"), "lfp": _SourceFormat("page"),
+    "dii": _SourceFormat("document", projection_priority=10, matching_dependencies=("dat",)),
 })
 
 

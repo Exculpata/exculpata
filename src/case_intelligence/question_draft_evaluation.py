@@ -9,9 +9,7 @@ obtained by dropping every candidate. Historical v1 receipts are unchanged.
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 from contextlib import nullcontext
 import hashlib
@@ -42,22 +40,15 @@ MODEL_MANIFEST = ROOT / "config" / "models.json"
 # The code a receipt is bound to: the drafting check and prompt, the model adapters,
 # and this scorer and its command.
 IMPLEMENTATION_PATHS = (
-    "src/case_intelligence/question_drafting.py",
-    "src/case_intelligence/question_validation.py",
-    "src/case_intelligence/question_locators.py",
-    "src/case_intelligence/evidence_contracts.py",
-    "src/case_intelligence/saved_notices.py",
-    "src/case_intelligence/generator_completion.py",
+    "src/case_intelligence/question_drafting.py", "src/case_intelligence/question_validation.py",
+    "src/case_intelligence/question_locators.py", "src/case_intelligence/evidence_contracts.py",
+    "src/case_intelligence/saved_notices.py", "src/case_intelligence/generator_completion.py",
     "src/case_intelligence/review_ranking.py",
     "src/case_intelligence/question_draft_evaluation.py",
-    "src/case_intelligence/generation.py",
-    "scripts/evaluate-question-drafts.py",
-    "src/case_intelligence/question_output_policy.py",
-    "src/case_intelligence/question_generation.py",
-    "src/case_intelligence/question_grounding.py",
-    "src/case_intelligence/question_context.py",
-    "src/case_intelligence/question_language.py",
-    "src/case_intelligence/question_judging.py",
+    "src/case_intelligence/generation.py", "scripts/evaluate-question-drafts.py",
+    "src/case_intelligence/question_output_policy.py", "src/case_intelligence/question_generation.py",
+    "src/case_intelligence/question_grounding.py", "src/case_intelligence/question_context.py",
+    "src/case_intelligence/question_language.py", "src/case_intelligence/question_judging.py",
     "src/case_intelligence/question_explanations.py",
 )
 # The set is fixed: changing it needs a new file and a new recorded fingerprint.

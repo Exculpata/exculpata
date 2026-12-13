@@ -419,8 +419,7 @@ def search_documents(
                 selected_units[position] = unit
             matches.append(ExactDocumentResult(
                 document.document_id, PilotStore.action_token(document), document.display_name, document.version_id,
-                tuple(selected_units.values()), len(matching_units),
-                tuple(selected_units),
+                tuple(selected_units.values()), len(matching_units), tuple(selected_units),
                 ParsedQuery("", And(positives), parsed.grammar_version),
                 media_type=document.media_type,
             ))

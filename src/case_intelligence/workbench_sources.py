@@ -65,47 +65,32 @@ class SourceLibrary:
         self.workspace.reconcile_source_organizations(
             matter.matter_id,
             tuple(
-                (
-                    document.document_id,
-                    document.origin,
-                    document.relative_path or document.display_name,
-                )
+                (document.document_id, document.origin, document.relative_path or document.display_name)
                 for document in store.documents.values()
             ),
         )
 
-    def _sync_source_catalog(
-        self, matter: MatterRecord, documents: Sequence[PilotDocument]
-    ) -> None:
+    def _sync_source_catalog(self, matter: MatterRecord, documents: Sequence[PilotDocument]) -> None:
         self.workspace.replace_source_catalog(
             matter.matter_id,
             tuple(self._source_catalog_projection(document) for document in documents),
         )
 
-    def _apply_source_store_change(
-        self, matter: MatterRecord, change: PilotStoreChange
-    ) -> None:
+    def _apply_source_store_change(self, matter: MatterRecord, change: PilotStoreChange) -> None:
         if change.upserted:
             self.workspace.upsert_source_catalog(
                 matter.matter_id,
-                tuple(
-                    self._source_catalog_projection(document)
-                    for document in change.upserted
-                ),
+                tuple(self._source_catalog_projection(document) for document in change.upserted),
             )
             if self.automatic_discovery is not None and any(
                 document.state == "ready" for document in change.upserted
             ):
                 self.automatic_discovery.wake(matter.matter_id)
         if change.removed_document_ids:
-            self.workspace.delete_source_catalog(
-                matter.matter_id, change.removed_document_ids
-            )
+            self.workspace.delete_source_catalog(matter.matter_id, change.removed_document_ids)
         self.artifact_inspection.changed(matter.matter_id, change)
 
-    def _source_catalog_projection(
-        self, document: PilotDocument
-    ) -> Mapping[str, object]:
+    def _source_catalog_projection(self, document: PilotDocument) -> Mapping[str, object]:
         state_label, tone = self._source_state(document)
         return {
             "document_id": document.document_id,
@@ -195,21 +180,15 @@ class SourceLibrary:
             state, tone = self._source_state(document)
             rows.append(
                 SourceRow(
-                    document.document_id,
-                    document.display_name,
-                    organization.relative_path,
-                    self._kind(document),
-                    state,
-                    tone,
-                    self._count_label(document),
-                    store.action_token(document),
+                    document.document_id, document.display_name, organization.relative_path,
+                    self._kind(document), state, tone,
+                    self._count_label(document), store.action_token(document),
                     document.state in {"failed", "needs_ocr"} and document.processing_stage != INPUT_BLOCKED_STAGE,
                     document.state not in {"queued", "processing"},
                     organization.review_state,
                     organization.collection_id or "",
                     collection.name if collection is not None else "Unfiled",
-                    organization.added_at,
-                    document.size,
+                    organization.added_at, document.size,
                     document.origin, source_role=organization.source_role,
                 )
             )
@@ -225,42 +204,22 @@ class SourceLibrary:
         """Project one catalog row without materializing a matter manifest."""
 
         return SourceRow(
-            item.document_id,
-            item.display_name,
-            item.relative_path,
+            item.document_id, item.display_name, item.relative_path,
             "ARCHIVE" if item.media_type in ARCHIVE_MEDIA_TYPES.values() else item.kind,
-            item.state_label,
-            item.tone,
-            item.count_label,
-            item.action_token,
-            bool(item.retryable),
-            bool(item.removable),
-            item.review_state,
-            item.collection_id,
-            item.collection_name,
-            item.added_at,
-            item.byte_size,
-            item.origin,
-            item.byte_match_count, item.source_role,
+            item.state_label, item.tone, item.count_label,
+            item.action_token, bool(item.retryable), bool(item.removable),
+            item.review_state, item.collection_id, item.collection_name,
+            item.added_at, item.byte_size,
+            item.origin, item.byte_match_count, item.source_role,
         )
 
     def source_library(
-        self,
-        matter: MatterRecord,
-        *,
-        view: str = "overview",
-        query: str = "",
-        status: str = "",
-        kind: str = "",
-        review: str = "",
-        collection_id: str = "",
-        source_set_id: str = "",
-        folder: str = "",
-        same_content: str = "",
-        matching_only: bool = False,
-        sort: str = "newest",
-        page: int = 1,
-        page_size: int = 50,
+        self, matter: MatterRecord, *,
+        view: str = "overview", query: str = "", status: str = "",
+        kind: str = "", review: str = "", collection_id: str = "",
+        source_set_id: str = "", folder: str = "", same_content: str = "",
+        matching_only: bool = False, sort: str = "newest",
+        page: int = 1, page_size: int = 50,
     ) -> SourceLibraryPage:
         view_value = view if view in {"overview", "list"} else "overview"
         query_value = " ".join((query or "").split())[:240]
@@ -270,14 +229,9 @@ class SourceLibrary:
             kind.upper()
             if kind.upper()
             in {
-                "PDF",
-                "DOCX",
-                "TXT",
-                "AUDIO",
-                "VIDEO",
-                "IMAGE",
-                "EMAIL",
-                "SPREADSHEET", "ARCHIVE",
+                "PDF", "DOCX", "TXT",
+                "AUDIO", "VIDEO", "IMAGE",
+                "EMAIL", "SPREADSHEET", "ARCHIVE",
             }
             else ""
         )
@@ -297,18 +251,11 @@ class SourceLibrary:
             page_size_value = 8
         requested_page = max(int(page), 1)
         catalog = self.workspace.source_catalog_page(
-            matter.matter_id,
-            query_key=query_key,
-            tone=status_value,
-            kind=kind_value,
-            review_state=review_value,
-            collection_id=collection_value,
-            source_set_id=source_set_value,
-            folder=folder_value,
+            matter.matter_id, query_key=query_key, tone=status_value,
+            kind=kind_value, review_state=review_value, collection_id=collection_value,
+            source_set_id=source_set_value, folder=folder_value,
             same_content=same_content, matching_only=matching_only,
-            sort=sort_value,
-            limit=page_size_value,
-            offset=(requested_page - 1) * page_size_value,
+            sort=sort_value, limit=page_size_value, offset=(requested_page - 1) * page_size_value,
         )
         total = catalog.total
         total_pages = max(math.ceil(total / page_size_value), 1)
@@ -316,32 +263,20 @@ class SourceLibrary:
         start = (page_value - 1) * page_size_value
         if page_value != requested_page:
             catalog = self.workspace.source_catalog_page(
-                matter.matter_id,
-                query_key=query_key,
-                tone=status_value,
-                kind=kind_value,
-                review_state=review_value,
-                collection_id=collection_value,
-                source_set_id=source_set_value,
-                folder=folder_value,
+                matter.matter_id, query_key=query_key, tone=status_value,
+                kind=kind_value, review_state=review_value, collection_id=collection_value,
+                source_set_id=source_set_value, folder=folder_value,
                 same_content=same_content, matching_only=matching_only,
-                sort=sort_value,
-                limit=page_size_value,
-                offset=start,
+                sort=sort_value, limit=page_size_value, offset=start,
             )
         items = tuple(self._catalog_source_row(item) for item in catalog.items)
         stats = dict(catalog.stats)
         type_counts = {
             file_kind: int(catalog.type_counts.get(file_kind, 0))
             for file_kind in (
-                "PDF",
-                "DOCX",
-                "TXT",
-                "AUDIO",
-                "VIDEO",
-                "IMAGE",
-                "EMAIL",
-                "SPREADSHEET",
+                "PDF", "DOCX", "TXT",
+                "AUDIO", "VIDEO", "IMAGE",
+                "EMAIL", "SPREADSHEET",
             )
         }
         review_counts = {
@@ -349,33 +284,19 @@ class SourceLibrary:
             for state in ("unreviewed", "reviewed", "flagged")
         }
         return SourceLibraryPage(
-            items,
-            page_value,
-            page_size_value,
-            total,
-            total_pages,
+            items, page_value, page_size_value,
+            total, total_pages,
             start + 1 if total else 0,
-            min(start + len(items), total),
-            stats,
-            type_counts,
-            review_counts,
-            view_value,
-            query_value,
-            status_value,
-            kind_value,
-            review_value,
-            collection_value,
-            source_set_value,
-            sort_value,
-            folder_value,
-            same_content,
+            min(start + len(items), total), stats, type_counts,
+            review_counts, view_value, query_value,
+            status_value, kind_value, review_value,
+            collection_value, source_set_value, sort_value,
+            folder_value, same_content,
             matching_only,
             not same_content or self.workspace.source_byte_comparison_available(matter.matter_id, same_content),
         )
 
-    def source_review(
-        self, matter: MatterRecord, token: str, *, unit_number: int = 1
-    ) -> SourceReviewView:
+    def source_review(self, matter: MatterRecord, token: str, *, unit_number: int = 1) -> SourceReviewView:
         store = self.source_store(matter)
         self._ensure_source_organizations(matter, store)
         document = store.get_by_action_token(token)
@@ -404,31 +325,20 @@ class SourceLibrary:
 
         embedded = ""
         if document.origin == "upload" and (
-            document.media_type == "application/pdf"
-            or document.media_type in IMAGE_MEDIA_TYPES
+            document.media_type == "application/pdf" or document.media_type in IMAGE_MEDIA_TYPES
         ):
             embedded = f"/matters/{matter.slug}/sources/{token}/content"
             if unit is not None and document.media_type == "application/pdf":
                 embedded += f"#page={unit.number}"
         return SourceReviewView(
-            row,
-            document,
-            unit,
-            index + 1,
-            len(units),
-            position,
-            adjacent(index - 1),
-            adjacent(index + 1),
-            embedded,
+            row, document, unit,
+            index + 1, len(units), position,
+            adjacent(index - 1), adjacent(index + 1), embedded,
         )
 
     def media_review(
-        self,
-        matter: MatterRecord,
-        token: str,
-        *,
-        start_ms: int = 0,
-        focus_segment_id: str = "",
+        self, matter: MatterRecord, token: str,
+        *, start_ms: int = 0, focus_segment_id: str = "",
     ) -> MediaReviewView:
         store = self.source_store(matter)
         self._ensure_source_organizations(matter, store)
@@ -440,9 +350,7 @@ class SourceLibrary:
         row = self._catalog_source_row(
             self.workspace.source_catalog_record(matter.matter_id, document.document_id)
         )
-        job = self.workspace.media_job(
-            matter.matter_id, document.document_id, document.version_id
-        )
+        job = self.workspace.media_job(matter.matter_id, document.document_id, document.version_id)
         transcript = self.workspace.media_transcript(
             matter.matter_id, document.document_id, document.version_id
         )
@@ -463,23 +371,16 @@ class SourceLibrary:
             item.segment_id == focus_segment_id for item in segments
         ) else ""
         return MediaReviewView(
-            row=row,
-            document=document,
-            job=job,
-            transcript=transcript,
-            summary=summary,
-            segments=segments,
-            speakers=speakers,
-            clips=clips,
+            row=row, document=document, job=job,
+            transcript=transcript, summary=summary, segments=segments,
+            speakers=speakers, clips=clips,
             playback_href=f"/matters/{matter.slug}/sources/{token}/content",
             playback_media_type=(
                 document.playback_media_type
-                if document.playback_state in {"original", "ready"}
-                and document.playback_media_type
+                if document.playback_state in {"original", "ready"} and document.playback_media_type
                 else document.media_type
             ),
             playback_is_compatible_copy=document.playback_state == "ready",
             player_kind="video" if document.has_video else "audio",
-            start_ms=bounded_start,
-            focus_segment_id=focus,
+            start_ms=bounded_start, focus_segment_id=focus,
         )

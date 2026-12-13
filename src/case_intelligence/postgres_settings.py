@@ -6,9 +6,7 @@ import stat
 
 def postgres_dsn_from_environment() -> str:
     inline = os.getenv("CASE_INTELLIGENCE_POSTGRES_DSN", "").strip()
-    configured_file = os.getenv(
-        "CASE_INTELLIGENCE_POSTGRES_DSN_FILE", ""
-    ).strip()
+    configured_file = os.getenv("CASE_INTELLIGENCE_POSTGRES_DSN_FILE", "").strip()
     if inline and configured_file:
         raise RuntimeError(
             "Configure only one of CASE_INTELLIGENCE_POSTGRES_DSN or "

@@ -16,24 +16,13 @@ from typing import Callable
 
 from .extended_extract import extract_email_attachments
 from .matter_search_query import (
-    DEFAULT_MAX_SUBQUERIES,
-    GENERIC_RECORD_TERMS,
+    DEFAULT_MAX_SUBQUERIES, GENERIC_RECORD_TERMS,
     MAX_EXCERPT_SNIPPET_CHARS as MAX_EXCERPT_SNIPPET_CHARS,
-    NON_DISTINGUISHING_MODIFIERS,
-    QUERY_INSTRUCTION_TERMS,
-    all_query_tokens,
-    decompose_query,
-    default_find_hint,
-    extract_canonical_amounts,
-    extract_canonical_dates,
-    extract_canonical_ids,
-    extract_canonical_times,
-    fts_query_tokens,
-    query_proper_nouns,
-    short_excerpt,
-    split_compound_clauses,
-    strip_canonical_dates,
-    substantive_tokens,
+    NON_DISTINGUISHING_MODIFIERS, QUERY_INSTRUCTION_TERMS, all_query_tokens,
+    decompose_query, default_find_hint, extract_canonical_amounts,
+    extract_canonical_dates, extract_canonical_ids, extract_canonical_times,
+    fts_query_tokens, query_proper_nouns, short_excerpt,
+    split_compound_clauses, strip_canonical_dates, substantive_tokens,
 )
 from .upload_contracts import EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, is_media_type
 from .pilot_records import PilotDocument
@@ -229,11 +218,8 @@ def _split_long_text(text: str) -> tuple[str, ...]:
 
 
 def _parse_tabular_unit_rows(
-    unit_text: str,
-    location_label: str,
-    headers_by_sheet: dict[str, dict[str, str]],
-    *,
-    is_xlsx: bool,
+    unit_text: str, location_label: str, headers_by_sheet: dict[str, dict[str, str]],
+    *, is_xlsx: bool,
 ) -> tuple[str, list[tuple[int, str, str]]]:
     """Parse individual rows from an extracted CSV/TSV/XLSX unit and attach column headers."""
     sheet_match = _SHEET_LABEL_RE.match((location_label or "").strip())
@@ -275,55 +261,28 @@ def _parse_tabular_unit_rows(
 
 
 def _make_passage(
-    *,
-    passage_key: str,
-    dedupe_key: str,
-    matter_id: str,
-    doc: PilotDocument,
-    action_token: str,
-    unit_ordinal: int,
-    page_number: int,
-    line_start: int | None,
-    line_end: int | None,
-    excerpt_digest: str,
-    evidence_kind: str,
-    location: str,
-    text: str,
-    raw_text: str = "",
-    attachment_name: str = "",
-    attachment_part_index: int = 0,
-    row_number: int | None = None,
-    sheet_name: str = "",
-    find_hint: str = "",
+    *, passage_key: str, dedupe_key: str,
+    matter_id: str, doc: PilotDocument, action_token: str,
+    unit_ordinal: int, page_number: int, line_start: int | None,
+    line_end: int | None, excerpt_digest: str, evidence_kind: str,
+    location: str, text: str, raw_text: str = "",
+    attachment_name: str = "", attachment_part_index: int = 0, row_number: int | None = None,
+    sheet_name: str = "", find_hint: str = "",
 ) -> IndexedPassage:
     meta_text = f"{doc.display_name} {location} {attachment_name}".replace("_", " ")
     anchor_text = f"{text}\n{meta_text}"
     return IndexedPassage(
-        passage_key=passage_key,
-        dedupe_key=dedupe_key,
-        matter_id=matter_id,
-        document_id=doc.document_id,
-        source_version_id=doc.version_id,
-        source_name=doc.display_name,
-        action_token=action_token,
-        unit_ordinal=unit_ordinal,
-        page_number=page_number,
-        line_start=line_start,
-        line_end=line_end,
-        excerpt_digest=excerpt_digest,
-        evidence_kind=evidence_kind,
-        location=location,
-        text=text,
+        passage_key=passage_key, dedupe_key=dedupe_key, matter_id=matter_id,
+        document_id=doc.document_id, source_version_id=doc.version_id, source_name=doc.display_name,
+        action_token=action_token, unit_ordinal=unit_ordinal, page_number=page_number,
+        line_start=line_start, line_end=line_end, excerpt_digest=excerpt_digest,
+        evidence_kind=evidence_kind, location=location, text=text,
         raw_text=raw_text or text,
         exact_amounts=extract_canonical_amounts(anchor_text),
-        exact_ids=extract_canonical_ids(anchor_text),
-        exact_dates=extract_canonical_dates(anchor_text),
-        exact_times=extract_canonical_times(anchor_text),
-        attachment_name=attachment_name,
-        attachment_part_index=attachment_part_index,
-        row_number=row_number,
-        sheet_name=sheet_name,
-        find_hint=find_hint,
+        exact_ids=extract_canonical_ids(anchor_text), exact_dates=extract_canonical_dates(anchor_text),
+        exact_times=extract_canonical_times(anchor_text), attachment_name=attachment_name,
+        attachment_part_index=attachment_part_index, row_number=row_number,
+        sheet_name=sheet_name, find_hint=find_hint,
     )
 
 
@@ -341,16 +300,10 @@ class _MatterSearchIndex:
     """In-memory per-matter FTS5 + exact + optional cached semantic vector index."""
 
     def __init__(
-        self,
-        matter_id: str,
-        fingerprint: str,
-        passages: tuple[IndexedPassage, ...],
-        searched_source_count: int,
-        total_source_count: int,
-        extracted_attachment_count: int,
-        indexed_row_count: int,
-        unsearched_items: tuple[UnsearchedItem, ...],
-        truncated_items: tuple[str, ...],
+        self, matter_id: str, fingerprint: str,
+        passages: tuple[IndexedPassage, ...], searched_source_count: int, total_source_count: int,
+        extracted_attachment_count: int, indexed_row_count: int,
+        unsearched_items: tuple[UnsearchedItem, ...], truncated_items: tuple[str, ...],
     ) -> None:
         self.matter_id = matter_id
         self.fingerprint = fingerprint
@@ -385,12 +338,8 @@ class _MatterSearchIndex:
         rows_to_insert = []
         for idx, passage in enumerate(passages):
             rows_to_insert.append((
-                idx,
-                passage.dedupe_key,
-                passage.source_name,
-                passage.location,
-                passage.text,
-                _exact_keys_blob(passage),
+                idx, passage.dedupe_key, passage.source_name,
+                passage.location, passage.text, _exact_keys_blob(passage),
             ))
             toks = all_query_tokens(f"{passage.source_name} {passage.location} {passage.text}")
             tset = frozenset(toks)
@@ -476,10 +425,7 @@ class _MatterSearchIndex:
                 self._embeddings = ()
                 self._embeddings_key = embedder_key
                 return self._embeddings
-            texts = [
-                f"{p.source_name} | {p.location}\n{p.text}"[:2200]
-                for p in self.passages
-            ]
+            texts = [f"{p.source_name} | {p.location}\n{p.text}"[:2200] for p in self.passages]
             vectors = embedder.embed(texts)
             try:
                 import numpy as np
@@ -571,11 +517,8 @@ class _MatterSearchIndex:
 
 
 def build_matter_search_index(
-    matter_id: str,
-    store: PilotStore,
-    *,
-    document_ids: frozenset[str] | None = None,
-    fingerprint: str = "",
+    matter_id: str, store: PilotStore, *,
+    document_ids: frozenset[str] | None = None, fingerprint: str = "",
 ) -> _MatterSearchIndex:
     """Build a matter-scoped, structure-preserving in-memory search index from PilotStore."""
     passages: list[IndexedPassage] = []
@@ -596,8 +539,7 @@ def build_matter_search_index(
             if doc.state != "ready":
                 unsearched.append(
                     UnsearchedItem(
-                        source_name=doc.display_name,
-                        kind="unreadable_source",
+                        source_name=doc.display_name, kind="unreadable_source",
                         reason=doc.message or f"Source state is {doc.state}; cannot be searched.",
                         document_id=doc.document_id,
                     )
@@ -607,8 +549,7 @@ def build_matter_search_index(
             if not units:
                 unsearched.append(
                     UnsearchedItem(
-                        source_name=doc.display_name,
-                        kind="no_extracted_text",
+                        source_name=doc.display_name, kind="no_extracted_text",
                         reason=doc.message or "No searchable text was extracted from this source.",
                         document_id=doc.document_id,
                     )
@@ -688,8 +629,7 @@ def build_matter_search_index(
                     except ValueError as exc:
                         unsearched.append(
                             UnsearchedItem(
-                                source_name=doc.display_name,
-                                kind="email_attachment_error",
+                                source_name=doc.display_name, kind="email_attachment_error",
                                 reason=f"Email attachment inspection failed: {exc}",
                                 document_id=doc.document_id,
                             )
@@ -716,13 +656,11 @@ def build_matter_search_index(
                                                 passage_key=pkey, dedupe_key=pkey, matter_id=matter_id,
                                                 doc=doc, action_token=action_token, unit_ordinal=1,
                                                 page_number=first_unit.number,
-                                                line_start=None, line_end=None,
-                                                excerpt_digest=att_digest,
+                                                line_start=None, line_end=None, excerpt_digest=att_digest,
                                                 evidence_kind="document",
                                                 location=loc, text=row_text, raw_text=row_text,
                                                 attachment_name=att.filename,
-                                                attachment_part_index=att.part_index,
-                                                row_number=row_num,
+                                                attachment_part_index=att.part_index, row_number=row_num,
                                                 sheet_name=s_name, find_hint=hint,
                                             ))
                                         continue
@@ -734,34 +672,25 @@ def build_matter_search_index(
                                     passages.append(_make_passage(
                                         passage_key=pkey, dedupe_key=base_att, matter_id=matter_id,
                                         doc=doc, action_token=action_token, unit_ordinal=1,
-                                        page_number=first_unit.number,
-                                        line_start=None, line_end=None,
-                                        excerpt_digest=att_sec_digest,
-                                        evidence_kind="document",
+                                        page_number=first_unit.number, line_start=None, line_end=None,
+                                        excerpt_digest=att_sec_digest, evidence_kind="document",
                                         location=loc, text=window_text, raw_text=sec.text,
-                                        attachment_name=att.filename,
-                                        attachment_part_index=att.part_index,
+                                        attachment_name=att.filename, attachment_part_index=att.part_index,
                                     ))
                         for un in att_extraction.unsearched:
                             unsearched.append(
                                 UnsearchedItem(
                                     source_name=f"{doc.display_name} ▸ {un.filename}",
-                                    kind="unsearched_attachment",
-                                    reason=un.reason,
+                                    kind="unsearched_attachment", reason=un.reason,
                                     document_id=doc.document_id,
                                 )
                             )
 
     return _MatterSearchIndex(
-        matter_id=matter_id,
-        fingerprint=fingerprint,
-        passages=tuple(passages),
-        searched_source_count=searched_sources,
-        total_source_count=total_sources,
-        extracted_attachment_count=extracted_attachments,
-        indexed_row_count=indexed_rows,
-        unsearched_items=tuple(unsearched),
-        truncated_items=tuple(truncated),
+        matter_id=matter_id, fingerprint=fingerprint, passages=tuple(passages),
+        searched_source_count=searched_sources, total_source_count=total_sources,
+        extracted_attachment_count=extracted_attachments, indexed_row_count=indexed_rows,
+        unsearched_items=tuple(unsearched), truncated_items=tuple(truncated),
     )
 
 
@@ -774,12 +703,8 @@ class MatterSearchService:
         self._max_cached = max(1, int(max_cached_matters))
 
     def _get_index(
-        self,
-        matter_id: str,
-        store: PilotStore,
-        *,
-        document_ids: frozenset[str] | None = None,
-        fingerprint: str = "",
+        self, matter_id: str, store: PilotStore,
+        *, document_ids: frozenset[str] | None = None, fingerprint: str = "",
     ) -> _MatterSearchIndex:
         scope_tag = hashlib.sha256(",".join(sorted(document_ids)).encode()).hexdigest()[:12] if document_ids is not None else "all"
         if not fingerprint:
@@ -819,13 +744,9 @@ class MatterSearchService:
         return built
 
     def _score_single_query(
-        self,
-        index: _MatterSearchIndex,
-        query: str,
-        *,
-        retrieval_mode: str,
-        embedder=None,
-        embedder_key: str = "",
+        self, index: _MatterSearchIndex, query: str,
+        *, retrieval_mode: str,
+        embedder=None, embedder_key: str = "",
     ) -> _SingleQueryOutcome:
         query_non_date = strip_canonical_dates(query)
         q_tokens = all_query_tokens(query_non_date)
@@ -877,9 +798,7 @@ class MatterSearchService:
             term_src_df: dict[str, int] = {}
             for term in q_sub_set:
                 p_idxs, s_df = (
-                    index.literal_term_stats(term)
-                    if term in q_proper
-                    else index.term_stats(term)
+                    index.literal_term_stats(term) if term in q_proper else index.term_stats(term)
                 )
                 term_postings[term] = p_idxs
                 term_src_df[term] = s_df
@@ -903,11 +822,7 @@ class MatterSearchService:
                 if idx in bm25_map:
                     sig.add("full_text")
 
-                lex_score = (
-                    0.45 * bm25_norm
-                    + 0.55 * idf_coverage
-                    + 0.14 * min(bigram_hits, 4)
-                )
+                lex_score = (0.45 * bm25_norm + 0.55 * idf_coverage + 0.14 * min(bigram_hits, 4))
                 if "exact_id" in sig:
                     lex_score += 2.2
                 if "exact_amount" in sig:
@@ -935,8 +850,7 @@ class MatterSearchService:
                     matched_i = {t for t in gate_sub_set if idx in term_postings[t]}
                     if matched_i:
                         src_cov_i = (
-                            sum(index.source_idf(t, term_src_df[t]) for t in matched_i)
-                            / gate_total_idf
+                            sum(index.source_idf(t, term_src_df[t]) for t in matched_i) / gate_total_idf
                         )
                         if src_cov_i > best_src_cov:
                             best_src_cov = src_cov_i
@@ -1103,51 +1017,32 @@ class MatterSearchService:
                 scores[idx] = rrf
 
         return _SingleQueryOutcome(
-            scores=scores,
-            signals=signals,
-            semantic_active=semantic_active,
-            fts_capped=fts_capped,
-            sem_capped=sem_capped,
+            scores=scores, signals=signals, semantic_active=semantic_active,
+            fts_capped=fts_capped, sem_capped=sem_capped,
         )
 
     def search(
-        self,
-        matter_id: str,
-        store: PilotStore,
-        query: str,
-        *,
-        budget: SearchBudget = SearchBudget(),
-        document_ids: frozenset[str] | None = None,
-        fingerprint: str = "",
-        retrieval_mode: str = "exact_fts",
-        embedder=None,
+        self, matter_id: str, store: PilotStore,
+        query: str, *, budget: SearchBudget = SearchBudget(),
+        document_ids: frozenset[str] | None = None, fingerprint: str = "",
+        retrieval_mode: str = "exact_fts", embedder=None,
         embedder_key: str = "",
         enrich_lead: Callable[[IndexedPassage, SearchLead], SearchLead | None] | None = None,
     ) -> MatterSearchResult:
         index = self._get_index(matter_id, store, document_ids=document_ids, fingerprint=fingerprint)
         try:
             return self._search_with_index(
-                index,
-                matter_id,
-                query,
-                budget=budget,
-                retrieval_mode=retrieval_mode,
-                embedder=embedder,
-                embedder_key=embedder_key,
-                enrich_lead=enrich_lead,
+                index, matter_id, query,
+                budget=budget, retrieval_mode=retrieval_mode, embedder=embedder,
+                embedder_key=embedder_key, enrich_lead=enrich_lead,
             )
         finally:
             index.release()
 
     def _search_with_index(
-        self,
-        index: _MatterSearchIndex,
-        matter_id: str,
-        query: str,
-        *,
-        budget: SearchBudget,
-        retrieval_mode: str,
-        embedder=None,
+        self, index: _MatterSearchIndex, matter_id: str,
+        query: str, *, budget: SearchBudget,
+        retrieval_mode: str, embedder=None,
         embedder_key: str = "",
         enrich_lead: Callable[[IndexedPassage, SearchLead], SearchLead | None] | None = None,
     ) -> MatterSearchResult:
@@ -1182,11 +1077,8 @@ class MatterSearchService:
                 continue
             sub_t0 = time.perf_counter()
             out = self._score_single_query(
-                index,
-                sub_q,
-                retrieval_mode=effective_mode,
-                embedder=embedder,
-                embedder_key=embedder_key,
+                index, sub_q, retrieval_mode=effective_mode,
+                embedder=embedder, embedder_key=embedder_key,
             )
             if sub_kind == "primary" and len(out.scores) == 0:
                 primary_returned_zero = True
@@ -1236,9 +1128,7 @@ class MatterSearchService:
             )
         if time_skipped_clauses:
             skipped_list = "; ".join(f'"{clause}"' for clause in time_skipped_clauses)
-            truncated_items.append(
-                f"Time budget reached; not searched: {skipped_list}."
-            )
+            truncated_items.append(f"Time budget reached; not searched: {skipped_list}.")
         if fts_lane_capped:
             truncated_items.append(
                 "Lexical candidate pool reached the 120-unit per-subquery limit; lower-ranked matches were cut off."
@@ -1257,32 +1147,20 @@ class MatterSearchService:
                 raise PermissionError("Matter search isolation boundary violation.")
             lead_query = " ".join(matched_subqueries.get(idx) or (cleaned_query,))
             lead_exact_targets = tuple((
-                *sorted(extract_canonical_ids(lead_query)),
-                *sorted(extract_canonical_amounts(lead_query)),
-                *sorted(extract_canonical_dates(lead_query)),
-                *sorted(extract_canonical_times(lead_query)),
+                *sorted(extract_canonical_ids(lead_query)), *sorted(extract_canonical_amounts(lead_query)),
+                *sorted(extract_canonical_dates(lead_query)), *sorted(extract_canonical_times(lead_query)),
             ))
             snippet = short_excerpt(p.text, lead_query, lead_exact_targets)
             lead = SearchLead(
-                rank=len(leads) + 1,
-                document_id=p.document_id,
-                source_version_id=p.source_version_id,
-                source_name=p.source_name,
-                location=p.location,
-                excerpt=snippet,
+                rank=len(leads) + 1, document_id=p.document_id, source_version_id=p.source_version_id,
+                source_name=p.source_name, location=p.location, excerpt=snippet,
                 score=round(float(sc), 4),
                 matched_signals=tuple(sorted(combined_signals.get(idx, ()))),
                 matched_subqueries=tuple(dict.fromkeys(matched_subqueries.get(idx, ()))),
-                unit_ordinal=p.unit_ordinal,
-                page_number=p.page_number,
-                line_start=p.line_start,
-                line_end=p.line_end,
-                excerpt_digest=p.excerpt_digest,
-                evidence_kind=p.evidence_kind,
-                action_token=p.action_token,
-                attachment_name=p.attachment_name,
-                attachment_part_index=p.attachment_part_index,
-                row_number=p.row_number,
+                unit_ordinal=p.unit_ordinal, page_number=p.page_number, line_start=p.line_start,
+                line_end=p.line_end, excerpt_digest=p.excerpt_digest, evidence_kind=p.evidence_kind,
+                action_token=p.action_token, attachment_name=p.attachment_name,
+                attachment_part_index=p.attachment_part_index, row_number=p.row_number,
                 sheet_name=p.sheet_name,
                 find_hint=default_find_hint(p.find_hint, p.exact_ids, p.text, lead_query),
                 full_text=p.text,
@@ -1328,36 +1206,22 @@ class MatterSearchService:
                 notice_parts.append(f"Not searched ({reason_label}): {skipped_list}.")
             notice = " ".join(notice_parts)
         coverage = SearchCoverage(
-            searched_source_count=index.searched_source_count,
-            total_source_count=index.total_source_count,
+            searched_source_count=index.searched_source_count, total_source_count=index.total_source_count,
             searched_passage_count=len(index.passages),
             extracted_attachment_count=index.extracted_attachment_count,
-            indexed_row_count=index.indexed_row_count,
-            unsearched_items=index.unsearched_items,
-            truncated_items=tuple(truncated_items),
-            subqueries_executed=len(subquery_records),
-            subquery_budget=effective_subquery_budget,
-            results_returned=len(leads),
-            total_candidate_matches=total_matches,
-            results_capped=capped,
-            time_budget_hit=time_budget_hit,
-            retrieval_mode=effective_mode,
-            semantic_active=semantic_active,
+            indexed_row_count=index.indexed_row_count, unsearched_items=index.unsearched_items,
+            truncated_items=tuple(truncated_items), subqueries_executed=len(subquery_records),
+            subquery_budget=effective_subquery_budget, results_returned=len(leads),
+            total_candidate_matches=total_matches, results_capped=capped, time_budget_hit=time_budget_hit,
+            retrieval_mode=effective_mode, semantic_active=semantic_active,
         )
         pool_keys = tuple(
             (index.passages[idx].source_name, index.passages[idx].location, index.passages[idx].text)
             for idx, _ in ranked_pairs[:100]
         )
         return MatterSearchResult(
-            matter_id=matter_id,
-            query=cleaned_query,
-            outcome=outcome,
-            notice=notice,
-            leads=tuple(leads),
-            subqueries=tuple(subquery_records),
-            coverage=coverage,
-            elapsed_ms=elapsed_ms,
-            pool_keys=pool_keys,
-            unmatched_clauses=unmatched_clauses,
-            unsearched_clauses=unsearched_clauses,
+            matter_id=matter_id, query=cleaned_query, outcome=outcome,
+            notice=notice, leads=tuple(leads), subqueries=tuple(subquery_records),
+            coverage=coverage, elapsed_ms=elapsed_ms, pool_keys=pool_keys,
+            unmatched_clauses=unmatched_clauses, unsearched_clauses=unsearched_clauses,
         )

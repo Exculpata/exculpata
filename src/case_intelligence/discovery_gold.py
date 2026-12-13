@@ -6,9 +6,7 @@ patterns without containing case, client, employee, or other personal data.
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import hashlib
 import json
@@ -65,39 +63,30 @@ def document_id(ordinal: int) -> str:
 
 _TARGET_DOCUMENTS: dict[int, tuple[str, str, str, int | None, int | None]] = {
     7: (
-        "Property intake VX-1047.pdf",
-        "application/pdf",
+        "Property intake VX-1047.pdf", "application/pdf",
         "Reference VX-1047 identifies a blue canvas bag logged in the east storage room at 08:15.",
-        None,
-        None,
+        None, None,
     ),
     89: (
-        "Property intake QZ-8821.pdf",
-        "application/pdf",
+        "Property intake QZ-8821.pdf", "application/pdf",
         "Reference QZ-8821 identifies a silver key ring logged at the north service desk at 14:20.",
-        None,
-        None,
+        None, None,
     ),
     143: (
         "Cedar Station recovery note.docx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "A crimson bicycle was recovered beside Cedar Station. The storage tag was RED-77.",
-        None,
-        None,
+        None, None,
     ),
     202: (
-        "Disbursement approval AE-19.eml",
-        "message/rfc822",
+        "Disbursement approval AE-19.eml", "message/rfc822",
         "Supervisor Dana Cross gave final approval on October 3, 2026 to pay invoice AE-19 in the amount of $18,450.",
-        None,
-        None,
+        None, None,
     ),
     278: (
-        "Generated interview note.pdf",
-        "application/pdf",
+        "Generated interview note.pdf", "application/pdf",
         "The cellular handset lost power before the scheduled meeting and therefore could not place another call.",
-        None,
-        None,
+        None, None,
     ),
     320: ("Lantern checkpoint 01.txt", "text/plain", "Operation Lantern checkpoint one reported marker LANTERN-01 and an all-clear status.", None, None),
     321: ("Lantern checkpoint 02.txt", "text/plain", "Operation Lantern checkpoint two reported marker LANTERN-02 and a delayed opening.", None, None),
@@ -109,148 +98,109 @@ _TARGET_DOCUMENTS: dict[int, tuple[str, str, str, int | None, int | None]] = {
         "October meeting minutes.docx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "The planning meeting was moved from October 5 to October 7, 2026. The minutes confirm the meeting occurred on October 7 at 09:30.",
-        None,
-        None,
+        None, None,
     ),
     360: (
-        "First witness account.pdf",
-        "application/pdf",
+        "First witness account.pdf", "application/pdf",
         "Witness A reported that the courier entered through the north entrance at approximately 17:05.",
-        None,
-        None,
+        None, None,
     ),
     361: (
-        "Second witness account.pdf",
-        "application/pdf",
+        "Second witness account.pdf", "application/pdf",
         "Witness B reported that the same courier used the south entrance shortly after 17:00, contrary to the first account.",
-        None,
-        None,
+        None, None,
     ),
     370: (
-        "Warehouse badge audit.csv",
-        "text/csv",
+        "Warehouse badge audit.csv", "text/csv",
         "The independent badge system recorded Avery Lark entering the warehouse at 08:12.",
-        None,
-        None,
+        None, None,
     ),
     371: (
         "Warehouse camera index.xlsx",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "The camera index independently shows Avery Lark inside the warehouse lobby at 08:14.",
-        None,
-        None,
+        None, None,
     ),
     411: (
-        "Avery Lark interview.pdf",
-        "application/pdf",
+        "Avery Lark interview.pdf", "application/pdf",
         "Avery Lark reported that the delivery van arrived at the west gate at 6:40 p.m. and departed eleven minutes later.",
-        None,
-        None,
+        None, None,
     ),
     420: (
-        "Pier interview.mp3",
-        "audio/mpeg",
+        "Pier interview.mp3", "audio/mpeg",
         "Speaker 2: I left the steel toolbox under the pier before sunrise. Speaker 1: You mean below the east walkway? Speaker 2: Yes, under that pier walkway.",
-        342_000,
-        366_000,
+        342_000, 366_000,
     ),
     430: (
-        "Request to district counsel.eml",
-        "message/rfc822",
+        "Request to district counsel.eml", "message/rfc822",
         "To: District Counsel Mira Chen. Erin Vale wrote: Please advise whether the revised affidavit establishes probable cause for the requested search warrant.",
-        None,
-        None,
+        None, None,
     ),
     440: (
         "Invoice authorization register.xlsx",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Invoice AE-19 | amount $18,450 | final approval Dana Cross | approval date 2026-10-03 | authorization DC-441.",
-        None,
-        None,
+        None, None,
     ),
     450: (
-        "Corrected vehicle report.pdf",
-        "application/pdf",
+        "Corrected vehicle report.pdf", "application/pdf",
         "Correction: the vehicle was not red. After reviewing the daylight image, the final recorded color is dark gray.",
-        None,
-        None,
+        None, None,
     ),
     460: (
-        "Extension notice.eml",
-        "message/rfc822",
+        "Extension notice.eml", "message/rfc822",
         "The original January 15 deadline was extended by written agreement. The revised production deadline is January 22, 2027.",
-        None,
-        None,
+        None, None,
     ),
     470: (
-        "Warehouse staffing directory.csv",
-        "text/csv",
+        "Warehouse staffing directory.csv", "text/csv",
         "Robert Keene | preferred name Bobby | role warehouse manager | shift morning.",
-        None,
-        None,
+        None, None,
     ),
     471: (
-        "Bobby Keene interview.pdf",
-        "application/pdf",
+        "Bobby Keene interview.pdf", "application/pdf",
         "Bobby Keene stated that he supervised the warehouse receiving team. The personnel directory identifies Bobby as Robert Keene.",
-        None,
-        None,
+        None, None,
     ),
     480: (
-        "NOVA-31 collection log.pdf",
-        "application/pdf",
+        "NOVA-31 collection log.pdf", "application/pdf",
         "Technician Rowan Vale sealed Sample NOVA-31 at 10:02 and initialed the collection label.",
-        None,
-        None,
+        None, None,
     ),
     481: (
-        "NOVA-31 transfer receipt.pdf",
-        "application/pdf",
+        "NOVA-31 transfer receipt.pdf", "application/pdf",
         "Courier Jalen Orr accepted sealed Sample NOVA-31 from Rowan Vale at 10:18 for transfer.",
-        None,
-        None,
+        None, None,
     ),
     482: (
-        "NOVA-31 cold storage log.csv",
-        "text/csv",
+        "NOVA-31 cold storage log.csv", "text/csv",
         "Sample NOVA-31 was received into cold storage locker C-14 at 10:41 by technician Imani Frost.",
-        None,
-        None,
+        None, None,
     ),
     577: (
-        "Meridian Transit receipt.pdf",
-        "application/pdf",
+        "Meridian Transit receipt.pdf", "application/pdf",
         "The Meridian Transit receipt lists platform four, coach 18, and a departure at 07:32 on September 12, 2026.",
-        None,
-        None,
+        None, None,
     ),
     644: (
-        "NOVA-31 laboratory note.pdf",
-        "application/pdf",
+        "NOVA-31 laboratory note.pdf", "application/pdf",
         "The laboratory note states that Sample NOVA-31 was sealed by technician Rowan Vale and transferred to cold storage.",
-        None,
-        None,
+        None, None,
     ),
     731: (
-        "Camera maintenance log.pdf",
-        "application/pdf",
+        "Camera maintenance log.pdf", "application/pdf",
         "The surveillance camera was unavailable for twelve minutes beginning at 21:06 while a replacement power supply was installed.",
-        None,
-        None,
+        None, None,
     ),
     844: (
-        "Library loading dock statement.pdf",
-        "application/pdf",
+        "Library loading dock statement.pdf", "application/pdf",
         "A witness account places the orange utility truck behind the library loading dock shortly after noon.",
-        None,
-        None,
+        None, None,
     ),
     963: (
-        "Kestrel dispatch note.pdf",
-        "application/pdf",
+        "Kestrel dispatch note.pdf", "application/pdf",
         "Kestrel Team cancelled the river checkpoint after the weather warning was received.",
-        None,
-        None,
+        None, None,
     ),
 }
 
@@ -283,14 +233,7 @@ def retrieval_documents(count: int = DEFAULT_DOCUMENT_COUNT) -> tuple[GoldDocume
             source_name, media_type, target_text, line_start, line_end = target
             text = f"{text} {target_text}"
         result.append(
-            GoldDocument(
-                document_id(ordinal),
-                source_name,
-                media_type,
-                text,
-                line_start,
-                line_end,
-            )
+            GoldDocument(document_id(ordinal), source_name, media_type, text, line_start, line_end)
         )
     return tuple(result)
 
@@ -468,8 +411,7 @@ def classification_cases() -> tuple[ClassificationCase, ...]:
                     criterion_id,
                     f"Generated {criterion_id} {name}.txt",
                     "This is a generated discovery-review fixture. " + text,
-                    expected,
-                    challenge,
+                    expected, challenge,
                 )
             )
     return tuple(cases)

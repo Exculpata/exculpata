@@ -33,29 +33,21 @@ MAX_FINAL_BUNDLE_REPORT_BYTES = 32 * 1024 * 1024
 
 
 def export_media_work_product(
-    workspace,
-    matter: MatterRecord,
-    catalog: Sequence[SourceCatalogRecord],
+    workspace, matter: MatterRecord, catalog: Sequence[SourceCatalogRecord],
 ) -> tuple[dict[str, object], ...]:
     exports: list[dict[str, object]] = []
     prepared_bytes = 0
     for document in catalog:
         if not is_media_type(document.media_type):
             continue
-        transcript = workspace.media_transcript(
-            matter.matter_id, document.document_id, document.version_id
-        )
+        transcript = workspace.media_transcript(matter.matter_id, document.document_id, document.version_id)
         if transcript is None:
             continue
         segments = workspace.transcript_segments(
             matter.matter_id, document.document_id, document.version_id
         )
-        clips = workspace.media_clips(
-            matter.matter_id, document.document_id, document.version_id
-        )
-        summary = workspace.media_summary(
-            matter.matter_id, document.document_id, document.version_id
-        )
+        clips = workspace.media_clips(matter.matter_id, document.document_id, document.version_id)
+        summary = workspace.media_summary(matter.matter_id, document.document_id, document.version_id)
         summary_markdown = None
         summary_coverage: Mapping[str, object] | None = None
         if summary is not None and summary.state == "ready":
@@ -86,25 +78,16 @@ def export_media_work_product(
             )
         exports.append(
             {
-                "matter_id": matter.matter_id,
-                "source_name": document.display_name,
+                "matter_id": matter.matter_id, "source_name": document.display_name,
                 "source_kind": "Video" if document.has_video else "Audio",
-                "review_state": transcript.review_state,
-                "segment_count": len(segments),
-                "markdown": markdown,
-                "srt": srt,
-                "json": json_body,
-                "summary_markdown": summary_markdown,
-                "summary_coverage": summary_coverage,
+                "review_state": transcript.review_state, "segment_count": len(segments),
+                "markdown": markdown, "srt": srt, "json": json_body,
+                "summary_markdown": summary_markdown, "summary_coverage": summary_coverage,
                 "clips": [
                     {
                         "title": clip.title,
-                        "start": format_timestamp(
-                            clip.start_ms, include_millis=True
-                        ).replace(",", "."),
-                        "end": format_timestamp(
-                            clip.end_ms, include_millis=True
-                        ).replace(",", "."),
+                        "start": format_timestamp(clip.start_ms, include_millis=True).replace(",", "."),
+                        "end": format_timestamp(clip.end_ms, include_millis=True).replace(",", "."),
                         "created_at": clip.created_at,
                     }
                     for clip in clips
@@ -115,38 +98,28 @@ def export_media_work_product(
     return tuple(exports)
 
 def notebook_export_entries(
-    workspace,
-    matter: MatterRecord,
-    actor_id: str,
-    *,
-    item_id: str | None = None,
-    include_dismissed: bool = True,
-    administrator_override: bool = False,
+    workspace, matter: MatterRecord, actor_id: str,
+    *, item_id: str | None = None,
+    include_dismissed: bool = True, administrator_override: bool = False,
 ) -> tuple[tuple[NotebookItemRecord, tuple[NotebookReferenceRecord, ...]], ...]:
     items = (
         (
             workspace.notebook_item(
-                matter.matter_id,
-                actor_id,
-                item_id,
+                matter.matter_id, actor_id, item_id,
                 administrator_override=administrator_override,
             ),
         )
         if item_id is not None
         else workspace.all_notebook_items(
-            matter.matter_id,
-            actor_id,
-            include_dismissed=include_dismissed,
-            administrator_override=administrator_override,
+            matter.matter_id, actor_id,
+            include_dismissed=include_dismissed, administrator_override=administrator_override,
         )
     )
     return tuple(
         (
             item,
             workspace.notebook_references(
-                matter.matter_id,
-                actor_id,
-                item.item_id,
+                matter.matter_id, actor_id, item.item_id,
                 administrator_override=administrator_override,
             ),
         )
@@ -167,29 +140,19 @@ def install_bundle_routes(
         try:
             matter = response_lease_matter(request, slug)
             administrator_override = (
-                getattr(request.state, "administrator_matter_override", None)
-                == matter.matter_id
+                getattr(request.state, "administrator_matter_override", None) == matter.matter_id
             )
             read_actor_id = context.principal_id
             source_catalog = workspace.source_catalog_for_export(
-                matter.matter_id,
-                read_actor_id,
-                administrator_override=administrator_override,
+                matter.matter_id, read_actor_id, administrator_override=administrator_override,
             )
             lifecycle = workspace.matter_lifecycle(matter.matter_id)
             frozen_source_catalog: tuple[SourceCatalogRecord, ...] | None = None
             if lifecycle.state == "purge_failed":
-                freeze_sources(
-                    matter, lifecycle, source_catalog
-                )
+                freeze_sources(matter, lifecycle, source_catalog)
                 frozen_source_catalog = source_catalog
             conversations = tuple(
-                (
-                    conversation,
-                    workspace.messages(
-                        matter.matter_id, conversation.conversation_id
-                    ),
-                )
+                (conversation, workspace.messages(matter.matter_id, conversation.conversation_id))
                 for conversation in workspace.conversations(matter.matter_id)
             )
             additional_work_product: list[dict[str, object]] = []
@@ -197,26 +160,19 @@ def install_bundle_routes(
             saved_report_files: list[dict[str, object]] = []
             exported_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
-            def add_work_product(
-                *, kind: str, path: str, artifact: ExportArtifact
-            ) -> None:
+            def add_work_product(*, kind: str, path: str, artifact: ExportArtifact) -> None:
                 nonlocal additional_work_product_bytes
                 projected = additional_work_product_bytes + len(artifact.body)
                 if projected > MAX_BUNDLE_UNCOMPRESSED_BYTES:
                     raise ExportProblem(
                         "This bundle is too large to prepare at once. Export completed work individually."
                     )
-                additional_work_product.append(
-                    {"kind": kind, "path": path, "body": artifact.body}
-                )
+                additional_work_product.append({"kind": kind, "path": path, "body": artifact.body})
                 additional_work_product_bytes = projected
 
             saved_reports = workspace.reports_for_final_bundle(
-                matter.matter_id,
-                read_actor_id,
-                maximum=MAX_FINAL_BUNDLE_REPORTS,
-                maximum_rows=MAX_FINAL_BUNDLE_REPORT_ROWS,
-                maximum_bytes=MAX_FINAL_BUNDLE_REPORT_BYTES,
+                matter.matter_id, read_actor_id, maximum=MAX_FINAL_BUNDLE_REPORTS,
+                maximum_rows=MAX_FINAL_BUNDLE_REPORT_ROWS, maximum_bytes=MAX_FINAL_BUNDLE_REPORT_BYTES,
                 administrator_override=administrator_override,
             )
             for report, sections in saved_reports:
@@ -230,8 +186,7 @@ def install_bundle_routes(
                 formats = ("markdown", "docx")
                 try:
                     report_artifacts = export_reports(
-                        matter, report, sections, formats,
-                        frozen_source_catalog=frozen_source_catalog,
+                        matter, report, sections, formats, frozen_source_catalog=frozen_source_catalog,
                         exported_at=exported_at,
                     )
                 except ExportProblem as exc:
@@ -259,10 +214,8 @@ def install_bundle_routes(
                 raise ExportProblem("Review the listed Reports, then check the complete bundle again.")
 
             research_jobs = workspace.succeeded_research_jobs_for_final_bundle(
-                matter.matter_id,
-                read_actor_id,
-                maximum=MAX_FINAL_BUNDLE_LEDGER_ITEMS,
-                administrator_override=administrator_override,
+                matter.matter_id, read_actor_id,
+                maximum=MAX_FINAL_BUNDLE_LEDGER_ITEMS, administrator_override=administrator_override,
             )
             if len(research_jobs) > MAX_FINAL_BUNDLE_LEDGER_ITEMS:
                 raise ExportProblem(
@@ -271,10 +224,8 @@ def install_bundle_routes(
                     "ledgers and omitting saved work is not permitted."
                 )
             review_runs = workspace.review_runs_for_final_bundle(
-                matter.matter_id,
-                read_actor_id,
-                maximum=MAX_FINAL_BUNDLE_LEDGER_ITEMS,
-                administrator_override=administrator_override,
+                matter.matter_id, read_actor_id,
+                maximum=MAX_FINAL_BUNDLE_LEDGER_ITEMS, administrator_override=administrator_override,
             )
             if len(review_runs) > MAX_FINAL_BUNDLE_LEDGER_ITEMS:
                 raise ExportProblem(
@@ -286,17 +237,12 @@ def install_bundle_routes(
             for index, research_job in enumerate(research_jobs, 1):
                 for format_name in ("markdown", "json"):
                     research_artifact = export_research(
-                        matter,
-                        research_job,
-                        format_name,
-                        frozen_source_catalog=frozen_source_catalog,
+                        matter, research_job,
+                        format_name, frozen_source_catalog=frozen_source_catalog,
                     )
                     add_work_product(
                         kind="investigation",
-                        path=(
-                            f"investigations/{index:03d}-"
-                            f"{research_artifact.filename}"
-                        ),
+                        path=(f"investigations/{index:03d}-" f"{research_artifact.filename}"),
                         artifact=research_artifact,
                     )
             for index, review_run in enumerate(review_runs, 1):
@@ -321,14 +267,12 @@ def install_bundle_routes(
                         matter.matter_id, review_run.criterion_version_id, _snapshot=snapshot
                     )
                     decisions = workspace.review_decisions_for_export(
-                        matter.matter_id,
-                        read_actor_id,
+                        matter.matter_id, read_actor_id,
                         review_run.run_id,
                         administrator_override=administrator_override, _snapshot=snapshot,
                     )
                     metrics = workspace.review_validation_metrics(
-                        matter.matter_id,
-                        read_actor_id,
+                        matter.matter_id, read_actor_id,
                         review_run.run_id,
                         administrator_override=administrator_override, _snapshot=snapshot,
                     )
@@ -345,21 +289,14 @@ def install_bundle_routes(
                             if item.citations else item for item in decisions)
                     for format_name in ("csv", "json"):
                         review_artifact = export_full_review(
-                            matter,
-                            criterion,
-                            version,
-                            review_run,
-                            decisions,
-                            metrics,
+                            matter, criterion, version,
+                            review_run, decisions, metrics,
                             format_name,
                             frozen_text_sources=frozen_source_catalog if FullTextReviewLedger(workspace).enabled(review_run.run_id) else None,
                         )
                         add_work_product(
                             kind="source_check",
-                            path=(
-                                f"source-checks/{index:03d}-"
-                                f"{review_artifact.filename}"
-                            ),
+                            path=(f"source-checks/{index:03d}-" f"{review_artifact.filename}"),
                             artifact=review_artifact,
                         )
             for index, receipt in enumerate(IntakeReceipts(workspace).export(
@@ -367,8 +304,7 @@ def install_bundle_routes(
             ), 1):
                 for format_name in ("markdown", "csv", "json"):
                     receipt_artifact = export_intake_receipt(
-                        receipt, format_name,
-                        model_notice=current_model_notice(),
+                        receipt, format_name, model_notice=current_model_notice(),
                     )
                     add_work_product(kind="intake_receipt", path=f"intake/{index:03d}-{receipt_artifact.filename}", artifact=receipt_artifact)
             repository = workspace.entity_repository(export_read=True, administrator_override=administrator_override)
@@ -392,18 +328,12 @@ def install_bundle_routes(
             add_context_exports(workspace, matter.matter_id, read_actor_id,
                                 administrator_override, add_work_product, model_notice=model_notice)
             artifact = export_matter_bundle(
-                matter,
-                conversations,
-                export_source_inventory(source_catalog),
+                matter, conversations, export_source_inventory(source_catalog),
                 notebook_export_entries(
-                    workspace, matter,
-                    read_actor_id,
-                    administrator_override=administrator_override,
+                    workspace, matter, read_actor_id, administrator_override=administrator_override,
                 ),
                 export_media_work_product(workspace, matter, source_catalog),
-                additional_work_product,
-                saved_reports=saved_report_files,
-                exported_at=exported_at,
+                additional_work_product, saved_reports=saved_report_files, exported_at=exported_at,
             )
         except KeyError as exc:
             raise HTTPException(404, "Matter not found") from exc
@@ -458,10 +388,7 @@ def install_bundle_routes(
                 headers={"Cache-Control": "no-store"})
         return transfer_matter_response_lease(request, response)
 
-    @app.get(
-        "/matters/{slug}/export",
-        dependencies=[Depends(require_matter_bundle_response_lease)],
-    )
+    @app.get("/matters/{slug}/export", dependencies=[Depends(require_matter_bundle_response_lease)])
     def download_matter_work_product(request: Request, slug: str):
         context = auth_context(request)
         matter = response_lease_matter(request, slug)
@@ -473,16 +400,11 @@ def install_bundle_routes(
         except (ExportProblem, WorkspaceProblem) as exc:
             return PlainTextResponse(str(exc), status_code=409)
         audit(
-            request,
-            "work_product.export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="matter",
+            request, "work_product.export", "success",
+            context=context, matter=matter, object_type="matter",
             object_id=matter.matter_id,
             details={
-                "kind": "matter",
-                "format": "zip",
+                "kind": "matter", "format": "zip",
                 **({"role": "administrator"} if administrator_override else {}),
             },
         )

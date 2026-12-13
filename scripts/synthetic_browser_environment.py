@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_ENV_PREFIX,
-)
+from case_intelligence.legacy_names import LEGACY_ENV_PREFIX
 
 import os
 

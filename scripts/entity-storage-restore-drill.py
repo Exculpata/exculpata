@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Synthetic slice-16 upgrade, clean restore and baseline rollback; no installed node."""
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 import argparse
 import json
 import os

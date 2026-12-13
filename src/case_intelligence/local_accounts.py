@@ -6,9 +6,7 @@ this module does not grant filesystem access or authorize browser requests.
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_STEM
 
 import fcntl
 import json
@@ -169,8 +167,7 @@ def _write(directory: int, name: str, data: bytes, *, create: bool = False) -> N
 def _invalidate_local_sessions(path: Path) -> None:
     """Invalidate local cookies in an existing stopped workspace, without migrations."""
     with _parent(path) as directory:
-        descriptor = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                             dir_fd=directory)
+        descriptor = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         try:
             metadata = os.fstat(descriptor)
             def safe_file(item):

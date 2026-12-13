@@ -56,17 +56,10 @@ class ResearchActions:
     @staticmethod
     def _workflow_citation(value: Mapping[str, object]) -> WorkbenchCitation:
         return WorkbenchCitation(
-            str(value["source_name"]),
-            str(value["location"]),
-            str(value["excerpt"]),
-            str(value["href"]),
-            str(value["support_token"]),
-            str(value["matter_id"]),
-            str(value["document_id"]),
-            str(value["source_version_id"]),
-            str(value["excerpt_digest"]),
-            str(value["chunk_id"]),
-            int(value["unit_number"]),
+            str(value["source_name"]), str(value["location"]), str(value["excerpt"]),
+            str(value["href"]), str(value["support_token"]), str(value["matter_id"]),
+            str(value["document_id"]), str(value["source_version_id"]), str(value["excerpt_digest"]),
+            str(value["chunk_id"]), int(value["unit_number"]),
             int(value["line_start"]) if value.get("line_start") is not None else None,
             int(value["line_end"]) if value.get("line_end") is not None else None,
             str(value["evidence_kind"]),
@@ -143,9 +136,7 @@ class ResearchActions:
             return True
 
     def _validated_research_citations(
-        self,
-        matter: MatterRecord,
-        citations: Sequence[WorkbenchCitation],
+        self, matter: MatterRecord, citations: Sequence[WorkbenchCitation],
     ) -> list[WorkbenchCitation]:
         """Fail a bounded run rather than save evidence whose source changed."""
 
@@ -201,9 +192,7 @@ class ResearchActions:
                     "A source changed before this investigation could be saved. Retry it to use the current source."
                 )
             self._assert_current_payload_support(
-                matter,
-                result,
-                failure=WorkflowFailure,
+                matter, result, failure=WorkflowFailure,
                 message=(
                     "A source changed before this investigation could be saved. "
                     "Retry it to use the current source."
@@ -243,9 +232,7 @@ class ResearchActions:
         try:
             self.workspace.membership(job.matter_id, job.actor_id)
         except KeyError as exc:
-            raise WorkflowFailure(
-                "Access to this matter was removed before research began."
-            ) from exc
+            raise WorkflowFailure("Access to this matter was removed before research began.") from exc
         matter = self._matter_by_id(job.matter_id)
         readiness = self.workspace.matter_readiness(matter.matter_id)
         if not readiness.can_query:
@@ -419,13 +406,9 @@ class ResearchActions:
             retrieval_available = True
             try:
                 found = self._answer_search(
-                    matter,
-                    job.question,
-                    query,
-                    document_ids=scoped_document_ids,
-                    expand_broad_summary=False,
-                    primary_limit=budget.primary_candidates,
-                    retrieval_boundary=retrieval_boundary,
+                    matter, job.question, query,
+                    document_ids=scoped_document_ids, expand_broad_summary=False,
+                    primary_limit=budget.primary_candidates, retrieval_boundary=retrieval_boundary,
                 )
             except RetrievalUnavailable:
                 retrieval_available = False
@@ -443,11 +426,8 @@ class ResearchActions:
 
             selectable = tuple(item for item in found if item.support_token not in seen_tokens) if adaptive else found
             selected = self._answer_evidence_citations(
-                matter,
-                selectable,
-                maximum=budget.selected_per_pass,
-                required_kinds=intent.required_evidence_kinds,
-                candidate_callback=record_candidate,
+                matter, selectable, maximum=budget.selected_per_pass,
+                required_kinds=intent.required_evidence_kinds, candidate_callback=record_candidate,
             )
             found = tuple(candidates)
             candidate_count += len(found)
@@ -468,16 +448,9 @@ class ResearchActions:
             if packet:
                 try:
                     with generation_matter_scope(self.workspace, job.matter_id):
-                        answer = self.generator.answer(
-                            research_step_question(job.question, query),
-                            packet,
-                        )
+                        answer = self.generator.answer(research_step_question(job.question, query), packet)
                     payload = self._noted_answer_payload(answer, evidence)
-                    pass_shape = modality_coverage(
-                        job.question,
-                        evidence,
-                        answer.used_evidence_ids,
-                    )
+                    pass_shape = modality_coverage(job.question, evidence, answer.used_evidence_ids)
                     if pass_shape:
                         payload["modality_coverage"] = pass_shape
                     pass_result = {
@@ -515,8 +488,7 @@ class ResearchActions:
             pass_result["hit_count"] = len(found) if retrieval_available else None
             pass_result["retrieval_outcome"] = (
                 "unavailable" if not retrieval_available else
-                "zero_hits" if not found else
-                "no_new_evidence" if not new_selected else "new_evidence"
+                "zero_hits" if not found else "no_new_evidence" if not new_selected else "new_evidence"
             )
             pass_result["selected_passages"] = len(selected)
             pass_result["analyzed_units"] = len(packet)
@@ -548,11 +520,9 @@ class ResearchActions:
             }
             self.workspace.checkpoint_research_job(job.job_id, checkpoint)
             if not self.workspace.update_research_progress(
-                job.job_id,
-                stage="searching",
+                job.job_id, stage="searching",
                 message=f"Completed evidence pass {index:,} of {budget.passes if adaptive else len(queries):,}; {candidate_count:,} candidate occurrences, {len(citations):,} unique selected passages.",
-                completed_steps=index + discarded_passes,
-                candidate_count=candidate_count,
+                completed_steps=index + discarded_passes, candidate_count=candidate_count,
                 evidence_count=len(citations),
             ):
                 raise WorkflowFailure("Research cancelled.")
@@ -612,17 +582,13 @@ class ResearchActions:
             final_answer = synthesis_answer(hierarchy, [self._workflow_citation_payload(item) for item in citations])
         else:
             final_citations = self._answer_evidence_citations(
-                matter,
-                citations,
-                maximum=budget.synthesis_inputs,
-                required_kinds=intent.required_evidence_kinds,
+                matter, citations,
+                maximum=budget.synthesis_inputs, required_kinds=intent.required_evidence_kinds,
             )
             self.workspace.update_research_progress(
-                job.job_id,
-                stage="synthesizing",
+                job.job_id, stage="synthesizing",
                 message="Synthesizing findings from the cross-source evidence ledger.",
-                completed_steps=total_steps - 1,
-                candidate_count=candidate_count,
+                completed_steps=total_steps - 1, candidate_count=candidate_count,
                 evidence_count=len(citations),
             )
             final_evidence = {
@@ -635,8 +601,7 @@ class ResearchActions:
             try:
                 with generation_matter_scope(self.workspace, job.matter_id):
                     final_answer = self.generator.answer(
-                        research_synthesis_question(job.question),
-                        final_packet,
+                        research_synthesis_question(job.question), final_packet,
                     )
             except GenerationGroundingRejected:
                 final_answer = self._verification_abstention()
@@ -646,20 +611,12 @@ class ResearchActions:
         # every saved locator again immediately before the result is returned
         # to the coordinator for transactional completion.
         citations = self._validated_research_citations(matter, citations)
-        final_citations = self._validated_research_citations(
-            matter, final_citations
-        )
-        final_evidence = {
-            f"S{ordinal}": citation
-            for ordinal, citation in enumerate(final_citations, 1)
-        }
+        final_citations = self._validated_research_citations(matter, final_citations)
+        final_evidence = {f"S{ordinal}": citation for ordinal, citation in enumerate(final_citations, 1)}
         self.workspace.update_research_progress(
-            job.job_id,
-            stage="verifying",
+            job.job_id, stage="verifying",
             message="Citation references checked. Saving the evidence and coverage ledger; generated meaning still needs human review.",
-            completed_steps=total_steps,
-            candidate_count=candidate_count,
-            evidence_count=len(citations),
+            completed_steps=total_steps, candidate_count=candidate_count, evidence_count=len(citations),
         )
         gaps = [
             {"query": item.get("query", ""), "note": item.get("text", "")}
@@ -667,11 +624,7 @@ class ResearchActions:
             if item.get("status") != "supported"
         ]
         final_answer_payload = self._noted_answer_payload(final_answer, final_evidence)
-        evidence_shape = modality_coverage(
-            job.question,
-            final_evidence,
-            final_answer.used_evidence_ids,
-        )
+        evidence_shape = modality_coverage(job.question, final_evidence, final_answer.used_evidence_ids)
         if evidence_shape:
             final_answer_payload["modality_coverage"] = evidence_shape
         # Retrieval passes use the live index, which can gain sources while
@@ -679,8 +632,7 @@ class ResearchActions:
         # availability changes since the first retrieval pass separately.
         readiness, coverage = self._completion_source_coverage(matter, retrieval_boundary)
         coverage["notice"] = " ".join(part for part in (
-            str(coverage["notice"]),
-            RESEARCH_COVERAGE_NOTICE,
+            str(coverage["notice"]), RESEARCH_COVERAGE_NOTICE,
         ) if part)
         return {
             "_retrieval_source_fingerprint": retrieval_boundary.get("source_fingerprint", ""),

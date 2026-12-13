@@ -3,10 +3,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_ENV_PREFIX,
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_ENV_PREFIX, LEGACY_STEM
 
 import argparse
 from contextlib import contextmanager

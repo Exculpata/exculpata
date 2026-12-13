@@ -10,55 +10,26 @@ from contextlib import contextmanager, nullcontext
 from typing import Iterator, Mapping
 from . import _IDENTIFIER
 from ..store_records import (
-    AuditEventRecord,
-    MatterActivityRecord,
-    MatterMembershipRecord,
-    PrincipalRecord,
-    SessionRecord,
-    SourceCatalogRecord,
-    WorkspaceProblem,
+    AuditEventRecord, MatterActivityRecord, MatterMembershipRecord,
+    PrincipalRecord, SessionRecord,
+    SourceCatalogRecord, WorkspaceProblem,
 )
-from .constraints import (
-    AUTOMATIC_DISCOVERY_PRINCIPAL,
-    MATTER_ACTIVITY_KINDS,
-)
+from .constraints import AUTOMATIC_DISCOVERY_PRINCIPAL, MATTER_ACTIVITY_KINDS
 
 
 _AUDIT_DETAIL_STATES = {
-    "active",
-    "attention",
-    "archived",
-    "cancelled",
-    "complete",
-    "completed",
-    "deleted",
-    "draft",
-    "empty",
-    "failed",
-    "final",
-    "flagged",
-    "included",
-    "excluded",
-    "open",
-    "partial",
-    "preparing",
-    "purge_failed",
-    "purging",
-    "queued",
-    "ready",
-    "review",
-    "reviewed",
-    "suggested",
-    "confirmed",
-    "disputed",
-    "needs_review",
-    "dismissed",
-    "revoked",
-    "running",
-    "succeeded",
-    "scheduled",
-    "unreviewed",
-    "uploaded",
+    "active", "attention", "archived",
+    "cancelled", "complete", "completed",
+    "deleted", "draft", "empty",
+    "failed", "final", "flagged",
+    "included", "excluded", "open",
+    "partial", "preparing", "purge_failed",
+    "purging", "queued", "ready",
+    "review", "reviewed", "suggested",
+    "confirmed", "disputed", "needs_review",
+    "dismissed", "revoked", "running",
+    "succeeded", "scheduled",
+    "unreviewed", "uploaded",
 }
 
 _AUDIT_NAME = re.compile(r"^[a-z][a-z0-9_.-]{2,80}$")
@@ -79,21 +50,15 @@ class AccessStoreMixin:
                 yield self.membership(matter_id, actor_id).principal_id
 
     def upsert_principal(
-        self,
-        provider: str,
-        provider_subject: str,
-        display_name: str,
-        login_name: str,
-        *,
-        preferred_principal_id: str | None = None,
+        self, provider: str, provider_subject: str,
+        display_name: str, login_name: str,
+        *, preferred_principal_id: str | None = None,
     ) -> PrincipalRecord:
         provider_value = self._safe_text(provider, label="Identity provider", maximum=64)
         if not _PRINCIPAL_PROVIDER.fullmatch(provider_value) or provider_value == "system":
             # "system" is reserved for internal, never-signed-in principals.
             raise WorkspaceProblem("Identity provider is invalid.")
-        subject = self._safe_text(
-            provider_subject, label="Provider subject", maximum=512
-        )
+        subject = self._safe_text(provider_subject, label="Provider subject", maximum=512)
         name = self._safe_text(display_name, label="Display name", maximum=160)
         login = self._safe_text(login_name, label="Login name", maximum=255)
         now = self._now()
@@ -177,24 +142,16 @@ class AccessStoreMixin:
         return tuple(self._principal(row) for row in rows)
 
     def record_matter_activity(
-        self,
-        matter_id: str,
-        principal_id: str,
-        activity_kind: str,
-        object_id: str,
-        *,
-        locator: int = 0,
+        self, matter_id: str, principal_id: str,
+        activity_kind: str, object_id: str,
+        *, locator: int = 0,
     ) -> MatterActivityRecord:
         """Remember a safe per-user resume target without retaining case content."""
 
         kind = (activity_kind or "").strip().casefold()
         if kind not in MATTER_ACTIVITY_KINDS:
             raise WorkspaceProblem("That review activity type is unavailable.")
-        object_value = self._safe_text(
-            object_id,
-            label="Review activity object",
-            maximum=100,
-        )
+        object_value = self._safe_text(object_id, label="Review activity object", maximum=100)
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,99}", object_value):
             raise WorkspaceProblem("That review activity target is unavailable.")
         if isinstance(locator, bool) or not isinstance(locator, int) or not 0 <= locator <= 43_200_000:
@@ -209,14 +166,9 @@ class AccessStoreMixin:
                 "ON CONFLICT(matter_id,principal_id,activity_kind,object_id) DO UPDATE SET "
                 "locator=excluded.locator,updated_at=excluded.updated_at",
                 (
-                    activity_id,
-                    matter_id,
-                    actor,
-                    kind,
-                    object_value,
-                    locator,
-                    now,
-                    now,
+                    activity_id, matter_id, actor,
+                    kind, object_value, locator,
+                    now, now,
                 ),
             )
             row = self.connection.execute(
@@ -241,9 +193,7 @@ class AccessStoreMixin:
             )
         return tuple(self._matter_activity(row) for row in rows)
 
-    def remove_matter_activity_object(
-        self, matter_id: str, activity_kind: str, object_id: str
-    ) -> None:
+    def remove_matter_activity_object(self, matter_id: str, activity_kind: str, object_id: str) -> None:
         kind = (activity_kind or "").strip().casefold()
         if kind not in MATTER_ACTIVITY_KINDS:
             raise ValueError("invalid review activity type")
@@ -255,12 +205,8 @@ class AccessStoreMixin:
             )
 
     def create_session(
-        self,
-        principal_id: str,
-        token_digest: str,
-        auth_method: str,
-        idle_expires_at: str,
-        absolute_expires_at: str,
+        self, principal_id: str, token_digest: str,
+        auth_method: str, idle_expires_at: str, absolute_expires_at: str,
         application_roles: frozenset[str] = frozenset(),
         *, binding_digest: str | None = None,
     ) -> SessionRecord:
@@ -288,14 +234,9 @@ class AccessStoreMixin:
                 "idle_expires_at,absolute_expires_at,revoked_at) "
                 "VALUES (?,?,?,?,?,?,?,?,?,NULL)",
                 (
-                    session_id,
-                    token_digest,
-                    principal_id,
-                    method,
-                    encoded_roles,
-                    now,
-                    now,
-                    idle_expires_at,
+                    session_id, token_digest, principal_id,
+                    method, encoded_roles, now,
+                    now, idle_expires_at,
                     absolute_expires_at,
                 ),
             )
@@ -387,19 +328,10 @@ class AccessStoreMixin:
             raise KeyError(session_id)
         return self._session(row)
 
-    def create_oidc_transaction(
-        self,
-        state_digest: str,
-        next_path: str,
-        expires_at: str,
-    ) -> None:
+    def create_oidc_transaction(self, state_digest: str, next_path: str, expires_at: str) -> None:
         if not re.fullmatch(r"[0-9a-f]{64}", state_digest):
             raise ValueError("invalid OIDC state digest")
-        destination = self._safe_text(
-            next_path,
-            label="Post-login destination",
-            maximum=2_048,
-        )
+        destination = self._safe_text(next_path, label="Post-login destination", maximum=2_048)
         if not destination.startswith("/") or destination.startswith("//"):
             raise ValueError("invalid post-login destination")
         now = self._now()
@@ -428,9 +360,7 @@ class AccessStoreMixin:
                 (state_digest,),
             ).fetchone()
             if (
-                row is None
-                or row["consumed_at"] is not None
-                or row["expires_at"] <= now
+                row is None or row["consumed_at"] is not None or row["expires_at"] <= now
             ):
                 return None
             changed = self.connection.execute(
@@ -605,11 +535,8 @@ class AccessStoreMixin:
         return self._membership(row)
 
     def _authorize_export_read(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        *, administrator_override: bool = False,
     ) -> None:
         """Validate a matter-scoped export reader without impersonating its owner."""
 
@@ -618,9 +545,7 @@ class AccessStoreMixin:
                 self.membership(matter_id, actor_id)
                 return
             except KeyError:
-                actor = self._safe_text(
-                    actor_id, label="Actor identity", maximum=100
-                )
+                actor = self._safe_text(actor_id, label="Actor identity", maximum=100)
                 with self._lock:
                     row = self.connection.execute(
                         "SELECT 1 FROM workbench_matter matter "
@@ -652,19 +577,12 @@ class AccessStoreMixin:
             raise KeyError(matter_id)
 
     def source_catalog_for_export(
-        self,
-        matter_id: str,
-        actor_id: str,
-        *,
-        administrator_override: bool = False,
+        self, matter_id: str, actor_id: str,
+        *, administrator_override: bool = False,
     ) -> tuple[SourceCatalogRecord, ...]:
         """Read the durable inventory without reconciling a closing matter."""
 
-        self._authorize_export_read(
-            matter_id,
-            actor_id,
-            administrator_override=administrator_override,
-        )
+        self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
         with self._lock:
             rows = self._rows(
                 "SELECT c.*,COALESCE(o.collection_id,'') AS collection_id,"
@@ -709,12 +627,8 @@ class AccessStoreMixin:
         return tuple(self._membership(row) for row in rows)
 
     def add_member(
-        self,
-        matter_id: str,
-        target_principal_id: str,
-        granted_by: str,
-        *,
-        administrator_override: bool = False,
+        self, matter_id: str, target_principal_id: str,
+        granted_by: str, *, administrator_override: bool = False,
     ) -> MatterMembershipRecord:
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
@@ -749,12 +663,8 @@ class AccessStoreMixin:
             return self.membership(matter_id, target_principal_id)
 
     def revoke_member(
-        self,
-        matter_id: str,
-        target_principal_id: str,
-        revoked_by: str,
-        *,
-        administrator_override: bool = False,
+        self, matter_id: str, target_principal_id: str,
+        revoked_by: str, *, administrator_override: bool = False,
     ) -> None:
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
@@ -787,13 +697,7 @@ class AccessStoreMixin:
     def _audit_details(details: Mapping[str, object] | None) -> str:
         normalized: dict[str, object] = {}
         for key, value in dict(details or {}).items():
-            if key in {
-                "count",
-                "result_count",
-                "source_count",
-                "unit_count",
-                "section_count",
-            }:
+            if key in {"count", "result_count", "source_count", "unit_count", "section_count"}:
                 if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 1_000_000:
                     raise ValueError("invalid audit count")
             elif key in {"created", "capped"}:
@@ -835,17 +739,10 @@ class AccessStoreMixin:
         return json.dumps(normalized, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
 
     def append_audit_event(
-        self,
-        *,
-        actor_principal_id: str | None,
-        session_id: str | None,
-        matter_id: str | None,
-        request_id: str,
-        action: str,
-        outcome: str,
-        object_type: str | None = None,
-        object_id: str | None = None,
-        details: Mapping[str, object] | None = None,
+        self, *, actor_principal_id: str | None,
+        session_id: str | None, matter_id: str | None, request_id: str,
+        action: str, outcome: str, object_type: str | None = None,
+        object_id: str | None = None, details: Mapping[str, object] | None = None,
     ) -> AuditEventRecord:
         with self._lock, self.connection:
             return self._append_audit_event_locked(
@@ -856,17 +753,10 @@ class AccessStoreMixin:
             )
 
     def _append_audit_event_locked(
-        self,
-        *,
-        actor_principal_id: str | None,
-        session_id: str | None,
-        matter_id: str | None,
-        request_id: str,
-        action: str,
-        outcome: str,
-        object_type: str | None = None,
-        object_id: str | None = None,
-        details: Mapping[str, object] | None = None,
+        self, *, actor_principal_id: str | None,
+        session_id: str | None, matter_id: str | None, request_id: str,
+        action: str, outcome: str, object_type: str | None = None,
+        object_id: str | None = None, details: Mapping[str, object] | None = None,
     ) -> AuditEventRecord:
         request = self._safe_text(request_id, label="Audit request", maximum=96)
         action_value = self._safe_text(action, label="Audit action", maximum=80)
@@ -891,17 +781,10 @@ class AccessStoreMixin:
             "action,outcome,object_type,object_id,details_json) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (
-                event_id,
-                occurred_at,
-                actor_principal_id,
-                session_id,
-                matter_id,
-                request,
-                action_value,
-                outcome,
-                kind,
-                identifier,
-                encoded,
+                event_id, occurred_at, actor_principal_id,
+                session_id, matter_id, request,
+                action_value, outcome, kind,
+                identifier, encoded,
             ),
         )
         row = self.connection.execute(

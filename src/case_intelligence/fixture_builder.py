@@ -82,13 +82,7 @@ def _validate_synthetic_manifest(manifest: Mapping[str, Any]) -> None:
         raise ValueError("fixture builder accepts synthetic local manifests only")
 
 
-def _walk_directory(
-    root_descriptor: int,
-    components: list[str],
-    *,
-    create: bool,
-    label: str,
-) -> int:
+def _walk_directory(root_descriptor: int, components: list[str], *, create: bool, label: str) -> int:
     descriptor = os.dup(root_descriptor)
     try:
         for component in components:
@@ -111,34 +105,18 @@ def _walk_directory(
         raise
 
 
-def _open_source_file(
-    root_descriptor: int,
-    relative_path: str,
-    *,
-    test_hook: _TestHook | None,
-) -> int:
+def _open_source_file(root_descriptor: int, relative_path: str, *, test_hook: _TestHook | None) -> int:
     parts = relative_path.split("/")
-    parent = _walk_directory(
-        root_descriptor,
-        parts[:-1],
-        create=False,
-        label="fixture source path",
-    )
+    parent = _walk_directory(root_descriptor, parts[:-1], create=False, label="fixture source path")
     try:
         if test_hook is not None:
             test_hook("source_parent", relative_path)
         if not _fd_is_within(parent, root_descriptor):
             raise ValueError("fixture source path parent no longer remains beneath its root")
         try:
-            descriptor = _openat2_beneath(
-                root_descriptor,
-                relative_path,
-                _FILE_READ_FLAGS,
-            )
+            descriptor = _openat2_beneath(root_descriptor, relative_path, _FILE_READ_FLAGS)
         except OSError as exc:
-            message = (
-                "fixture source path cannot be a symlink and must remain beneath its root"
-            )
+            message = ("fixture source path cannot be a symlink and must remain beneath its root")
             raise ValueError(message) from exc
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             os.close(descriptor)
@@ -171,30 +149,18 @@ def _read_manifest(source_descriptor: int) -> tuple[dict[str, Any], bytes]:
 
 
 def _open_destination_file(
-    root_descriptor: int,
-    relative_path: str,
-    *,
-    test_hook: _TestHook | None,
+    root_descriptor: int, relative_path: str,
+    *, test_hook: _TestHook | None,
 ) -> int:
     parts = relative_path.split("/")
-    parent = _walk_directory(
-        root_descriptor,
-        parts[:-1],
-        create=True,
-        label="fixture target path",
-    )
+    parent = _walk_directory(root_descriptor, parts[:-1], create=True, label="fixture target path")
     try:
         if test_hook is not None:
             test_hook("destination_parent", relative_path)
         if not _fd_is_within(parent, root_descriptor):
             raise ValueError("fixture target path parent no longer remains beneath its root")
         try:
-            return _openat2_beneath(
-                root_descriptor,
-                relative_path,
-                _FILE_WRITE_FLAGS,
-                mode=0o600,
-            )
+            return _openat2_beneath(root_descriptor, relative_path, _FILE_WRITE_FLAGS, mode=0o600)
         except OSError as exc:
             raise ValueError(
                 "fixture target path must remain a non-symlink destination beneath its root"
@@ -212,11 +178,8 @@ def _copy_file(source_descriptor: int, target_descriptor: int) -> None:
 
 
 def build_fixture(
-    source_root: Path,
-    target_root: Path,
-    *,
-    manifest: Mapping[str, Any] | None = None,
-    _test_hook: _TestHook | None = None,
+    source_root: Path, target_root: Path, *,
+    manifest: Mapping[str, Any] | None = None, _test_hook: _TestHook | None = None,
 ) -> FixtureBuildResult:
     """Copy a validated synthetic fixture into an empty caller-owned directory.
 
@@ -227,12 +190,8 @@ def build_fixture(
     creation. ``_test_hook`` exists only for deterministic race regression tests.
     """
 
-    source_path, source_descriptor = _open_directory_path(
-        Path(source_root), label="fixture source root"
-    )
-    target_path, target_descriptor = _open_directory_path(
-        Path(target_root), label="fixture target root"
-    )
+    source_path, source_descriptor = _open_directory_path(Path(source_root), label="fixture source root")
+    target_path, target_descriptor = _open_directory_path(Path(target_root), label="fixture target root")
     with ExitStack() as resources:
         resources.callback(os.close, source_descriptor)
         resources.callback(os.close, target_descriptor)
@@ -270,30 +229,18 @@ def build_fixture(
 
         opened_sources: list[tuple[str, int]] = []
         for relative_path in planned:
-            descriptor = _open_source_file(
-                source_descriptor,
-                relative_path,
-                test_hook=_test_hook,
-            )
+            descriptor = _open_source_file(source_descriptor, relative_path, test_hook=_test_hook)
             resources.callback(os.close, descriptor)
             opened_sources.append((relative_path, descriptor))
 
         for relative_path, source_file in opened_sources:
-            target_file = _open_destination_file(
-                target_descriptor,
-                relative_path,
-                test_hook=_test_hook,
-            )
+            target_file = _open_destination_file(target_descriptor, relative_path, test_hook=_test_hook)
             try:
                 _copy_file(source_file, target_file)
             finally:
                 os.close(target_file)
 
-        manifest_target = _open_destination_file(
-            target_descriptor,
-            "manifest.json",
-            test_hook=_test_hook,
-        )
+        manifest_target = _open_destination_file(target_descriptor, "manifest.json", test_hook=_test_hook)
         try:
             view = memoryview(manifest_bytes)
             while view:
@@ -304,8 +251,4 @@ def build_fixture(
 
     result_manifest = dict(loaded_manifest)
     result_manifest["verified_file_count"] = len(planned)
-    return FixtureBuildResult(
-        root=target_path,
-        manifest=result_manifest,
-        file_count=len(planned),
-    )
+    return FixtureBuildResult(root=target_path, manifest=result_manifest, file_count=len(planned))

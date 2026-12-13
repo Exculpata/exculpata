@@ -7,22 +7,13 @@ from pathlib import Path
 import shutil
 
 ALLOWED_LOCAL_TOOLS = frozenset({"pdftoppm", "pdftotext", "tesseract", "ffmpeg", "ffprobe", "identify"})
-_STANDARD_BIN_DIRS = (
-    Path("/usr/bin"),
-    Path("/opt/homebrew/bin"),
-    Path("/usr/local/bin"),
-)
+_STANDARD_BIN_DIRS = (Path("/usr/bin"), Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
 _SAFE_PATH = "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"
 
 
 def safe_subprocess_env(*, extra: dict[str, str] | None = None) -> dict[str, str]:
     """Return a clean subprocess environment containing standard Linux and Homebrew bin paths."""
-    env = {
-        "PATH": _SAFE_PATH,
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
-        "OMP_THREAD_LIMIT": "1",
-    }
+    env = {"PATH": _SAFE_PATH, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "OMP_THREAD_LIMIT": "1"}
     if extra:
         env.update(extra)
     return env

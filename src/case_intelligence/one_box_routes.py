@@ -13,17 +13,11 @@ from .exact_search import MAX_QUERY_CHARS
 MAX_ONE_BOX_CHARS = 2_000
 # Leave room below the gateway's default 8 KiB request line for HTTP syntax.
 MAX_REDIRECT_BYTES = 7_000
-ROUTE_LABELS = {
-    "exact": "Exact search",
-    "question": "Cited answer",
-    "every_source": "Every-source review",
-}
+ROUTE_LABELS = {"exact": "Exact search", "question": "Cited answer", "every_source": "Every-source review"}
 
 
 def _destination(slug, path, text, kind, **query):
-    return f"/matters/{slug}{path}?" + urlencode({
-        **query, "one_box_text": text, "one_box_kind": kind,
-    })
+    return f"/matters/{slug}{path}?" + urlencode({**query, "one_box_text": text, "one_box_kind": kind})
 
 
 def _answer_redirect(response, slug, kind):
@@ -70,15 +64,13 @@ def install_one_box_routes(app, *, authorized_matter, require_csrf, templates, a
         }
 
     templates.env.globals.update(
-        one_box_enabled=True,
-        one_box_context=route_context,
+        one_box_enabled=True, one_box_context=route_context,
         one_box_request_key=lambda: "answer-request-" + uuid.uuid4().hex,
     )
 
     @app.post("/matters/{slug}/one-box", dependencies=[Depends(require_csrf)])
     def one_box(
-        request: Request,
-        slug: str,
+        request: Request, slug: str,
         question: str = Form(..., max_length=MAX_ONE_BOX_CHARS),
         route: str = Form("", pattern="^(|exact|question|every_source)$"),
         request_key: str = Form("", max_length=47),

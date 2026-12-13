@@ -25,24 +25,16 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "src"))
 from case_intelligence.compat_env import env as _env, required_env as _required_env
 from case_intelligence.legacy_names import (
-    CURRENT_PRODUCT,
-    LEGACY_ENV_PREFIX,
-    LEGACY_PRODUCT,
-    LEGACY_STEM,
-    accepts_product,
-    name_value,
+    CURRENT_PRODUCT, LEGACY_ENV_PREFIX, LEGACY_PRODUCT,
+    LEGACY_STEM, accepts_product, name_value,
 )
 sys.path.pop(0)
 from exculpata_install import NamingError, STORAGE_MARKERS, _node_names, _compose_environment
 POSTGRES_IMAGE = "pgvector/pgvector:pg17"
 ACTIVE_JOB_KEYS = (
-    "ingest_jobs",
-    "media_jobs",
-    "media_summaries",
-    "answer_jobs",
-    "research_jobs",
-    "review_runs",
-    "report_compilation_jobs",
+    "ingest_jobs", "media_jobs", "media_summaries",
+    "answer_jobs", "research_jobs",
+    "review_runs", "report_compilation_jobs",
 )
 SAFE_RETENTION = re.compile(r"^[1-9][0-9]{0,3}[dhmwy]$")
 
@@ -172,12 +164,8 @@ def _release_root(node: Path, installation: Mapping[str, Any]) -> Path:
 def _compose(node: Path, installation: Mapping[str, Any]) -> list[str]:
     release = _release_root(node, installation)
     command = [
-        "docker",
-        "compose",
-        "--env-file",
-        str(node / "compose.env"),
-        "-f",
-        str(release / "compose.yaml"),
+        "docker", "compose", "--env-file",
+        str(node / "compose.env"), "-f", str(release / "compose.yaml"),
     ]
     if installation.get("auth") == "kerberos":
         command.extend(("-f", str(release / "compose.kerberos.yaml")))
@@ -192,18 +180,12 @@ def _compose(node: Path, installation: Mapping[str, Any]) -> list[str]:
 
 
 def _run(
-    command: Sequence[str],
-    *,
-    input_bytes: bytes | None = None,
-    cwd: Path | None = None,
-    capture: bool = True,
-    check: bool = True,
+    command: Sequence[str], *, input_bytes: bytes | None = None,
+    cwd: Path | None = None, capture: bool = True, check: bool = True,
 ) -> subprocess.CompletedProcess[bytes]:
     try:
         return subprocess.run(
-            list(command),
-            cwd=cwd,
-            env=_compose_environment(command),
+            list(command), cwd=cwd, env=_compose_environment(command),
             input=input_bytes,
             stdout=subprocess.PIPE if capture else None,
             stderr=subprocess.PIPE if capture else None,
@@ -236,14 +218,9 @@ def _status_path(node: Path) -> Path:
 
 
 def _write_status(
-    node: Path,
-    *,
-    state: str,
-    message: str,
-    started_at: str,
-    repository: str,
-    snapshot_id: str = "",
-    active_jobs: int = 0,
+    node: Path, *, state: str,
+    message: str, started_at: str, repository: str,
+    snapshot_id: str = "", active_jobs: int = 0,
 ) -> None:
     payload = {
         "format_version": 1,
@@ -343,11 +320,9 @@ def initialize(args: argparse.Namespace) -> int:
         _restic(config, password, ("cat", "config"), stdout=subprocess.DEVNULL)
         _private_write(config_path, (json.dumps(config, indent=2) + "\n").encode())
         _write_status(
-            node,
-            state="initialized",
+            node, state="initialized",
             message="Encrypted backup repository initialized; run a backup and restore drill.",
-            started_at=_utc(),
-            repository=str(repository),
+            started_at=_utc(), repository=str(repository),
         )
     except Exception:
         if not config_path.exists():
@@ -563,12 +538,9 @@ def backup(args: argparse.Namespace) -> int:
     active = _active_jobs(health)
     if active:
         _write_status(
-            node,
-            state="deferred",
+            node, state="deferred",
             message="Backup deferred because background work is active; the quiet-hour timer will retry.",
-            started_at=started,
-            repository=str(repository),
-            active_jobs=active,
+            started_at=started, repository=str(repository), active_jobs=active,
         )
         print(f"Backup deferred: {active} queued or running background job(s).")
         return 0
@@ -600,16 +572,12 @@ def backup(args: argparse.Namespace) -> int:
     storage_snapshot_in_storage = False
     try:
         storage_snapshot_parent = Path(
-            tempfile.mkdtemp(
-                prefix=f".{names}-storage-snapshot-", dir=managed_storage.parent
-            )
+            tempfile.mkdtemp(prefix=f".{names}-storage-snapshot-", dir=managed_storage.parent)
         )
     except PermissionError:
         storage_snapshot_in_storage = True
         storage_snapshot_parent = Path(
-            tempfile.mkdtemp(
-                prefix=f".{names}-storage-snapshot-", dir=managed_storage
-            )
+            tempfile.mkdtemp(prefix=f".{names}-storage-snapshot-", dir=managed_storage)
         )
     os.chmod(storage_snapshot_parent, 0o700)
     storage_snapshot = storage_snapshot_parent / "managed-storage"
@@ -639,8 +607,7 @@ def backup(args: argparse.Namespace) -> int:
             else:
                 _copy_linked(source, payload / name)
         _copy_linked_storage(
-            managed_storage,
-            storage_snapshot,
+            managed_storage, storage_snapshot,
             exclude=storage_snapshot_parent if storage_snapshot_in_storage else None,
             exclude_prefix=f".{names}-storage-snapshot-",
         )
@@ -657,14 +624,11 @@ def backup(args: argparse.Namespace) -> int:
         (metadata / "backup-manifest.json").write_text(
             json.dumps(
                 {
-                    "format_version": 1,
-                    "created_at": started,
+                    "format_version": 1, "created_at": started,
                     f"{LEGACY_STEM}_version": installation.get("version", "unknown"),
                     "release_id": installation.get("release_id", "untracked"),
-                    "retention": config["retention"],
-                    "layout": "split-hardlink-snapshot-v1",
-                    "managed_storage_root": str(managed_storage),
-                    "sqlite_stores": len(databases),
+                    "retention": config["retention"], "layout": "split-hardlink-snapshot-v1",
+                    "managed_storage_root": str(managed_storage), "sqlite_stores": len(databases),
                     "managed_sqlite_stores": sum(database.is_relative_to(storage_snapshot) for database in databases),
                 },
                 indent=2,
@@ -687,45 +651,33 @@ def backup(args: argparse.Namespace) -> int:
                 time.sleep(2)
 
         result = _restic(
-            config,
-            password,
+            config, password,
             (
-                "backup",
-                "--json",
-                "--tag",
-                names,
-                "--tag",
+                "backup", "--json", "--tag",
+                names, "--tag",
                 f"node-{installation.get('node_id', 'default')}",
-                str(payload),
-                str(storage_snapshot),
+                str(payload), str(storage_snapshot),
             ),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
         snapshot_id = _snapshot_id(result.stdout.decode("utf-8", "replace"))
         _restic(
-            config,
-            password,
+            config, password,
             ("forget", "--tag", names, "--keep-within", str(config["retention"]), "--prune"),
         )
         _restic(config, password, ("check", "--read-data-subset=1/14"))
         _write_status(
-            node,
-            state="succeeded",
+            node, state="succeeded",
             message="Encrypted backup and repository subset check succeeded; restore-drill status is tracked separately.",
-            started_at=started,
-            repository=str(repository),
-            snapshot_id=snapshot_id,
+            started_at=started, repository=str(repository), snapshot_id=snapshot_id,
         )
         print(f"Encrypted {LEGACY_PRODUCT} snapshot succeeded: {snapshot_id}")
         return 0
     except Exception:
         _write_status(
-            node,
-            state="failed",
+            node, state="failed",
             message="Backup failed; inspect the operator terminal or timer journal.",
-            started_at=started,
-            repository=str(repository),
+            started_at=started, repository=str(repository),
         )
         raise
     finally:
@@ -764,8 +716,7 @@ def status(args: argparse.Namespace) -> int:
         config = _backup_config(node)
         password = _private_file(node / "secrets" / "restic-password", label="backup credential")
         result = _restic(
-            config,
-            password,
+            config, password,
             ("snapshots", "--latest", "5", "--tag", f"{LEGACY_STEM}", "--tag", "exculpata", "--json"),
             stdout=subprocess.PIPE,
         )
@@ -815,8 +766,7 @@ def restore(args: argparse.Namespace) -> int:
     target.mkdir(mode=0o700)
     try:
         _restic(
-            config,
-            password,
+            config, password,
             ("restore", args.snapshot, "--verify", "--tag", f"{LEGACY_STEM}", "--tag", "exculpata", "--target", str(target)),
         )
         files = _snapshot_files(target)
@@ -910,10 +860,8 @@ def main() -> int:
     args = parser().parse_args()
     try:
         return {
-            "initialize": initialize,
-            "backup": backup,
-            "status": status,
-            "restore": restore,
+            "initialize": initialize, "backup": backup,
+            "status": status, "restore": restore,
         }[args.command](args)
     except (BackupError, NamingError, OSError, KeyError, ValueError) as exc:
         print(f"{LEGACY_PRODUCT} backup error: {exc}", file=sys.stderr)

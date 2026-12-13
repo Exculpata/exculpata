@@ -117,15 +117,9 @@ def _exhibit_buttons_html(doc_ids: list[str], doc_map: dict[str, dict[str, objec
 
 
 def _render_offline_index(
-    *,
-    matter_name: str,
-    matter_slug: str,
-    generated_at: str,
-    exhibits: list[dict[str, object]],
-    work_product_members: list[str],
-    checksums: list[dict[str, object]],
-    evidence: dict,
-    proofs: list[dict],
+    *, matter_name: str, matter_slug: str,
+    generated_at: str, exhibits: list[dict[str, object]], work_product_members: list[str],
+    checksums: list[dict[str, object]], evidence: dict, proofs: list[dict],
     trial_prep_dossiers: list[dict[str, object]] | None = None,
     rendered_clips: list[dict[str, object]] | None = None,
     triage_proposals: list[dict[str, object]] | None = None,
@@ -428,14 +422,9 @@ def _render_offline_index(
 
 
 def build_courtroom_binder_artifact(
-    *,
-    matter,
-    base_artifact: ExportArtifact,
-    source_store,
-    documents: list,
-    bench=None,
-    actor_id: str | None = None,
-    max_bytes: int = MAX_COURTROOM_BINDER_BYTES,
+    *, matter, base_artifact: ExportArtifact,
+    source_store, documents: list, bench=None,
+    actor_id: str | None = None, max_bytes: int = MAX_COURTROOM_BINDER_BYTES,
     trial_prep_dossiers: list[dict[str, object]] | None = None,
     clips: list[dict[str, object]] | None = None,
     triage_proposals: list[dict[str, object]] | None = None,
@@ -551,11 +540,8 @@ def build_courtroom_binder_artifact(
                         preview_path = ""
                 exhibits.append(
                     {
-                        **entry,
-                        "document_id": document.document_id,
-                        "display_name": document.display_name,
-                        "media_type": media_type,
-                        "preview_path": preview_path,
+                        **entry, "document_id": document.document_id, "display_name": document.display_name,
+                        "media_type": media_type, "preview_path": preview_path,
                     }
                 )
 
@@ -637,13 +623,10 @@ def build_courtroom_binder_artifact(
                                     clip_entry.update(document_id=doc.document_id, source_version_id=doc.version_id,
                                                       source_sha256=doc.digest, start_ms=clip.start_ms, end_ms=clip.end_ms)
                                     rendered_clips.append({
-                                        **clip_entry,
-                                        "clip_id": clip.clip_id,
-                                        "document_id": doc.document_id,
-                                        "source_name": doc.display_name,
+                                        **clip_entry, "clip_id": clip.clip_id,
+                                        "document_id": doc.document_id, "source_name": doc.display_name,
                                         "title": clip.title or out_path.name,
-                                        "start_ms": int(clip.start_ms),
-                                        "end_ms": int(clip.end_ms),
+                                        "start_ms": int(clip.start_ms), "end_ms": int(clip.end_ms),
                                         "media_type": "video/mp4" if has_video else "audio/wav",
                                     })
                                 finally:
@@ -690,17 +673,10 @@ def build_courtroom_binder_artifact(
                 "deck": deck, "files": list(checksums),
             }
             index_bytes = _render_offline_index(
-                evidence=evidence, proofs=proofs,
-                matter_name=matter.display_name,
-                matter_slug=matter.slug,
-                generated_at=generated_at,
-                exhibits=exhibits,
-                work_product_members=work_product_members,
-                checksums=list(checksums),
-                trial_prep_dossiers=trial_prep_dossiers,
-                rendered_clips=rendered_clips,
-                triage_proposals=triage_items,
-                scope=scope,
+                evidence=evidence, proofs=proofs, matter_name=matter.display_name, matter_slug=matter.slug,
+                generated_at=generated_at, exhibits=exhibits, work_product_members=work_product_members,
+                checksums=list(checksums), trial_prep_dossiers=trial_prep_dossiers,
+                rendered_clips=rendered_clips, triage_proposals=triage_items, scope=scope,
             )
             _write_member(out_zip, INDEX_MEMBER, index_bytes)
 
@@ -718,11 +694,7 @@ def build_courtroom_binder_artifact(
         zip_body = spool.read()
 
     filename = f"{matter.slug}-courtroom-binder.zip"
-    return ExportArtifact(
-        filename=filename,
-        media_type="application/zip",
-        body=zip_body,
-    )
+    return ExportArtifact(filename=filename, media_type="application/zip", body=zip_body)
 
 
 def _classify_dossier_category(title: str, body: str, item_type: str) -> str:
@@ -757,9 +729,7 @@ def _collect_trial_prep_dossiers(bench, matter_id: str, actor_id: str) -> list[d
             if getattr(ref, "document_id", "")
         })
         dossiers.append({
-            "category": category,
-            "title": title,
-            "detail": body,
+            "category": category, "title": title, "detail": body,
             "status": status or "confirmed",
             "document_ids": doc_ids,
         })
@@ -845,15 +815,9 @@ def _collect_cited_document_ids(bench, matter_id: str, actor_id: str, documents)
 
 
 def install_courtroom_binder_routes(
-    app,
-    *,
-    bench,
-    auth_context,
-    require_matter_bundle_response_lease,
-    response_lease_matter,
-    prepare_matter_work_product,
-    download_response,
-    audit,
+    app, *, bench,
+    auth_context, require_matter_bundle_response_lease, response_lease_matter,
+    prepare_matter_work_product, download_response, audit,
 ) -> None:
     """Register the opt-in offline Courtroom Binder download route."""
 
@@ -868,8 +832,7 @@ def install_courtroom_binder_routes(
         if getattr(lifecycle, "state", "") == "purge_failed":
             return PlainTextResponse(
                 "Courtroom binder export is unavailable while matter deletion recovery is pending; "
-                "quarantined source files cannot be reopened.",
-                status_code=409,
+                "quarantined source files cannot be reopened.", status_code=409,
             )
         if disclose is not None and (not disclose or len(request.query_params.getlist("disclose")) != 1):
             return PlainTextResponse("Choose one evidence record.", status_code=422)
@@ -891,15 +854,9 @@ def install_courtroom_binder_routes(
             dossiers = _collect_trial_prep_dossiers(bench, matter.matter_id, context.principal_id)
             triage = _collect_triage_proposals(bench, matter.matter_id, context.principal_id)
             binder_artifact = build_courtroom_binder_artifact(
-                matter=matter,
-                base_artifact=base_artifact,
-                source_store=source_store,
-                documents=documents,
-                bench=bench,
-                actor_id=context.principal_id,
-                trial_prep_dossiers=dossiers,
-                triage_proposals=triage,
-                scope=scope_mode,
+                matter=matter, base_artifact=base_artifact, source_store=source_store,
+                documents=documents, bench=bench, actor_id=context.principal_id,
+                trial_prep_dossiers=dossiers, triage_proposals=triage, scope=scope_mode,
             )
             with zipfile.ZipFile(io.BytesIO(binder_artifact.body)) as exported:
                 manifest = exported.read(MANIFEST_MEMBER)
@@ -935,13 +892,9 @@ def install_courtroom_binder_routes(
         audit(
             request,
             "courtroom_disclosure_export" if disclose is not None else "courtroom_binder_export",
-            "success",
-            context=context,
-            matter=matter,
-            object_type="matter",
-            object_id=matter.matter_id,
-            details={"kind": "matter", "format": "zip",
-                     "source_count": len(documents)},
+            "success", context=context, matter=matter,
+            object_type="matter", object_id=matter.matter_id,
+            details={"kind": "matter", "format": "zip", "source_count": len(documents)},
         )
         response = download_response(request, binder_artifact)
         response.headers["X-Exculpata-Root-SHA256"] = proof["root_sha256"]

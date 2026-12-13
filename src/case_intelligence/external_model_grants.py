@@ -4,10 +4,8 @@ import os
 from urllib.parse import urlsplit
 
 from .generator_config import (
-    bundled_generator,
-    generator_server,
-    solo_loopback_generator,
-    validate_generator_environment,
+    bundled_generator, generator_server,
+    solo_loopback_generator, validate_generator_environment,
 )
 from .oidc_network_policy import issuer_authority, validated_https_url
 from .retrieval_endpoint_config import configured_endpoint

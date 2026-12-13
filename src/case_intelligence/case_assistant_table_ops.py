@@ -50,11 +50,8 @@ def format_exact_decimal_value(value: Decimal, *, precision: int = 64) -> str:
 
 
 def parse_decimal_value(
-    raw: object,
-    label: str,
-    *,
-    precision: int = 64,
-    max_exponent: int = 24,
+    raw: object, label: str, *,
+    precision: int = 64, max_exponent: int = 24,
 ) -> Decimal:
     """Parse financial/tabular numbers including currency, percentages, and accounting negatives."""
     text = str(raw).strip()
@@ -130,11 +127,8 @@ def _parse_media_or_clock_seconds(raw: str) -> Decimal | None:
 
 
 def compute_time_delta(
-    operation: str,
-    first_raw: str,
-    second_raw: str,
-    *,
-    precision: int = 6,
+    operation: str, first_raw: str, second_raw: str,
+    *, precision: int = 6,
 ) -> tuple[str, str, str]:
     """Compute exact minutes_between or seconds_between over HH:MM:SS, MM:SS, or ISO-8601 datetimes."""
     if operation not in {"minutes_between", "seconds_between"}:
@@ -150,8 +144,7 @@ def compute_time_delta(
                 raise ValueError(f"{operation} ISO-8601 datetimes must consistently include or omit timezone offsets.")
             td = dt2 - dt1
             delta_seconds = (
-                Decimal(td.days) * Decimal(86400)
-                + Decimal(td.seconds)
+                Decimal(td.days) * Decimal(86400) + Decimal(td.seconds)
                 + Decimal(td.microseconds) / Decimal(1_000_000)
             )
         else:

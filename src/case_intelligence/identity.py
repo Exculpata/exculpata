@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-from case_intelligence.legacy_names import (
-    LEGACY_ENV_PREFIX,
-    LEGACY_HEADER_PREFIX,
-    LEGACY_STEM,
-)
+from case_intelligence.legacy_names import LEGACY_ENV_PREFIX, LEGACY_HEADER_PREFIX, LEGACY_STEM
 
 from case_intelligence.oidc_network_policy import validated_https_url
 
@@ -65,15 +61,9 @@ def resolve_auth_mode(auth_mode: str | None = None) -> str:
 _CLAIM_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,79}$")
 _SAFE_SIGNING_ALGORITHMS = frozenset(
     {
-        "RS256",
-        "RS384",
-        "RS512",
-        "PS256",
-        "PS384",
-        "PS512",
-        "ES256",
-        "ES384",
-        "ES512",
+        "RS256", "RS384", "RS512",
+        "PS256", "PS384", "PS512",
+        "ES256", "ES384", "ES512",
         "EdDSA",
     }
 )
@@ -89,23 +79,11 @@ class PreviewIdentity:
 
 PREVIEW_IDENTITIES = (
     PreviewIdentity(
-        "taylor-morgan",
-        "Taylor Morgan",
-        "taylor.morgan@example.test",
+        "taylor-morgan", "Taylor Morgan", "taylor.morgan@example.test",
         "development-taylor-morgan",
     ),
-    PreviewIdentity(
-        "jordan-lee",
-        "Jordan Lee",
-        "jordan.lee@example.test",
-        "development-jordan-lee",
-    ),
-    PreviewIdentity(
-        "alex-rivera",
-        "Alex Rivera",
-        "alex.rivera@example.test",
-        "development-alex-rivera",
-    ),
+    PreviewIdentity("jordan-lee", "Jordan Lee", "jordan.lee@example.test", "development-jordan-lee"),
+    PreviewIdentity("alex-rivera", "Alex Rivera", "alex.rivera@example.test", "development-alex-rivera"),
 )
 
 
@@ -149,9 +127,7 @@ def _regular_file(path: Path, *, label: str, exact_mode: int | None = None) -> P
     return candidate
 
 
-_KERBEROS_REALM = re.compile(
-    r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$"
-)
+_KERBEROS_REALM = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 _KERBEROS_LOCAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _KERBEROS_GROUP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.@\\ -]{0,254}$")
 _PROXY_SECRET = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
@@ -233,9 +209,7 @@ class KerberosSettings:
             raise RuntimeError("Directory sign-in header family is invalid")
         realm = _normalized_realm(self.realm)
         object.__setattr__(self, "realm", realm)
-        if not isinstance(self.proxy_secret, str) or not _PROXY_SECRET.fullmatch(
-            self.proxy_secret
-        ):
+        if not isinstance(self.proxy_secret, str) or not _PROXY_SECRET.fullmatch(self.proxy_secret):
             raise RuntimeError("Kerberos proxy secret is missing or invalid")
         try:
             principals = frozenset(
@@ -273,12 +247,7 @@ class KerberosSettings:
             raise RuntimeError("Kerberos group configuration is invalid")
         object.__setattr__(self, "allowed_groups", allowed_groups)
         object.__setattr__(self, "administrator_groups", administrator_groups)
-        if not (
-            principals
-            or allowed_groups
-            or administrator_principals
-            or administrator_groups
-        ):
+        if not (principals or allowed_groups or administrator_principals or administrator_groups):
             raise RuntimeError("Kerberos admission policy is missing or invalid")
 
     @property
@@ -291,15 +260,11 @@ class KerberosSettings:
 
     @classmethod
     def from_env(cls) -> "KerberosSettings":
-        secret_path_value = os.getenv(
-            "CASE_INTELLIGENCE_KERBEROS_PROXY_SECRET_FILE", ""
-        ).strip()
+        secret_path_value = os.getenv("CASE_INTELLIGENCE_KERBEROS_PROXY_SECRET_FILE", "").strip()
         if not secret_path_value:
             raise RuntimeError("Kerberos proxy secret file is required")
         secret_path = _regular_file(
-            Path(secret_path_value),
-            label="Kerberos proxy secret file",
-            exact_mode=0o600,
+            Path(secret_path_value), label="Kerberos proxy secret file", exact_mode=0o600,
         )
         try:
             proxy_secret = secret_path.read_text(encoding="ascii").rstrip("\r\n")
@@ -307,39 +272,28 @@ class KerberosSettings:
             raise RuntimeError("Kerberos proxy secret file is unreadable") from exc
         principals = frozenset(
             value.strip()
-            for value in os.getenv(
-                "CASE_INTELLIGENCE_KERBEROS_ALLOWED_PRINCIPALS", ""
-            ).split(",")
+            for value in os.getenv("CASE_INTELLIGENCE_KERBEROS_ALLOWED_PRINCIPALS", "").split(",")
             if value.strip()
         )
         allowed_groups = frozenset(
             value.strip()
-            for value in os.getenv(
-                "CASE_INTELLIGENCE_KERBEROS_ALLOWED_GROUPS", ""
-            ).split(",")
+            for value in os.getenv("CASE_INTELLIGENCE_KERBEROS_ALLOWED_GROUPS", "").split(",")
             if value.strip()
         )
         administrator_principals = frozenset(
             value.strip()
-            for value in os.getenv(
-                "CASE_INTELLIGENCE_KERBEROS_ADMIN_PRINCIPALS", ""
-            ).split(",")
+            for value in os.getenv("CASE_INTELLIGENCE_KERBEROS_ADMIN_PRINCIPALS", "").split(",")
             if value.strip()
         )
         administrator_groups = frozenset(
             value.strip()
-            for value in os.getenv(
-                "CASE_INTELLIGENCE_KERBEROS_ADMIN_GROUPS", ""
-            ).split(",")
+            for value in os.getenv("CASE_INTELLIGENCE_KERBEROS_ADMIN_GROUPS", "").split(",")
             if value.strip()
         )
         return cls(
             realm=os.getenv("CASE_INTELLIGENCE_KERBEROS_REALM", ""),
-            proxy_secret=proxy_secret,
-            allowed_principals=principals,
-            allowed_groups=allowed_groups,
-            administrator_principals=administrator_principals,
-            administrator_groups=administrator_groups,
+            proxy_secret=proxy_secret, allowed_principals=principals, allowed_groups=allowed_groups,
+            administrator_principals=administrator_principals, administrator_groups=administrator_groups,
             header_family=os.getenv("CASE_INTELLIGENCE_KERBEROS_HEADER_FAMILY", "both"),
         )
 
@@ -404,9 +358,7 @@ class LocalAccountSettings:
 
         account = self.account(username)
         expected_hash = (
-            account.password_hash
-            if account is not None and account.enabled
-            else self._dummy_hash
+            account.password_hash if account is not None and account.enabled else self._dummy_hash
         )
         try:
             verified = bool(self._hasher.verify(expected_hash, password))
@@ -435,8 +387,7 @@ class OidcSettings:
     def __post_init__(self) -> None:
         object.__setattr__(self, "issuer", _strict_https_url(self.issuer, label="OIDC issuer"))
         object.__setattr__(
-            self,
-            "external_origin",
+            self, "external_origin",
             _strict_https_url(
                 self.external_origin,
                 label=f"{PRODUCT_NAME} external origin",
@@ -479,11 +430,7 @@ class OidcSettings:
         if self.token_auth_method not in {"client_secret_basic", "client_secret_post"}:
             raise RuntimeError("OIDC token authentication method is invalid")
         if self.ca_file is not None:
-            object.__setattr__(
-                self,
-                "ca_file",
-                _regular_file(Path(self.ca_file), label="OIDC CA file"),
-            )
+            object.__setattr__(self, "ca_file", _regular_file(Path(self.ca_file), label="OIDC CA file"))
 
     @property
     def metadata_url(self) -> str:
@@ -504,9 +451,7 @@ class OidcSettings:
         if not secret_path_value:
             raise RuntimeError("OIDC client secret file is required")
         secret_path = _regular_file(
-            Path(secret_path_value),
-            label="OIDC client secret file",
-            exact_mode=0o600,
+            Path(secret_path_value), label="OIDC client secret file", exact_mode=0o600,
         )
         try:
             raw_secret = secret_path.read_bytes()
@@ -521,30 +466,22 @@ class OidcSettings:
         )
         administrator_groups = frozenset(
             value.strip()
-            for value in os.getenv(
-                "CASE_INTELLIGENCE_OIDC_ADMIN_GROUPS", ""
-            ).split(",")
+            for value in os.getenv("CASE_INTELLIGENCE_OIDC_ADMIN_GROUPS", "").split(",")
             if value.strip()
         )
         scopes = tuple(
             value
-            for value in os.getenv(
-                "CASE_INTELLIGENCE_OIDC_SCOPES", "openid profile email"
-            ).split()
+            for value in os.getenv("CASE_INTELLIGENCE_OIDC_SCOPES", "openid profile email").split()
             if value
         )
         return cls(
             issuer=os.getenv("CASE_INTELLIGENCE_OIDC_ISSUER", ""),
             external_origin=os.getenv("CASE_INTELLIGENCE_EXTERNAL_ORIGIN", ""),
             client_id=os.getenv("CASE_INTELLIGENCE_OIDC_CLIENT_ID", ""),
-            client_secret=secret,
-            scopes=scopes,
-            allowed_groups=groups,
+            client_secret=secret, scopes=scopes, allowed_groups=groups,
             administrator_groups=administrator_groups,
             groups_claim=os.getenv("CASE_INTELLIGENCE_OIDC_GROUPS_CLAIM", "groups").strip(),
-            display_name_claim=os.getenv(
-                "CASE_INTELLIGENCE_OIDC_DISPLAY_NAME_CLAIM", "name"
-            ).strip(),
+            display_name_claim=os.getenv("CASE_INTELLIGENCE_OIDC_DISPLAY_NAME_CLAIM", "name").strip(),
             login_name_claim=os.getenv(
                 "CASE_INTELLIGENCE_OIDC_LOGIN_NAME_CLAIM", "preferred_username"
             ).strip(),
@@ -557,19 +494,14 @@ class OidcSettings:
 
 class OidcProviderClient(Protocol):
     async def authorization_url(
-        self,
-        *,
-        state: str,
-        nonce: str,
-        code_verifier: str,
+        self, *, state: str,
+        nonce: str, code_verifier: str,
         max_age: int | None = None,
     ) -> str: ...
 
     async def authenticate(
-        self,
-        *,
-        code: str,
-        nonce: str,
+        self, *,
+        code: str, nonce: str,
         code_verifier: str,
     ) -> Mapping[str, Any]: ...
 
@@ -586,19 +518,13 @@ class AuthlibOidcClient:
         proxy = os.environ.get("CASE_INTELLIGENCE_OIDC_PROXY", "").strip() or None
         registry = OAuth()
         self.remote = registry.register(
-            name="district",
-            client_id=settings.client_id,
-            client_secret=settings.client_secret,
+            name="district", client_id=settings.client_id, client_secret=settings.client_secret,
             server_metadata_url=settings.metadata_url,
             client_kwargs={
-                "scope": " ".join(settings.scopes),
-                "code_challenge_method": "S256",
+                "scope": " ".join(settings.scopes), "code_challenge_method": "S256",
                 "token_endpoint_auth_method": settings.token_auth_method,
-                "timeout": httpx.Timeout(10.0, connect=5.0),
-                "verify": verify,
-                "follow_redirects": False,
-                "trust_env": False,
-                "proxy": proxy,
+                "timeout": httpx.Timeout(10.0, connect=5.0), "verify": verify, "follow_redirects": False,
+                "trust_env": False, "proxy": proxy,
             },
         )
         self._metadata_ready = False
@@ -673,19 +599,13 @@ class AuthlibOidcClient:
             return self.remote.server_metadata
 
     async def authorization_url(
-        self,
-        *,
-        state: str,
-        nonce: str,
-        code_verifier: str,
-        max_age: int | None = None,
+        self, *, state: str,
+        nonce: str, code_verifier: str, max_age: int | None = None,
     ) -> str:
         await self._validated_metadata()
         try:
             result = await self.remote.create_authorization_url(
-                redirect_uri=self.settings.callback_url,
-                state=state,
-                nonce=nonce,
+                redirect_uri=self.settings.callback_url, state=state, nonce=nonce,
                 code_verifier=code_verifier,
                 **({"max_age": max_age} if max_age is not None else {}),
             )
@@ -713,20 +633,12 @@ class AuthlibOidcClient:
         except (AuthlibBaseError, httpx.HTTPError, KeyError, TypeError, ValueError, RuntimeError) as exc:
             raise OidcAuthenticationError("Organization sign-in could not be started.") from exc
 
-    async def authenticate(
-        self,
-        *,
-        code: str,
-        nonce: str,
-        code_verifier: str,
-    ) -> Mapping[str, Any]:
+    async def authenticate(self, *, code: str, nonce: str, code_verifier: str) -> Mapping[str, Any]:
         await self._validated_metadata()
         try:
             token = await self.remote.fetch_access_token(
-                redirect_uri=self.settings.callback_url,
-                grant_type="authorization_code",
-                code=code,
-                code_verifier=code_verifier,
+                redirect_uri=self.settings.callback_url, grant_type="authorization_code",
+                code=code, code_verifier=code_verifier,
             )
             if (
                 not isinstance(token, Mapping)
@@ -735,8 +647,7 @@ class AuthlibOidcClient:
             ):
                 raise ValueError("OIDC token response is incomplete")
             claims = await self.remote.parse_id_token(
-                token,
-                nonce=nonce,
+                token, nonce=nonce,
                 claims_options={
                     "iss": {"essential": True, "values": [self.settings.issuer]},
                     "sub": {"essential": True},
@@ -751,13 +662,9 @@ class AuthlibOidcClient:
                 raise ValueError("OIDC nonce did not match")
             return dict(claims)
         except (
-            AuthlibBaseError,
-            JoseError,
-            httpx.HTTPError,
-            KeyError,
-            TypeError,
-            ValueError,
-            RuntimeError,
+            AuthlibBaseError, JoseError, httpx.HTTPError,
+            KeyError, TypeError,
+            ValueError, RuntimeError,
         ) as exc:
             raise OidcAuthenticationError("Organization sign-in could not be verified.") from exc
 
@@ -805,20 +712,13 @@ class IdentityService:
     """Owns provider mapping, organization sign-in, opaque sessions, and CSRF."""
 
     def __init__(
-        self,
-        store: WorkspaceStore,
-        runtime_dir: Path,
-        *,
-        auth_mode: str | None = None,
-        secure_cookie: bool | None = None,
-        local_settings: LocalAccountSettings | None = None,
-        oidc_settings: OidcSettings | None = None,
-        oidc_client: OidcProviderClient | None = None,
-        kerberos_settings: KerberosSettings | None = None,
+        self, store: WorkspaceStore, runtime_dir: Path,
+        *, auth_mode: str | None = None, secure_cookie: bool | None = None,
+        local_settings: LocalAccountSettings | None = None, oidc_settings: OidcSettings | None = None,
+        oidc_client: OidcProviderClient | None = None, kerberos_settings: KerberosSettings | None = None,
         kerberos_profile_resolver: Callable[[str], tuple[str, str]] | None = None,
         kerberos_group_resolver: Callable[[str], Iterable[str]] | None = None,
-        clock: Callable[[], datetime] | None = None,
-        idle_timeout: timedelta = timedelta(minutes=30),
+        clock: Callable[[], datetime] | None = None, idle_timeout: timedelta = timedelta(minutes=30),
         absolute_timeout: timedelta = timedelta(hours=12),
     ) -> None:
         self.store = store
@@ -847,12 +747,8 @@ class IdentityService:
         self.oidc_settings = oidc_settings
         self.oidc_client = oidc_client
         self.kerberos_settings = kerberos_settings
-        self.kerberos_profile_resolver = (
-            kerberos_profile_resolver or _system_identity_profile
-        )
-        self.kerberos_group_resolver = (
-            kerberos_group_resolver or _system_group_memberships
-        )
+        self.kerberos_profile_resolver = (kerberos_profile_resolver or _system_identity_profile)
+        self.kerberos_group_resolver = (kerberos_group_resolver or _system_group_memberships)
         if self.auth_mode == "local":
             self.local_settings = self.local_settings or LocalAccountSettings.from_env()
             self._local_devices = LocalLoginDevices(self.runtime_dir)
@@ -916,9 +812,7 @@ class IdentityService:
     def _seed_preview_identities(self) -> None:
         for identity in PREVIEW_IDENTITIES:
             self.store.upsert_principal(
-                "preview",
-                identity.subject,
-                identity.display_name,
+                "preview", identity.subject, identity.display_name,
                 identity.login_name,
                 preferred_principal_id=identity.preferred_principal_id,
             )
@@ -938,9 +832,7 @@ class IdentityService:
         result = []
         for identity in PREVIEW_IDENTITIES:
             principal = self.store.upsert_principal(
-                "preview",
-                identity.subject,
-                identity.display_name,
+                "preview", identity.subject, identity.display_name,
                 identity.login_name,
                 preferred_principal_id=identity.preferred_principal_id,
             )
@@ -976,27 +868,15 @@ class IdentityService:
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
     def _csrf(self, token: str) -> str:
-        return hmac.new(
-            self._secret,
-            b"csrf:" + token.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
+        return hmac.new(self._secret, b"csrf:" + token.encode("utf-8"), hashlib.sha256).hexdigest()
 
     def _derive_oidc_value(self, domain: bytes, state: str) -> str:
-        digest = hmac.new(
-            self._secret,
-            domain + state.encode("ascii"),
-            hashlib.sha256,
-        ).digest()
+        digest = hmac.new(self._secret, domain + state.encode("ascii"), hashlib.sha256).digest()
         return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
     def new_login_challenge(self) -> str:
         nonce = secrets.token_urlsafe(32)
-        signature = hmac.new(
-            self._secret,
-            b"login:" + nonce.encode("ascii"),
-            hashlib.sha256,
-        ).hexdigest()
+        signature = hmac.new(self._secret, b"login:" + nonce.encode("ascii"), hashlib.sha256).hexdigest()
         return f"{nonce}.{signature}"
 
     def valid_login_challenge(self, cookie_value: str | None, submitted: str | None) -> bool:
@@ -1007,19 +887,12 @@ class IdentityService:
             encoded_nonce = nonce.encode("ascii", "strict")
         except (ValueError, UnicodeEncodeError):
             return False
-        expected = hmac.new(
-            self._secret,
-            b"login:" + encoded_nonce,
-            hashlib.sha256,
-        ).hexdigest()
+        expected = hmac.new(self._secret, b"login:" + encoded_nonce, hashlib.sha256).hexdigest()
         return hmac.compare_digest(signature, expected)
 
     def _issue_session(
-        self,
-        principal: PrincipalRecord,
-        auth_method: str,
-        application_roles: frozenset[str] = frozenset(),
-        local_account: LocalAccount | None = None,
+        self, principal: PrincipalRecord, auth_method: str,
+        application_roles: frozenset[str] = frozenset(), local_account: LocalAccount | None = None,
     ) -> tuple[AuthContext, str]:
         if not principal.active:
             raise WorkspaceProblem("This identity is not active.")
@@ -1033,11 +906,8 @@ class IdentityService:
             binding_digest = hashlib.sha256(binding.encode("ascii")).hexdigest()
         now = self._now()
         session = self.store.create_session(
-            principal.principal_id,
-            self.token_digest(raw_token),
-            auth_method,
-            self._iso(now + self.idle_timeout),
-            self._iso(now + self.absolute_timeout),
+            principal.principal_id, self.token_digest(raw_token), auth_method,
+            self._iso(now + self.idle_timeout), self._iso(now + self.absolute_timeout),
             application_roles,
             **({"binding_digest": binding_digest} if binding_digest is not None else {}),
         )
@@ -1053,9 +923,7 @@ class IdentityService:
         if identity is None:
             raise WorkspaceProblem("Choose an available preview identity.")
         principal = self.store.upsert_principal(
-            "preview",
-            identity.subject,
-            identity.display_name,
+            "preview", identity.subject, identity.display_name,
             identity.login_name,
             preferred_principal_id=identity.preferred_principal_id,
         )
@@ -1063,9 +931,7 @@ class IdentityService:
 
     def _local_attempt_key(self, username: str, client_key: str) -> str:
         material = (
-            (username or "").strip().casefold()[:128]
-            + "\0"
-            + (client_key or "unknown")[:128]
+            (username or "").strip().casefold()[:128] + "\0" + (client_key or "unknown")[:128]
         ).encode("utf-8", errors="replace")
         return hmac.new(self._secret, b"local-login:" + material, hashlib.sha256).hexdigest()
 
@@ -1084,12 +950,8 @@ class IdentityService:
         return hmac.new(self._secret, b"local-account-edit:" + material, hashlib.sha256).hexdigest()
 
     def login_local(
-        self,
-        username: str,
-        password: str,
-        *,
-        client_key: str = "",
-        device_cookie: str | None = None,
+        self, username: str, password: str,
+        *, client_key: str = "", device_cookie: str | None = None,
     ) -> tuple[AuthContext, str]:
         if self.auth_mode != "local" or self.local_settings is None:
             raise LocalAuthenticationError("Local account sign-in is unavailable.")
@@ -1129,10 +991,8 @@ class IdentityService:
             raise LocalAuthenticationError("Local account sign-in is temporarily unavailable.",
                                            device_replayed=bool(device and device.replayed)) from None
         principal = self.store.upsert_principal(
-            self.local_settings.provider_key,
-            account.username,
-            account.display_name,
-            account.username,
+            self.local_settings.provider_key, account.username,
+            account.display_name, account.username,
         )
         return LocalLoginResult(
             self._issue_session(principal, "local", account.roles, local_account=account), device)
@@ -1157,9 +1017,7 @@ class IdentityService:
         return frozenset(groups)
 
     def _verified_kerberos_authorization(
-        self,
-        authenticated_user: str | None,
-        proxy_secret: str | None,
+        self, authenticated_user: str | None, proxy_secret: str | None,
     ) -> tuple[str, frozenset[str]]:
         if self.auth_mode != "kerberos" or self.kerberos_settings is None:
             raise KerberosAuthenticationError("Windows sign-in is unavailable.")
@@ -1172,16 +1030,10 @@ class IdentityService:
         ):
             raise KerberosAuthenticationError("Windows sign-in could not be verified.")
         principal = self.kerberos_settings.normalize_principal(authenticated_user)
-        exact_administrator = (
-            principal in self.kerberos_settings.administrator_principals
-        )
-        exact_admission = (
-            principal in self.kerberos_settings.allowed_principals
-            or exact_administrator
-        )
+        exact_administrator = (principal in self.kerberos_settings.administrator_principals)
+        exact_admission = (principal in self.kerberos_settings.allowed_principals or exact_administrator)
         configured_groups = bool(
-            self.kerberos_settings.allowed_groups
-            or self.kerberos_settings.administrator_groups
+            self.kerberos_settings.allowed_groups or self.kerberos_settings.administrator_groups
         )
         groups: frozenset[str] = frozenset()
         if configured_groups:
@@ -1190,113 +1042,76 @@ class IdentityService:
             except KerberosAuthenticationError:
                 if not exact_admission:
                     raise
-        group_administrator = not self.kerberos_settings.administrator_groups.isdisjoint(
-            groups
-        )
+        group_administrator = not self.kerberos_settings.administrator_groups.isdisjoint(groups)
         group_admission = group_administrator or not self.kerberos_settings.allowed_groups.isdisjoint(
             groups
         )
         if not (exact_admission or group_admission):
-            raise KerberosAuthenticationError(
-                f"This account is not approved for {PRODUCT_NAME}."
-            )
+            raise KerberosAuthenticationError(f"This account is not approved for {PRODUCT_NAME}.")
         roles = (
-            frozenset({"administrator"})
-            if exact_administrator or group_administrator
-            else frozenset()
+            frozenset({"administrator"}) if exact_administrator or group_administrator else frozenset()
         )
         return principal, roles
 
     def _verified_kerberos_principal(
-        self,
-        authenticated_user: str | None,
-        proxy_secret: str | None,
+        self, authenticated_user: str | None, proxy_secret: str | None,
     ) -> str:
-        return self._verified_kerberos_authorization(
-            authenticated_user,
-            proxy_secret,
-        )[0]
+        return self._verified_kerberos_authorization(authenticated_user, proxy_secret)[0]
 
     def login_kerberos(
-        self,
-        authenticated_user: str | None,
-        proxy_secret: str | None,
+        self, authenticated_user: str | None, proxy_secret: str | None,
     ) -> tuple[AuthContext, str]:
         principal_subject, application_roles = self._verified_kerberos_authorization(
-            authenticated_user,
-            proxy_secret,
+            authenticated_user, proxy_secret,
         )
         if self.kerberos_settings is None:
             raise KerberosAuthenticationError("Windows sign-in is unavailable.")
         try:
             display_name, login_name = self.kerberos_profile_resolver(principal_subject)
         except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
-            raise KerberosAuthenticationError(
-                "Your Windows account profile could not be loaded."
-            ) from exc
+            raise KerberosAuthenticationError("Your Windows account profile could not be loaded.") from exc
         display_name = self._claim_text(display_name, maximum=160)
         login_name = self._claim_text(login_name, maximum=255)
         if not display_name or not login_name:
-            raise KerberosAuthenticationError(
-                "Your Windows account profile could not be loaded."
-            )
+            raise KerberosAuthenticationError("Your Windows account profile could not be loaded.")
         principal = self.store.upsert_principal(
-            self.kerberos_settings.provider_key,
-            principal_subject,
-            display_name,
-            login_name,
+            self.kerberos_settings.provider_key, principal_subject,
+            display_name, login_name,
         )
         return self._issue_session(principal, "spnego", application_roles)
 
     def bind_kerberos_request(
-        self,
-        context: AuthContext,
-        authenticated_user: str | None,
-        proxy_secret: str | None,
+        self, context: AuthContext,
+        authenticated_user: str | None, proxy_secret: str | None,
     ) -> AuthContext | None:
         if self.auth_mode != "kerberos" or self.kerberos_settings is None:
             return context
         try:
             principal_subject, application_roles = self._verified_kerberos_authorization(
-                authenticated_user,
-                proxy_secret,
+                authenticated_user, proxy_secret,
             )
         except KerberosAuthenticationError:
             return None
         if not (
             context.auth_method == "spnego"
             and context.principal.provider == self.kerberos_settings.provider_key
-            and hmac.compare_digest(
-                context.principal.provider_subject,
-                principal_subject,
-            )
+            and hmac.compare_digest(context.principal.provider_subject, principal_subject)
         ):
             return None
         return AuthContext(
-            context.principal,
-            context.session,
-            context.csrf_token,
-            context.auth_method,
-            application_roles,
+            context.principal, context.session, context.csrf_token,
+            context.auth_method, application_roles,
         )
 
     def kerberos_request_valid(
-        self,
-        context: AuthContext,
-        authenticated_user: str | None,
-        proxy_secret: str | None,
+        self, context: AuthContext,
+        authenticated_user: str | None, proxy_secret: str | None,
     ) -> bool:
-        return self.bind_kerberos_request(
-            context,
-            authenticated_user,
-            proxy_secret,
-        ) is not None
+        return self.bind_kerberos_request(context, authenticated_user, proxy_secret) is not None
 
     def kerberos_session_identity_matches(
-        self,
-        context: AuthContext,
-        authenticated_user: str | None,
-        proxy_secret: str | None,
+        self, context: AuthContext,
+        authenticated_user: str | None, proxy_secret: str | None,
     ) -> bool:
         """Return whether a trusted proxy still presents this session's user."""
 
@@ -1306,25 +1121,17 @@ class IdentityService:
             not authenticated_user
             or not proxy_secret
             or len(proxy_secret) > 512
-            or not hmac.compare_digest(
-                proxy_secret,
-                self.kerberos_settings.proxy_secret,
-            )
+            or not hmac.compare_digest(proxy_secret, self.kerberos_settings.proxy_secret)
         ):
             return False
         try:
-            principal_subject = self.kerberos_settings.normalize_principal(
-                authenticated_user
-            )
+            principal_subject = self.kerberos_settings.normalize_principal(authenticated_user)
         except KerberosAuthenticationError:
             return False
         return bool(
             context.auth_method == "spnego"
             and context.principal.provider == self.kerberos_settings.provider_key
-            and hmac.compare_digest(
-                context.principal.provider_subject,
-                principal_subject,
-            )
+            and hmac.compare_digest(context.principal.provider_subject, principal_subject)
         )
 
     async def begin_oidc_login(self, next_path: str | None) -> OidcLoginStart:
@@ -1335,14 +1142,10 @@ class IdentityService:
         verifier = self._derive_oidc_value(b"pkce:", state)
         nonce = self._derive_oidc_value(b"nonce:", state)
         authorization_url = await self.oidc_client.authorization_url(
-            state=state,
-            nonce=nonce,
-            code_verifier=verifier,
+            state=state, nonce=nonce, code_verifier=verifier,
         )
         self.store.create_oidc_transaction(
-            self.token_digest(state),
-            destination,
-            self._iso(self._now() + timedelta(minutes=5)),
+            self.token_digest(state), destination, self._iso(self._now() + timedelta(minutes=5)),
         )
         return OidcLoginStart(authorization_url, state)
 
@@ -1358,12 +1161,8 @@ class IdentityService:
         return normalized
 
     async def finish_oidc_login(
-        self,
-        *,
-        cookie_state: str | None,
-        returned_state: str | None,
-        code: str | None,
-        provider_error: str | None = None,
+        self, *, cookie_state: str | None,
+        returned_state: str | None, code: str | None, provider_error: str | None = None,
     ) -> tuple[AuthContext, str, str]:
         from .identity_oidc_login import finish_oidc_login
         return await finish_oidc_login(self, cookie_state=cookie_state,
@@ -1377,8 +1176,7 @@ class IdentityService:
             return None
         now = self._now()
         resolved = self.store.resolve_session(
-            self.token_digest(raw_token),
-            now=self._iso(now),
+            self.token_digest(raw_token), now=self._iso(now),
             next_idle_expires_at=self._iso(now + self.idle_timeout),
             read_only=read_only,
         )
@@ -1402,8 +1200,7 @@ class IdentityService:
         roles = frozenset(raw_roles)
         if self.auth_mode == "local":
             if (
-                self.local_settings is None
-                or principal.provider != self.local_settings.provider_key
+                self.local_settings is None or principal.provider != self.local_settings.provider_key
             ):
                 return None
             try:
@@ -1426,13 +1223,7 @@ class IdentityService:
                 # An account rename may have refreshed the projection since this
                 # request read it. Keep that newer name rather than overwriting it.
                 principal = self.store.get_principal(principal.principal_id)
-        return AuthContext(
-            principal,
-            session,
-            self._csrf(raw_token),
-            session.auth_method,
-            roles,
-        )
+        return AuthContext(principal, session, self._csrf(raw_token), session.auth_method, roles)
 
     def csrf_valid(self, context: AuthContext, submitted: str | None) -> bool:
         if context.auth_method == "test":
@@ -1466,13 +1257,7 @@ class IdentityService:
 
     @property
     def oidc_state_cookie_options(self) -> dict[str, object]:
-        return {
-            "httponly": True,
-            "secure": True,
-            "samesite": "lax",
-            "path": "/auth/oidc",
-            "max_age": 300,
-        }
+        return {"httponly": True, "secure": True, "samesite": "lax", "path": "/auth/oidc", "max_age": 300}
 
     @staticmethod
     def safe_next(value: str | None, *, default: str = "/") -> str:

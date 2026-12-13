@@ -31,24 +31,12 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 _WORD = re.compile(r"[a-z0-9][a-z0-9'’-]*")
 _NEGATION = {"no", "not", "never", "without", "cannot", "can't", "didn't", "wasn't", "weren't", "denied"}
 _STOP = {
-    "a",
-    "an",
-    "and",
-    "as",
-    "by",
-    "for",
-    "from",
-    "in",
-    "is",
-    "it",
-    "of",
-    "on",
-    "or",
-    "that",
-    "the",
-    "this",
-    "to",
-    "with",
+    "a", "an", "and",
+    "as", "by", "for",
+    "from", "in", "is",
+    "it", "of", "on",
+    "or", "that", "the",
+    "this", "to", "with",
 }
 
 
@@ -79,9 +67,7 @@ def _signature(*values: str) -> str:
 
 
 def _reference(
-    candidate: Candidate,
-    support_token: Callable[[Candidate], str],
-    excerpt: str | None = None,
+    candidate: Candidate, support_token: Callable[[Candidate], str], excerpt: str | None = None,
 ) -> dict[str, object]:
     return {
         "document_id": candidate.document_id,
@@ -97,9 +83,7 @@ def _reference(
 
 
 def analyze_candidates(
-    candidates: Sequence[Candidate],
-    *,
-    support_token: Callable[[Candidate], str],
+    candidates: Sequence[Candidate], *, support_token: Callable[[Candidate], str],
 ) -> AnalysisResult:
     selected = tuple(candidates[:MAX_ANALYSIS_UNITS])
     capped = len(candidates) > len(selected)
@@ -116,9 +100,7 @@ def analyze_candidates(
         for label in matches:
             key = _normalized(label)
             if key:
-                entities[key].setdefault(
-                    candidate.document_id, (" ".join(label.split()), candidate)
-                )
+                entities[key].setdefault(candidate.document_id, (" ".join(label.split()), candidate))
         for sentence in _SENTENCE.split(text):
             value = " ".join(sentence.split()).strip()
             if not 20 <= len(value) <= 500:
@@ -133,13 +115,9 @@ def analyze_candidates(
             ):
                 continue
             key = " ".join(base)
-            assertion_groups[key][negative].setdefault(
-                candidate.document_id, (candidate, value)
-            )
+            assertion_groups[key][negative].setdefault(candidate.document_id, (candidate, value))
 
-    pair_entities: dict[tuple[str, str], list[tuple[str, Candidate, Candidate]]] = (
-        defaultdict(list)
-    )
+    pair_entities: dict[tuple[str, str], list[tuple[str, Candidate, Candidate]]] = (defaultdict(list))
     for by_document in entities.values():
         document_ids = sorted(by_document)
         for left_index, left_id in enumerate(document_ids):
@@ -162,13 +140,9 @@ def analyze_candidates(
                 "comparison",
                 _signature("comparison", left_id, right_id, *sorted(_normalized(v) for v in labels)),
                 f"Compare {left.source_name} and {right.source_name}",
-                "These sources reference "
-                + ", ".join(labels)
+                "These sources reference " + ", ".join(labels)
                 + ". Compare their context, sequence, and wording. Shared references do not establish that the accounts agree.",
-                (
-                    _reference(left, support_token),
-                    _reference(right, support_token),
-                ),
+                (_reference(left, support_token), _reference(right, support_token)),
             )
         )
         if len(findings) >= MAX_FINDINGS:
@@ -193,11 +167,7 @@ def analyze_candidates(
             findings.append(
                 AnalysisFinding(
                     "contradiction",
-                    _signature(
-                        "contradiction",
-                        base,
-                        *sorted((positive_id, negative_id)),
-                    ),
+                    _signature("contradiction", base, *sorted((positive_id, negative_id))),
                     "Possible wording conflict across two sources",
                     "These excerpts use opposite polarity around substantially the same terms. Review the surrounding context, speaker attribution, and source quality before treating this as a contradiction.",
                     (
@@ -212,8 +182,6 @@ def analyze_candidates(
 
     return AnalysisResult(
         source_count=len({candidate.document_id for candidate in selected}),
-        unit_count=len(selected),
-        entity_count=len(entities),
-        capped=capped,
-        findings=tuple(findings),
+        unit_count=len(selected), entity_count=len(entities),
+        capped=capped, findings=tuple(findings),
     )

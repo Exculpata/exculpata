@@ -239,6 +239,4 @@ def _seal_provisioning(root: Path, installation: Mapping[str, object]) -> None:
         "models": installation.get("models"),
         "completed_unix": int(time.time()),
     }
-    private_files._atomic_private_write(
-        _provision_marker(root), json.dumps(payload, indent=2) + "\n"
-    )
+    private_files._atomic_private_write(_provision_marker(root), json.dumps(payload, indent=2) + "\n")

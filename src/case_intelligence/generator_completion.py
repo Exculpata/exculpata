@@ -11,12 +11,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Callable, Mapping
 
-from .generator_schema import (
-    PROBE_ATTEMPTS,
-    SchemaProbe,
-    probe_schema_enforcement,
-    schema_error,
-)
+from .generator_schema import PROBE_ATTEMPTS, SchemaProbe, probe_schema_enforcement, schema_error
 
 
 def generator_api_key() -> str:
@@ -34,9 +29,7 @@ def generator_api_key() -> str:
 
 
 def initialize_schema(client: object, mode: str) -> None:
-    client._schema_results = {
-        (client.model, True): (SchemaProbe(mode, 0, "", ""), 0.0),
-    }
+    client._schema_results = {(client.model, True): (SchemaProbe(mode, 0, "", ""), 0.0)}
     client._schema_refreshing = set()
     client._schema_checks_started = False
 
@@ -58,34 +51,26 @@ def remember_schema(
             _show_answer_schema(client, result)
 
 
-def probe_generator(
-    client: object, *, thinking: bool = True, model: str | None = None,
-) -> None:
+def probe_generator(client: object, *, thinking: bool = True, model: str | None = None) -> None:
     if os.getenv("CASE_INTELLIGENCE_GENERATOR_SCHEMA_PROBE", "1") == "0":
         return
     model = client.model if model is None else model
     try:
         result = probe_schema_enforcement(
-            client.endpoint,
-            client.schema_server,
-            model,
-            thinking=thinking,
-            timeout=min(float(client.timeout), 20.0),
+            client.endpoint, client.schema_server, model,
+            thinking=thinking, timeout=min(float(client.timeout), 20.0),
             headers=getattr(client, "_headers", {}),
         )
     except (OSError, ValueError, TimeoutError):
         result = SchemaProbe(
-            "unreachable",
-            0,
+            "unreachable", 0,
             "The schema check could not run.",
             "Rerun doctor after the answer server is reachable.",
         )
     remember_schema(client, result, thinking=thinking, model=model)
 
 
-def refresh_generator_schema(
-    client: object, *, thinking: bool = True, now: float | None = None,
-) -> None:
+def refresh_generator_schema(client: object, *, thinking: bool = True, now: float | None = None) -> None:
     """Refresh each model/state once a minute without blocking callers."""
     if not getattr(client, "_schema_checks_started", False) and getattr(client, "schema_mode", "unprobed") == "unprobed":
         return
@@ -156,12 +141,9 @@ def single_schema_attempt(request_observer=None):
 
 
 def complete_structured(
-    client: object,
-    send: Callable[[int], Mapping[str, object]],
+    client: object, send: Callable[[int], Mapping[str, object]],
     parse: Callable[[Mapping[str, object]], Mapping[str, object]],
-    schema: Mapping[str, object],
-    *,
-    thinking: bool = True,
+    schema: Mapping[str, object], *, thinking: bool = True,
 ) -> Mapping[str, object]:
     """Validate every reply locally, with bounded repair attempts for probed servers."""
 

@@ -18,11 +18,8 @@ class ReviewDecisionRepository:
     """Never owns a connection, a commit, or an independent membership policy."""
 
     def __init__(
-        self,
-        connection: sqlite3.Connection,
-        *,
-        membership: Callable[[str, str], object],
-        revision_time: Callable[[str], str],
+        self, connection: sqlite3.Connection, *,
+        membership: Callable[[str, str], object], revision_time: Callable[[str], str],
         append_event: Callable[..., None],
     ) -> None:
         self._db = connection
@@ -33,9 +30,7 @@ class ReviewDecisionRepository:
     def _run(self, run_id: str) -> sqlite3.Row:
         if not self._db.in_transaction:
             raise RuntimeError("Review writes require a workspace transaction.")
-        row = self._db.execute(
-            "SELECT * FROM workbench_review_run WHERE run_id=?", (run_id,)
-        ).fetchone()
+        row = self._db.execute("SELECT * FROM workbench_review_run WHERE run_id=?", (run_id,)).fetchone()
         if row is None:
             raise KeyError(run_id)
         return row

@@ -263,10 +263,8 @@ def execution_metadata():
     return {
         "os": platform.system(), "os_release": platform.release(),
         "architecture": platform.machine(), "python": platform.python_version(),
-        "git_commit": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        "working_tree_dirty": bool(subprocess.check_output(
-            ["git", "status", "--porcelain"], cwd=ROOT)),
+        "git_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "working_tree_dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT)),
         "implementation_sha256": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
             for name in IMPLEMENTATION_PATHS},
     }

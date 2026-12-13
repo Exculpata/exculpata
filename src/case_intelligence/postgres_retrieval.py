@@ -277,16 +277,11 @@ def delete_postgres_matter(connection, *, matter_id: str) -> None:
         raise
 
 
-def retain_postgres_workbench_matters(
-    connection,
-    *,
-    matter_ids: Sequence[str],
-) -> None:
+def retain_postgres_workbench_matters(connection, *, matter_ids: Sequence[str]) -> None:
     """Remove derived rows for matters absent from the authoritative workspace."""
     retained = tuple(dict.fromkeys(matter_ids))
     if any(
-        not isinstance(matter_id, str)
-        or not _WORKBENCH_MATTER_ID.fullmatch(matter_id)
+        not isinstance(matter_id, str) or not _WORKBENCH_MATTER_ID.fullmatch(matter_id)
         for matter_id in retained
     ):
         raise ValueError("retained workbench matter identities are invalid")
@@ -300,9 +295,6 @@ def retain_postgres_workbench_matters(
                 (list(retained),),
             )
         else:
-            cursor.execute(
-                "DELETE FROM review_matter "
-                "WHERE matter_id ~ '^ci-matter-[0-9a-f]{32}$'"
-            )
+            cursor.execute("DELETE FROM review_matter " "WHERE matter_id ~ '^ci-matter-[0-9a-f]{32}$'")
     if not connection.autocommit:
         connection.commit()
