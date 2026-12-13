@@ -631,3 +631,17 @@ job producer and compares the preserved excerpt. The combined run with
 tests/test_historical_research_confidence.py tests/test_provenance_audit_contract.py`
 passed all 127 tests in 86.43 s. The browser repeated the entire email
 journey through owner closure and preservation with all 9 checks passing.
+### Catching missing names during the browser migration
+
+A new negative control piped `app = missing_factory()` through Ruff with
+the project settings. It returned success before the change (1 failed,
+4 passed, 4 deselected for the focused control). F821 now runs in the
+project and the hygiene report. It caught a missing browser factory import
+during the extraction, an unbound annotation in a search test and four
+uses of bindings populated dynamically by the pinned IDNA loader. The
+loader now looks up those modules explicitly after checking and loading
+the archive. No archive bytes changed. The combined hygiene, bytecode,
+OIDC and search run passed 153 cases and caught one additional error in
+the B023 negative control. Defining the list in that snippet fixed it
+and all 9 hygiene tests passed on rerun. The immutable B905 conflict
+described above remains visible.

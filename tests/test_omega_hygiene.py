@@ -25,8 +25,9 @@ def test_parallel_test_deadline_and_distribution_plugins_are_live(pytestconfig):
 
 
 @pytest.mark.parametrize(("example", "code"), [
-    ("for k in range(3):\n    results.append(lambda: k)\n", "B023"),
-    ("pairs = zip(keys, values)\n", "B905"),
+    ("results = []\nfor k in range(3):\n    results.append(lambda: k)\n", "B023"),
+    ("def pairs(keys, values):\n    return zip(keys, values)\n", "B905"),
+    ("app = missing_factory()\n", "F821"),
     ("import statistics\n", "F401"),
     ("def sample():\n    ignored = 1\n", "F841"),
 ])

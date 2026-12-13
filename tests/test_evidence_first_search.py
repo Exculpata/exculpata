@@ -4,6 +4,7 @@ from __future__ import annotations
 from email.message import EmailMessage
 import html
 import io
+from pathlib import Path
 import re
 import time
 import zipfile

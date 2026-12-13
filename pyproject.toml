@@ -109,7 +109,7 @@ pytest-xdist = ["xdist"]
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["F401", "F841", "B023", "B905"]
+select = ["F401", "F821", "F841", "B023", "B905"]
 
 [tool.ruff.lint.per-file-ignores]
 # PR #438: preserve frozen acceptance hashes; remove only when the pack is revised.
