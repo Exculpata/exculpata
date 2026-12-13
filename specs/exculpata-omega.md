@@ -707,3 +707,26 @@ and zero submissions. The loose-file journey passed 39 checks in 297.69
 seconds on Chromium 156, including byte comparisons. These are individual
 results. A run concurrent with a template edit combined a new template and
 an old process and is excluded from the full-suite evidence.
+
+### Act 1 · retire the optional answer UI (#618)
+
+`tests/test_omega_single_entry.py` failed 8/8 against the untouched
+baseline in 45.67 seconds. A separate environment toggle previously
+determined if an unsupported answer offered an investigation. It also
+selected its own asset. Both the toggle and separate view are gone.
+An explicitly declined saved answer can now offer the same question in
+the existing Ask form without an operator opt-in. The action requires a
+click, source-scope validation, recorded provenance and the original
+completed job. The research workflow, conversation, CSRF checks, member
+and retry keys are unchanged. Missing evidence and verifier rejections
+cannot create an offer. The four positive and five negative flag tests
+now verify that former values cannot create a second route or trigger a
+read on a missing decline. Browser checks still require the exact same
+visible action, a single queued research job and no submission on refresh.
+
+After `make fixture-check`, pytest covering single entry, the offer, one
+box, authority, transaction boundaries, static asset versioning, import
+boundaries and the frozen retired-switch check passed 113/113 in 397.26 s.
+The graph has 387 modules, zero cycles and zero forbidden edges. The
+workbench shrank to 1,041 lines. The corrected recording retry completed
+all seven browser checks in 97.54 s including the original-byte comparison.

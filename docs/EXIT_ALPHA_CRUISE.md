@@ -69,8 +69,8 @@ Historical receipts below retain their original scope and evidence.
 [`make demo`](../README.md#try-the-demo) seeds a disposable, offline preview through
 ordinary folder intake with synthetic records and automatic discovery. Draft PR
 publication is authorized; hosted review and merge are not requested. The demo
-enables the landed discovery briefing, one-box routing, and deeper-investigation
-offer. Home is checked for suggested people, busiest dates, and what could not
+enables the landed discovery briefing and one-box routing. Eligible saved
+answers now include a follow-up in Ask. Home is checked for suggested people, busiest dates, and what could not
 be read.
 
 **Ask routing foundation (approved; local implementation, not landed):**

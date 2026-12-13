@@ -1,12 +1,40 @@
 """Answer routes for the local review workspace."""
 from __future__ import annotations
 
+from functools import partial
 import re
 import uuid
 from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from .legacy_names import LEGACY_STEM
 from .store_records import WorkspaceProblem
 from .workspace_store import WorkspaceStore
+
+
+def answer_followup(request, matter, message, *, auth_context, lookup, available):
+    """Offer an explicit Ask resubmission only from the user's original completed answer."""
+    if (message is None or message.role != "assistant" or message.payload.get("answerable") is not False
+            or message.payload.get("generator_answerable") is not False
+            or message.payload.get("model_called") is not True
+            or message.payload.get("kind") != "not-supported" or message.payload.get("workflow") == "research"):
+        return None
+    actor = auth_context(request).principal_id
+    try:
+        basis = lookup(
+            matter.matter_id, actor, message.conversation_id, message.message_id,
+        )
+    except KeyError:
+        return None
+    if basis is None or (message.payload.get("source_scope") and not basis.source_set_id):
+        return None
+    disabled = not basis.scope_available or not basis.can_query or not available() or basis.has_active_work
+    reason = ("The original source scope is unavailable." if not basis.scope_available else
+              "Wait for the current review work to finish." if basis.has_active_work else
+              "Source preparation and local answering must be ready." if disabled else "")
+    key = uuid.uuid5(uuid.NAMESPACE_URL, f"{LEGACY_STEM}:deeper:{matter.matter_id}:{message.message_id}:{actor}").hex
+    return dict(question=basis.question, conversation=message.conversation_id, source_set=basis.source_set_id,
+        request_key="answer-request-" + key, disabled=disabled, reason=reason,
+        has_context=bool(message.payload.get("recorded_context_job") or message.payload.get("notebook_context")))
 
 
 def install_answer_routes(
@@ -14,6 +42,11 @@ def install_answer_routes(
     auth_context, authorized_matter, base_context, bench, refresh_context_authority, require_csrf,
     research_status_projection, templates,
 ):
+    templates.env.globals["answer_followup"] = partial(
+        answer_followup, auth_context=auth_context, lookup=bench.workspace.answer_investigation_basis,
+        available=lambda: bench.generator.available,
+    )
+
     @app.get('/matters/{slug}/answer-jobs/{job_id}/context')
     def answer_context_receipt(request: Request, slug: str, job_id: str, format_name: str = Query("html", alias="format", pattern="^(html|json)$")):
         from .answer_context_repository import AnswerContextRepository

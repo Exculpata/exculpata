@@ -27,7 +27,6 @@
   <script src="{{ asset_url('lifecycle-times.js') }}" defer></script>
   <script src="{{ asset_url('evidence-studio.js') }}" defer></script>
   {% if active_matter %}<script src="{{ asset_url('one-box.js') }}" defer></script>{% endif %}
-  {% if deeper_investigation_enabled %}<link rel="stylesheet" href="{{ asset_url('deeper-investigation.css') }}">{% endif %}
   {% if briefing_enabled %}<link rel="stylesheet" href="{{ asset_url('briefing.css') }}"><script src="{{ asset_url('briefing.js') }}" defer></script>{% endif %}
   {% block extra_head %}{% endblock %}
 </head>

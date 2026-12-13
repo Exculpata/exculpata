@@ -9,7 +9,6 @@ from tests.routing_scenarios import LEDGER_TEXT as SOURCE_TEXT, EXACT, QUESTION,
 from browser_navigation import navigate_to, refresh_page
 from functools import partial
 import json
-import os
 from urllib.parse import parse_qs, urlsplit
 from selenium.common.exceptions import StaleElementReferenceException
 from case_intelligence.ask_router import classify
@@ -36,7 +35,6 @@ def wait_for_destination(wait, path, reason):
 
 def main(argv=None):
     args = arguments(argv)
-    os.environ["CASE_INTELLIGENCE_DEEPER_INVESTIGATION"] = "1"
     checks = []
     report = dict(synthetic_only=True, passed=False, checks=checks)
     with scratch() as temporary:
