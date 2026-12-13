@@ -6,8 +6,8 @@ co-mentions and similarity never create an edge or identify another entity.
 from .sqlite_store import read_rows
 import json
 
-from .entity_service import REFERENCE_FIELDS
-from .workspace_store import WorkspaceProblem
+from .store_records import REFERENCE_FIELDS
+from .store_records import WorkspaceProblem
 
 
 RECORDS_PER_PAGE = 8

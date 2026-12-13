@@ -16,7 +16,7 @@ from .production_delta import fact_pack
 from .review_sweep import ReviewSweep
 from .store_records import WorkspaceProblem
 from .trial_dossier import dossier
-from .work_product_exports import ExportProblem
+from .export_contracts import ExportProblem
 from .workbench_assistant import WorkbenchToolBackend
 
 _HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}

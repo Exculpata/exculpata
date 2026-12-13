@@ -652,7 +652,7 @@
           "source_line_sha256": "a14bd07aac9b5a7c51848ad4163d278f2dd777256531ad38544b3cbf3101f9d9"
         },
         {
-          "line": 3521,
+          "line": 3525,
           "identifier": "unsupported legacy syntax (mapping unpacking); use immutable contract-based construction",
           "function": "_configure",
           "reason": "Serialize the installed identity and endpoint settings. Only legacy bundled profiles include their saved GPU and model selections. This receipt covers the complete installation mapping, including its auth and destination fields.",
@@ -1343,38 +1343,6 @@
           "reason": "Write existing serialized export members with independently registered format markers; the unchanged helper enforces the bundle size boundary.",
           "validation": "tests/test_work_product_exports.py",
           "source_line_sha256": "5db96825047d7ef96c4cede140d9e4c0b4fab60d8b2da100a0e8cbf18a402b1a"
-        },
-        {
-          "line": 1493,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to ambiguous callable); use immutable contract-based construction",
-          "function": "export_research",
-          "reason": "Encode a validated JSON research export as UTF-8 after the hierarchy projection consumes the local citation callback; the callback yields citation data, and serialization does not return a callable.",
-          "validation": "tests/test_work_product_exports.py; tests/test_hierarchical_synthesis.py",
-          "source_line_sha256": "a6296632fa2423418e30f6da20d7417933107d19ae40d62bd12bd59a8280d6d3"
-        },
-        {
-          "line": 1493,
-          "identifier": "unsupported legacy syntax (unmodeled callable consumer with legacy data); use immutable contract-based construction",
-          "function": "export_research",
-          "reason": "Serialize and UTF-8 encode validated research data after citation-callback projection; the captured values are export data and do not become callable name constructors.",
-          "validation": "tests/test_work_product_exports.py; tests/test_hierarchical_synthesis.py",
-          "source_line_sha256": "a6296632fa2423418e30f6da20d7417933107d19ae40d62bd12bd59a8280d6d3"
-        },
-        {
-          "line": 142,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "safe_file_stem",
-          "reason": "Return a sanitized user filename stem or the existing registered export fallback; reserved device names and empty names select the fallback.",
-          "validation": "tests/test_work_product_exports.py",
-          "source_line_sha256": "dedb0676885e5f3811d63b7518e0517ce8c2eea7870e0d4c895b7df55e6c7717"
-        },
-        {
-          "line": 1528,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "export_research",
-          "reason": "Return the existing research JSON export artifact with its registered format and sanitized filename.",
-          "validation": "tests/test_work_product_exports.py",
-          "source_line_sha256": "7082a031fa73539334e72da44ac0c40a4a8c50a4633f4c0a674da1bb3e89b29a"
         }
       ]
     },
@@ -5139,6 +5107,46 @@
           "reason": "Return the validated loose-file preflight result as a no-store JSON response, preserving the existing registered preflight format.",
           "validation": "tests/test_loose_file_preflight.py",
           "source_line_sha256": "5f07f8e8170077ef629a4b61d86bdcf6717048906a26d09d37c6694a779ed2ab"
+        }
+      ]
+    },
+    "src/case_intelligence/research_exports.py": {
+      "diagnostics": [
+        {
+          "line": 448,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to ambiguous callable); use immutable contract-based construction",
+          "function": "export_research",
+          "reason": "Encode a validated JSON research export as UTF-8 after the hierarchy projection consumes the local citation callback; the callback yields citation data, and serialization does not return a callable.",
+          "validation": "tests/test_work_product_exports.py; tests/test_hierarchical_synthesis.py",
+          "source_line_sha256": "a6296632fa2423418e30f6da20d7417933107d19ae40d62bd12bd59a8280d6d3"
+        },
+        {
+          "line": 448,
+          "identifier": "unsupported legacy syntax (unmodeled callable consumer with legacy data); use immutable contract-based construction",
+          "function": "export_research",
+          "reason": "Serialize and UTF-8 encode validated research data after citation-callback projection; the captured values are export data and do not become callable name constructors.",
+          "validation": "tests/test_work_product_exports.py; tests/test_hierarchical_synthesis.py",
+          "source_line_sha256": "a6296632fa2423418e30f6da20d7417933107d19ae40d62bd12bd59a8280d6d3"
+        },
+        {
+          "line": 483,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "export_research",
+          "reason": "Return the existing research JSON export artifact with its registered format and sanitized filename.",
+          "validation": "tests/test_work_product_exports.py",
+          "source_line_sha256": "7082a031fa73539334e72da44ac0c40a4a8c50a4633f4c0a674da1bb3e89b29a"
+        }
+      ]
+    },
+    "src/case_intelligence/export_rendering.py": {
+      "diagnostics": [
+        {
+          "line": 72,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "safe_file_stem",
+          "reason": "Return a sanitized user filename stem or the existing registered export fallback; reserved device names and empty names select the fallback.",
+          "validation": "tests/test_work_product_exports.py",
+          "source_line_sha256": "dedb0676885e5f3811d63b7518e0517ce8c2eea7870e0d4c895b7df55e6c7717"
         }
       ]
     }

@@ -15,7 +15,7 @@ from typing import Callable
 
 from .pilot_uploads import PilotDocument, PilotStore, UploadProblem, PlaybackChildStuck
 from .playback_process_helper import STUCK_MESSAGE
-from .workspace_store import MatterRecord
+from .store_records import MatterRecord
 
 LOGGER = logging.getLogger(__name__)
 

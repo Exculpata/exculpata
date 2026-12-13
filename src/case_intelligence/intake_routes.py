@@ -31,8 +31,8 @@ from .pilot_uploads import (
     is_media_type,
     maximum_file_bytes,
 )
-from .workspace_store import MatterRecord, WorkspaceProblem
-from .work_product_exports import ExportProblem
+from .store_records import MatterRecord, WorkspaceProblem
+from .export_contracts import ExportProblem
 
 
 def install_intake_routes(

@@ -16,7 +16,7 @@ from .case_assistant_calculations import AssistantAccessError, SourceRef
 from .proof_bundle import (
     ProofBundle, SCHEMA, canonical, coverage_gaps, coverage_manifest, proof_root, receipt_unit, unpack_proof, verify_proof_bundle,
 )
-from .review_bench_v2 import extract_pdf_pages
+from .native_pdf import extract_pdf_pages
 from .source_locations import SourceScanItem
 from .visual_evidence import VisualEvidenceUnavailable, render_cited_page, supports_visual_render
 
@@ -488,7 +488,7 @@ def project_proof_messages(bench, matter, actor, messages):
 def install_proof_route(app, *, bench, response_lease_matter, require_lease, auth_context, download, audit):
     from fastapi import Depends, HTTPException
     from .proof_bundle import canonical
-    from .work_product_exports import ExportArtifact
+    from .export_contracts import ExportArtifact
 
     @app.get("/matters/{slug}/conversations/{conversation_id}/messages/{message_id}/proof",
              dependencies=[Depends(require_lease)])

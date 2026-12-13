@@ -25,7 +25,7 @@ from .matter_archive_schema import (EXCLUDED_TABLES, SCHEMA, VOLATILE_TABLES,
     coverage_manifest, exported_columns, scope_query, validate_schema, SOURCE_FIELDS, source_coverage_manifest,
     AUDIT_EXPORT_NOTICE)
 from .source_locations import SourceScanItem
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 FORMAT = 'exculpata-preservation-v1'
 BUFFER_BYTES = 1024 * 1024
@@ -287,8 +287,11 @@ def _original(bench, store, document, root, budget):
     elif document.origin == 'registered':
         item = SourceScanItem(document.relative_path, document.display_name, document.media_type,
             document.size, document.stable_device, document.stable_inode, document.stable_mtime_ns)
-        from .case_lifecycle_support import archive_stage_reservation
-        reservation = (archive_stage_reservation(bench, root.name, document.size)
+        from .managed_storage import archive_stage_reservation
+        reservation = (archive_stage_reservation(
+            root.name, document.size, lock=bench._storage_reservation_lock,
+            reservations=bench._preservation_reservations, ensure_capacity=bench.storage.ensure_capacity,
+            pending=bench.workspace.pending_upload_bytes, reserved=bench._playback_reserved_bytes)
                        if hasattr(bench, '_preservation_reservations') else nullcontext())
         # Reservation protects this bounded full-file staging copy without
         # holding the workspace or capacity lock across bulk I/O. Once staged,

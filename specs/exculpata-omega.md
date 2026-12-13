@@ -344,3 +344,60 @@ had six local challenges and zero outside-recorder queries. The forwarding
 control produced a query and was rejected. The empty-issuer graph denied all.
 Project cleanup succeeded. This does not exercise a live identity provider,
 GPU inference, or a complete installed node.
+
+### Acyclic core and export split (#450, #618)
+
+The old snapshot advertised six components larger than one. Walking the
+baseline itself found five (34, 2, 2, 2 and 2 modules) in 338 modules with 70
+forbidden edges. The embedding-index pair had already separated upstream.
+No method-body, type-checking or package initializer imports were omitted.
+From that graph, the intermediate dependency counts (edges, cycles) were
+44/3, 29/2, 16/1, 6/0, then **0/0 in 362 modules**. The checked snapshot
+has no exception list. A violation copied into the snapshot still fails.
+The 13 new controls in `tests/test_omega_import_policy.py` failed against
+the baseline. `python -m pytest -q tests/test_import_boundaries.py
+tests/test_omega_import_policy.py` passed 17 tests in 6.12 seconds.
+
+Records and operation-specific contracts now sit below the workflows.
+Review ledger admission, synthesis checkpoint validation, source access
+and answer-context receipts retain their database owners. The shared
+candidate and page types no longer depend on a development benchmark.
+Rendering, scoped conversations, investigation exports and every-source
+review decisions have separate functions with unchanged format contracts.
+The main work-product export module was 2,249 lines and is now 714. The
+legacy-name receipts for the moved functions were matched against both
+function identity and exact line digest. The existing installer mapping
+receipt moved vertically and was relocated with the checker's
+`--regen-source-form` command. Its content digest did not change.
+
+Failures during extraction included a missing transcript validator import,
+mocks targeting old module bindings, and reviewed XML namespaces still
+anchored to the old path. The empty report queue now returns before a write
+transaction. Both existing overlap probes therefore failed to reach their
+intended transaction. They now queue and lease a report through the store
+and observe a competing real recovery transaction. They retain the lock,
+rollback and commit checks and additionally assert the original lease and
+all its fields survived. Both passed together with all six worker controls.
+
+- `make network-contract && make fixture-check` passed (650 fixture sources).
+- `python -m pytest -q -n 2 --dist loadfile --tb=short tests/test_*retrieval*.py
+  tests/test_review_bench_v2.py tests/test_{pdf_extract_limits,pdf_ocr_outcomes,pdf_image_evidence,defense_eval,synthetic_corpus_gold,scalable_ingestion,upload_pilot,embedding_fingerprint}.py`
+  passed 435 with four dependency-specific skips in 162.72 seconds.
+- After the XML inventory move, a concurrent second full scan exceeded the
+  subprocess deadline of 60 seconds. Shared AST traversal, filtering binding
+  nodes before lexical resolution, and avoiding needless unparse work reduced
+  the local scan from 44.771 to 18.004 seconds wall time (36.681 to 14.967
+  process CPU seconds). Calling the previous and current `source_inventory`
+  on the same tree returned identical ordered lists of 1,294 entries.
+  SHA-256 of `json.dumps(entries).encode()` was
+  `3c126d5e2a02dc6a6623d556e1fe5fca7043c17a4f72bc69fc6d123668ca0569`.
+  `python -m pytest -q tests/test_defense_eval_ci.py::test_json_literals_are_reviewed_without_suffix_hiding
+  tests/test_network_contract_filenames.py tests/test_omega_egress.py` passed
+  293 in 102.03 seconds with the original deadline.
+
+The Word normalization-notice cases and the full-text hydration byte-limit
+case also needed their existing fault injections aimed at the owner of each
+constant. All five boundary cases passed in 7.37 seconds with the original
+limits and exact failure assertions. `python scripts/rename_contract_check.py`
+passed with 618 exact receipts. The authority of these receipts is bounded
+to the reviewed source spans. This is a local checkpoint, not a release.

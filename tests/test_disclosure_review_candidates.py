@@ -93,7 +93,8 @@ def test_no_disclosure_flag_without_citation_and_prohibited_wording_rejected():
 def test_ui_templates_exports_and_docs_use_candidate_language_and_avoid_prohibited_conclusions():
     files_to_scan = [
         *sorted((ROOT / "src/case_intelligence/templates").glob("*.html")),
-        ROOT / "src/case_intelligence/work_product_exports.py",
+        *sorted((ROOT / "src/case_intelligence").rglob("*_exports.py")),
+        ROOT / "src/case_intelligence/export_rendering.py",
         ROOT / "src/case_intelligence/case_assistant_proposals.py",
         ROOT / "docs/CASE_ASSISTANT.md",
     ]

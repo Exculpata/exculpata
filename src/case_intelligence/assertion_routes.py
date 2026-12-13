@@ -7,7 +7,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from .assertion_repository import AssertionEditConflict
 from .assertion_service import ROLE_TYPES as ROLES, ASSERTION_STATUSES as STATUSES
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 from .review_navigation import matter_return_path
 
 # The longest return path the entity and chronology routes accept.

@@ -5,9 +5,9 @@ import json
 import re
 from collections import defaultdict
 
-from .answer_evidence import validated_window_text
+from .evidence_contracts import validated_window_text
 from .timeline_dates import RELATIVE, _extract_mentions, mention_span, resolve_in_context
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 NOTICE = 'Draft timeline generated from the records for attorney review. Entries are not findings.'
 

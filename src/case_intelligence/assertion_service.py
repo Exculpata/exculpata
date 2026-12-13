@@ -9,7 +9,7 @@ import re
 import unicodedata
 
 from .assertion_repository import MAX_RECORDS, MAX_ROLES, MAX_STORAGE_BYTES
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 ASSERTION_TYPES = ('assertion', 'event')
 ASSERTION_STATUSES = ('needs_review', 'confirmed', 'disputed', 'dismissed')

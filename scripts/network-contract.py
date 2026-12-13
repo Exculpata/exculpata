@@ -37,7 +37,7 @@ CONTEXT_NODES = (
 )
 
 
-def file_call_resolver(tree, parents):
+def file_call_resolver(tree, parents, nodes):
     """Resolve unambiguous lexical imports; other bindings cannot grant safety."""
     scope_types = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda,
                    ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
@@ -61,7 +61,15 @@ def file_call_resolver(tree, parents):
     def bind(scope, name, identity=()):
         bindings.setdefault((scope, name), set()).add(identity)
 
-    for node in ast.walk(tree):
+    binding_nodes = (ast.Import, ast.ImportFrom, ast.arg, ast.FunctionDef, ast.AsyncFunctionDef,
+                     ast.ClassDef, ast.ExceptHandler, ast.Global, ast.Nonlocal, ast.MatchAs,
+                     ast.MatchStar, ast.MatchMapping)
+    for node in nodes:
+        if isinstance(node, (ast.Name, ast.Attribute)):
+            if not isinstance(node.ctx, (ast.Store, ast.Del)):
+                continue
+        elif not isinstance(node, binding_nodes):
+            continue
         scope = scope_for(node)
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for item in node.names:
@@ -307,8 +315,16 @@ def _source_entries(root, path):
     if path.is_symlink():
         raise ValueError(f"{relative}:1: symlinked source")
     tree = ast.parse(path.read_text(), filename=relative)
+    # Keep the breadth-first order of ast.walk. Share the traversal across
+    # alias, lexical binding and host checks, discarding it after each file.
+    nodes = [tree]
+    parents = {}
+    for node in nodes:
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+            nodes.append(child)
     aliases = {}
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             for item in node.names:
                 aliases[item.asname or item.name.split('.')[0]] = item.name if item.asname else item.name.split('.')[0]
@@ -316,8 +332,7 @@ def _source_entries(root, path):
             for item in node.names:
                 aliases[item.asname or item.name] = f"{node.module}.{item.name}"
 
-    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    resolve_file_call = file_call_resolver(tree, parents)
+    resolve_file_call = file_call_resolver(tree, parents, nodes)
     def scope_for(node):
         while node in parents:
             node = parents[node]
@@ -347,7 +362,7 @@ def _source_entries(root, path):
                 search = scope_for(search)
             return aliases.get(node.id, node.id)
         if isinstance(node, ast.Attribute):
-            instance = instance_aliases.get((class_for(scope), ast.unparse(node)))
+            instance = instance_aliases and instance_aliases.get((class_for(scope), ast.unparse(node)))
             if instance:
                 return instance
             return resolve(node.value, scope) + "." + node.attr
@@ -365,13 +380,18 @@ def _source_entries(root, path):
                     return name
         return ""
 
+    network_prefixes = tuple(module + "." for module in NETWORK_MODULES)
+
     def networking(name):
-        return any(name == module or name.startswith(module + ".") for module in NETWORK_MODULES)
+        return name in NETWORK_MODULES or name.startswith(network_prefixes)
 
     # A bounded fixed point also follows aliases assigned after their use.
+    assignments = [node for node in nodes if isinstance(node, (
+        ast.FunctionDef, ast.AsyncFunctionDef, ast.Assign, ast.AnnAssign, ast.With, ast.AsyncWith,
+    ))]
     for _ in range(12):
         before = dict(local_aliases), dict(instance_aliases)
-        for node in ast.walk(tree):
+        for node in assignments:
             pairs = []
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
@@ -392,7 +412,10 @@ def _source_entries(root, path):
                     instance_aliases[class_for(node), ast.unparse(target)] = name
         if (local_aliases, instance_aliases) == before:
             break
-    for node in ast.walk(tree):
+    for node in nodes:
+        if not isinstance(node, (ast.Import, ast.ImportFrom, ast.Call, ast.Attribute,
+                                 ast.Name, ast.Constant, ast.JoinedStr)):
+            continue
         kind = None
         detail = ""
         if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -402,11 +425,11 @@ def _source_entries(root, path):
                 kind, detail = "client", "network import"
         elif isinstance(node, ast.Call) and networking(resolve(node.func)):
             kind, detail = "client", resolve(node.func)
-        elif isinstance(node, (ast.Attribute, ast.Name)) and isinstance(node.ctx, ast.Load) and networking(resolve(node)):
+        elif isinstance(node, (ast.Attribute, ast.Name)) and isinstance(node.ctx, ast.Load):
             # Outermost reference only; calls have their own full argument fingerprint.
             parent = parents.get(node)
-            if not isinstance(parent, (ast.Attribute, ast.Call)):
-                kind, detail = "client", resolve(node)
+            if not isinstance(parent, (ast.Attribute, ast.Call)) and networking(name := resolve(node)):
+                kind, detail = "client", name
         if kind:
             scope = []
             parent = node
@@ -429,7 +452,7 @@ def _source_entries(root, path):
             if HOSTNAME.fullmatch(text) and (not isinstance(node, ast.Constant)
                     or not file_literal_context(node, parents, resolve_file_call)):
                 hosts.add(text)
-            if len(text) <= 45:
+            if len(text) <= 45 and ("." in text or ":" in text):
                 try:
                     hosts.add(str(ipaddress.ip_address(text)))
                 except ValueError:

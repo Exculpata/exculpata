@@ -21,7 +21,7 @@ import uuid
 import zipfile
 
 from . import matter_archive as archive
-from .case_lifecycle_support import archive_stage_reservation
+from .managed_storage import archive_stage_reservation
 from .matter_archive_projection import reference
 from .matter_archive_schema import ACTOR_COLUMNS, coverage_manifest, exported_columns
 from .matter_archive_verifier import _jsonl, _preflight_zip, verify_matter_archive
@@ -30,7 +30,8 @@ from .pilot_uploads import CHUNK_BYTES, PilotStore, UploadProblem, is_media_type
 from .portable_matter import MAX_PACKAGE_BYTES, open_matter_into, seal_matter, snapshot_size
 from .portable_proof import MANIFEST_MEMBER, merkle_evidence, verify_disclosure
 from .source_roles import SOURCE_ROLE_LABELS, SourceRoleService
-from .workspace_store import INCOMPLETE_PORTABLE_IMPORT, WorkspaceProblem
+from .workspace_store import INCOMPLETE_PORTABLE_IMPORT
+from .store_records import WorkspaceProblem
 
 _SCHEMA = "exculpata-active-handoff-v1"
 _SOURCES_MEMBER = Path("sources").with_suffix(".jsonl").name
@@ -675,7 +676,10 @@ def restore_matter(
     if size > limit:
         raise ValueError("Snapshot exceeds the destination quota.")
     with (
-        archive_stage_reservation(bench, uuid.uuid4().hex, 2 * size),
+        archive_stage_reservation(
+            uuid.uuid4().hex, 2 * size, lock=bench._storage_reservation_lock,
+            reservations=bench._preservation_reservations, ensure_capacity=bench.storage.ensure_capacity,
+            pending=bench.workspace.pending_upload_bytes, reserved=bench._playback_reserved_bytes),
         TemporaryDirectory(dir=bench.storage.root) as root,
     ):
         path = Path(root) / _SNAPSHOT

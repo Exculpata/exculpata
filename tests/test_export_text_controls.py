@@ -159,16 +159,16 @@ def test_docx_metadata_carriage_returns_do_not_trigger_body_normalization_notice
 
 @pytest.mark.parametrize("value", ["before\rafter", "before\r\nafter\x1b"])
 def test_docx_size_bound_includes_all_normalization_notices(monkeypatch, value):
-    from case_intelligence import work_product_exports
+    from case_intelligence import export_rendering
 
-    notices = work_product_exports._DOCX_LINE_ENDING_NOTICE
+    notices = export_rendering._DOCX_LINE_ENDING_NOTICE
     if "\x1b" in value:
-        notices += work_product_exports._TEXT_PRESENTATION_NOTICE
+        notices += export_rendering._TEXT_PRESENTATION_NOTICE
     total = len(value) + len(notices)
-    monkeypatch.setattr(work_product_exports, "MAX_EXPORT_TEXT_CHARS", total)
+    monkeypatch.setattr(export_rendering, "MAX_EXPORT_TEXT_CHARS", total)
     body = blocks_to_docx((ExportBlock(value),), title="Synthetic title", created_at=STAMP)
     assert "Carriage-return line endings were normalized" in _docx_text(body)
-    monkeypatch.setattr(work_product_exports, "MAX_EXPORT_TEXT_CHARS", total - 1)
+    monkeypatch.setattr(export_rendering, "MAX_EXPORT_TEXT_CHARS", total - 1)
     with pytest.raises(ExportProblem, match="too large"):
         blocks_to_docx((ExportBlock(value),), title="Synthetic title", created_at=STAMP)
 
@@ -413,7 +413,7 @@ def test_structured_excerpt_size_limit_rejects_instead_of_truncating(monkeypatch
     criterion, version, run, decision, metrics = _review_records(matter)
     citation = {**decision.citations[0], "excerpt": EXACT_SOURCE_TEXT}
     decision = replace(decision, citations=(citation,))
-    monkeypatch.setattr("case_intelligence.work_product_exports.MAX_WORKFLOW_EXPORT_BYTES",
+    monkeypatch.setattr("case_intelligence.export_rendering.MAX_WORKFLOW_EXPORT_BYTES",
                         len(EXACT_SOURCE_TEXT.encode()) - 1)
     with pytest.raises(ExportProblem, match="source excerpt exceeds the export limit"):
         export_full_review(matter, criterion, version, run, (decision,), metrics, "json", exported_at=STAMP)

@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Mapping
 
 from .contracts import validate_relative_path
-from .fixture_builder import _FILE_READ_FLAGS, _open_directory_path, _openat2_beneath
+from .store_records import SourceScanItem as SourceScanItem
+from .confined_files import _FILE_READ_FLAGS, _open_directory_path, _openat2_beneath
 from .pilot_uploads import CHUNK_BYTES, DOCX_MEDIA_TYPE
 
 _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW
@@ -51,17 +52,6 @@ class RegisteredSourceLocation:
 
     def staff_projection(self) -> dict[str, str]:
         return {"source_location_id": self.source_location_id, "label": self.label}
-
-
-@dataclass(frozen=True)
-class SourceScanItem:
-    relative_path: str
-    display_name: str
-    media_type: str
-    byte_size: int
-    stable_device: int
-    stable_inode: int
-    stable_mtime_ns: int
 
 
 @dataclass(frozen=True)

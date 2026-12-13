@@ -3,7 +3,7 @@
 from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 _CAPABILITIES = {

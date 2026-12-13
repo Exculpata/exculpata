@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 import zipfile
 
 from .portable_proof import PROOF_MEMBER, binder_commitment, canonical, disclosure_zip, merkle_evidence
-from .work_product_exports import ExportArtifact, ExportProblem
+from .export_contracts import ExportArtifact, ExportProblem
 
 
 def _identifier(kind, value):

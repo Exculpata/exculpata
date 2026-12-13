@@ -17,6 +17,8 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from contextlib import contextmanager
+from .store_records import WorkspaceProblem
 
 GIB = 1024**3
 MIB = 1024**2
@@ -432,3 +434,19 @@ class ManagedMatterStorage:
         capacity = self.capacity()
         if not capacity.ready or value > capacity.available_bytes:
             raise RuntimeError("managed matter storage does not have enough protected capacity")
+
+
+@contextmanager
+def archive_stage_reservation(key, amount, *, lock, reservations, ensure_capacity, pending, reserved):
+    """Share protected disk capacity with upload and playback admission."""
+    amount = max(int(amount), 1)
+    with lock:
+        if key in reservations:
+            raise WorkspaceProblem('An archive staging reservation already exists.')
+        ensure_capacity(pending() + reserved() + amount)
+        reservations[key] = amount
+    try:
+        yield
+    finally:
+        with lock:
+            reservations.pop(key, None)

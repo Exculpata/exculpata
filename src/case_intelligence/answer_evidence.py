@@ -2,7 +2,8 @@
 from collections import Counter
 import re
 
-from .generation import EvidenceItem, MAX_EVIDENCE_CHARS, MAX_EVIDENCE_ITEM_CHARS, MAX_EVIDENCE_ITEMS
+from .evidence_contracts import saved_evidence_window as saved_evidence_window, validated_window_text as validated_window_text
+from .evidence_contracts import EvidenceItem, MAX_EVIDENCE_CHARS, MAX_EVIDENCE_ITEM_CHARS, MAX_EVIDENCE_ITEMS
 
 _WORD = re.compile(r"[^\W_]+", re.UNICODE)
 _FILLER = frozenset("a an and are as at be by did do does for from had has have he her his how i in is it its me of on or our please say says she source sources tell that the their them there these they this those to was we were what when where which who why with would you".split())
@@ -101,35 +102,3 @@ def disclose_evidence_windows(payload, windows):
     payload["evidence_windows"] = windows
     if windows["notice"]:
         payload["review_scope"]["notice"] += " " + windows["notice"]
-
-
-def saved_evidence_window(payload, citation):
-    """Select a new answer's window without guessing a legacy answer's basis."""
-    from .workspace_store import WorkspaceProblem
-    if "evidence_windows" not in payload:
-        return None
-    windows = payload["evidence_windows"]
-    if (not isinstance(windows, dict) or windows.get("version") != 1
-            or not isinstance(windows.get("passages"), list)
-            or len(windows["passages"]) > MAX_EVIDENCE_ITEMS):
-        raise WorkspaceProblem("Saved source window is unavailable.")
-    matches = [row for row in windows["passages"] if isinstance(row, dict)
-               and row.get("support_token") == citation.get("support_token")
-               and row.get("excerpt_digest") == citation.get("excerpt_digest")]
-    if len(matches) != 1:
-        raise WorkspaceProblem("Saved source window is unavailable.")
-    return matches[0]
-
-
-def validated_window_text(text, window):
-    """Only called after the ordinary full-unit saved-citation checks succeed."""
-    from .workspace_store import WorkspaceProblem
-    fields = ("start", "end", "original_chars", "omitted_chars")
-    if not isinstance(window, dict) or any(type(window.get(key)) is not int for key in fields):
-        raise WorkspaceProblem("Saved source window is unavailable.")
-    start, end = window["start"], window["end"]
-    if (not 0 <= start < end <= len(text) or end - start > MAX_EVIDENCE_ITEM_CHARS
-            or window["original_chars"] != len(text)
-            or window["omitted_chars"] != len(text) - (end - start)):
-        raise WorkspaceProblem("Saved source window is unavailable.")
-    return text[start:end]

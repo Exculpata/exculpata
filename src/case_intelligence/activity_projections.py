@@ -6,14 +6,14 @@ from urllib.parse import parse_qs, urlencode
 from fastapi import HTTPException, Request
 from .answer_presentation import answer_failure_notice
 from .identity import AuthContext
-from .media_evidence import format_timestamp
+from .evidence_contracts import format_timestamp
 from .source_admission import (
     LOAD_FILE_COMPLETION_MESSAGE,
     display_load_file_reason,
     is_stored_load_file,
 )
 from .pilot_uploads import MAX_UPLOAD_CHUNK_BYTES, is_media_type
-from .workspace_store import AnswerJobRecord, MatterRecord, UploadItemRecord
+from .store_records import AnswerJobRecord, MatterRecord, UploadItemRecord
 
 
 def build_activity_projections(

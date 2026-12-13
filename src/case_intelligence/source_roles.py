@@ -3,7 +3,7 @@ import json
 from importlib import resources
 
 from .case_lifecycle_guards import install_content_guards
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 SOURCE_ROLE_LABELS = {
@@ -131,7 +131,7 @@ def export_role_snapshot(workspace, matter_id, actor_id):
 
 
 def add_source_role_export(workspace, matter_id, actor_id, administrator_override, add_work_product):
-    from .work_product_exports import ExportArtifact
+    from .export_contracts import ExportArtifact
     unit = workspace.entity_repository(export_read=True, administrator_override=administrator_override)
     with unit.reading(matter_id, actor_id):
         rows = _export_sources(workspace.connection, matter_id)

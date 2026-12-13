@@ -364,7 +364,7 @@ def test_expanded_ocr_processes_more_than_legacy_25_page_cap(tmp_path, monkeypat
     monkeypatch.setenv("CASE_INTELLIGENCE_OCR_MODE", "expanded")
     monkeypatch.setenv("CASE_INTELLIGENCE_MAX_OCR_PAGES", "50")
     monkeypatch.setattr(
-        "case_intelligence.review_bench_v2.extract_pdf_pages",
+        "case_intelligence.native_pdf.extract_pdf_pages",
         lambda _path: tuple(PdfPage(number, "") for number in range(1, 31)),
     )
 

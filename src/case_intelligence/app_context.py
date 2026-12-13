@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from urllib.parse import urlencode
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Iterator, Mapping
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Iterator, Mapping, Protocol, TypeVar, Generic
 
 from anyio import CapacityLimiter
 from fastapi import HTTPException, Request
@@ -16,8 +16,15 @@ from .identity import AuthContext, IdentityService
 from .store_records import MatterRecord, WorkspaceProblem
 
 if TYPE_CHECKING:
-    from .work_product_exports import ExportArtifact
-    from .workbench import CaseIntelligenceWorkbench
+    from .export_contracts import ExportArtifact
+
+
+class ResponseLeaseOwner(Protocol):
+    def begin_matter_response(self, matter: MatterRecord, *, allowed_states: frozenset[str]) -> str: ...
+    def finish_matter_response(self, matter_id: str, lease_id: str) -> None: ...
+
+
+Services = TypeVar("Services", bound=ResponseLeaseOwner)
 
 
 def query_url(path: str, **values: str) -> str:
@@ -26,10 +33,10 @@ def query_url(path: str, **values: str) -> str:
 
 
 @dataclass(frozen=True)
-class AppContext:
+class AppContext(Generic[Services]):
     """One application's shared bindings; referenced services remain mutable."""
 
-    bench: CaseIntelligenceWorkbench
+    bench: Services
     identity: IdentityService
     templates: Jinja2Templates
     auth_context: Callable[[Request], AuthContext]
@@ -80,7 +87,7 @@ def requested_path(request: Request) -> str:
 
 
 def matter_response_dependency(
-    bench: CaseIntelligenceWorkbench,
+    bench: ResponseLeaseOwner,
     request: Request,
     matter: MatterRecord,
     *,

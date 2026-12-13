@@ -13,9 +13,9 @@ from .case_assistant_verification import evidence_text
 from .evidence_graph import EvidenceGraphService
 from .evidence_clocks import account_clocks
 from .exact_search import tokenize_text
-from .full_text_review import FullTextReviewLedger
+from .text_review_repository import FullTextReviewLedger
 from .matter_knowledge import MatterKnowledgeService
-from .review_bench_v2 import Candidate
+from .retrieval_candidates import Candidate
 from .witness_inconsistency import WitnessInconsistencyService
 
 

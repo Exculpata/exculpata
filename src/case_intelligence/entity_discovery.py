@@ -11,7 +11,8 @@ import json
 
 from .entity_extractor import DeterministicEntityExtractor
 from .entity_repository import ANSWER_HISTORY_ACTION
-from .workspace_store import AUTOMATIC_DISCOVERY_PRINCIPAL, WorkspaceProblem
+from .store.constraints import AUTOMATIC_DISCOVERY_PRINCIPAL
+from .store_records import WorkspaceProblem
 
 
 DISCOVERY_BYTE_LIMIT = 16 * 1024 * 1024

@@ -14,7 +14,7 @@ import json
 import re
 import uuid
 
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 # The first history entry of an identity suggested from an answer's cited passage.
 ANSWER_HISTORY_ACTION = 'suggested from an answer passage'

@@ -7,8 +7,8 @@ from contextlib import contextmanager
 import json
 import uuid
 
-from .entity_service import REFERENCE_FIELDS
-from .workspace_store import WorkspaceProblem
+from .store_records import REFERENCE_FIELDS
+from .store_records import WorkspaceProblem
 
 RECORD_FIELDS = ('record_type', 'title', 'statement', 'raw_date', 'date_uncertainty', 'sort_date', 'status')
 TABLES = ('workbench_assertion', 'workbench_assertion_role',

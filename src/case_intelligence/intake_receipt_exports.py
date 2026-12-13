@@ -11,7 +11,8 @@ import io
 import json
 from collections.abc import Mapping
 
-from .work_product_exports import ExportArtifact, ExportProblem, MAX_WORKFLOW_EXPORT_BYTES, _csv_safe
+from .export_contracts import ExportArtifact, ExportProblem, MAX_WORKFLOW_EXPORT_BYTES
+from .export_rendering import _csv_safe
 
 LABELS = {
     'included': 'Included for upload', 'skipped': 'Not uploaded',

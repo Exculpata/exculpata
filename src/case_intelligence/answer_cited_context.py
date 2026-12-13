@@ -11,8 +11,8 @@ from collections.abc import Mapping
 from urllib.parse import urlencode
 
 from .answer_presentation import answer_limitation
-from .answer_evidence import saved_evidence_window
-from .workspace_store import WorkspaceProblem
+from .evidence_contracts import saved_evidence_window
+from .store_records import WorkspaceProblem
 
 
 CONTEXT_NOTICE = (

@@ -7,7 +7,7 @@ from itertools import batched, combinations, groupby, product
 import re
 
 from .evidence_clock_values import read_clock, without_clocks
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 LABEL = "possible inconsistency for review"
 MAX_CANDIDATES = 500

@@ -2,7 +2,7 @@
 from .sqlite_store import read_rows
 import json
 
-from .entity_service import REFERENCE_FIELDS
+from .store_records import REFERENCE_FIELDS
 
 
 ENTITIES_PER_PAGE = 8

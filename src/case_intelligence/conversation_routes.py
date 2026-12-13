@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from .store_records import SharedEditConflict
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def install_conversation_routes(

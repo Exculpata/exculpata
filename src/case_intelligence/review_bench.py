@@ -30,25 +30,21 @@ from .retrieval import RetrievalService, SearchRequest
 from .sqlite_store import SQLiteStore
 from .tickets import TicketStore
 from .pilot_uploads import MAX_FILES, PilotStore, RawUploadLimitMiddleware, UploadProblem
-from .retrieval_limits import INPUT_BLOCKED_STAGE, RetrievalInputProblem
-from .review_bench_v2 import (
-    Candidate,
-    DeterministicEmbeddingAdapter,
-    DeterministicReranker,
-    HybridRetriever,
-    InMemoryHybridBackend,
-    LazySentenceTransformerEmbedding,
-    LazySentenceTransformerReranker,
+from .retrieval_input import INPUT_BLOCKED_STAGE, RetrievalInputProblem, RetrievalUnavailable
+from .retrieval_candidates import Candidate
+from .hybrid_retrieval import (
+    DeterministicEmbeddingAdapter, DeterministicReranker, HybridRetriever, InMemoryHybridBackend,
     PostgresHybridBackend,
-    RemoteEmbeddingAdapter,
-    RemoteRerankerAdapter,
-    delete_postgres_document,
-    delete_postgres_matter_documents,
-    connect_postgres_from_environment,
-    extract_pdf_pages,
-    initialize_postgres_demo,
-    upsert_postgres_document,
 )
+from .review_bench_v2 import (
+    LazySentenceTransformerEmbedding, LazySentenceTransformerReranker, connect_postgres_from_environment,
+    initialize_postgres_demo,
+)
+from .retrieval_adapters import RemoteEmbeddingAdapter, RemoteRerankerAdapter
+from .postgres_retrieval import (
+    delete_postgres_document, delete_postgres_matter_documents, upsert_postgres_document,
+)
+from .native_pdf import extract_pdf_pages
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = PACKAGE_ROOT.parents[1]
@@ -129,10 +125,6 @@ class Citation:
 class GroundedAnswer:
     text: str
     citations: tuple[Citation, ...]
-
-
-class RetrievalUnavailable(RuntimeError):
-    """The configured retrieval path failed; this is not a substantive no-match."""
 
 
 class AnswerProvider(Protocol):

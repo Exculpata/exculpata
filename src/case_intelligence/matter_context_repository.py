@@ -9,7 +9,7 @@ from case_intelligence.legacy_names import (
 )
 import json
 
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 MAX_ITEMS = 50
 MAX_REFERENCES = 1000

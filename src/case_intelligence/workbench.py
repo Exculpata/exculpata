@@ -11,7 +11,8 @@ from .generation_errors import GenerationApprovalRequired
 from .generation_matter import generation_matter_scope
 from .review_budget import DEFAULT_REVIEW_BUDGET, ReviewBudget, validate_primary_limit
 from .review_decision_service import changed_source, review_passages, source_is_current
-from .investigation_planner import PLANNER_VERSION, initial_query, propose_searches, query_key, validate_proposal
+from .investigation_planner import PLANNER_VERSION, propose_searches
+from .search_proposals import initial_query, query_key, validate_proposal
 from time import monotonic
 
 import argparse
@@ -69,7 +70,8 @@ from .identity import (
     OidcProviderClient,
     OidcSettings,
 )
-from .full_text_review import FullTextReviewLedger, iter_text_export, review_export_snapshot
+from .text_review_repository import FullTextReviewLedger
+from .full_text_review import iter_text_export, review_export_snapshot
 from .text_ledger_response import TextLedgerStreamingResponse
 from .answer_evidence import answer_evidence_packet, disclose_evidence_windows
 from .generation import (
@@ -89,18 +91,11 @@ from .report_compilation_flow import ReportCompilationFlow
 from .media_enrichment import enrich_transcript
 from .speech_endpoint import transcribe_recording
 from .media_evidence import (
-    MediaCoordinator,
-    MediaProcessor,
-    TranscriptSummaryResult,
-    TranscriptionV2Client,
-    export_media_summary,
-    export_transcript,
-    format_timestamp,
-    render_clip,
-    transcript_summary_basis,
-    transcript_summary_windows,
-    transcript_processing_notices,
+    MediaCoordinator, MediaProcessor, TranscriptSummaryResult, TranscriptionV2Client,
+    export_media_summary, export_transcript, render_clip, transcript_summary_basis,
+    transcript_summary_windows, transcript_processing_notices,
 )
+from .evidence_contracts import format_timestamp
 from .managed_storage import ManagedMatterStorage, StoragePolicy, format_bytes, storage_reserve_notice
 from .malware_scan import MalwareScanner, scanner_from_environment, scanner_status
 from .source_admission import (
@@ -127,24 +122,21 @@ from .pilot_uploads import (
     pdf_ocr_mode,
     securely_delete_owned_tree,
 )
-from .review_bench import RetrievalUnavailable
+from .retrieval_input import RetrievalUnavailable
+from .postgres_settings import postgres_dsn_from_environment
 from .embedding_index import MISSING_EMBEDDINGS, note_populated_index
 from .retrieval_endpoints import EndpointFailure, RetrievalGrantRequired
-from .retrieval_limits import INPUT_BLOCKED_STAGE, RetrievalInputProblem
-from .review_bench_v2 import (
-    Candidate,
-    DeterministicEmbeddingAdapter,
-    DeterministicReranker,
-    HybridRetriever,
-    InMemoryHybridBackend,
+from .retrieval_input import INPUT_BLOCKED_STAGE, RetrievalInputProblem
+from .retrieval_candidates import Candidate
+from .hybrid_retrieval import (
+    DeterministicEmbeddingAdapter, DeterministicReranker, HybridRetriever, InMemoryHybridBackend,
     PostgresHybridBackend,
-    apply_postgres_migrations,
-    delete_postgres_document,
-    delete_postgres_matter,
-    retain_postgres_workbench_matters,
-    upsert_postgres_document,
 )
-from .review_quality import (
+from .postgres_retrieval import (
+    apply_postgres_migrations, delete_postgres_document, delete_postgres_matter,
+    retain_postgres_workbench_matters, upsert_postgres_document,
+)
+from .review_ranking import (
     broad_summary_queries,
     classify_question,
     filter_broad_summary_evidence,
@@ -158,50 +150,25 @@ from .source_locations import (
     source_registry_from_environment,
 )
 from .service_endpoints import open_service_request, validate_service_endpoint
-from .workspace_store import (
-    AUTOMATIC_DISCOVERY_PRINCIPAL,
-    AnswerJobRecord,
-    ConversationRecord,
-    MatterLifecycleRecord,
-    MatterReadinessRecord,
-    MatterRecord,
-    MAX_AUTOMATIC_MEDIA_SUMMARY_ATTEMPTS,
-    MediaClipRecord,
-    MediaJobRecord,
-    MediaSummaryRecord,
-    MediaTranscriptRecord,
-    MessageRecord,
-    NotebookItemRecord,
-    NotebookReferenceRecord,
-    ReportCitationRecord,
-    ReportRecord,
-    ReportSectionRecord,
-    ResearchJobRecord,
-    ReviewDecisionRecord,
-    ReviewRunRecord,
-    SourceCatalogRecord,
-    SpeakerMappingRecord,
-    TranscriptSegmentRecord,
-    WorkspaceProblem,
-    WorkspaceStore,
-    is_full_text_synthesis,
+from .store.constraints import AUTOMATIC_DISCOVERY_PRINCIPAL, MAX_AUTOMATIC_MEDIA_SUMMARY_ATTEMPTS
+from .store_records import (
+    AnswerJobRecord, ConversationRecord, MatterLifecycleRecord, MatterReadinessRecord, MatterRecord,
+    MediaClipRecord, MediaJobRecord, MediaSummaryRecord, MediaTranscriptRecord, MessageRecord,
+    NotebookItemRecord, NotebookReferenceRecord, ReportCitationRecord, ReportRecord, ReportSectionRecord,
+    ResearchJobRecord, ReviewDecisionRecord, ReviewRunRecord, SourceCatalogRecord, SpeakerMappingRecord,
+    TranscriptSegmentRecord, WorkspaceProblem, is_full_text_synthesis,
 )
+from .workspace_store import WorkspaceStore
 from .workflow_jobs import (
     ResearchCoordinator,
     ReviewCoordinator,
     ReviewDecisionResult,
     WorkflowFailure,
 )
-from .work_product_exports import (
-    ExportArtifact,
-    ExportProblem,
-    MAX_BUNDLE_UNCOMPRESSED_BYTES,
-    export_full_review,
-    export_matter_bundle,
-    export_research,
-    validate_research_basis,
-    export_report,
-)
+from .export_contracts import ExportArtifact, ExportProblem, MAX_BUNDLE_UNCOMPRESSED_BYTES
+from .full_review_exports import export_full_review
+from .work_product_exports import export_matter_bundle, export_report
+from .research_exports import export_research, validate_research_basis
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 _AUDIT_DEVICE_REPLAY = "auth.device.replay"
@@ -1010,7 +977,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
             generator or generator_from_environment(),
             maximum_active=generation_concurrency,
         )
-        configured_postgres_dsn = self._postgres_dsn_from_environment()
+        configured_postgres_dsn = postgres_dsn_from_environment()
         self._postgres_projection_configured = bool(
             postgres_connection is not None or configured_postgres_dsn
         )
@@ -1153,37 +1120,6 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         ):
             raise RuntimeError("workbench runtime directory is unsafe")
         self.runtime_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-
-    @staticmethod
-    def _postgres_dsn_from_environment() -> str:
-        inline = os.getenv("CASE_INTELLIGENCE_POSTGRES_DSN", "").strip()
-        configured_file = os.getenv(
-            "CASE_INTELLIGENCE_POSTGRES_DSN_FILE", ""
-        ).strip()
-        if inline and configured_file:
-            raise RuntimeError(
-                "Configure only one of CASE_INTELLIGENCE_POSTGRES_DSN or "
-                "CASE_INTELLIGENCE_POSTGRES_DSN_FILE"
-            )
-        if not configured_file:
-            return inline
-        path = Path(configured_file)
-        try:
-            metadata = path.lstat()
-            if (
-                path.is_symlink()
-                or not stat.S_ISREG(metadata.st_mode)
-                or stat.S_IMODE(metadata.st_mode) != 0o600
-                or metadata.st_uid != os.geteuid()
-                or metadata.st_size > 4_096
-            ):
-                raise RuntimeError("PostgreSQL connection file is unsafe")
-            value = path.read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeDecodeError) as exc:
-            raise RuntimeError("PostgreSQL connection file is unavailable") from exc
-        if not value or any(character in value for character in "\r\n\x00"):
-            raise RuntimeError("PostgreSQL connection file is invalid")
-        return value
 
     @staticmethod
     def _connect_postgres(dsn: str):
@@ -4017,7 +3953,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         if not FullTextReviewLedger(self.workspace).enabled(run.run_id):
             return decisions
         from .full_text_review import resolve_text_export_citations
-        from .work_product_exports import MAX_WORKFLOW_EXPORT_BYTES
+        from .export_contracts import MAX_WORKFLOW_EXPORT_BYTES
         remaining, hydrated = MAX_WORKFLOW_EXPORT_BYTES, []
         with self.source_store(matter).mutation_guard():
             for decision in decisions:
@@ -4857,7 +4793,8 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         return self._current_workflow_citation(matter, citation)
 
     def _validate_answer_context(self, matter, job, snapshot, citations=()):
-        from .answer_context import AnswerContextRepository, references
+        from .answer_context_repository import AnswerContextRepository
+        from .answer_context import references
         if (snapshot['matter_id'] != job.matter_id or snapshot['actor_id'] != job.actor_id or
             snapshot['job_id'] != job.job_id or snapshot['conversation_id'] != job.conversation_id):
             raise WorkspaceProblem('Accepted context does not match this answer request.')
@@ -4918,7 +4855,8 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                 for message in messages
                 if message.ordinal < question_message.ordinal
             )
-            from .answer_context import AnswerContextRepository, orientation, admit
+            from .answer_context_repository import AnswerContextRepository
+            from .answer_context import orientation, admit
             from .recorded_generation import RecordedDispatch
             context_repository = AnswerContextRepository(self.workspace)
             with self.workspace._lock:
@@ -5128,7 +5066,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                 except (ValueError, KeyError, TypeError, OSError, IndexError) as exc:
                     raise AnswerJobFailure("Evidence changed before the answer was saved.") from exc
             if result.payload.get('recorded_context_job'):
-                from .answer_context import AnswerContextRepository
+                from .answer_context_repository import AnswerContextRepository
                 with self.workspace._lock:
                     snapshot = AnswerContextRepository(self.workspace).snapshot(job.matter_id, job.job_id)
                     if snapshot is None:
@@ -5274,8 +5212,9 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         The repository owns metadata checks; the existing verifier owns bytes.
         Completed outputs keep their historical human-decision context.
         """
-        from .full_text_synthesis import validate_prepared
-        from .full_text_review import compact_locator, resolve_text_report_citations
+        from .synthesis_input import validate_prepared
+        from .text_review_repository import compact_locator
+        from .full_text_review import resolve_text_report_citations
         receipt = validate_prepared(prepared)
         if receipt["matter_id"] != matter.matter_id:
             raise WorkspaceProblem("The synthesis input belongs to another matter.")
@@ -5325,8 +5264,8 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
                 validate_locked=lambda: service.repository.validate_locked(matter.matter_id, actor_id, receipt))
 
     def _process_full_text_synthesis(self, job, cancelled):
-        from .full_text_synthesis import validate_job_input, input_notice
-        from .hierarchical_synthesis import synthesis_answer
+        from .synthesis_input import validate_job_input, input_notice
+        from .synthesis_receipts import synthesis_answer
         matter = self._matter_by_id(job.matter_id)
         service = self._full_text_synthesis_service(matter)
         prepared = dict(job.result)
@@ -5371,7 +5310,7 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         """Use one source and locator predicate for display and recovery admission."""
         if is_full_text_synthesis(job.plan, job.result):
             try:
-                from .full_text_synthesis import validate_job_input
+                from .synthesis_input import validate_job_input
                 validate_job_input(job)
                 with self.source_store(matter).mutation_guard():
                     self._validate_full_text_synthesis_sources(matter, job.result)
@@ -5826,7 +5765,8 @@ class CaseIntelligenceWorkbench(AnswerQuestionDrafts, WorkbenchRetrieval):
         citations = self._validated_research_citations(matter, citations)
         hierarchy = None
         if plan.get("synthesis_version") == 1:
-            from .hierarchical_synthesis import run_synthesis, synthesis_answer
+            from .hierarchical_synthesis import run_synthesis
+            from .synthesis_receipts import synthesis_answer
 
             def synthesis_boundary():
                 if cancelled():

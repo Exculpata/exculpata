@@ -13,7 +13,8 @@ from .evidence_clock_values import read_clock, without_clocks
 from .witness_inconsistency import (
     _COLOR, _DIRECTION, _PLACE, _QUANTITY, _TIME, _VISIBILITY, _differences,
 )
-from .work_product_exports import ExportBlock, blocks_to_docx, blocks_to_markdown
+from .export_contracts import ExportBlock
+from .export_rendering import blocks_to_docx, blocks_to_markdown
 
 
 _DISCOVERY = "discovery_production"

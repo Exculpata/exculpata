@@ -18,7 +18,7 @@ from case_intelligence.exact_search_results import search_documents
 def ingest(tmp_path, monkeypatch, pages, recognize, *, mode="expanded", limit="500"):
     monkeypatch.setenv("CASE_INTELLIGENCE_OCR_MODE", mode)
     monkeypatch.setenv("CASE_INTELLIGENCE_MAX_OCR_PAGES", limit)
-    monkeypatch.setattr("case_intelligence.review_bench_v2.extract_pdf_pages", lambda _: pages)
+    monkeypatch.setattr("case_intelligence.native_pdf.extract_pdf_pages", lambda _: pages)
     monkeypatch.setattr(pilot_uploads, "_ocr_pdf_page", lambda source, page, **_: recognize(source, page))
     store = PilotStore(tmp_path / "store")
     document, _ = store.store_stream("synthetic.pdf", "application/pdf", io.BytesIO(b"%PDF-synthetic-outcomes"))

@@ -16,7 +16,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .ask_router import classify
 from .store_records import MatterRecord
-from .workspace_store import AUTOMATIC_DISCOVERY_PRINCIPAL, WorkspaceProblem
+from .store.constraints import AUTOMATIC_DISCOVERY_PRINCIPAL
+from .store_records import WorkspaceProblem
 
 # Bound reads explicitly: crossing a bound refuses a partial briefing.
 MAX_ROWS = 100_000

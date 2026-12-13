@@ -1531,7 +1531,7 @@ class WorkspaceStore(
             if not isinstance(payload, dict):
                 raise RuntimeError("stored conversation payload is invalid")
             if payload.get('recorded_context_job'):
-                from .answer_context import AnswerContextRepository
+                from .answer_context_repository import AnswerContextRepository
                 with self._lock:
                     payload['context_supplied'] = AnswerContextRepository(self).receipt(matter_id, payload['recorded_context_job'])
                 if payload['context_supplied'] is None:
@@ -2140,7 +2140,7 @@ class WorkspaceStore(
                     (plan_json, result_json, job_id),
                 )
                 if is_full_text_synthesis(initial_plan, initial_result):
-                    from .full_text_synthesis import validate_job_input
+                    from .synthesis_input import validate_job_input
                     initial_row = self.connection.execute(
                         "SELECT * FROM workbench_research_job WHERE job_id=?", (job_id,),
                     ).fetchone()
@@ -2461,7 +2461,7 @@ class WorkspaceStore(
                     or is_full_text_synthesis(None, result)):
                 if expected_job is None or validate_locked is None:
                     raise WorkspaceProblem("Full-text synthesis checkpoints require a validated active attempt.")
-                from .full_text_synthesis import validate_job_input
+                from .synthesis_input import validate_job_input
                 current_job = self._research_job(current)
                 validate_job_input(current_job)
                 validate_job_input(current_job, result)
@@ -2525,7 +2525,7 @@ class WorkspaceStore(
                     or is_full_text_synthesis(None, result)):
                 if expected_job is None or validate_locked is None:
                     raise WorkspaceProblem("Full-text synthesis completion requires a validated active attempt.")
-                from .full_text_synthesis import validate_job_input
+                from .synthesis_input import validate_job_input
                 current_job = self._research_job(row)
                 validate_job_input(current_job)
                 validate_job_input(current_job, result)
@@ -2745,7 +2745,7 @@ class WorkspaceStore(
                 raise KeyError(job_id)
             full_text = is_full_text_synthesis(json.loads(current["plan_json"]), json.loads(current["result_json"]))
             if full_text:
-                from .full_text_synthesis import validate_job_input
+                from .synthesis_input import validate_job_input
                 validate_job_input(self._research_job(current))
                 if validate_locked is None:
                     raise WorkspaceProblem("Resuming synthesis requires validation of its frozen input.")
@@ -3080,7 +3080,7 @@ class WorkspaceStore(
             raise WorkspaceProblem("That source set is empty or no longer available.")
         run_id = f"review-run-{uuid.uuid4().hex}"
         now = self._now()
-        from .full_text_review import DEFAULT_TEXT_POLICY, TextReviewPolicy
+        from .full_text_review_budget import DEFAULT_TEXT_POLICY, TextReviewPolicy
         policy = text_policy or DEFAULT_TEXT_POLICY
         if not isinstance(policy, TextReviewPolicy):
             raise ValueError("Invalid full-text policy")
@@ -3138,7 +3138,7 @@ class WorkspaceStore(
                 (parameters[0], 1 if run_kind == "sample" else 0, *parameters[1:]),
             )
             if review_mode == "full_text":
-                from .full_text_review import FullTextReviewLedger
+                from .text_review_repository import FullTextReviewLedger
                 try:
                     FullTextReviewLedger(self).enable_locked(run_id, policy=policy, scope_clause=scope_clause,
                         scope_parameters=(scope_id,) if scope_id else ())

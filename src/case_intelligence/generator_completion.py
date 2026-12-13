@@ -117,7 +117,7 @@ _REFRESH_LOCK = threading.Lock()
 
 
 def schema_refused(client: object, *, thinking: bool = True) -> None:
-    from .generation import GenerationUnavailable
+    from .generation_errors import GenerationUnavailable
     from .generation_errors import GeneratorFailureDiagnostic
 
     with _REFRESH_LOCK:
@@ -130,69 +130,6 @@ def schema_refused(client: object, *, thinking: bool = True) -> None:
         "Search and source review still work.",
         diagnostic=GeneratorFailureDiagnostic(category="response_validation", detail_code="schema_refused"),
     )
-
-
-def generator_available(client: object, *, thinking: bool, use_client_availability: bool = False) -> bool:
-    from urllib.parse import quote
-    from .generation import (
-        GenerationUnavailable, OllamaGenerator, OpenAICompatibleGenerator, _bounded_json_get,
-    )
-    from .generation_errors import (
-        GeneratorFailureDiagnostic, capture_availability_diagnostics, log_generator_diagnostic,
-    )
-    from .generator_schema import openai_assistant_api
-
-    if not isinstance(client, (OllamaGenerator, OpenAICompatibleGenerator)):
-        return client.available
-    refresh_generator_schema(client, thinking=thinking)
-    try:
-        schema_refused(client, thinking=thinking)
-    except GenerationUnavailable as exc:
-        client._last_availability_diagnostic = exc.diagnostic
-        if exc.diagnostic is not None:
-            log_generator_diagnostic("availability", exc.diagnostic)
-        return False
-    adapter = OllamaGenerator if isinstance(client, OllamaGenerator) else OpenAICompatibleGenerator
-    if use_client_availability and type(client).available is not adapter.available:
-        return client.available
-    path, collection, identifier = (
-        ("/api/tags", "models", "name") if isinstance(client, OllamaGenerator)
-        else ("/v1/models", "data", "id")
-    )
-    availability_timeout = (
-        min(float(client.timeout), 10.0) if client.endpoint.startswith("https://") else 2.0
-    )
-    req_kwargs = {"opener": client._opener} if client._opener is not None else {}
-    with capture_availability_diagnostics() as diagnostics:
-        payload = _bounded_json_get(
-            f"{client.endpoint}{path}", timeout=availability_timeout, headers=client._headers, **req_kwargs,
-        )
-    found = any(isinstance(item, dict) and item.get(identifier) == client.model
-                for item in payload.get(collection, []))
-    if (
-        not found
-        and isinstance(client, OpenAICompatibleGenerator)
-        and openai_assistant_api(client.schema_server, client.model, endpoint=client.endpoint) == "responses"
-        and (not diagnostics or diagnostics[-1].detail_code == "oversized_response")
-    ):
-        with capture_availability_diagnostics() as single_diags:
-            single = _bounded_json_get(
-                f"{client.endpoint}/v1/models/{quote(client.model, safe='')}",
-                timeout=availability_timeout, headers=client._headers, **req_kwargs,
-            )
-        if isinstance(single, dict) and single.get("id") == client.model:
-            found = True
-        elif single_diags:
-            diagnostics.extend(single_diags)
-    if found:
-        client._last_availability_diagnostic = None
-    elif diagnostics:
-        client._last_availability_diagnostic = diagnostics[-1]
-    else:
-        diag = GeneratorFailureDiagnostic(category="model_unavailable", status_code=200, detail_code="model_not_listed")
-        client._last_availability_diagnostic = diag
-        log_generator_diagnostic("availability", diag)
-    return found
 
 
 _SINGLE_SCHEMA_ATTEMPT = ContextVar("single_schema_attempt", default=False)
@@ -228,7 +165,7 @@ def complete_structured(
 ) -> Mapping[str, object]:
     """Validate every reply locally, with bounded repair attempts for probed servers."""
 
-    from .generation import GenerationUnavailable, GenerationSchemaRejected
+    from .generation_errors import GenerationUnavailable, GenerationSchemaRejected
 
     if getattr(client, "_schema_checks_started", False):
         refresh_generator_schema(client, thinking=thinking)
@@ -266,7 +203,7 @@ def repair_message(messages: list[dict[str, str]], attempt: int) -> list[dict[st
 
 
 def openai_message(response: Mapping[str, object]) -> Mapping[str, object]:
-    from .generation import GenerationUnavailable
+    from .generation_errors import GenerationUnavailable
 
     choices = response.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
@@ -278,7 +215,8 @@ def openai_message(response: Mapping[str, object]) -> Mapping[str, object]:
 
 
 def parse_model_content(content: object) -> Mapping[str, object]:
-    from .generation import GenerationUnavailable, GenerationInvalidContent, MAX_RESPONSE_BYTES
+    from .generation_errors import GenerationUnavailable, GenerationInvalidContent
+    from .evidence_contracts import MAX_RESPONSE_BYTES
 
     if not isinstance(content, str) or len(content) > MAX_RESPONSE_BYTES:
         raise GenerationUnavailable("The answer service returned invalid structured content.")
@@ -307,7 +245,7 @@ def effective_thinking(client: object) -> bool:
 
 
 def expected_request_settings(thinking: bool) -> dict[str, bool | int]:
-    from .generation import DEFAULT_REVIEW_BUDGET
+    from .review_budget import DEFAULT_REVIEW_BUDGET
 
     return {"thinking": thinking, "output_tokens": DEFAULT_REVIEW_BUDGET.output_tokens,
             "reasoning_tokens": DEFAULT_REVIEW_BUDGET.reasoning_tokens if thinking else 0}

@@ -3,18 +3,16 @@ from __future__ import annotations
 
 import json
 from json import dumps as _serialize_json
-import math
 import os
 import re
 import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
 from typing import Callable, Mapping, Protocol, Sequence
 from urllib.parse import urlparse
 
-from .answer_presentation import (
+from .saved_notices import (
     GENERATED_ANSWER_INTRODUCTION,
     GENERATED_TRANSCRIPT_INTRODUCTION,
 )
@@ -22,14 +20,14 @@ from .review_budget import DEFAULT_REVIEW_BUDGET
 from .question_generation import (
     QuestionGenerationProfile, generate_question_draft, question_profile_from_environment,
 )
-from .review_quality import answer_advances_objective, classify_question
+from .review_ranking import answer_advances_objective, classify_question
 from .external_generator import DestinationRejected
 from .generator_config import generator_server as _generator_server, validate_generator_environment
 from .service_endpoints import open_service_request
 from .generator_completion import (
     complete_structured as _complete_structured,
     generator_api_key as _generator_api_key,
-    initialize_schema, effective_thinking, expected_request_settings, generator_available,
+    initialize_schema, effective_thinking, expected_request_settings, schema_refused,
     openai_message as _openai_message,
     parse_model_content as _parse_model_content,
     request_thinking as _request_thinking,
@@ -46,117 +44,18 @@ from .generation_errors import (
 )
 from .generation_matter import _evaluation_request_options, require_generation_grant
 from .generator_schema import openai_wire_dialect, refuse_tool_request
-from .model_qualification import UNVALIDATED_MODEL_LABEL, qualification_label
 from .service_endpoints import validate_service_endpoint
-
-MAX_QUESTION_CHARS = 2_000
-MAX_EVIDENCE_ITEMS = DEFAULT_REVIEW_BUDGET.synthesis_inputs
-MAX_EVIDENCE_CHARS = DEFAULT_REVIEW_BUDGET.evidence_chars
-MAX_EVIDENCE_ITEM_CHARS = DEFAULT_REVIEW_BUDGET.evidence_item_chars
-MAX_ANSWER_CLAIMS = 8
-# Retain the exact historical value for saved-work readers. New service output
-# describes the checks performed without claiming semantic verification.
-LEGACY_VERIFICATION_OMISSION_NOTICE = "Some generated statements were omitted because their source support could not be verified."
-VERIFICATION_OMISSION_NOTICE = "Some generated statements were omitted because they did not pass citation and text checks."
-MAX_HISTORY_CHARS = 6_000
-MAX_WORKING_CONTEXT_CHARS = 12_000
-MAX_RESPONSE_BYTES = 1024 * 1024
-DEFAULT_TIMEOUT_SECONDS = 90.0
-_TOKEN = re.compile(r"[a-z0-9]+")
-_NUMBER = re.compile(r"\b\d[\d:./-]*\b")
-_QUOTE = re.compile(r"[\"“]([^\"”]{4,240})[\"”]")
-_SINGLE_QUOTE = re.compile(r"['‘]([^'’]{4,240})['’]")
-_EVIDENCE_MARKER = re.compile(r"\[(?:S|E)\d+\]", re.IGNORECASE)
-_TRANSCRIPT_ATTRIBUTION = re.compile(
-    r"^(?:according to the machine transcript,?\s*|"
-    r"the machine transcript appears to (?:say|state|indicate|describe|mention|reflect)"
-    r"(?: that)?\s*)",
-    re.IGNORECASE,
+from .evidence_contracts import (
+    UNVALIDATED_MODEL_LABEL, unattested_model_notice as qualification_label,
+    _TRANSCRIPT_ATTRIBUTION as _TRANSCRIPT_ATTRIBUTION,
+    MAX_QUESTION_CHARS, MAX_EVIDENCE_ITEMS, MAX_EVIDENCE_CHARS, MAX_EVIDENCE_ITEM_CHARS,
+    MAX_ANSWER_CLAIMS, LEGACY_VERIFICATION_OMISSION_NOTICE as LEGACY_VERIFICATION_OMISSION_NOTICE,
+    VERIFICATION_OMISSION_NOTICE, MAX_HISTORY_CHARS, MAX_WORKING_CONTEXT_CHARS, MAX_RESPONSE_BYTES,
+    DEFAULT_TIMEOUT_SECONDS, _NUMBER as _NUMBER, _QUOTE, _SINGLE_QUOTE, _EVIDENCE_MARKER,
+    _STOP_WORDS as _STOP_WORDS, TRANSCRIPT_EVIDENCE_KIND, MEDIA_TRANSCRIPT_NOTICE, EvidenceItem,
+    VerifiedClaim, VerifiedAnswer, VerifiedReviewDecision, _tokens as _tokens, _verify_text,
+    _exact_original_span, verify_original_claim as verify_original_claim,
 )
-_TRANSCRIPT_ATTRIBUTION_REFERENCE = re.compile(
-    r"(?:according\s+to\s+(?:the\s+)?(?:machine\s+)?transcript,?\s*|"
-    r"(?:(?:the|a)\s+)?(?:(?:machine|audio)[-\s]+)?transcript"
-    r"(?:\s+evidence)?\s+"
-    r"(?:appears\s+to\s+)?(?:say|says|said|state|states|stated|indicate|"
-    r"indicates|indicated|describe|describes|described|mention|mentions|"
-    r"mentioned|reflect|reflects|reflected)(?:\s+that)?\s*)",
-    re.IGNORECASE,
-)
-_NEGATION_WORDS = {"cannot", "neither", "never", "no", "none", "nor", "not", "without"}
-_STOP_WORDS = {
-    "a", "about", "after", "again", "all", "also", "an", "and", "are", "as",
-    "at", "be", "because", "before", "between", "both", "but", "by", "did",
-    "do", "does", "during", "each", "for", "from", "had", "has", "have", "he",
-    "her", "his", "i", "in", "into", "is", "it", "its", "not", "of", "on", "or",
-    "our", "she", "so", "that", "the", "their", "then", "there", "these", "they",
-    "this", "to", "was", "were", "what", "when", "where", "which", "while", "who",
-    "with", "would",
-}
-TRANSCRIPT_EVIDENCE_KIND = "transcript"
-MEDIA_TRANSCRIPT_NOTICE = (
-    "Transcript-based orientation: this answer reports what the machine transcript "
-    "appears to say. It does not establish that an event occurred or that a speaker "
-    "was identified correctly. Transcription, translation, and diarization can be "
-    "mistaken; review the recording at the cited timestamps."
-)
-
-
-@dataclass(frozen=True)
-class EvidenceItem:
-    evidence_id: str
-    source_name: str
-    location: str
-    excerpt: str
-    evidence_kind: str = "document"
-    document_id: str = ""
-
-
-@dataclass(frozen=True)
-class VerifiedClaim:
-    text: str
-    evidence_ids: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class VerifiedAnswer:
-    answerable: bool
-    introduction: str
-    claims: tuple[VerifiedClaim, ...]
-    limitation: VerifiedClaim | None
-    missing_information: str
-    used_evidence_ids: tuple[str, ...]
-    model_called: bool
-    elapsed_ms: int
-    omitted_claims: int = 0
-    evidence_notice: str = ""
-    # Retain consumed output slots even when identical verified claims collapse.
-    # Classification callers must not infer completeness from the shorter list.
-    duplicate_claims: int = 0
-    # Legacy limitation/text retain the combined display used by conversations.
-    # When verification_notice is present, source_limitation is the separate
-    # sourced qualification (possibly None); the notice has no source support.
-    source_limitation: VerifiedClaim | None = None
-    verification_notice: str = ""
-    # Explicit raw-model abstention, distinct from no evidence or rejected claims.
-    generator_answerable: bool | None = None
-
-    @property
-    def text(self) -> str:
-        if not self.answerable:
-            return self.missing_information or self.introduction
-        parts = [self.introduction, *(claim.text for claim in self.claims)]
-        if self.limitation is not None:
-            parts.append(f"Limitation: {self.limitation.text}")
-        return "\n".join(part for part in parts if part)
-
-
-@dataclass(frozen=True)
-class VerifiedReviewDecision:
-    decision: str
-    rationale: str
-    used_evidence_ids: tuple[str, ...]
-    model_called: bool
-    elapsed_ms: int
 
 
 def _completion_token_limit(output_tokens: int, thinking: bool) -> int:
@@ -629,7 +528,8 @@ class OllamaGenerator:
         return _complete_structured(self, send, parse, ANSWER_SCHEMA, thinking=thinking)
 
     def draft_questions(self, *, purpose: str, topic: str, evidence: Sequence[EvidenceItem]) -> Mapping[str, object]:
-        return generate_question_draft(self, "ollama", purpose=purpose, topic=topic, evidence=evidence)
+        return generate_question_draft(self, "ollama", purpose=purpose, topic=topic, evidence=evidence,
+                                       request_json=_bounded_json_request)
 
     def classify_source(
         self,
@@ -821,7 +721,68 @@ class OpenAICompatibleGenerator:
 
 
     def draft_questions(self, *, purpose: str, topic: str, evidence: Sequence[EvidenceItem]) -> Mapping[str, object]:
-        return generate_question_draft(self, "openai", purpose=purpose, topic=topic, evidence=evidence)
+        return generate_question_draft(self, "openai", purpose=purpose, topic=topic, evidence=evidence,
+                                       request_json=_bounded_json_request)
+
+
+def generator_available(client: object, *, thinking: bool, use_client_availability: bool = False) -> bool:
+    from urllib.parse import quote
+    from .generation_errors import (
+        GeneratorFailureDiagnostic, capture_availability_diagnostics, log_generator_diagnostic,
+    )
+    from .generator_schema import openai_assistant_api
+
+    if not isinstance(client, (OllamaGenerator, OpenAICompatibleGenerator)):
+        return client.available
+    refresh_generator_schema(client, thinking=thinking)
+    try:
+        schema_refused(client, thinking=thinking)
+    except GenerationUnavailable as exc:
+        client._last_availability_diagnostic = exc.diagnostic
+        if exc.diagnostic is not None:
+            log_generator_diagnostic("availability", exc.diagnostic)
+        return False
+    adapter = OllamaGenerator if isinstance(client, OllamaGenerator) else OpenAICompatibleGenerator
+    if use_client_availability and type(client).available is not adapter.available:
+        return client.available
+    path, collection, identifier = (
+        ("/api/tags", "models", "name") if isinstance(client, OllamaGenerator)
+        else ("/v1/models", "data", "id")
+    )
+    availability_timeout = (
+        min(float(client.timeout), 10.0) if client.endpoint.startswith("https://") else 2.0
+    )
+    req_kwargs = {"opener": client._opener} if client._opener is not None else {}
+    with capture_availability_diagnostics() as diagnostics:
+        payload = _bounded_json_get(
+            f"{client.endpoint}{path}", timeout=availability_timeout, headers=client._headers, **req_kwargs,
+        )
+    found = any(isinstance(item, dict) and item.get(identifier) == client.model
+                for item in payload.get(collection, []))
+    if (
+        not found
+        and isinstance(client, OpenAICompatibleGenerator)
+        and openai_assistant_api(client.schema_server, client.model, endpoint=client.endpoint) == "responses"
+        and (not diagnostics or diagnostics[-1].detail_code == "oversized_response")
+    ):
+        with capture_availability_diagnostics() as single_diags:
+            single = _bounded_json_get(
+                f"{client.endpoint}/v1/models/{quote(client.model, safe='')}",
+                timeout=availability_timeout, headers=client._headers, **req_kwargs,
+            )
+        if isinstance(single, dict) and single.get("id") == client.model:
+            found = True
+        elif single_diags:
+            diagnostics.extend(single_diags)
+    if found:
+        client._last_availability_diagnostic = None
+    elif diagnostics:
+        client._last_availability_diagnostic = diagnostics[-1]
+    else:
+        diag = GeneratorFailureDiagnostic(category="model_unavailable", status_code=200, detail_code="model_not_listed")
+        client._last_availability_diagnostic = diag
+        log_generator_diagnostic("availability", diag)
+    return found
 
 
 class UnavailableGenerator:
@@ -860,114 +821,14 @@ def generator_from_environment() -> GeneratorClient:
     else:
         raise ValueError("unsupported local generator backend")
     client.question_profile = profile
+    # A configured name alone never attests the digest of the running model.
     try:
-        client.model_notice = qualification_label(model)  # type: ignore[attr-defined]
+        client.model_notice = qualification_label(model)
     except (OSError, ValueError):
-        client.model_notice = UNVALIDATED_MODEL_LABEL  # type: ignore[attr-defined]
+        client.model_notice = UNVALIDATED_MODEL_LABEL
     if backend in {"ollama", "openai"}:
         _probe_generator(client)
     return client
-
-
-def _tokens(value: str) -> tuple[str, ...]:
-    return tuple(_TOKEN.findall(value.casefold()))
-
-
-def _verify_text(text: object, evidence_ids: object, evidence: Mapping[str, EvidenceItem]) -> VerifiedClaim | None:
-    if not isinstance(text, str):
-        return None
-    normalized = " ".join(text.split()).strip()
-    if not normalized or len(normalized) > 800 or _EVIDENCE_MARKER.search(normalized):
-        return None
-    if not isinstance(evidence_ids, list) or not 1 <= len(evidence_ids) <= 4:
-        return None
-    identifiers: list[str] = []
-    for identifier in evidence_ids:
-        if not isinstance(identifier, str) or identifier not in evidence or identifier in identifiers:
-            return None
-        identifiers.append(identifier)
-    cited = tuple(evidence[identifier] for identifier in identifiers)
-    cited_kinds = {item.evidence_kind for item in cited}
-    # A single generated sentence cannot safely attribute individual clauses to
-    # different evidence kinds: aggregate token overlap could otherwise let a
-    # document and transcript support each other's swapped attribution.  The
-    # prompt requires one independently supported claim per kind, so fail this
-    # claim closed and allow the ordinary repair pass to split it.
-    if len(cited_kinds) != 1:
-        return None
-    transcript_only = cited_kinds == {TRANSCRIPT_EVIDENCE_KIND}
-    attribution = _TRANSCRIPT_ATTRIBUTION.match(normalized)
-    if (
-        _TRANSCRIPT_ATTRIBUTION_REFERENCE.search(normalized) is not None
-        and not transcript_only
-    ):
-        return None
-    coverage_text = normalized
-    if transcript_only:
-        if attribution is None:
-            return None
-        coverage_text = normalized[attribution.end():].lstrip(" ,:;-–—")
-        if not coverage_text:
-            return None
-    source_text = "\n".join(item.excerpt for item in cited).casefold()
-    for quoted in _QUOTE.findall(normalized):
-        if " ".join(quoted.casefold().split()) not in " ".join(source_text.split()):
-            return None
-    source_numbers = set(_NUMBER.findall(source_text))
-    if any(number not in source_numbers for number in _NUMBER.findall(normalized.casefold())):
-        return None
-    claim_tokens = _tokens(coverage_text)
-    claim_terms = [
-        token for token in claim_tokens if token not in _STOP_WORDS and len(token) > 2
-    ]
-    source_terms = set(_tokens(source_text))
-    if claim_terms:
-        overlap = sum(1 for token in claim_terms if token in source_terms)
-        coverage_ratio = 0.45 if transcript_only else 0.60
-        required = min(
-            len(claim_terms),
-            max(
-                2 if len(claim_terms) >= 2 else 1,
-                math.ceil(len(claim_terms) * coverage_ratio),
-            ),
-        )
-        if overlap < required:
-            return None
-        claim_negated = bool(_NEGATION_WORDS.intersection(claim_tokens))
-        best_sentence_tokens: tuple[str, ...] = ()
-        best_overlap = -1
-        for sentence in re.split(r"[\n.!?;]+", source_text):
-            sentence_tokens = _tokens(sentence)
-            sentence_terms = set(sentence_tokens)
-            sentence_overlap = sum(1 for token in claim_terms if token in sentence_terms)
-            if sentence_overlap > best_overlap:
-                best_sentence_tokens = sentence_tokens
-                best_overlap = sentence_overlap
-        if (
-            best_overlap >= math.ceil(len(claim_terms) * coverage_ratio)
-            and bool(_NEGATION_WORDS.intersection(best_sentence_tokens)) != claim_negated
-        ):
-            return None
-    return VerifiedClaim(normalized, tuple(identifiers))
-
-
-def _exact_original_span(claim, evidence_map):
-    """Additional C guard: context cannot supply a missing noun or attribution."""
-    if claim is None:
-        return None
-    span = claim.text
-    if all(evidence_map[i].evidence_kind == TRANSCRIPT_EVIDENCE_KIND for i in claim.evidence_ids):
-        attribution = _TRANSCRIPT_ATTRIBUTION.match(span)
-        if attribution:
-            span = span[attribution.end():].lstrip(" ,:;-–—")
-    span = " ".join(span.casefold().split()).strip(' .')
-    return claim if span and all(span in " ".join(evidence_map[i].excerpt.casefold().split())
-                                for i in claim.evidence_ids) else None
-
-
-def verify_original_claim(text, support_ids, originals):
-    """Revalidate a saved claim against originals, never intermediate prose."""
-    return _verify_text(text, support_ids, originals)
 
 
 class GroundedGenerationService:
@@ -1006,7 +867,7 @@ class GroundedGenerationService:
             not isinstance(self.client, OpenAICompatibleGenerator)
             or getattr(self.client, "schema_server", "vllm") == "openai"
         ):
-            from .workspace_store import WorkspaceProblem
+            from .store_records import WorkspaceProblem
             raise WorkspaceProblem('Saved context requires a supported runtime chat tokenizer; this configured adapter cannot establish capacity.')
         intent = classify_question(question)
         excluded_kinds = frozenset(intent.excluded_evidence_kinds)

@@ -29,29 +29,22 @@ from .media_processor_errors import MediaProcessorError, MediaProcessorNotFound,
 from .external_model_grants import model_destination
 from .branding import PRODUCT_NAME
 from .derived_text import presentation_text
-from .generation import GenerationRejected, GenerationUnavailable
+from .generation_errors import GenerationRejected, GenerationUnavailable
 from .pilot_uploads import PilotDocument, PilotStore, UploadProblem
 from .private_media_jobs import matched_external_id as _matched_external_id, processor_owner
+from .evidence_contracts import format_timestamp
 from .service_endpoints import validate_service_endpoint
 from .retrieval_endpoint_config import configured_endpoint
 from .media_segments import normalize_transcript_payload, transcript_speaker_labels
 from .media_segments import transcript_units as transcript_units
-from .workspace_store import (
-    MediaClipRecord,
-    MediaJobRecord,
-    MediaSummaryRecord,
-    MediaTranscriptRecord,
-    MatterRecord,
+from .store_records import (
+    MediaClipRecord, MediaJobRecord, MediaSummaryRecord, MediaTranscriptRecord, MatterRecord,
     TranscriptSegmentRecord,
-    WorkspaceStore,
 )
-from .work_product_exports import (
-    DOCX_MEDIA_TYPE,
-    ExportBlock,
-    _TEXT_PRESENTATION_NOTICE,
-    _markdown_escape,
-    blocks_to_docx,
-    blocks_to_markdown,
+from .workspace_store import WorkspaceStore
+from .export_contracts import DOCX_MEDIA_TYPE, ExportBlock
+from .export_rendering import (
+    _TEXT_PRESENTATION_NOTICE, _markdown_escape, blocks_to_docx, blocks_to_markdown,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -1042,18 +1035,6 @@ class MediaCoordinator:
                     return False
                 self._state_condition.wait(timeout=remaining)
         return external_cleanup_complete
-
-
-def format_timestamp(milliseconds: int, *, include_millis: bool = False) -> str:
-    value = max(int(milliseconds), 0)
-    hours, remainder = divmod(value, 3_600_000)
-    minutes, remainder = divmod(remainder, 60_000)
-    seconds, millis = divmod(remainder, 1_000)
-    if include_millis:
-        return f"{hours:02d}:{minutes:02d}:{seconds:02d},{millis:03d}"
-    if hours:
-        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
-    return f"{minutes:02d}:{seconds:02d}"
 
 
 @dataclass(frozen=True)

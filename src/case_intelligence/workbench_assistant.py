@@ -31,7 +31,7 @@ from .generation_matter import generation_matter_scope
 from .generator_schema import openai_assistant_api
 from .proof_bundle import pack_proof
 from .matter_knowledge import MatterKnowledgeService
-from .review_bench_v2 import Candidate
+from .retrieval_candidates import Candidate
 from .store_records import WorkspaceProblem
 from .workbench_assistant_search import email_attachment_manifest, hybrid_search_discovery, read_email_attachment_source
 

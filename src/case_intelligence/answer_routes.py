@@ -5,7 +5,8 @@ import re
 import uuid
 from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from .workspace_store import WorkspaceProblem, WorkspaceStore
+from .store_records import WorkspaceProblem
+from .workspace_store import WorkspaceStore
 
 
 def install_answer_routes(
@@ -15,7 +16,7 @@ def install_answer_routes(
 ):
     @app.get('/matters/{slug}/answer-jobs/{job_id}/context')
     def answer_context_receipt(request: Request, slug: str, job_id: str, format_name: str = Query("html", alias="format", pattern="^(html|json)$")):
-        from .answer_context import AnswerContextRepository
+        from .answer_context_repository import AnswerContextRepository
         from .matter_context import MatterContextService
         context = auth_context(request)
         try:

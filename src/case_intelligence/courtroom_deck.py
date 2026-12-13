@@ -12,7 +12,7 @@ from .evidence_clocks import compare_clocks
 from .pilot_uploads import PilotUnit
 from .store_records import MediaClipRecord
 from .visual_evidence import VisualEvidenceUnavailable, render_document_page, supports_visual_render
-from .work_product_exports import ExportProblem
+from .export_contracts import ExportProblem
 
 
 def _dated_slide(slide: dict) -> tuple:

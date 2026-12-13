@@ -17,7 +17,25 @@ from pathlib import PurePosixPath
 
 from .loose_file_preflight import PREFLIGHT_STATES, evaluate_loose_file_preflight
 from .source_load_files import DAT_INTAKE_ROLES, FieldProfile
-from .workspace_store import WorkspaceProblem, WorkspaceStore
+from .store_records import WorkspaceProblem
+import sqlite3
+from threading import RLock
+from typing import Protocol
+
+from .store_records import UploadItemRecord, UploadSessionRecord
+
+
+class ReceiptStore(Protocol):
+    """Use the admitted workspace lock and connection throughout receipt writes."""
+    connection: sqlite3.Connection
+    _lock: RLock
+
+    def _now(self) -> str: ...
+    def _safe_text(self, value: str, *, label: str, maximum: int) -> str: ...
+    def membership(self, matter_id: str, principal_id: str) -> object: ...
+    def _authorize_export_read(self, matter_id: str, actor_id: str, *, administrator_override: bool) -> None: ...
+    def upload_session(self, matter_id: str, actor_id: str, session_id: str
+                       ) -> tuple[UploadSessionRecord, tuple[UploadItemRecord, ...]]: ...
 
 MAX_SELECTION_ITEMS = 10_000
 MAX_METADATA_BATCH_ITEMS = 2_000
@@ -117,7 +135,7 @@ class IntakeUploadResumeMismatch(WorkspaceProblem):
 
 
 class IntakeReceipts:
-    def __init__(self, workspace: WorkspaceStore):
+    def __init__(self, workspace: ReceiptStore):
         self.workspace = workspace
         self.connection = workspace.connection
 
@@ -445,7 +463,7 @@ class IntakeReceipts:
             return [self.get(matter_id, actor_id, r['receipt_id'], administrator_override=administrator_override) for r in rows]
 
     def export(self, matter_id: str, actor_id: str, *, administrator_override: bool = False) -> list[dict]:
-        from .work_product_exports import MAX_BUNDLE_UNCOMPRESSED_BYTES
+        from .export_contracts import MAX_BUNDLE_UNCOMPRESSED_BYTES
 
         with self._read_snapshot():
             self.workspace._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)

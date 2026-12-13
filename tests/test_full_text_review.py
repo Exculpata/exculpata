@@ -517,7 +517,7 @@ def test_terminal_delete_releases_retained_capacity_and_preserves_sources(frozen
 
 def test_legacy_backfill_is_concurrent_idempotent_and_preserves_malformed_evidence(frozen, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
-    from case_intelligence import full_text_review
+    from case_intelligence import full_text_review_budget
     from case_intelligence.full_text_review import iter_text_export
     store,matter,run,decision = frozen
     ledger = FullTextReviewLedger(store)
@@ -527,7 +527,7 @@ def test_legacy_backfill_is_concurrent_idempotent_and_preserves_malformed_eviden
         store.connection.execute('UPDATE workbench_text_review_unit SET citation_json=? WHERE run_id=?',(malformed,run.run_id))
         store.connection.execute('DELETE FROM workbench_text_review_budget WHERE run_id=?',(run.run_id,))
         store.connection.execute('DELETE FROM workbench_text_review_counter WHERE run_id=?',(run.run_id,))
-    monkeypatch.setattr(full_text_review,'DEFAULT_TEXT_POLICY',TextReviewPolicy(max_ledger_bytes=4096))
+    monkeypatch.setattr(full_text_review_budget,'DEFAULT_TEXT_POLICY',TextReviewPolicy(max_ledger_bytes=4096))
     def reopen(_):
         connection=WorkspaceStore(store.path)
         try:
@@ -550,7 +550,7 @@ def test_legacy_backfill_is_concurrent_idempotent_and_preserves_malformed_eviden
 @pytest.mark.parametrize('adapter', ['ollama','openai'])
 def test_frozen_output_limit_reaches_actual_adapter_request(tmp_path, monkeypatch, adapter):
     from fastapi.testclient import TestClient
-    from case_intelligence import generation, full_text_review
+    from case_intelligence import generation, full_text_review_budget
     from case_intelligence.workbench import create_workbench_app
     model = 'synthetic-classifier'
     captured=[]
@@ -572,7 +572,7 @@ def test_frozen_output_limit_reaches_actual_adapter_request(tmp_path, monkeypatc
         _,version=bench.workspace.create_review_criterion(matter.matter_id,ACTOR,title='Bicycle',instructions='Find the amber bicycle.')
         bench.workspace.queue_review_run(matter.matter_id,ACTOR,version.criterion_version_id,
             run_kind='full',review_mode='full_text',text_policy=TextReviewPolicy(output_tokens=321))
-        monkeypatch.setattr(full_text_review,'DEFAULT_TEXT_POLICY',TextReviewPolicy(output_tokens=999))
+        monkeypatch.setattr(full_text_review_budget,'DEFAULT_TEXT_POLICY',TextReviewPolicy(output_tokens=999))
         run=bench.workspace.claim_review_run('synthetic-output-worker')
         decision=bench.workspace.next_review_decision(run.run_id)
         result=bench._process_review_decision(run,decision,lambda:False)

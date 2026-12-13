@@ -76,16 +76,17 @@ def question_profile_from_environment() -> QuestionGenerationProfile:
     return replace(profile, **changes)
 
 
-def generate_question_draft(client, backend: str, *, purpose: str, topic: str, evidence):
+def generate_question_draft(client, backend: str, *, purpose: str, topic: str, evidence, request_json):
     """Keep all attempts; add at most two bounded batches of distinct questions.
 
     Thinking has its own allocation. The optional judge is a further veto, not
     authority to repair citations or bypass deterministic verification.
     """
-    from .generation import GenerationUnavailable, _bounded_json_request, _parse_model_content
+    from .generation_errors import GenerationUnavailable
+    from .generator_completion import parse_model_content
     from .generation_matter import _evaluation_request_options
     from .generator_schema import PROBE_REASONING_TOKENS, openai_response_format, openai_wire_dialect
-    from .question_drafting import QUESTION_SCHEMA, question_prompt
+    from .question_validation import QUESTION_SCHEMA, question_prompt
     from .question_grounding import QuestionDraftReceipt, audit_attempts
     from .question_judging import judge_candidates
     from .question_context import repair_feedback
@@ -145,7 +146,7 @@ def generate_question_draft(client, backend: str, *, purpose: str, topic: str, e
         calls.append(record)
         start = time.monotonic()
         try:
-            response = _bounded_json_request(url, payload, timeout=timeout, **kwargs, **_evaluation_request_options(client))
+            response = request_json(url, payload, timeout=timeout, **kwargs, **_evaluation_request_options(client))
             if backend == "ollama":
                 message = response.get("message")
                 record.update(finish_reason=response.get("done_reason"),
@@ -188,7 +189,7 @@ def generate_question_draft(client, backend: str, *, purpose: str, topic: str, e
         try:
             message = request(batch_messages, think=False, tokens=profile.answer_tokens, stage=stage)
             try:
-                raw = _parse_model_content(message.get("content"))
+                raw = parse_model_content(message.get("content"))
             except GenerationUnavailable:
                 calls[-1]["error"] = "invalid_structured_content"
                 raw = {"invalid_content": message.get("content")}

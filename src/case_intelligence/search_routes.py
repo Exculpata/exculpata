@@ -8,8 +8,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from .answer_queries import MAX_SEARCH_CHARS
 from .exact_search import QuerySyntaxError, parse_query
 from .exact_search_results import ExactSearchChanged, ExactSearchUnavailable, build_search_query
-from .review_bench import RetrievalUnavailable
-from .workspace_store import MatterRecord
+from .retrieval_input import RetrievalUnavailable
+from .store_records import MatterRecord
 
 
 def install_search_routes(

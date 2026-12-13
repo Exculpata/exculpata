@@ -23,8 +23,8 @@ from .courtroom_integrity import (
 )
 from .portable_proof import JURY_MEMBER, PROOF_MEMBER
 from .source_roles import export_role_snapshot
-from .work_product_exports import ExportArtifact, ExportProblem
-from .workspace_store import WorkspaceProblem
+from .export_contracts import ExportArtifact, ExportProblem
+from .store_records import WorkspaceProblem
 
 _SPOOL_THRESHOLD_BYTES = 32 * 1024 * 1024
 _STATIC = Path(__file__).with_name("static")

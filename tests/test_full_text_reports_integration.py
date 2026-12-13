@@ -226,11 +226,11 @@ def test_full_text_portable_export_keeps_a_long_cited_unit(workspace):
 
 @pytest.mark.parametrize('failure', ['changed-text', 'changed-version', 'byte-limit'])
 def test_full_text_portable_export_refuses_unresolved_or_oversized_support(workspace, monkeypatch, failure):
-    from case_intelligence import work_product_exports
+    from case_intelligence import export_contracts
     client, bench, matter = workspace
     run, documents = completed_text_run(bench, matter, ['The amber bicycle arrived. Original exact source support.'])
     if failure == 'byte-limit':
-        monkeypatch.setattr(work_product_exports, 'MAX_WORKFLOW_EXPORT_BYTES', 8)
+        monkeypatch.setattr(export_contracts, 'MAX_WORKFLOW_EXPORT_BYTES', 8)
     elif failure == 'changed-version':
         documents[0].version_id = 'f' * 32
     else:

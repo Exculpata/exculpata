@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from .intake_receipts import IntakeReceipts
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def install_producer_profile(app, *, workspace, auth_context, read_intake_json, refresh_authority,

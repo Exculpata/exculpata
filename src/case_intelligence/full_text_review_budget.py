@@ -6,12 +6,41 @@ from dataclasses import dataclass
 import json
 import sqlite3
 
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 RUN_OVERHEAD_BYTES = 4_096
 SOURCE_OVERHEAD_BYTES = 65_536  # Also reserves bounded source decisions and human notes.
 ROW_OVERHEAD_BYTES = 512  # Conservative row/index allowance, in addition to UTF-8 fields.
 MAX_LOCATOR_BYTES = 2_048
+
+
+@dataclass(frozen=True)
+class TextReviewPolicy:
+    packet_chars: int = 6_000
+    overlap_chars: int = 256
+    output_tokens: int = 1_200
+    max_characters: int = 10_000_000
+    max_calls: int = 5_000
+    max_ledger_bytes: int = 64 * 1024 * 1024
+    max_sources: int = 1_000
+    max_units: int = 20_000
+
+    def __post_init__(self):
+        if type(self.packet_chars) is not int or not 512 <= self.packet_chars <= 6_000:
+            raise ValueError("Text review packets must contain 512 to 6,000 characters.")
+        if type(self.overlap_chars) is not int or not 0 <= self.overlap_chars < self.packet_chars // 2:
+            raise ValueError("Text overlap must be smaller than half a packet.")
+        if type(self.output_tokens) is not int or not 1 <= self.output_tokens <= 1_200:
+            raise ValueError("Text review output must be between 1 and 1,200 tokens.")
+        for name, ceiling in (("max_characters", 10_000_000), ("max_calls", 5_000),
+                              ("max_ledger_bytes", 64 * 1024 * 1024),
+                              ("max_sources", 1_000), ("max_units", 20_000)):
+            value = getattr(self, name)
+            if type(value) is not int or not 1 <= value <= ceiling:
+                raise ValueError(f"Text review {name} must be between 1 and {ceiling}.")
+
+
+DEFAULT_TEXT_POLICY = TextReviewPolicy()
 
 
 class TextReviewLimit(WorkspaceProblem):
@@ -68,7 +97,6 @@ def admit_locked(db, matter_id, actor_id, policy, *, exclude_run=None):
 
 
 def policy_for(db, run_id):
-    from .full_text_review import TextReviewPolicy
     row = db.execute("SELECT policy_json FROM workbench_text_review WHERE run_id=?", (run_id,)).fetchone()
     if row is None:
         raise KeyError(run_id)
@@ -140,7 +168,6 @@ def charge_call_locked(db, run_id):
 
 def backfill_legacy_ledgers(workspace):
     """Preserve 0028 outcomes while refusing automatic unbudgeted legacy resume."""
-    from .full_text_review import DEFAULT_TEXT_POLICY
     db = workspace.connection
     with db:
         db.execute("BEGIN IMMEDIATE")

@@ -3,10 +3,10 @@ import hmac
 
 from .branding import PRODUCT_NAME
 from .store_records import WorkspaceProblem
+from .oidc_records import OidcAuthenticationError
 
 
 async def finish_oidc_login(self, *, cookie_state, returned_state, code, provider_error=None):
-    from .identity import OidcAuthenticationError
     from . import case_oidc
     if (
         self.auth_mode != "oidc"

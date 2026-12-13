@@ -15,7 +15,7 @@ import time
 from typing import Iterable, Protocol
 
 from .exact_search import And, Literal, Not, Or, ParsedQuery, Proximity, match_positionals, matching_spans, parse_query, tokenize_text
-from .media_evidence import format_timestamp
+from .evidence_contracts import format_timestamp
 from .pilot_uploads import DOCX_MEDIA_TYPE, EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, TEXT_LINES_PER_CHUNK, PilotDocument, PilotStore, PilotUnit, is_media_type
 from .unit_stream import UnitRecordLimit
 

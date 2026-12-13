@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .container_evidence import ARCHIVE_MEDIA_TYPES, ARCHIVE_NOTICE, MAX_MEMBER, validate_archive
 from .pilot_source_changes import SourceChanges, registry_documents
+from .pilot_source_access import _SOURCE_REGISTRY_MARKER
 
 from case_intelligence.legacy_names import (
     LEGACY_STEM,
@@ -904,13 +905,6 @@ _PILOT_DOCUMENT_FIELDS = (
     "playback_message",
     "transcript_index_basis",
 )
-_SOURCE_REGISTRY_MARKER = {
-    "version": 5,
-    "storage": "source-registry.sqlite3",
-    "schema_version": 1,
-}
-
-
 class PilotStore:
     """Transactional per-matter source registry with atomic legacy migration."""
 
@@ -2220,7 +2214,7 @@ class PilotStore:
                 progress("Reading spreadsheet", len(sections), len(sections))
             return
         if document.media_type == "application/pdf":
-            from .review_bench_v2 import extract_pdf_pages
+            from .native_pdf import extract_pdf_pages
 
             try:
                 pages = extract_pdf_pages(source)

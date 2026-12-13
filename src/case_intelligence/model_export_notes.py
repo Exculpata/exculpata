@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from typing import Mapping
 
+from .export_rendering import _plain
+
 
 def model_labels(payload: object) -> tuple[str, str]:
-    from .work_product_exports import _plain
-
     if not isinstance(payload, Mapping):
         return "", ""
     return _plain(payload.get("model_notice")), _plain(payload.get("schema_enforcement"))
