@@ -7,6 +7,7 @@ import re
 
 from .matter_archive_schema import (ACTOR_COLUMNS, OPERATIONAL_COLUMNS,
     REFERENCE_COLUMNS, SCHEMA, EXCLUDED_TABLES, exported_columns)
+from .search_proposals import valid_search_counts, validate_proposal
 
 # Known generated payload structure, reviewed alongside the table coverage map.
 # Unexpected nested structures fail closed instead of leaking future metadata.
@@ -317,6 +318,70 @@ def portable(value, matter_id, *, depth=0):
     raise ValueError('Preservation payload has an unsupported value.')
 
 
+_WORKFLOW = {'workflow', 'research_job_id', 'research_title'}
+_RESEARCH_STEP = {'anchor', 'motivating_support_token', 'retrieval_outcome', 'candidate_passages',
+                  'analyzed_units', 'selected_passages', 'new_evidence'}
+
+
+def _research_message(data, role, matter_id):
+    job = data.get('research_job_id')
+    if (data.get('workflow') != 'research' or not isinstance(job, str)
+            or not re.fullmatch('research-job-[0-9a-f]{32}', job)):
+        raise ValueError('Invalid investigation identity.')
+    if role == 'user':
+        if data.get('kind') != 'research-request' or set(data) != {'kind', 'workflow', 'research_job_id'}:
+            raise ValueError('Invalid investigation request.')
+    elif (role != 'assistant' or data.get('kind') not in ('generated', 'not-supported')
+          or not isinstance(data.get('research_title'), str) or not isinstance(data.get('coverage'), dict)):
+        raise ValueError('Invalid investigation result.')
+    out = portable({k: v for k, v in data.items() if k not in _WORKFLOW}, matter_id)
+    out.update(workflow='research', research_job_id=reference(matter_id, job))
+    if role == 'assistant':
+        out['research_title'] = data['research_title']
+    return out
+
+
+def _research_result(data, plan, matter_id):
+    # Restrict these fields to the research checkpoint. A follow-up may point
+    # only to a passage preserved with this job, including in-progress jobs.
+    out = portable({k: v for k, v in data.items() if k not in ('passes', 'pending_searches')}, matter_id)
+    if not isinstance(data.get('evidence', []), list):
+        raise ValueError('Invalid investigation ledger.')
+    sources = {item['support_token']: item['excerpt'] for item in data.get('evidence', [])
+               if isinstance(item, dict) and isinstance(item.get('support_token'), str)
+               and re.fullmatch('[0-9a-f]{40}', item['support_token']) and isinstance(item.get('excerpt'), str)}
+    legacy = isinstance(plan, dict) and 'queries' in plan and 'planner_version' not in plan
+    for name in ('passes', 'pending_searches'):
+        if name not in data:
+            continue
+        if not isinstance(data[name], list):
+            raise ValueError('Invalid investigation steps.')
+        items = out[name] = []
+        for step in data[name]:
+            if not isinstance(step, dict):
+                raise ValueError('Invalid investigation step.')
+            if name == 'pending_searches':
+                if validate_proposal(step, sources) is None:
+                    raise ValueError('Unverified pending search.')
+                items.append(dict(step, support_token=reference(matter_id, step['support_token'])))
+            elif _RESEARCH_STEP.isdisjoint(step):
+                items.append(portable(step, matter_id, depth=2))
+            else:
+                if not valid_search_counts(step, allow_repeated=legacy):
+                    raise ValueError('Invalid investigation search counters.')
+                token, anchor = step.get('motivating_support_token'), step.get('anchor')
+                if (token, anchor) != ('', '') and validate_proposal({
+                    'query': step.get('query'), 'anchor': anchor, 'reason': step.get('reason'),
+                    'support_token': token,
+                }, sources) is None:
+                    raise ValueError('Unverified investigation search.')
+                saved = portable({k: v for k, v in step.items() if k not in _RESEARCH_STEP}, matter_id, depth=2)
+                saved.update({key: step[key] for key in _RESEARCH_STEP})
+                saved['motivating_support_token'] = reference(matter_id, token)
+                items.append(saved)
+    return out
+
+
 def project_row(table, row, matter_id):
     out = {}
     for key in exported_columns(table):
@@ -328,7 +393,14 @@ def project_row(table, row, matter_id):
         elif key == 'selections_json' and value is not None:
             value = [selection_reference(matter_id, item) for item in json.loads(value)]
         elif key.endswith('_json') and value is not None:
-            value = portable(json.loads(value), matter_id)
+            data = json.loads(value)
+            if (table == 'workbench_message' and key == 'payload_json' and isinstance(data, dict)
+                    and not _WORKFLOW.isdisjoint(data)):
+                value = _research_message(data, row['role'], matter_id)
+            elif table == 'workbench_research_job' and key == 'result_json' and isinstance(data, dict):
+                value = _research_result(data, json.loads(row['plan_json'] or '{}'), matter_id)
+            else:
+                value = portable(data, matter_id)
         elif key == 'origin_id':
             value = origin_reference(matter_id, value)
         out[key] = value
@@ -353,7 +425,9 @@ def payload_coverage_manifest():
                            'pipeline': 'Unqualified identifier: 1-120 ASCII letters, digits, dot, underscore or hyphen'},
         'speech_status_values': {key: sorted(values) for key, values in _SPEECH_OUTCOMES.items()},
         'actor_fields': sorted(ACTOR_COLUMNS),
-        'pseudonymized_reference_fields': sorted(_REF_KEYS),
+        'pseudonymized_reference_fields': sorted(_REF_KEYS | {'motivating_support_token', 'research_job_id'}),
+        'investigation_fields': {'message': sorted(_WORKFLOW), 'passes': sorted(_RESEARCH_STEP),
+                                 'pending_searches': 'Anchors checked against the saved investigation ledger.'},
         'structured_metadata_fields': {key: sorted(value) for key, value in _STRUCTURED.items()},
         'mixed_origins': 'Operational job/run identities use the same matter-local mapping as their owning table; ordinary content identities remain stable.',
         'authored_text': 'Preserved exactly; no pattern-based redaction.',

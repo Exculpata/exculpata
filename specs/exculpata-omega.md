@@ -610,3 +610,24 @@ copy failure from a literal route in the new browser code. Moving the
 root into the server-owned route attribute preserved the expanded
 public-copy assertions. All 64 targeted recovery, usability, consumer,
 asset and assistant UI tests passed after that change.
+
+### Act 1 • preserving an investigation on exit
+
+The email journey reached the final owner archive and failed closed. Review
+of synthetic row shapes found that persisted research messages and adaptive
+pass counters had never been registered for preservation. The new projection
+accepts those fields only on their owning records. Links to jobs and passages
+use the existing matter-local mapping. Pending queries and follow-up anchors
+must match the job's evidence ledger. The export validator and the archive
+now share counter rules, including the distinction between an unavailable
+search, zero hits and repeated hits. Pre-planner queries can reuse evidence.
+
+`python -m pytest -q tests/test_omega_archive_research.py` gave 4 failed
+and 28 passed against the untouched baseline. The earlier trial of the
+test used an answer's digest-only citation where the job stores its full
+excerpt. This failed verification correctly. The final case uses the
+job producer and compares the preserved excerpt. The combined run with
+`tests/test_matter_archive*.py tests/test_research_and_full_review.py
+tests/test_historical_research_confidence.py tests/test_provenance_audit_contract.py`
+passed all 127 tests in 86.43 s. The browser repeated the entire email
+journey through owner closure and preservation with all 9 checks passing.

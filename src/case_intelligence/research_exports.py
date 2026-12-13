@@ -11,6 +11,7 @@ from .saved_notices import (
     research_content, rejected_answer_notice,
 )
 from .model_export_notes import append_model_notes, apply_model_fields
+from .search_proposals import initial_query, valid_search_counts, validate_proposal
 from .branding import PRODUCT_NAME
 from .export_contracts import (
     ExportArtifact, ExportBlock, ExportProblem, JSON_MEDIA_TYPE, MAX_EXPORT_TEXT_CHARS,
@@ -99,41 +100,15 @@ def _validate_research_export_scope(
         ledger[token] = item
 
     if job.plan.get("planner_version") == 1:
-        from .search_proposals import initial_query, validate_proposal
         source_text = {token: str(source["excerpt"]) for token, source in ledger.items()}
         seed_pending = True
         admitted_passages = 0
         for step in result.get("passes", []):
             if not isinstance(step, Mapping):
                 raise ExportProblem("The investigation search record is invalid.")
-            outcome = step.get("retrieval_outcome")
-            hits = step.get("hit_count")
-            selected = step.get("selected_passages")
-            new_evidence = step.get("new_evidence")
-            candidates = step.get("candidate_passages")
-            candidate_sources = step.get("candidate_sources")
-            analyzed = step.get("analyzed_units")
-            counts = (selected, new_evidence, candidates, candidate_sources, analyzed)
-            valid = all(type(value) is int and value >= 0 for value in counts)
-            if (not valid or not isinstance(outcome, str) or not isinstance(step.get("status"), str)
-                    or selected != new_evidence or analyzed > selected or candidate_sources > candidates):
+            if not valid_search_counts(step):
                 raise ExportProblem("The investigation search outcome counters are invalid.")
-            if outcome == "unavailable":
-                valid = (hits is None and candidates == selected == candidate_sources == 0
-                         and step.get("status") == "retrieval_unavailable" and "answer" not in step)
-            elif type(hits) is int and hits >= 0 and candidates == hits and selected <= hits:
-                valid = (
-                    (outcome == "zero_hits" and hits == selected == 0 and step.get("status") == "gap" and "answer" not in step)
-                    or (outcome == "no_new_evidence" and hits > 0 and selected == 0 and step.get("status") == "duplicate" and "answer" not in step)
-                    or (outcome == "new_evidence" and hits >= selected > 0
-                        and step.get("status") in {"supported", "gap", "needs_review"})
-                )
-                valid = valid and (candidate_sources > 0 if hits else candidate_sources == 0)
-            else:
-                valid = False
-            if not valid:
-                raise ExportProblem("The investigation search outcome counters are invalid.")
-            admitted_passages += new_evidence
+            admitted_passages += step["new_evidence"]
             if seed_pending:
                 if (step.get("query") != initial_query(job.question)
                         or step.get("reason") != "Initial reviewer question."
