@@ -146,7 +146,9 @@ def main(argv=None):
 
             def show_actions(kind):
                 for summary in driver.find_elements(By.CSS_SELECTOR, f".assistant-thread .{kind}-actions:not([open]) > summary"):
+                    js("arguments[0].scrollIntoView({block: 'center'}); arguments[0].focus()", summary)
                     summary.send_keys(Keys.ENTER)
+                    wait.until(lambda _, el=summary: js("return Boolean(arguments[0].parentElement?.open)", el))
 
             def no_page_overflow():
                 assert js("return document.documentElement.scrollWidth <= innerWidth"), "page scrolls sideways"
@@ -590,8 +592,11 @@ def main(argv=None):
             for width, height in ((390, 844), (320, 640)):
                 viewport(width, height)
                 open_page(notes)
+                wait.until(lambda _: js("return document.querySelector('[data-assistant-dock]')?.dataset.conversationId") == first_conversation)
                 show_actions("answer")
-                witness = wait.until(lambda _: driver.find_element(By.CSS_SELECTOR, '[data-assistant-draft-questions] button[value="witness"]'))
+                witness = wait.until(lambda _: next(
+                    (button for button in driver.find_elements(By.CSS_SELECTOR, '[data-assistant-draft-questions] button[value="witness"]')
+                     if button.is_displayed()), None))
                 driver.execute_script("arguments[0].scrollIntoView({block: 'center'})", witness)
                 witness.click()
                 card = find("[data-question-draft-card]")
