@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const output = path.resolve(process.argv[3]);
 fs.mkdirSync(output); // Retain prior receipts; never overwrite them.
+const baselineJsRevision=process.argv.find(value=>value.startsWith('--baseline-js='))?.split('=')[1] || null;
 const server = spawn(path.join(root, '.venv/bin/python'), ['-u', '-c', `
 import json, socket, tempfile, sys, subprocess, time
 from pathlib import Path
@@ -68,14 +69,16 @@ with tempfile.TemporaryDirectory() as temporary:
             source_version_id=refs[0].source_version_id,document_id=refs[0].document_id,
             location=refs[0].location,start_ms=support.start_ms,end_ms=support.end_ms,
             total=len(bench.workspace.all_notebook_items(matter.matter_id,'development-taylor-morgan')))
+    from browser_acceptance.frontend import committed_frontend
+    application = committed_frontend(client.app, sys.argv[1])
     listener = socket.socket()
     listener.bind(('127.0.0.1',0))
     print(json.dumps(dict(base=f'http://127.0.0.1:{listener.getsockname()[1]}',reader=paths['pdf'],media=paths['video'],audio=paths['transcript'],matter=prefix,conversation=conversation.conversation_id,alternate=alternate.conversation_id,video_id=video.document_id,video_version=video.version_id)),flush=True)
     try:
-        uvicorn.Server(uvicorn.Config(client.app,lifespan='off',log_level='warning')).run(sockets=[listener])
+        uvicorn.Server(uvicorn.Config(application,lifespan='off',log_level='warning')).run(sockets=[listener])
     finally:
         fixture.close()
-`], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
+`, baselineJsRevision || ''], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
 let browser, activePage;
 const deadline = setTimeout(() => {
   console.error('Synthetic browser acceptance exceeded 90 seconds.');
@@ -83,7 +86,6 @@ const deadline = setTimeout(() => {
   if (browser) browser.close();
   process.exitCode = 1;
 }, 90000);
-const baselineJsRevision=process.argv.find(value=>value.startsWith('--baseline-js='))?.split('=')[1] || null;
 const checks = [];
 const observations = {};
 const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
@@ -92,18 +94,38 @@ const dirty = Boolean(execFileSync('git', ['status', '--porcelain'], { cwd: root
 // normal request persistence and authorization remain covered by route tests.
 async function refreshRegressions(browser, fixture) {
   const group = process.argv.find(value => value.startsWith('--refresh-group='))?.split('=')[1];
-  const baseline=baselineJsRevision;
-  const oldScript = baseline ? execFileSync('git', ['show', `${baseline}:src/case_intelligence/static/case-intelligence.js`], {cwd:root,encoding:'utf8'}) : null;
+  const groups = group ? [group] : ['cancel','terminal','switch','context'];
+  assert.ok(groups.every(value=>['cancel','terminal','switch','context','ownership'].includes(value)));
+  // Each transport has its own context. Bound concurrency to two contexts,
+  // keep the result order stable and preserve the original wall-clock bound.
+  for (const pair of [groups.slice(0,2),groups.slice(2)]) {
+    const results=await Promise.all(pair.map(async name=>{
+      const current={};
+      try { return await checkTransport(browser,fixture,name,current); }
+      catch(error){activePage=current.page;throw error;}
+    }));
+    for(const result of results) checks.push(...result);
+  }
+  if(!group) assert.ok(checks.length>=33);
+}
+
+async function checkTransport(browser, fixture, group, current) {
   let sequence=0;
+  const checks=[];
+  // New contexts share only the selected ASGI server and its script revision.
   const fresh = async () => {
     const ctx=await browser.newContext({viewport:{width:1440,height:1000}});
-    if(oldScript)await ctx.route('**/static/case-intelligence.js*',route=>route.fulfill({status:200,contentType:'application/javascript',body:oldScript}));
-    // Accelerate only the assistant's retry/poll intervals in isolated fixtures.
-    await ctx.addInitScript(() => {const timer=window.setTimeout;window.setTimeout=(fn,delay,...args)=>timer(fn,[1000,3500].includes(delay)?80:delay,...args);});
-    const p=await ctx.newPage();activePage=p;
+    // Settle the first genuine readiness update before simulating a pending job.
+    await ctx.addInitScript(() => {
+      window.addEventListener('exculpata:readiness',()=>{window.receivedReadiness=true;},{once:true});
+      const timer=window.setTimeout;
+      window.setTimeout=(fn,delay,...args)=>timer(fn,[600,1000,1200,3500].includes(delay)?80:delay,...args);
+    });
+    const p=await ctx.newPage();current.page=p;
     await p.goto(fixture.base+fixture.reader);
     const expand=p.locator('[data-assistant-expand]');if(await expand.isVisible())await expand.click();
     await p.locator('[data-assistant-dock][data-bound=true]').waitFor();
+    await p.waitForFunction(()=>window.receivedReadiness===true);
     return {ctx,p};
   };
   const heldTerminal = async (p,state,outcome='html') => {
@@ -139,7 +161,7 @@ async function refreshRegressions(browser, fixture) {
       const button=document.createElement('button');button.type='button';button.dataset.assistantCancel='';button.dataset.actionUrl=`${statusUrl}/cancel`;button.textContent='Cancel';e.append(button);
     },{statusUrl,state});
   };
-  if(!group || group==='cancel') {
+  if(group==='cancel') {
     // A successful Cancel POST can report still-running or already-terminal work.
     // History failure must retain recovery ownership in either case.
     for(const stage of ['fragment','post'])for(const failure of ['http','network'])for(const state of ['queued','running','cancelled']){
@@ -149,9 +171,9 @@ async function refreshRegressions(browser, fixture) {
       await p.route(`**${statusUrl}`,route=>{polls++;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({state:'cancelled',status_url:statusUrl,can_cancel:false})});});
       await p.route('**/assistant?**',route=>{fragments++;return failRoute(route,failure);});
       await p.route(`**${statusUrl}/cancel`,route=>{posts++;return stage==='post'?failRoute(route,failure):route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({state,status_url:statusUrl,can_cancel:state!=='cancelled',cancel_url:`${statusUrl}/cancel`})});});
-      await mountCancel(p,statusUrl,state==='cancelled'?'running':state);
       const draft=`Retain draft after Cancel ${stage} ${failure} ${state}.`;
       await p.locator('#assistant-question').fill(draft);
+      await mountCancel(p,statusUrl,state==='cancelled'?'running':state);
       await p.locator('[data-assistant-cancel]').click();
       if(state!=='cancelled')await p.waitForFunction(()=>document.querySelector('[data-assistant-status]').dataset.state==='cancelled',null,{timeout:4000});
       await p.locator('[data-assistant-status-copy]').filter({hasText:/Full conversation/i}).waitFor({timeout:3000});
@@ -193,7 +215,7 @@ async function refreshRegressions(browser, fixture) {
       await ctx.close();
     }
   }
-  if(!group || group==='cancel' || group==='switch' || group==='ownership') {
+  if(group==='cancel' || group==='switch' || group==='ownership') {
     for(const action of (group==='cancel'?['cancel']:group==='switch'?['picker','preference']:['cancel','picker','preference'])) {
       const {ctx,p}=await fresh();let polls=0,fragments=0,posts=0,releasePoll,releaseResumedPoll,firstArrived;
       const firstArrival=new Promise(r=>firstArrived=r),firstHold=new Promise(r=>releasePoll=r),resumedHold=new Promise(r=>releaseResumedPoll=r);
@@ -209,6 +231,12 @@ async function refreshRegressions(browser, fixture) {
         return route.fulfill({response:await route.fetch()});
       });
       if(action==='preference'){
+        // Reproduce an upgraded profile with a legacy preference and no current preference.
+        await p.evaluate(()=>{
+          for(const key of Object.keys(localStorage)){
+            if(key.startsWith('exculpata:assistant:conversation:'))localStorage.removeItem(key);
+          }
+        });
         const matterId=await p.locator('[data-assistant-dock]').getAttribute('data-matter-id');
         await p.evaluate(({key,value})=>localStorage.setItem(key,value),{key:`recordbench:assistant:conversation:${matterId}`,value:fixture.alternate});
         await p.route('**/sources/**',async route=>{
@@ -216,6 +244,8 @@ async function refreshRegressions(browser, fixture) {
           const response=await route.fetch();const html=(await response.text()).replace(/data-assistant-status data-status-url="[^"]*" data-state="[^"]*"/,`data-assistant-status data-status-url="${statusUrl}" data-state="queued"`);
           await route.fulfill({response,body:html});
         });
+        // Test the two distinct JSON reads when streaming is unavailable.
+        await p.addInitScript(()=>{delete window.EventSource;});
         await p.reload();await firstArrival;
       }else{
         await mountCancel(p,statusUrl);
@@ -240,7 +270,7 @@ async function refreshRegressions(browser, fixture) {
       await ctx.close();
     }
   }
-  if(!group || group==='terminal') {
+  if(group==='terminal') {
     for(const state of ['succeeded','failed','cancelled'])for(const failure of ['http','network']){
       const {ctx,p}=await fresh();
       const pending=await heldTerminal(p,state,failure);
@@ -290,7 +320,7 @@ async function refreshRegressions(browser, fixture) {
       await ctx.close();
     }
   }
-  if(!group || group==='context') {
+  if(group==='context') {
     for(const timing of ['before','during-on','during-off']){
       const {ctx,p}=await fresh();
       const initialOn=timing!=='during-on';
@@ -327,6 +357,7 @@ async function refreshRegressions(browser, fixture) {
       await ctx.close();
     }
   }
+  return checks;
 }
 
 (async () => {
@@ -337,6 +368,9 @@ async function refreshRegressions(browser, fixture) {
   const page = await context.newPage();
   activePage = page;
   if(process.argv.includes('--refresh-only')){await refreshRegressions(browser,fixture);fs.writeFileSync(path.join(output,'receipt.json'),JSON.stringify({synthetic_only:true,passed:true,revision,dirty,javascript_baseline:baselineJsRevision,checks},null,2));console.log(checks);return;}
+  // Run synthetic terminal transports before the manual checks admit real jobs.
+  await refreshRegressions(browser,fixture);
+  activePage=page;
   await page.goto(fixture.base + fixture.reader);
   const go = async url => { const response = await page.goto(fixture.base+url); assert.equal(response.status(),200); };
   const expand = async () => { const button=page.locator('[data-assistant-expand]'); if(await button.isVisible()) await button.click(); };
@@ -347,7 +381,7 @@ async function refreshRegressions(browser, fixture) {
   await noOverflow();
   const dockGeometry=await page.locator('[data-assistant-dock]').evaluate(e=>[...e.children].filter(x=>getComputedStyle(x).display!=='none'&&x.getBoundingClientRect().height>0).map(x=>({name:x.className,top:x.getBoundingClientRect().top,bottom:x.getBoundingClientRect().bottom})));
   for(let i=1;i<dockGeometry.length;i++)assert.ok(dockGeometry[i].top>=dockGeometry[i-1].bottom-1,JSON.stringify(dockGeometry));
-  const pdfTop = await page.locator('.document-reader').evaluate(e=>e.getBoundingClientRect().top);
+  const pdfTop = observations.pdf_top_at_1280x604 = await page.locator('.document-reader:visible').evaluate(e=>e.getBoundingClientRect().top);
   assert.ok(pdfTop<330,`PDF starts at ${pdfTop}`);
   await page.waitForTimeout(800);
   await page.screenshot({path:path.join(output,'synthetic-pdf-1280x604.png')});
@@ -382,7 +416,7 @@ async function refreshRegressions(browser, fixture) {
   const noteNavigationHold=new Promise(r=>releaseNoteNavigation=r),noteNavigationArrived=new Promise(r=>arrivedNoteNavigation=r);
   await page.route(`**${noteAction}`,async route=>{const response=await route.fetch();savedNavigation=await response.json();arrivedNoteNavigation();await noteNavigationHold;await route.fulfill({response}).catch(()=>{});});
   await note.locator('button[type=submit]').click();await noteNavigationArrived;
-  const storedNoteMetadata=await page.evaluate(()=>history.state.recordbenchSourceNote);
+  const storedNoteMetadata=await page.evaluate(()=>history.state.exculpataSourceNote);
   assert.deepEqual(Object.keys(storedNoteMetadata).sort(),['action','request_key','source_version_id','source_basis','unit','start_ms'].sort());
   assert.equal(await page.evaluate(value=>JSON.stringify(history.state).includes(value),navigationBody),false);
 
@@ -500,6 +534,9 @@ async function refreshRegressions(browser, fixture) {
   assert.equal(await page.locator('[data-assistant-dock]').getAttribute('data-conversation-id'),'');
   await page.unroute(`**${askAction}`);
   checks.push('Delayed accepted question cannot overwrite a newer chat or draft.');
+  // Hold the actual fallback GET. The first request tries EventSource.
+  let streamAttempts=0;
+  await page.route('**/answer-jobs/*/events',route=>{streamAttempts++;return route.fulfill({status:503});});
   let releasePoll, arrivedPoll, releaseCancel, arrivedCancel;
   const pollHold=new Promise(r=>releasePoll=r), pollArrived=new Promise(r=>arrivedPoll=r);
   const cancelHold=new Promise(r=>releaseCancel=r), cancelArrived=new Promise(r=>arrivedCancel=r);
@@ -507,6 +544,7 @@ async function refreshRegressions(browser, fixture) {
   await page.route('**/answer-jobs/*/cancel',async route=>{const response=await route.fetch();arrivedCancel();await cancelHold;await route.fulfill({response}).catch(()=>{});});
   await page.locator('[data-assistant-question-form] button[type=submit]').click();
   await pollArrived;
+  assert.equal(streamAttempts,1);
   await page.locator('[data-assistant-cancel]').click();
   await cancelArrived;
   await page.locator('[data-assistant-new-chat]').click();
@@ -629,12 +667,18 @@ async function refreshRegressions(browser, fixture) {
   assert.equal(await newerDock.evaluate(e=>e===document.querySelector('[data-assistant-dock]')),true);
   assert.equal(await page.locator('[data-assistant-question-form]').getAttribute('aria-busy'),'true');
   await page.unroute('**/assistant?**');releaseNewAdmission();
+  await page.unroute('**/answer-jobs/*/events');
+  const startedStream=page.waitForResponse(response=>response.url().endsWith('/events')&&response.request().resourceType()==='eventsource');
   await page.waitForFunction(url=>document.querySelector('[data-assistant-status]')?.dataset.statusUrl===url,newAdmissionPayload.status_url);
   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
   await page.waitForTimeout(150);
   assert.equal(await page.locator('[data-assistant-status]').getAttribute('data-status-url'),newAdmissionPayload.status_url);
   assert.equal(await page.locator('[data-assistant-question-form]').getAttribute('aria-busy'),'true');
   assert.equal(newAdmissions,1);
+  const realStream=await startedStream;
+  assert.equal(realStream.status(),200);
+  assert.match(realStream.headers()['content-type'], /^text\/event-stream/);
+  assert.equal(new URL(realStream.url()).pathname.replace(/\/events$/, ''),newAdmissionPayload.status_url);
   await page.unroute(`**${newerAction}`);
   await page.locator('[data-assistant-cancel]').click();
   await page.waitForFunction(()=>!document.querySelector('[data-assistant-question-form]').hasAttribute('aria-busy'));
@@ -700,7 +744,7 @@ async function refreshRegressions(browser, fixture) {
   await go(fixture.reader);
   await page.locator('.review-toolbar a').filter({hasText:'Discover entities'}).click();
   await page.locator('#discovery-heading').waitFor();
-  assert.match(await page.locator('#discovery-heading').innerText(),/guided discovery/);
+  assert.equal(await page.locator('#discovery-heading').innerText(),'Guided discovery from a full-text review');
   checks.push('Case notes discovery tools use ordinary document flow and keyboard focus; entity discovery is directly reachable from reader.');
   const nojs=await browser.newContext({javaScriptEnabled:false,viewport:{width:1280,height:604}});
   const fallback=await nojs.newPage();await fallback.goto(fixture.base+fixture.reader);
@@ -709,13 +753,13 @@ async function refreshRegressions(browser, fixture) {
   assert.equal(new URL(fallback.url()).pathname,new URL(fixture.base+fixture.reader).pathname);
   assert.match(new URL(fallback.url()).searchParams.get('notice'),/saved/);
   checks.push('JavaScript-disabled human note form saves and returns to the same source.');
-  await refreshRegressions(browser,fixture);
   fs.writeFileSync(path.join(output,'receipt.json'),JSON.stringify({synthetic_only:true,passed:true,revision,dirty,javascript_baseline:baselineJsRevision,checks,observations,limitations:['No real model/GPU qualification','640x302 simulates the CSS viewport at200%; native browser zoom not tested','Transcript pagination and playback-history restoration not yet verified','Browser-native draft restoration varies; this run verifies Back retry in installed Chromium and a missing-text safe fallback, not cross-browser or browser-restart recovery']},null,2));
   console.log(JSON.stringify(checks,null,2));
 })().catch(async error => {
   if (activePage && !activePage.isClosed()) {
     await activePage.screenshot({ path: path.join(output, 'synthetic-failure.png') }).catch(() => {});
-    console.error(await activePage.locator('[data-assistant-dock]').innerText().catch(() => 'Dock unavailable'));
+    const dock = activePage.locator('[data-assistant-dock]');
+    if (await dock.count().catch(()=>0)) console.error(await dock.innerText().catch(() => 'Dock unavailable'));
   }
   console.error(error);
   fs.writeFileSync(path.join(output, 'receipt.json'), JSON.stringify({ synthetic_only: true,

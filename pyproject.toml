@@ -93,7 +93,7 @@ exclude = ["venv", "\\.venv", "\\.direnv", "\\.git"]
 known_first_party = [
   "case_intelligence", "transcription_v2", "benchmarks", "tests", "formal", "installer",
   "dns_boundary_probe", "dns_trap", "installed_package_probe",
-  "browser_appearance", "browser_case_exit", "browser_navigation", "synthetic_browser_environment",
+  "browser_acceptance", "browser_appearance", "browser_case_exit", "browser_navigation", "synthetic_browser_environment",
   "corpus_product", "corpus_recognition", "demo", "exculpata_backup", "exculpata_install",
   "exculpata_theme_contrast", "installer_terminal", "model_bundle_migration", "rename_javascript_policy",
 ]

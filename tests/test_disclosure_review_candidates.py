@@ -346,7 +346,7 @@ def test_pr609_round2_proposal_grounding_deterministic_detection_and_revision_tr
         assert inv.inspected_texts
 
     # 3. Proposal form JS submits event.submitter so Mark reviewed / Dismiss send their decision value.
-    js_path = Path(__file__).resolve().parent.parent / "src" / "case_intelligence" / "static" / "case-intelligence.js"
+    js_path = Path(__file__).resolve().parent.parent / "src" / "case_intelligence" / "static" / "assistant-actions.js"
     js_src = js_path.read_text(encoding="utf-8")
     assert "new FormData(form, submitter)" in js_src
     assert "data-assistant-proposal-revision" in js_src

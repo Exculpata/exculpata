@@ -101,7 +101,7 @@ def test_product_avatars_use_the_exculpata_icon() -> None:
         if ">RB<" in path.read_text(encoding="utf-8")
     ]
     assert visible_initials == []
-    script = (root / "src/case_intelligence/static/case-intelligence.js").read_text(encoding="utf-8")
+    script = "\n".join(p.read_text(encoding="utf-8") for p in (root / "src/case_intelligence/static").rglob("*.js"))
     assert ">RB<" not in script
     assert 'aria-hidden="true">RB' not in script
     assert 'querySelector(".assistant-brand-mark")' in script

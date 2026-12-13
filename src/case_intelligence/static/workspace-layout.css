@@ -8,6 +8,7 @@
 .topbar a:hover { text-decoration: none; }
 .brand-zone, .user-zone, .matter-section-tabs, .matter-section-tabs a, .matter-switcher, .matter-filter, .account-theme-form, .matter-link { display: flex; align-items: center; gap: 9px; }
 .brand-zone, .user-zone { flex: 1; }
+.topbar .brand { white-space: nowrap; flex: none; }
 .user-zone { justify-content: flex-end; }
 .matter-switcher, .activity-button, .theme-picker { border: none; padding: 0; background: transparent; color: var(--ink-soft); }
 .matter-switcher { margin-left: 10px; padding-left: 20px; border-left: 1px solid var(--line); border-radius: 0; font-weight: 450; }
@@ -189,12 +190,45 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 5px
 .source-review-main { max-width: 1540px; width: 94%; }
 .source-review-heading h1 { font: 500 clamp(21px,2vw,30px) var(--font-ui); margin-top: 7px; }
 .source-browser-layout { display: flex; gap: 24px; }
-.source-browser-viewer { flex: 1; }
+.source-browser-viewer { flex: 1; min-width: 0; }
 .source-browser { flex-basis: 220px; font-size: 13px; overflow-y: auto; max-height: calc(100dvh - var(--topbar-height) - 30px); position: sticky; top: calc(var(--topbar-height) + 18px); }
 .source-browser ul { padding: 0; list-style: none; }
 .source-browser li a { display: block; color: var(--ink); padding: 9px; }
 .source-browser li a[aria-current] { background: var(--tint); }
 .document-reader iframe { width: 100%; height: 76dvh; border: none; }
+/* Keep the evidence and its controls beside the open reader pane. */
+@media (min-width: 961px) {
+  .review-enhanced .assistant-panel, .review-enhanced .source-note-panel { width: var(--assistant-width, 380px); }
+  .review-enhanced:is(.review-notes-open, :not(.assistant-collapsed):has(.matter-assistant)) .source-review-main {
+    margin-left: 2vw;
+    width: calc(96% - var(--assistant-width, 380px) - 20px);
+  }
+  .source-review-main { padding-top: 10px; }
+  .source-review-heading { display: block; margin-bottom: 6px; }
+  .source-review-heading > div:first-child { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .source-review-heading h1 {
+    font-size: 19px; margin: 0; flex: 1 1 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+  .review-source-details { margin: 0; }
+  .review-source-details[open] { flex-basis: 100%; }
+  .source-review-actions { margin-top: 6px; }
+  .source-review-main .review-toolbar { gap: 6px 12px; margin: 6px 0; padding-bottom: 6px; }
+  .review-find { width: min(200px, 100%); }
+  .review-find input { padding-block: 5px; font-size: 14px; }
+  .source-review-main .review-sequence-neighbor strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .review-sequence-neighbor > span { min-width: 0; }
+  .source-review-main :is(.review-page-navigation, .review-sequence) { margin-block: 5px; }
+  .source-review-main :is(.button, .icon-button) { margin-top: 0; min-height: 32px; padding: 5px 10px; }
+  .source-review-main .visual-pane-toolbar { margin-bottom: 5px; }
+  .source-browser-viewer { container-type: inline-size; }
+  .source-browser-viewer:has([data-visual-pdf][hidden]) .pdf-fit-toggle { display: none; }
+  @container (min-width: 780px) {
+    .source-browser-viewer:has([data-visual-frame]:not([hidden])) .review-page-navigation:has(+ .visual-pane) {
+      float: left; margin: 3px 16px 0 0;
+    }
+    .visual-page-frame { clear: both; }
+  }
+}
 .extracted-reader { max-width: 80ch; padding: 28px 0; margin: auto; }
 .extracted-reader pre { font: 18px/1.65 var(--font-reading); margin: 20px 0; }
 

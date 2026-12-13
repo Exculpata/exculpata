@@ -16,14 +16,12 @@ import json
 import os
 from pathlib import Path
 import socket
-import subprocess
 import sys
 import tempfile
 import threading
 from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
-from starlette.responses import Response
 import uvicorn
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException
@@ -36,7 +34,9 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'src'))
+from browser_acceptance.frontend import committed_frontend
 from synthetic_browser_environment import isolate_environment
 from case_intelligence.generation import UnavailableGenerator
 from case_intelligence.workbench import create_workbench_app
@@ -158,15 +158,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix=f"{LEGACY_STEM}-knowledge-browser-") as temporary:
         runtime = Path(temporary) / 'runtime'
         context = seed(runtime)
-        app = app_at(runtime)
-        if args.baseline_js:
-            baseline_js = subprocess.check_output(['git', 'show',
-                args.baseline_js + ':src/case_intelligence/static/case-intelligence.js'], cwd=ROOT)
-            @app.middleware('http')
-            async def baseline_frontend(request, call_next):
-                if request.url.path == '/static/case-intelligence.js':
-                    return Response(baseline_js, media_type='application/javascript')
-                return await call_next(request)
+        app = committed_frontend(app_at(runtime), args.baseline_js)
         listener = socket.socket()
         listener.bind(('127.0.0.1', 0))
         base = f'http://127.0.0.1:{listener.getsockname()[1]}'

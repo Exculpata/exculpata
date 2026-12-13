@@ -1,10 +1,9 @@
 """Keep source modules from regrowing while the workbench and store are split.
 
 Counts include blank lines, comments, and a final line without a newline.
-Modules at or below 1,500 lines need no baseline. Oversized modules may shrink
-without a baseline edit, but must not exceed their recorded count. Lowering a
-baseline after shrinking is optional; never raise one. Split modules that cross
-the ceiling, and remove entries for deleted modules.
+Named roots cannot exceed their recorded count even after shrinking below the
+ordinary ceiling. Child JavaScript, installer and browser helpers have separate
+limits. Remove entries for deleted modules.
 """
 
 from __future__ import annotations
@@ -18,11 +17,29 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = Path(__file__).parent / "snapshots" / "source_line_counts.json"
 NEW_FILE_LIMIT = 1_500
+COMPOSITION_LIMITS = {
+    "src/case_intelligence/workbench.py": 1199,
+    "src/case_intelligence/workspace_store.py": 899,
+    "src/case_intelligence/pilot_uploads.py": 899,
+    "src/case_intelligence/work_product_exports.py": 899,
+    "scripts/exculpata_install.py": 1199,
+    "src/case_intelligence/static/case-intelligence.js": 999,
+}
 
 
 def _source_size_failures(current: dict[str, int], baseline: dict[str, int]) -> list[str]:
     failures = []
     for path, lines in current.items():
+        if path in COMPOSITION_LIMITS:
+            limit = min(COMPOSITION_LIMITS[path], baseline.get(path, 0))
+            if not 0 < lines <= limit:
+                failures.append(f"{path}: {lines:,} lines, maximum {limit:,}. Extract code and retain its ratchet.")
+            continue
+        if path.endswith(".js") or path.startswith(("scripts/installer/", "scripts/browser_acceptance/")):
+            limit = 999 if path.endswith(".js") else 1199
+            if lines > limit:
+                failures.append(f"{path}: {lines:,} lines, maximum {limit:,}. Split it into smaller modules.")
+            continue
         if lines <= NEW_FILE_LIMIT:
             continue
         if baseline.get(path, 0) <= NEW_FILE_LIMIT:
@@ -48,10 +65,16 @@ def _source_size_failures(current: dict[str, int], baseline: dict[str, int]) -> 
 def test_source_size_ratchet():
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
     current = {}
-    for path in sorted((ROOT / "src").rglob("*.py")):
+    paths = sorted((ROOT / "src").rglob("*.py"))
+    paths.extend((ROOT / "src").rglob("*.js"))
+    paths.append(ROOT / "scripts/exculpata_install.py")
+    for directory in ("scripts/installer", "scripts/browser_acceptance"):
+        paths.extend((ROOT / directory).rglob("*.py"))
+    for path in paths:
         with path.open(encoding="utf-8") as source:
             current[path.relative_to(ROOT).as_posix()] = sum(1 for _ in source)
 
+    assert COMPOSITION_LIMITS.keys() <= baseline.keys() <= current.keys()
     failures = _source_size_failures(current, baseline)
     assert not failures, "Source size ratchet failed:\n" + "\n".join(failures)
 

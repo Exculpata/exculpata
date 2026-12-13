@@ -531,3 +531,82 @@ Its test pins the live module binding and a reviewed wrapper digest.
   same saved title at the same relative URL. Both listeners bound only
   127.0.0.1, with no matching IPv6 listener. Both SQLite integrity and foreign
   key checks passed after each shutdown. No model was contacted.
+
+### Workbench scripts and composition limits
+
+The deferred script sequence now separates playback, forms, admission
+planning, upload, progress, assistant actions, reader and dock ownership.
+No package manager or bundling step is needed. The eight scripts measure
+744, 482, 736, 963, 404, 422, 206 and 957 physical lines. The main page
+renders them once in dependency order with versioned relative URLs.
+At extraction all 191 reviewed JavaScript constructions retained both their exact
+expression digest and source span hash. The historical harness now
+resolves a Git commit before serving any scripts. A pre-split revision
+owns the whole listener set. The former CLI template receipt was retired
+with that construction. At this intermediate check all 614 remaining contracts passed
+`python scripts/rename_contract_check.py`.
+
+- On the unchanged baseline the first four asset tests failed in 3.44 s.
+  In-place replacement and atomic rename both kept the stale digest when
+  the modification timestamp and length were preserved. Asset versions
+  now account for inode and change time and check the opened generation
+  against the path before caching. The other failures concerned script
+  order and size. All 22 negative size-ratchet controls also failed there.
+- `make fixture-check` covered 656 sources. The initial 172-test sweep
+  found seven declaration lookups still pointed at one half of upload
+  handling and one consumer expected the old order of two independent
+  route expressions. Both route checks and all upload checks were
+  retained. After correction `python -m pytest --tb=short -q
+  tests/test_{omega_asset_modules,omega_size_policy,source_size_ratchet,load_file_admission,rename_javascript_consumers,static_asset_versioning,compat_contracts}.py`
+  passed 135 tests in 90.10 s, including strict historical replay tests,
+  exact rendered content digests and Node syntax checks.
+- `make network-contract` and `deptry .` passed. The pinned Chrome
+  archive host returned HTTP 403 on both ordinary and authorized retries.
+  Browser evidence here uses Chromium and ChromeDriver 156.0.8078.79
+  from the signed distribution index. This does not certify the
+  repository's pinned 153.0.8010.36 archive. The ordinary journey
+  runner caught a four-channel compositor compared with three color
+  expectations after enabling strict zip. It now checks the opaque
+  alpha channel as well. Dusk passed on rerun.
+
+#### Browser recovery and manual review
+
+On the baseline, `python -m pytest -q --tb=short
+tests/test_omega_javascript_recovery.py` failed 21 cases in 2.11 s.
+Three encountered the missing multiple-batch byte count, one an accidental
+global write and 17 a missing status-stream URL helper. The original
+JavaScript also timed out on the first isolated Cancel test under
+`node scripts/browser-accept-manual-review.cjs "$chrome" "$new_dir"
+--refresh-only --baseline-js=0aa1ec4220514f1f4b8e1127fe9887267a39b466`.
+The unchanged expression spans were moved at extraction. Consolidating
+the four redundant epoch increments then retired four diagnostics.
+The status reader now checks a server-rendered matter path and job identity,
+consumes terminal retries once, closes a superseded stream and permits
+recovery by read only. A 22nd test checks the exact cancellation path.
+
+The scheduled Selenium journeys used the original `run_journeys` entry,
+receipt minimums, isolated settings and 300 s per-journey budget. 18/19
+passed on the first pass and Dusk passed individually after correcting
+the alpha check. This is intermediate evidence before consolidating
+driver setup. The separate Playwright journey had a stale two-element
+PDF selector and the visible frame began at 591 px on a 1280×604 screen.
+The reader now reserves room for the open pane, the filename remains
+available from details, and the visible frame began at 313.5 px against
+the unchanged 330 px limit. The active note-history key is tested on
+save and a legacy key on restore. A controlled missing-stream case
+distinguishes in-flight GETs, and a real accepted job must open its
+own authenticated event stream.
+
+A combined run exposed pending real admissions crossing into synthetic
+transport fixtures. Those now run first, settling real readiness before
+each staged request. The combined journey exceeded 90 s under concurrent
+load. Bounded pairs of independent browser contexts keep the same deadline
+and checks. `node scripts/browser-accept-manual-review.cjs "$chrome"
+"$new_dir"` then passed all 54 checks in 74.341 s including all 33
+transport cases. Receipt SHA-256
+`2451644cdc02e9b62bc164910f6170cc193c91e37a5f44235d1773a65b67a2d3`
+identifies this working-tree run. The 218-case Python sweep had one
+copy failure from a literal route in the new browser code. Moving the
+root into the server-owned route attribute preserved the expanded
+public-copy assertions. All 64 targeted recovery, usability, consumer,
+asset and assistant UI tests passed after that change.

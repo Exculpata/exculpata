@@ -435,7 +435,8 @@ def test_load_file_http_selection_and_rejection(tmp_path):
 def javascript_declarations(*names):
     from tree_sitter import Language, Parser
     import tree_sitter_javascript
-    source = (ROOT / "src/case_intelligence/static/case-intelligence.js").read_bytes()
+    static = ROOT / "src/case_intelligence/static"
+    source = b"\n".join((static / name).read_bytes() for name in ("upload-plan.js", "upload-session.js"))
     tree = Parser(Language(tree_sitter_javascript.language())).parse(source)
     wanted = set(names)
     found = {}
@@ -772,7 +773,7 @@ def render_upload_status(payload):
     program = "\n".join([
         "const uploadProgress={},uploadStatus={},uploadTitle={},uploadCount={};",
         "const uploadProgressBar=null,uploadBytes=null,uploadCancel=null,uploadReview=null;",
-        "const uploadBatches=[],activeUploadBatchIndex=0,selectedUploadTotalBytes=0;",
+        "const uploadBatches=[],activeUploadBatchIndex=0;",
         "const uploadForm={dataset:{malwareScanMode:'extended'}}; let activeUpload;",
         "const uploadErrors={rows:[],replaceChildren(){this.rows=[];},append(row){this.rows.push(row);}};",
         "const document={createElement(){return {textContent:''};}};",

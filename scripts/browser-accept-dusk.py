@@ -107,7 +107,8 @@ def verify_contrast_compositing(driver):
         try:
             measured = driver.execute_script(CONTRAST, probe, pseudo, 'color', False)
             for key, expected in (('fg', foreground), ('bg', background)):
-                assert all(abs(a - b) < .01 for a, b in zip(measured[key], expected, strict=True)), (label, measured)
+                # Compositing onto the opaque canvas returns four channels, including alpha.
+                assert all(abs(a - b) < .01 for a, b in zip(measured[key], [*expected, 1], strict=True)), (label, measured)
         finally:
             driver.execute_script('arguments[0].parentElement.parentElement.remove()', probe)
     for style in ('color:color(srgb .5 .5 .5)', 'background-image:linear-gradient(white,black)',
