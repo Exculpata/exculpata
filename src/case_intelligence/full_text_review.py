@@ -125,13 +125,15 @@ class FullTextReviewLedger:
             digest = hashlib.sha256(unit.text.encode('utf-8')).hexdigest()
             width = policy.packet_chars - 2 * policy.overlap_chars
             chunk_count = (len(unit.text) + width - 1) // width
+            # Resolve source references before acquiring the workspace write lock.
+            citation = citation_for(unit, ordinal) if citation_for else {}
             with self.writing(run) as db:
                 charge_inventory_locked(db, run.run_id, len(unit.text), chunk_count)
                 db.execute("INSERT INTO workbench_text_review_unit(run_id,document_id,unit_ordinal,unit_number,"
                            "location,unit_digest,text_chars,chunk_count,state,citation_json) VALUES (?,?,?,?,?,?,?,?,?,?)",
                            (run.run_id, decision.document_id, ordinal, unit.number, unit.location, digest,
                             len(unit.text), chunk_count, 'pending' if chunk_count else 'empty',
-                            json.dumps(citation_for(unit, ordinal) if citation_for else {}, ensure_ascii=False, separators=(',', ':'))))
+                            json.dumps(citation, ensure_ascii=False, separators=(',', ':'))))
                 cursor_start = db.execute("SELECT COALESCE(max(cursor),0)+1 FROM workbench_text_review_chunk WHERE run_id=?", (run.run_id,)).fetchone()[0]
                 db.executemany("INSERT INTO workbench_text_review_chunk(run_id,document_id,unit_ordinal,chunk_ordinal,cursor,"
                                "coverage_start,coverage_end,packet_start,packet_end) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -486,7 +488,9 @@ def _process_text_source(bench, run, decision, cancelled):
         bench.workspace.membership(run.matter_id, run.actor_id)
 
     def citation_for(unit, ordinal):
-        return compact_locator(bench._workflow_citation_payload(bench._citation(matter, bench._candidate(matter, document, unit, ordinal))), ordinal, unit.text)
+        candidate = bench._candidate(matter, document, unit, ordinal)
+        payload = bench._workflow_citation_payload(bench._citation(matter, candidate, store))
+        return compact_locator(payload, ordinal, unit.text)
 
     def inventory_units():
         for unit in document.iter_parsed_units():
