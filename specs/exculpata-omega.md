@@ -645,3 +645,29 @@ OIDC and search run passed 153 cases and caught one additional error in
 the B023 negative control. Defining the list in that snippet fixed it
 and all 9 hygiene tests passed on rerun. The immutable B905 conflict
 described above remains visible.
+
+### Following a citation in a reader, drawer or recording
+
+The support pane and full reader must agree on the original version.
+Two exact-result controls failed on the earlier projection, one for each
+synthetic query. A third failure exposed ambiguous attachment coverage.
+Four player controls failed in a DOM harness. A direct recording page
+had the saved 4,177 ms offset in its markup but its player stayed at zero,
+because only the drawer initialized the handler.
+
+The exact result now binds a support token under the source mutation guard
+and checks the returned document version before rendering. Each link
+retains the full reader and provides a separate passage anchor. Explicit
+inline actions can carry the authorized return context without dropping
+the matter check. Direct recording links initialize their own player,
+while detached players and hidden drawer players stay inactive. Email
+coverage distinguishes the parent body from independently admitted
+attachments. The browser verifies all three exclusion canaries as well
+as positive retrieval of an individually searchable attachment.
+
+`python -m pytest -q tests/test_omega_review_links.py -k recording` passed
+all four player checks in 2.63 s. `node --check` passed for
+`src/case_intelligence/static/evidence-studio.js`. Chromium separately
+repeated the exact, recording, saved Report, evidence graph and email
+paths with real clicks. These checks cover the generated records and
+the tested engine. They do not establish decoder or ASR quality.

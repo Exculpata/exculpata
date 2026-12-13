@@ -23,7 +23,7 @@
       const startSeconds = Number.isFinite(startMs) && startMs > 0 ? startMs / 1000 : 0;
       const seekAndPlay = (shouldPlay) => {
         const apply = () => {
-          if (drawer && !drawer.classList.contains("is-open")) return;
+          if (!player.isConnected || (drawer?.contains(player) && !drawer.classList.contains("is-open"))) return;
           try {
             if (startSeconds > 0 && (!Number.isFinite(player.duration) || startSeconds < player.duration)) {
               player.currentTime = startSeconds;
@@ -367,12 +367,12 @@
     if (!match) return null;
     // Preserve full-page navigation for cross-page return links and entity/chronology forms.
     if (anchor.classList.contains("open-support-link")) return null;
-    if (url.searchParams.has("entity_return_to") && !anchor.closest("[data-assistant-dock]")) return null;
+    const inDrawer = Boolean(anchor.closest("[data-assistant-dock], [data-evidence-drawer-link]"));
+    if (url.searchParams.has("entity_return_to") && !inDrawer) return null;
     const slug = match[1];
     const activeSlug = document.body?.dataset?.activeMatterSlug || "";
     const samePathname = url.pathname === window.location.pathname;
-    const inAssistantDock = Boolean(anchor.closest("[data-assistant-dock], [data-evidence-drawer-link]"));
-    if (!samePathname && (!inAssistantDock || !activeSlug || decodeURIComponent(slug) !== activeSlug)) {
+    if (!samePathname && (!inDrawer || !activeSlug || decodeURIComponent(slug) !== activeSlug)) {
       return null;
     }
     const mattersRoot = new URL("/matters/", window.location.origin);
@@ -459,6 +459,7 @@
     }
   }
 
+  initSupportMedia(document);
   initVisualPanes(document);
   initComparedMedia();
   initCards();

@@ -68,7 +68,9 @@ def test_preserve_conversation_and_research_checkpoint_together(source_workflow)
 
 
 def project(table, column, value, **other):
-    row = {**dict.fromkeys(exported_columns(table)), column: json.dumps(value), **other}
+    row = {key: None for key in exported_columns(table)}
+    row.update(other)
+    row[column] = json.dumps(value)
     return project_row(table, row, "synthetic")[column]
 
 

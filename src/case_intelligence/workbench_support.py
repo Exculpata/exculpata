@@ -9,7 +9,7 @@ import re
 from dataclasses import replace
 from typing import Callable, Mapping, Sequence
 from .answer_queries import MAX_SEARCH_CHARS, query_windows, search_windows
-from .exact_search_results import ExactSearchPage
+from .exact_search_results import ExactSearchChanged, ExactSearchPage
 from .source_admission import LOAD_FILE_METADATA_STATUS
 from .upload_contracts import DOCX_MEDIA_TYPE, is_media_type
 from .pilot_records import PilotDocument, PilotUnit
@@ -280,10 +280,22 @@ class SourceSupport:
                     allowed = members if allowed is None else allowed & members
             documents = (item for item in store.documents.values()
                          if allowed is None or item.document_id in allowed)
-            return self.exact_search_backend.search(
+            result = self.exact_search_backend.search(
                 documents, query, scope=(matter.matter_id, source_set_id, collection_id),
                 page=page, page_size=page_size, expected_fingerprint=expected_fingerprint,
             )
+            # Bind the drill-down to the same authorized version as the full reader.
+            items = []
+            for item in result.items:
+                document = store.documents[item.document_id]
+                if document.version_id != item.source_version:
+                    raise ExactSearchChanged("A search result changed before rendering.")
+                previews = tuple(
+                    dict(preview, support_token=self._support_token(self._candidate(matter, document, unit, position)))
+                    for preview, unit, position in zip(item.previews, item.passages, item.passage_positions, strict=True)
+                )
+                items.append(replace(item, previews=previews))
+            return replace(result, items=tuple(items))
 
     def search(
         self, matter: MatterRecord, query: str, *, limit: int = 12,
