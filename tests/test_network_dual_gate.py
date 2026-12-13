@@ -20,9 +20,9 @@ ENGINE_CHECK = installer._docker_engine_meets_floor
     ('26.0.0-rc1', False), ('99.0.0-dev', False), ('unknown', False), ('26', False),
 ])
 def test_preflight_engine_floor_is_blocking_before_writes(tmp_path, ready_host, monkeypatch, version, allowed):
-    monkeypatch.setattr(installer, '_docker_engine_meets_floor', ENGINE_CHECK)
+    monkeypatch.setattr(installer.host_probes, '_docker_engine_meets_floor', ENGINE_CHECK)
     original = installer._probe
-    monkeypatch.setattr(installer, '_probe', lambda command:
+    monkeypatch.setattr(installer.host_probes, '_probe', lambda command:
         subprocess.CompletedProcess(command, 0, version, '') if '{{.ServerVersion}}' in command else original(command))
     args = preflight_args(tmp_path)
     result = installer._collect_preflight('none', args)
@@ -37,16 +37,16 @@ def test_preflight_engine_floor_is_blocking_before_writes(tmp_path, ready_host, 
 @pytest.mark.parametrize('behavior', [False, True])
 def test_live_acceptance_requires_both_engine_and_observed_dns(tmp_path, monkeypatch, version, behavior):
     calls = []
-    monkeypatch.setattr(installer, '_installed_release', lambda root: ({'profiles': []}, ROOT))
-    monkeypatch.setattr(installer, '_compose', lambda *a: ['docker','compose'])
-    monkeypatch.setattr(installer, '_compose_environment', lambda *a: {})
+    monkeypatch.setattr(installer.node_paths, '_installed_release', lambda root: ({'profiles': []}, ROOT))
+    monkeypatch.setattr(installer.commands, '_compose', lambda *a: ['docker','compose'])
+    monkeypatch.setattr(installer.commands, '_compose_environment', lambda *a: {})
     def inspect(command):
         if 'info' in command: value = version
         elif 'ps' in command: value = json.dumps([{'Service': n, 'ID': n} for n in ('app','postgres','clamav')])
         elif 'network' in command: value = inspect_bridge(command[-1])
         else: value = json.dumps({'dns':['127.0.0.1'], 'search':['.'], 'networks':networks(command[-1])})
         return subprocess.CompletedProcess(command, 0, value, '')
-    monkeypatch.setattr(installer, '_probe', inspect)
+    monkeypatch.setattr(installer.host_probes, '_probe', inspect)
     def proof(*a, **kw):
         calls.append('live')
         return subprocess.CompletedProcess([], 0, json.dumps({'internal_dns_udp_tcp':True,
@@ -72,17 +72,17 @@ def test_only_legacy_rollback_skips_live_proof_but_never_engine_floor(tmp_path, 
         (release/'RELEASE_MANIFEST.json').write_text(json.dumps({'network_contract_version':1}))
     record = json.loads((root/'installation.json').read_text()); record['release_path'] = str(release)
     (root/'installation.json').write_text(json.dumps(record))
-    monkeypatch.setattr(installer, '_running_auth_mode', lambda *a:'local')
-    monkeypatch.setattr(installer, '_login_reachable', lambda *a:True)
+    monkeypatch.setattr(installer.health, '_running_auth_mode', lambda *a:'local')
+    monkeypatch.setattr(installer.health, '_login_reachable', lambda *a:True)
     payload={'product':CURRENT_PRODUCT,'status':'ok','storage':{'status':'ready'},
              'capabilities':{'source_review':'ready','malware_scan':'ready'}}
-    monkeypatch.setattr(installer.urllib.request, 'urlopen', lambda *a,**kw:io.BytesIO(json.dumps(payload).encode()))
+    monkeypatch.setattr(installer.health.urllib.request, 'urlopen', lambda *a,**kw:io.BytesIO(json.dumps(payload).encode()))
     def reject(root): raise RuntimeError('synthetic DNS proof rejected')
-    monkeypatch.setattr(installer, '_verify_installed_dns', reject)
-    monkeypatch.setattr(installer, '_docker_engine_meets_floor', lambda:True)
+    monkeypatch.setattr(installer.host_probes, '_verify_installed_dns', reject)
+    monkeypatch.setattr(installer.host_probes, '_docker_engine_meets_floor', lambda:True)
     if rollback and contract == 'legacy':
         installer._wait_health(installer.Console(color=False, quiet=True),root,rollback=rollback)
-        monkeypatch.setattr(installer, '_docker_engine_meets_floor', lambda:False)
+        monkeypatch.setattr(installer.host_probes, '_docker_engine_meets_floor', lambda:False)
         with pytest.raises(RuntimeError, match='Docker Engine 28'):
             installer._wait_health(installer.Console(color=False, quiet=True),root,rollback=rollback)
     else:
@@ -110,9 +110,9 @@ def test_unsupported_engine_stops_saved_lifecycle_before_mutation(tmp_path, requ
     root, args = synthetic_saved_provider(tmp_path, request, monkeypatch, 'oidc')
     args.command = 'install' if mode == 'resume' else 'update'
     before = {p.relative_to(root):p.read_bytes() for p in root.rglob('*') if p.is_file()}
-    monkeypatch.setattr(installer, '_docker_engine_meets_floor', lambda:False)
-    monkeypatch.setattr(installer, '_verify_installed_dns', lambda root:None)
-    monkeypatch.setattr(installer, '_run', lambda *a,**k:pytest.fail('unsupported engine reached runtime mutation'))
+    monkeypatch.setattr(installer.host_probes, '_docker_engine_meets_floor', lambda:False)
+    monkeypatch.setattr(installer.host_probes, '_verify_installed_dns', lambda root:None)
+    monkeypatch.setattr(installer.commands, '_run', lambda *a,**k:pytest.fail('unsupported engine reached runtime mutation'))
     monkeypatch.setattr(installer, '_stage_release', lambda *a,**k:pytest.fail('unsupported engine staged a release'))
     operation = installer._resume_node if mode == 'resume' else installer._update
     with pytest.raises(RuntimeError, match='prerequisites'):
@@ -123,9 +123,9 @@ def test_unsupported_engine_stops_saved_lifecycle_before_mutation(tmp_path, requ
 def test_unsupported_engine_stops_fresh_install_before_mutation(tmp_path, ready_host, monkeypatch):
     import sys
     root=tmp_path/'fresh-node'
-    monkeypatch.setattr(installer, '_docker_engine_meets_floor', lambda:False)
-    monkeypatch.setattr(installer, '_verify_installed_dns', lambda root:None)
-    monkeypatch.setattr(installer, '_prepare_directories', lambda *a,**k:pytest.fail('unsupported engine prepared state'))
+    monkeypatch.setattr(installer.host_probes, '_docker_engine_meets_floor', lambda:False)
+    monkeypatch.setattr(installer.host_probes, '_verify_installed_dns', lambda root:None)
+    monkeypatch.setattr(installer.node_paths, '_prepare_directories', lambda *a,**k:pytest.fail('unsupported engine prepared state'))
     monkeypatch.setattr(installer, '_stage_release', lambda *a,**k:pytest.fail('unsupported engine staged a release'))
     secret=tmp_path/'synthetic-input'
     secret.write_text('synthetic-oidc-secret-value');secret.chmod(0o600)

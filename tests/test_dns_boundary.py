@@ -22,19 +22,19 @@ sys.path.pop(0)
     ("26.0.0~rc1", False), ("30.0.0~dev", False), ("29.5.2+vendor~rc1", False),
 ])
 def test_engine_version_enforces_conservative_minimum(monkeypatch, version, allowed):
-    monkeypatch.setattr(installer, "_probe", lambda command: subprocess.CompletedProcess(command, 0, version, ""))
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda command: subprocess.CompletedProcess(command, 0, version, ""))
     assert installer._docker_engine_meets_floor() is allowed
 
 
 def test_engine_probe_failure_is_not_supported(monkeypatch):
-    monkeypatch.setattr(installer, "_probe", lambda command: subprocess.CompletedProcess(command, 1, "29.5.2", ""))
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda command: subprocess.CompletedProcess(command, 1, "29.5.2", ""))
     assert not installer._docker_engine_meets_floor()
 
 
 def test_doctor_accepts_only_verified_runtime_and_streams_public_probe(monkeypatch, tmp_path):
-    monkeypatch.setattr(installer, "_docker_engine_meets_floor", lambda: True)
-    monkeypatch.setattr(installer, "_installed_release", lambda root: ({"profiles": []}, ROOT))
-    monkeypatch.setattr(installer, "_compose", lambda *args: ["docker", "compose"])
+    monkeypatch.setattr(installer.host_probes, "_docker_engine_meets_floor", lambda: True)
+    monkeypatch.setattr(installer.node_paths, "_installed_release", lambda root: ({"profiles": []}, ROOT))
+    monkeypatch.setattr(installer.commands, "_compose", lambda *args: ["docker", "compose"])
     calls = []
     def run(command):
         calls.append(command)
@@ -45,8 +45,8 @@ def test_doctor_accepts_only_verified_runtime_and_streams_public_probe(monkeypat
         else:
             value = json.dumps({"dns": ["127.0.0.1"], "search": ["."], "networks": networks(command[-1])})
         return subprocess.CompletedProcess(command, 0, value, "")
-    monkeypatch.setattr(installer, "_probe", run)
-    monkeypatch.setattr(installer, "_compose_environment", lambda command: {})
+    monkeypatch.setattr(installer.host_probes, "_probe", run)
+    monkeypatch.setattr(installer.commands, "_compose_environment", lambda command: {})
     def streamed(command, **kwargs):
         assert command[-6:] == ["python", "-I", "-", "postgres", "clamav", "egress-proxy"]
         assert kwargs["input"] == (ROOT / "scripts/dns_boundary_probe.py").read_text()
@@ -59,9 +59,9 @@ def test_doctor_accepts_only_verified_runtime_and_streams_public_probe(monkeypat
 
 @pytest.mark.parametrize("failure", ["dns", "search", "network", "services", "probe"])
 def test_doctor_blocks_unknown_dns_runtime(monkeypatch, failure, tmp_path):
-    monkeypatch.setattr(installer, "_docker_engine_meets_floor", lambda: True)
-    monkeypatch.setattr(installer, "_installed_release", lambda root: ({"profiles": []}, ROOT))
-    monkeypatch.setattr(installer, "_compose", lambda *args: ["docker", "compose"])
+    monkeypatch.setattr(installer.host_probes, "_docker_engine_meets_floor", lambda: True)
+    monkeypatch.setattr(installer.node_paths, "_installed_release", lambda root: ({"profiles": []}, ROOT))
+    monkeypatch.setattr(installer.commands, "_compose", lambda *args: ["docker", "compose"])
     def run(command):
         if "ps" in command:
             value = json.dumps([{"Service": name, "ID": name} for name in (
@@ -72,8 +72,8 @@ def test_doctor_blocks_unknown_dns_runtime(monkeypatch, failure, tmp_path):
             value = json.dumps({"dns": [] if failure == "dns" else ["127.0.0.1"],
                 "search": [] if failure == "search" else ["."], "networks": networks(command[-1])})
         return subprocess.CompletedProcess(command, 0, value, "")
-    monkeypatch.setattr(installer, "_probe", run)
-    monkeypatch.setattr(installer, "_compose_environment", lambda command: {})
+    monkeypatch.setattr(installer.host_probes, "_probe", run)
+    monkeypatch.setattr(installer.commands, "_compose_environment", lambda command: {})
     monkeypatch.setattr(installer.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess([], 1, "private-diagnostic", ""))
     with pytest.raises(RuntimeError, match="DNS isolation is unverified") as error:
         installer._verify_installed_dns(tmp_path)

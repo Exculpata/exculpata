@@ -28,7 +28,7 @@ from tests.test_first_run_handoff import configured_node
 
 @pytest.fixture(autouse=True)
 def no_host_account(monkeypatch):
-    monkeypatch.setattr(installer, "_legacy_account", lambda: False)
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: False)
 
 
 @pytest.mark.parametrize("auth", ["local", "oidc", "kerberos"])
@@ -265,7 +265,7 @@ def test_legacy_signals_keep_names_and_refuse_migration(tmp_path, monkeypatch, s
         target.mkdir()
         (target / f".{LEGACY_STEM}-managed-storage.json").write_text("{}")
     else:
-        monkeypatch.setattr(installer, "_legacy_account", lambda: True)
+        monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: True)
         assert installer._default_root() == Path(f"/srv/{LEGACY_STEM}")
     assert installer._select_names(args, root) == f"{LEGACY_STEM}"
     args.names = "exculpata"
@@ -280,7 +280,7 @@ def test_explicit_rename_is_refused_before_any_write(tmp_path, monkeypatch, caps
     retained = root / f"config/{LEGACY_STEM}.env"
     retained.write_bytes(b"# Synthetic operator formatting\r\n")
     monkeypatch.setattr(sys, "argv", ["install", command, "--root", str(root), "--names", "exculpata", "--non-interactive"])
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("external command before rename refusal"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("external command before rename refusal"))
     assert installer.main() == 1
     assert "migration, which is not implemented" in capsys.readouterr().out
     assert retained.read_bytes() == b"# Synthetic operator formatting\r\n"
@@ -306,7 +306,7 @@ def test_legacy_reconfiguration_preserves_all_config_bytes_and_namespace(tmp_pat
 def test_doctor_and_scheduled_units_follow_installed_generation(tmp_path, monkeypatch, capsys, names):
     root, args, _ = configured_node(tmp_path, names=names)
     args.dry_run = True
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: None)
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: None)
     installer._doctor(installer.Console(color=False), args, root)
     assert f"naming generation :: {names}" in capsys.readouterr().out
     home = tmp_path / "synthetic-home"
@@ -384,12 +384,12 @@ def test_update_retains_generation_and_config_except_release(tmp_path, monkeypat
     controls = [root / "compose.env", paths["config"] / f"{names}.env", paths["config"] / "transcription.env"]
     before = {path: path.read_bytes() for path in controls}
     calls = []
-    monkeypatch.setattr(installer, "_preflight", lambda *a, **k: ())
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda *a, **k: ())
     monkeypatch.setattr(installer, "_stage_release", lambda *a, **k: ("synthetic-next", ROOT))
-    monkeypatch.setattr(installer, "_run", lambda console, command, **k: calls.append(command))
-    monkeypatch.setattr(installer, "_verify_installed_package", lambda *a: None)
-    monkeypatch.setattr(installer, "_wait_health", lambda *a: None)
-    monkeypatch.setattr(installer, "_seal_provisioning", lambda *a: None)
+    monkeypatch.setattr(installer.commands, "_run", lambda console, command, **k: calls.append(command))
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_package", lambda *a: None)
+    monkeypatch.setattr(installer.health, "_wait_health", lambda *a: None)
+    monkeypatch.setattr(installer.bootstrap, "_seal_provisioning", lambda *a: None)
     args = installer._parser().parse_args(["update", "--root", str(root), "--no-backup", "--non-interactive"])
     installer._update(installer.Console(color=False, quiet=True), args, root)
     for path in controls:
@@ -408,7 +408,7 @@ def test_installation_metadata_detects_generation_without_other_markers(tmp_path
     original = json.dumps({"names": names}).encode()
     record.write_bytes(original)
     # A host account is only a fallback, not a conflicting node marker.
-    monkeypatch.setattr(installer, "_legacy_account", lambda: True)
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: True)
     assert installer._detected_names(tmp_path) == names
     assert record.read_bytes() == original
 
@@ -701,7 +701,7 @@ def test_custom_app_file_is_shared_by_validation_doctor_and_rollback(tmp_path, m
     with pytest.raises(RuntimeError, match="authentication mode disagrees"):
         installer._doctor(installer.Console(color=False, quiet=True), args, root)
     selected.write_bytes(selected_before)
-    monkeypatch.setattr(installer, "_preflight", lambda *a, **k: ())
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda *a, **k: ())
     monkeypatch.setattr(installer, "_stage_release", lambda *a, **k: ("synthetic-next", ROOT))
     launches = []
     def run(console, command, **kwargs):
@@ -709,7 +709,7 @@ def test_custom_app_file_is_shared_by_validation_doctor_and_rollback(tmp_path, m
             assert installer._compose_environment(command)["EXCULPATA_APP_ENV_FILE"] == selected.name
             launches.append(selected.read_bytes())
         return subprocess.CompletedProcess(command, 0, "", "")
-    monkeypatch.setattr(installer, "_run", run)
+    monkeypatch.setattr(installer.commands, "_run", run)
     health_calls = []
     def health(*args, rollback=False):
         health_calls.append(rollback)
@@ -717,8 +717,8 @@ def test_custom_app_file_is_shared_by_validation_doctor_and_rollback(tmp_path, m
             selected.write_text("# Synthetic failed startup mutation\n")
             raise RuntimeError("synthetic startup failure")
         assert selected.read_bytes() == selected_before
-    monkeypatch.setattr(installer, "_verify_installed_package", lambda *a: None)
-    monkeypatch.setattr(installer, "_wait_health", health)
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_package", lambda *a: None)
+    monkeypatch.setattr(installer.health, "_wait_health", health)
     with pytest.raises(RuntimeError, match="rollback was attempted"):
         installer._update(installer.Console(color=False, quiet=True), args, root)
     assert len(health_calls) == len(launches) == 2
@@ -779,8 +779,8 @@ def test_cli_with_both_app_files_uses_selection_without_renaming_node(tmp_path, 
             assert environment["EXCULPATA_COMPOSE_PROJECT"].startswith(names + "-")
             calls.append(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
-    monkeypatch.setattr(installer, "_run", run)
-    monkeypatch.setattr(installer, "_preflight", lambda *a, **k: ())
+    monkeypatch.setattr(installer.commands, "_run", run)
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda *a, **k: ())
     monkeypatch.setattr(installer, "_stage_release", lambda *a, **k: ("synthetic-next", ROOT))
     monkeypatch.setattr(sys, "argv", ["install", command, "--root", str(root), "--dry-run", "--non-interactive", "--no-backup"])
     assert installer.main() == 0
@@ -798,7 +798,7 @@ def test_cli_with_both_app_files_still_rejects_storage_generation_conflict(tmp_p
     other = paths["config"] / f"{marker_names}.env"
     other.write_bytes((paths["config"] / f"{names}.env").read_bytes())
     (paths["storage"] / f".{marker_names}-managed-storage.json").write_text("{}")
-    monkeypatch.setattr(installer, "_doctor", lambda *a: pytest.fail("conflict reached doctor"))
+    monkeypatch.setattr(installer.diagnostics, "_doctor", lambda *a: pytest.fail("conflict reached doctor"))
     monkeypatch.setattr(sys, "argv", ["install", "doctor", "--root", str(root), "--dry-run", "--non-interactive"])
     assert installer.main() == 1
 
@@ -824,7 +824,7 @@ def test_cli_single_app_filename_cannot_override_saved_generation(tmp_path, monk
         assert env["EXCULPATA_COMPOSE_PROJECT"].startswith(names + "-")
         calls.append(command)
         return subprocess.CompletedProcess(command, 0, "", "")
-    monkeypatch.setattr(installer, "_run", run)
+    monkeypatch.setattr(installer.commands, "_run", run)
     monkeypatch.setattr(sys, "argv", ["install", "doctor", "--root", str(root), "--dry-run", "--non-interactive"])
     assert installer.main() == 0
     assert calls

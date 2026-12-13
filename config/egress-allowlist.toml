@@ -5349,13 +5349,13 @@ digest = "5b8ce5b79ad1ed0f968a7fbcea3ac4740014eb37c5b22ff2a5ddd346d787967c"
 detail = "compose.local-accounts.yaml"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
 kind = "client"
 digest = "48dc804dd6255688fd38f0ce0cfcca804e349d2d898a15fd41ad5e0ce51c1253"
 detail = "network import"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
 kind = "client"
 digest = "07e284c29f1dbc20a7f456f04605ec27d20acb6d82ec09669c1ab623e3d182ed"
 detail = "network import"
@@ -5391,7 +5391,7 @@ digest = "f6ed156e4bf5c791680662464b94ea5d753f219ee816b385f67870e2c0d7d4c7"
 detail = "security.md"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/commands.py"
 kind = "host"
 digest = "3e59fcc814c5547c8ef4d2c859fd3b3f785b9257ce2881a9de527eae089a03eb"
 detail = "compose.kerberos.yaml"
@@ -5403,7 +5403,7 @@ digest = "3e59fcc814c5547c8ef4d2c859fd3b3f785b9257ce2881a9de527eae089a03eb"
 detail = "compose.kerberos.yaml"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/commands.py"
 kind = "host"
 digest = "5b8ce5b79ad1ed0f968a7fbcea3ac4740014eb37c5b22ff2a5ddd346d787967c"
 detail = "compose.local-accounts.yaml"
@@ -5415,7 +5415,7 @@ digest = "5b8ce5b79ad1ed0f968a7fbcea3ac4740014eb37c5b22ff2a5ddd346d787967c"
 detail = "compose.local-accounts.yaml"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/commands.py"
 kind = "host"
 digest = "facaded51b7d1c9656ae43b449b69aa398fee9129321a0001d97048c00c8cc1c"
 detail = "compose.yaml"
@@ -5433,7 +5433,13 @@ digest = "50c86b7ed8ac2cf95bd48334961bf0530cdc77b5a56f852c5c61b89d735fd711"
 detail = "pyproject.toml"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
+kind = "host"
+digest = "33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9"
+detail = "installation.json"
+
+[[source]]
+path = "scripts/installer/node_paths.py"
 kind = "host"
 digest = "33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9"
 detail = "installation.json"
@@ -5463,13 +5469,103 @@ digest = "33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9"
 detail = "installation.json"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/choices.py"
 kind = "host"
-digest = "33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9"
-detail = "installation.json"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/commands.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/diagnostics.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/diagnostics.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/health.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/health.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/health.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/node_paths.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/node_paths.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/node_paths.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/node_paths.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/node_paths.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/node_paths.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/provision.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/provision.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/provision.py"
+kind = "host"
+digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
+detail = "compose.env"
+
+[[source]]
+path = "scripts/installer/uninstall.py"
 kind = "host"
 digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
 detail = "compose.env"
@@ -5511,115 +5607,19 @@ digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
 detail = "compose.env"
 
 [[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
-detail = "compose.env"
-
-[[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/capacity.py"
 kind = "host"
 digest = "07331b38cc52c9ceea0d2a2adeee9ee95f5902c6eb6130f77475e5ca0ecc6a26"
 detail = "transcription.env"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/capacity.py"
 kind = "host"
 digest = "07331b38cc52c9ceea0d2a2adeee9ee95f5902c6eb6130f77475e5ca0ecc6a26"
 detail = "transcription.env"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/provision.py"
 kind = "host"
 digest = "07331b38cc52c9ceea0d2a2adeee9ee95f5902c6eb6130f77475e5ca0ecc6a26"
 detail = "transcription.env"
@@ -5655,73 +5655,73 @@ digest = "b701d986f1ab4387b63cc6e46a05e2e415643d3745599e7d27aa30ec1fa86e74"
 detail = "retrieval:8787"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/bootstrap.py"
 kind = "host"
 digest = "6573734df9fc41c1c129c990d7c179058c7e416da2c071afdeffb3f92baf2450"
 detail = "install-progress.json"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
 kind = "client"
 digest = "97dff362590a9e88e963bd2d76e92d36f125fa3b8fca8eabea41ff0027509cad"
 detail = "http.client.HTTPSConnection"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/provision.py"
 kind = "host"
 digest = "845e50f00676652a2255ba859cd94f616285ab310b0f4cb0c86915e3479af1e1"
 detail = "stage-models.py"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/choices.py"
 kind = "host"
 digest = "4216dc00fed51951645154006e11d8063d832522be5b2b07c93b1a4966956905"
 detail = "identity.example.test"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/choices.py"
 kind = "host"
 digest = "56075d9c7252be5397bae8d60064ebecb0b9ad9f910d446d14b00d7a85887192"
 detail = "example.test"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/preflight.py"
 kind = "host"
 digest = "995293729fa4ef6b0ce94e462db8cbd3af78036b44f327e89adec5e89e936dc3"
 detail = "local-accounts.json"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/private_files.py"
 kind = "host"
 digest = "995293729fa4ef6b0ce94e462db8cbd3af78036b44f327e89adec5e89e936dc3"
 detail = "local-accounts.json"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/host_probes.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/preflight.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/preflight.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
@@ -5751,7 +5751,13 @@ digest = "ac9d4d453b71a2db02ec66b0f44ffa625e0238cc6373064bc5b012224a651674"
 detail = "transcription-api:8510"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
+kind = "host"
+digest = "eff8e7ca506627fe15dda5e0e512fcaad70b6d520f37cc76597fdb4f2d83a1a3"
+detail = "::1"
+
+[[source]]
+path = "scripts/installer/preflight.py"
 kind = "host"
 digest = "eff8e7ca506627fe15dda5e0e512fcaad70b6d520f37cc76597fdb4f2d83a1a3"
 detail = "::1"
@@ -5763,13 +5769,7 @@ digest = "eff8e7ca506627fe15dda5e0e512fcaad70b6d520f37cc76597fdb4f2d83a1a3"
 detail = "::1"
 
 [[source]]
-path = "scripts/exculpata_install.py"
-kind = "host"
-digest = "eff8e7ca506627fe15dda5e0e512fcaad70b6d520f37cc76597fdb4f2d83a1a3"
-detail = "::1"
-
-[[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
 kind = "client"
 digest = "d82d0b4d1f01ea97399933f26709a787f9f92bce51861c7a44ab8643f9fd5d50"
 detail = "http.client.HTTPException"
@@ -5787,31 +5787,31 @@ digest = "71aab6b266bb38ecab81860da8c970eebacc104e2ce6637f895485ad7477fed7"
 detail = "tls.key"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
 kind = "host"
 digest = "a5db9b652c32d964a17165a1df857770c0831348a9e3f900b2f8cc3ab0ab5710"
 detail = "127.0.0.1:8786"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
 kind = "client"
 digest = "be8064e374b236e4a3b4742df64bf54495de0081e3a94f8b97e086a93c6d4e58"
 detail = "urllib.request.Request"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
 kind = "client"
 digest = "023f7f601c9c4ce0cf70d8cc12462b24a36912247c77cddb99ba538b1c843159"
 detail = "http.client.HTTPException"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/recovery.py"
 kind = "host"
 digest = "9d84bf6299c1c0507d3f5ff408697db3a3f7a4d2710019b95729dda33e544719"
 detail = "backup-unit.json"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/health.py"
 kind = "client"
 digest = "1d57a59c6744b1a79399764d64e10af65821ccf27bfede769709829af48f4c24"
 detail = "urllib.request.urlopen"
@@ -8142,13 +8142,13 @@ digest = "cbbe552412f6965a8dc0cdbd35ad39f07388ab73d575f2a7b95fe8224dbd250c"
 detail = "compose.env"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/choices.py"
 kind = "host"
 digest = "4216dc00fed51951645154006e11d8063d832522be5b2b07c93b1a4966956905"
 detail = "identity.example.test"
 
 [[source]]
-path = "scripts/exculpata_install.py"
+path = "scripts/installer/choices.py"
 kind = "host"
 digest = "56075d9c7252be5397bae8d60064ebecb0b9ad9f910d446d14b00d7a85887192"
 detail = "example.test"

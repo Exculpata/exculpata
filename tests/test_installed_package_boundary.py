@@ -129,14 +129,14 @@ def test_missing_runtime_metadata_fails_without_private_output(monkeypatch,capsy
 
 def wire_runtime(monkeypatch, *, state=None, proof=None, returncode=0):
     calls = []
-    monkeypatch.setattr(installer, '_installed_release', lambda root: ({'profiles': []}, ROOT))
-    monkeypatch.setattr(installer, '_compose', lambda *args: ['docker','compose'])
+    monkeypatch.setattr(installer.node_paths, '_installed_release', lambda root: ({'profiles': []}, ROOT))
+    monkeypatch.setattr(installer.commands, '_compose', lambda *args: ['docker','compose'])
     def inspect(command):
         calls.append(command)
         output = 'a'*64 if 'ps' in command else json.dumps(
             {'running': True, 'read_only': True} if state is None else state)
         return subprocess.CompletedProcess(command,0,output,'')
-    monkeypatch.setattr(installer,'_probe',inspect)
+    monkeypatch.setattr(installer.host_probes,'_probe',inspect)
     def streamed(command,**kwargs):
         calls.append(command)
         assert command == ['docker','exec','-i','a'*64,'python','-I','-S','-B','-']
@@ -186,13 +186,13 @@ def test_incomplete_or_non_boolean_proof_is_rejected(monkeypatch,tmp_path,proof)
 def test_doctor_does_not_accept_healthy_app_with_unprotected_install(tmp_path,monkeypatch,reason):
     from tests.test_first_run_handoff import configured_node
     root,args,_=configured_node(tmp_path)
-    monkeypatch.setattr(installer,'_run',lambda *a,**kw:None)
-    monkeypatch.setattr(installer,'_wait_health',lambda *a,**kw:None)
-    monkeypatch.setattr(installer,'_record_prepared_phases',lambda *a,**kw:None)
+    monkeypatch.setattr(installer.commands,'_run',lambda *a,**kw:None)
+    monkeypatch.setattr(installer.health,'_wait_health',lambda *a,**kw:None)
+    monkeypatch.setattr(installer.bootstrap,'_record_prepared_phases',lambda *a,**kw:None)
     # Preserve the real installed metadata: only runtime transport is synthetic.
     original=installer._installed_release
     wire_runtime(monkeypatch,proof={'installed_package_verified':False,'reason':reason},returncode=1)
-    monkeypatch.setattr(installer,'_installed_release',original)
+    monkeypatch.setattr(installer.node_paths,'_installed_release',original)
     with pytest.raises(RuntimeError,match='Installed package trust is unverified'):
         installer._doctor(installer.Console(color=False,quiet=True),args,root)
 
@@ -200,7 +200,7 @@ def test_doctor_does_not_accept_healthy_app_with_unprotected_install(tmp_path,mo
 def test_dry_run_does_not_claim_effective_package_protection(tmp_path,monkeypatch,capsys):
     from tests.test_first_run_handoff import configured_node
     root,args,_=configured_node(tmp_path);args.dry_run=True
-    monkeypatch.setattr(installer,'_verify_installed_package',
+    monkeypatch.setattr(installer.host_probes,'_verify_installed_package',
         lambda *a:pytest.fail('dry run attempted a live package check'))
     installer._doctor(installer.Console(color=False),args,root)
     assert 'installed package protection, running authentication mode, DNS boundary and live health are not verified' in capsys.readouterr().out
@@ -270,11 +270,11 @@ def completion_node(tmp_path, monkeypatch):
     args.prepare_only = False
     args.no_backup = True
     events = []
-    monkeypatch.setattr(installer, '_run', lambda console, command, **kwargs:
+    monkeypatch.setattr(installer.commands, '_run', lambda console, command, **kwargs:
         events.append('startup' if 'up' in command else 'command') or subprocess.CompletedProcess(command, 0, '', ''))
-    monkeypatch.setattr(installer, '_preflight', lambda *a, **kw: ())
+    monkeypatch.setattr(installer.preflight, '_preflight', lambda *a, **kw: ())
     monkeypatch.setattr(installer, '_stage_release', lambda *a, **kw: ('synthetic-new', ROOT))
-    monkeypatch.setattr(installer, '_wait_health', lambda *a, **kw:
+    monkeypatch.setattr(installer.health, '_wait_health', lambda *a, **kw:
         events.append('rollback-health' if kw.get('rollback') else 'health'))
     return root, args, events
 
@@ -290,7 +290,7 @@ def test_install_update_require_package_protection_before_acceptance(tmp_path, m
         events.append('package')
         if not protected:
             raise RuntimeError('synthetic package protection denied')
-    monkeypatch.setattr(installer, '_verify_installed_package', verify)
+    monkeypatch.setattr(installer.host_probes, '_verify_installed_package', verify)
     def run():
         if action == 'install':
             installer._provision(installer.Console(color=False), args, root, 'local', 'none',
@@ -320,7 +320,7 @@ def test_nonlive_completion_does_not_probe_installed_package(tmp_path, monkeypat
     root, args, events = completion_node(tmp_path, monkeypatch)
     args.dry_run = action != 'prepare'
     args.prepare_only = action == 'prepare'
-    monkeypatch.setattr(installer, '_verify_installed_package', lambda *a:
+    monkeypatch.setattr(installer.host_probes, '_verify_installed_package', lambda *a:
         pytest.fail('nonlive action attempted package verification'))
     if action == 'update':
         installer._update(installer.Console(color=False, quiet=True), args, root)
@@ -332,14 +332,14 @@ def test_nonlive_completion_does_not_probe_installed_package(tmp_path, monkeypat
 
 @pytest.mark.parametrize('output', ['', '\n', '  \n\t'])
 def test_absent_app_reports_not_running_without_package_trust_claim(tmp_path, monkeypatch, output):
-    monkeypatch.setattr(installer, '_installed_release', lambda root: ({'profiles': []}, ROOT))
-    monkeypatch.setattr(installer, '_compose', lambda *a: ['docker', 'compose'])
+    monkeypatch.setattr(installer.node_paths, '_installed_release', lambda root: ({'profiles': []}, ROOT))
+    monkeypatch.setattr(installer.commands, '_compose', lambda *a: ['docker', 'compose'])
     calls = []
     def inventory(command):
         calls.append(command)
         assert command == ['docker', 'compose', 'ps', '-q', 'app']
         return subprocess.CompletedProcess(command, 0, output, 'synthetic-private-detail')
-    monkeypatch.setattr(installer, '_probe', inventory)
+    monkeypatch.setattr(installer.host_probes, '_probe', inventory)
     monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k:
         pytest.fail('absent app reached a live package probe'))
     with pytest.raises(RuntimeError, match='App is not running') as error:
@@ -355,12 +355,12 @@ def test_absent_app_reports_not_running_without_package_trust_claim(tmp_path, mo
 @pytest.mark.parametrize('returncode,output', [(1, ''), (1, 'a'*64),
     (0, 'invalid-container'), (0, 'a'*64+'\n'+'b'*64)])
 def test_failed_or_malformed_inventory_is_not_misreported_as_absent(tmp_path, monkeypatch, returncode, output):
-    monkeypatch.setattr(installer, '_installed_release', lambda root: ({'profiles': []}, ROOT))
-    monkeypatch.setattr(installer, '_compose', lambda *a: ['docker', 'compose'])
+    monkeypatch.setattr(installer.node_paths, '_installed_release', lambda root: ({'profiles': []}, ROOT))
+    monkeypatch.setattr(installer.commands, '_compose', lambda *a: ['docker', 'compose'])
     def inventory(command):
         assert command == ['docker', 'compose', 'ps', '-q', 'app']
         return subprocess.CompletedProcess(command, returncode, output, 'synthetic-private-detail')
-    monkeypatch.setattr(installer, '_probe', inventory)
+    monkeypatch.setattr(installer.host_probes, '_probe', inventory)
     monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k:
         pytest.fail('unverified inventory reached a live package probe'))
     with pytest.raises(RuntimeError, match='Installed package trust is unverified') as error:

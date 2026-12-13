@@ -252,391 +252,31 @@
     "scripts/exculpata_install.py": {
       "diagnostics": [
         {
-          "line": 1761,
-          "identifier": "unsupported legacy syntax (nonfinite or filtered legacy comprehension); use immutable contract-based construction",
-          "function": "_identity_options_valid",
-          "reason": "Select existing literal identity defaults and validate their contents; no naming generation or identifier construction is changed.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "7c007866503ac3bfea287e52839a11faf8c80892b1a64246e2edcd12fb78306f"
-        },
-        {
-          "line": 1858,
-          "identifier": "unsupported legacy syntax (compound exception path with legacy bindings); use immutable contract-based construction",
-          "function": "_saved_provider_options_valid",
-          "reason": "Read and validate saved identity settings using field names from the existing literal table; exception handling refuses invalid settings.",
-          "validation": "tests/test_install_naming.py",
-          "source_line_sha256": "938c8428b963ef7e2a8d1b81486457b76660dfedf7bf0b0e1ef2aa9471a56d84"
-        },
-        {
-          "line": 3307,
-          "identifier": "unsupported legacy syntax (legacy-bearing mutator call); use immutable contract-based construction",
-          "function": "_replace_env",
-          "reason": "Append a serialized setting already constructed from the registered environment family; preserve the original file ordering and line endings.",
-          "validation": "tests/test_install_naming.py",
-          "source_line_sha256": "68eadfab118d6b91eaed65fe37c514b61124fc450679480bb13e0dd4cf6f8a6d"
-        },
-        {
-          "line": 161,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_default_root",
-          "reason": "Detect an existing naming generation from the registered legacy root; the helper restricts the result to the declared generations.",
-          "validation": "tests/test_install_naming.py",
-          "source_line_sha256": "79e2d85c776317b226fd40e569ed082aa8843d850776f94be58a5959c2900282"
-        },
-        {
-          "line": 2465,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_collect_preflight",
-          "reason": "Inspect credential-path metadata and return a boolean without reading credential contents.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "644f24f72eeb0c5de8b43809dc82071048771ed6bbd645e23553f6e4e7495f2c"
-        },
-        {
-          "line": 2466,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_collect_preflight",
-          "reason": "Record existing preflight observations and remedies; legacy-bearing text is diagnostic output and all names remain scanned.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "6f135325c4ca104d08c637012ff4d1ccca702f90ba32173ba869df98a3ebc16e"
-        },
-        {
-          "line": 2521,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_collect_preflight",
-          "reason": "Record existing preflight observations and remedies; legacy-bearing text is diagnostic output and all names remain scanned.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "60525c70613ca7b01c94bb671a9f44a17ddf5c53ffa48f08090e1c68d83abd18"
-        },
-        {
-          "line": 2530,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_collect_preflight",
-          "reason": "Record existing preflight observations and remedies; legacy-bearing text is diagnostic output and all names remain scanned.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "f7fc6ece14f190043bdd68c2f320809336ee588989c2a80b3b5211f96c415fbf"
-        },
-        {
-          "line": 2986,
+          "line": 340,
           "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
           "function": "_configure",
           "reason": "Write the already constructed database connection value to its selected private file; preserve existing bytes and permissions.",
           "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "38ae36f5d01d74a19ca113c41532fe7a3a0c96757d69bce06b1eb37585854a24"
+          "source_line_sha256": "98be4d72413502cbe26d0dea57264f88e7feea2182aad1f540ed12bf99b06719"
         },
         {
-          "line": 3139,
+          "line": 493,
           "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
           "function": "_configure",
           "reason": "Copy the credential to the already selected registered destination using the unchanged private-file checks.",
           "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "6c3993336a676fdb02641fca837ff3c5913845a3f8fed9e6947e2a968441a5af"
+          "source_line_sha256": "93742025594d1f79911ebf977444530647e1cd8f908b32db66c42bc5a3ad066c"
         },
         {
-          "line": 3193,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_configure",
-          "reason": "Update an existing environment key through the registered alias family; preserve serialization and the saved naming generation.",
-          "validation": "tests/test_install_naming.py",
-          "source_line_sha256": "9f49cf7b67fc89b6b5ae91c423145597b2b857244c539cc83dcf88540eb395be"
-        },
-        {
-          "line": 3195,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_configure",
-          "reason": "Serialize and write the selected environment mapping and heading using existing registered paths; preserve bytes, order and naming generation.",
-          "validation": "tests/test_install_naming.py",
-          "source_line_sha256": "d5b041c8022ed5880de7eb3a418db951ebfd477e3aa42ba1011d9914e96af69f"
-        },
-        {
-          "line": 3196,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_configure",
-          "reason": "Serialize and write the selected environment mapping and heading using existing registered paths; preserve bytes, order and naming generation.",
-          "validation": "tests/test_install_naming.py",
-          "source_line_sha256": "7077c693b0aa6940edf9457827988cd792aac7921df53739b9ba8a4191fce0dd"
-        },
-        {
-          "line": 3197,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_configure",
-          "reason": "Serialize and write the selected environment mapping and heading using existing registered paths; preserve bytes, order and naming generation.",
-          "validation": "tests/test_install_naming.py",
-          "source_line_sha256": "639c3d737034716e67e7ed230ab5f3353693025bea4e03374ae90441bd705c6a"
-        },
-        {
-          "line": 3533,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_provision",
-          "reason": "Execute existing provisioning commands with registered container coordinates through the unchanged command adapter.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "584634bc13d98d73bbe3cc1ebf04162abfe8e9a7ab8d8f29ffdd6292d73a3382"
-        },
-        {
-          "line": 3540,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_provision",
-          "reason": "Execute existing provisioning commands with registered container coordinates through the unchanged command adapter.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "e9339c148574e1b19de81465f0f64f5f9cb3a6472be9f97dd6e007cb1523e0ab"
-        },
-        {
-          "line": 3557,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_provision",
-          "reason": "Execute existing provisioning commands with registered container coordinates through the unchanged command adapter.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "a5213845110fa202200838dcbbd28560b004147678e7515224138813fd0c50a4"
-        },
-        {
-          "line": 3566,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_provision",
-          "reason": "Execute existing provisioning commands with registered container coordinates through the unchanged command adapter.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "8bc30ae97d076560263743bc38d74e95345a54e2191ad502f6ebe327b2721571"
-        },
-        {
-          "line": 3751,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_running_auth_mode",
-          "reason": "Run the bounded authentication-mode diagnostic command; the command path is input and the process result is external diagnostic data.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "0677c42d0e42b648a71df07a6ca18ad3eac60fc0eaa9d9a5ce38d5039f50f7e3"
-        },
-        {
-          "line": 4175,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_schedule_backup",
-          "reason": "Enable the already selected registered backup timer name through the existing command adapter.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "1620be418f5c5ab40130fcb20009daa9a42eded8dc6be158aa3a791f77907c47"
-        },
-        {
-          "line": 4176,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_schedule_backup",
-          "reason": "Write the already constructed registered backup-unit template atomically; no new naming generation or unit kind is introduced.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "b6820205c2769fcd75b92eec6a31f19e60429dbcc8dbc4e59a533d10e49dd9b5"
-        },
-        {
-          "line": 4855,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
-          "function": "_update",
-          "reason": "Update an existing environment key through the registered alias family; preserve serialization and the saved naming generation.",
-          "validation": "tests/test_install_naming.py",
-          "source_line_sha256": "72f78775de054e53ec3e1ce2a7d2690f4ed0022c7ed62a60c31112e89a99b5ce"
-        },
-        {
-          "line": 1901,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "_matter_storage_layout_valid",
-          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
-          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
-          "source_line_sha256": "6b0078865c2e67b94faca706d5d208b15d5ba5a1bd37c8338360f02f9a7745d0"
-        },
-        {
-          "line": 1904,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "_matter_storage_layout_valid",
-          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
-          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
-          "source_line_sha256": "268b9609d45ff6a86554de02818100960fc5209dbdb2b192680e3806d30ad56b"
-        },
-        {
-          "line": 1906,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "_matter_storage_layout_valid",
-          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
-          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
-          "source_line_sha256": "73701e40e2ac37dbbdd778082c75b11c14a43eeed3e28972ee0c3c3547dfd13b"
-        },
-        {
-          "line": 1907,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "_matter_storage_layout_valid",
-          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
-          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
-          "source_line_sha256": "2c22d4dbe3e5cc261e945e088b0866d9aa445283f175c4e6ead6eee54b0dc4b2"
-        },
-        {
-          "line": 1908,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "_matter_storage_layout_valid",
-          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
-          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
-          "source_line_sha256": "1289bcedae0be057cee4ffbb60d6a769b11d2addfa70b8c3e39b19ac1a87440b"
-        },
-        {
-          "line": 1909,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "_matter_storage_layout_valid",
-          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
-          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
-          "source_line_sha256": "2e1112430ce060ffc9e7d4258f093dcb6825608153ccd42d3ccf5afbb3d9d6cd"
-        },
-        {
-          "line": 4521,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "_uninstall",
-          "reason": "Validate the selected existing Compose project against the registered project-name pattern before uninstall; the refusal boundary remains unchanged.",
-          "validation": "tests/test_oss_installer.py",
-          "source_line_sha256": "5c7a02cf4873020102cd9d4e33361bec82d68c133032a37dcaab3a1ca67febe0"
-        },
-        {
-          "line": 122,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_detected_names",
-          "reason": "Return the existing node generation after rejecting conflicting metadata/storage markers; filenames remain fallback evidence and this result must not rename saved coordinates.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "8f269787acea23d63e3cdba71dcce36fef6009cab441948d3c4627c160df3be8"
-        },
-        {
-          "line": 126,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_detected_names",
-          "reason": "Return the existing node generation after rejecting conflicting metadata/storage markers; filenames remain fallback evidence and this result must not rename saved coordinates.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "436f8a39755da78275463bf28bec8c00ebc7b71604e6c8f815f9431e2f2df4fc"
-        },
-        {
-          "line": 129,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_detected_names",
-          "reason": "Return the existing node generation after rejecting conflicting metadata/storage markers; filenames remain fallback evidence and this result must not rename saved coordinates.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "ee4530f1f917992f40a55085b8ead6d8fecfa96615e4e8b5de71f29eb236d930"
-        },
-        {
-          "line": 142,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_default_server_name",
-          "reason": "Return the hostname from the central contract for the selected generation.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "97fa48c4265987674abb109011c2a4f7ad4aaa359feea053a5ed6e27938cbf34"
-        },
-        {
-          "line": 147,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_server_name_prompt",
-          "reason": "Return a human-facing hostname prompt containing the selected product display name.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "df872af46179bfcd82f31fdd2d7cd5e81c369ec360aea0a980d811388893e5c5"
-        },
-        {
-          "line": 161,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_default_root",
-          "reason": "Return the existing legacy root only when detected there, otherwise the fresh-install root from the contract.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "79e2d85c776317b226fd40e569ed082aa8843d850776f94be58a5959c2900282"
-        },
-        {
-          "line": 172,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_selected_app_env",
-          "reason": "Return one config-root child selected by explicit saved env alias or deterministic filename fallback; no file contents are merged or rewritten.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "0e430448fc9bc5d374063d0e4a8f1b15c6609f380d4634d12f656d188fee478c"
-        },
-        {
-          "line": 226,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_compose_environment",
-          "reason": "Return the sanitized Compose environment with saved naming coordinates and the selected application filename; unrelated shell overrides were removed.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "7d173fee527fa6225b8b7a67f03c4408e79f57c33cb4bfa63b51ab3c25aee3d7"
-        },
-        {
-          "line": 282,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "environment",
-          "reason": "Return the existing GPU/model configuration mapping with registered environment keys; values remain the already validated plan fields.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "40a9941102d48fdc17098f0b7e9f77a1649f502a15b2bd8f3b06a346e3d43860"
-        },
-        {
-          "line": 307,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "environment",
-          "reason": "Return the existing GPU/model configuration mapping with registered environment keys; values remain the already validated plan fields.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "40a9941102d48fdc17098f0b7e9f77a1649f502a15b2bd8f3b06a346e3d43860"
-        },
-        {
-          "line": 475,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_identity_fields",
-          "reason": "Return the ordered local identity prompts and existing generation-specific administrator defaults, preserving tuple shape and prompt values.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "cc421aaaae7bb8f5413f1a9ee43b448066011ad2c4de6f2cb0237b0b4743f9ef"
-        },
-        {
-          "line": 477,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_identity_fields",
-          "reason": "Return the ordered local identity prompts and existing generation-specific administrator defaults, preserving tuple shape and prompt values.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "5688aa57a8381d7f395df226a5185749c61172878ef68843b47c1fc7c9a3a3c8"
-        },
-        {
-          "line": 936,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_env_text",
-          "reason": "Return the existing environment-file serialization; exact bytes, alias precedence, empty input and insertion order are covered by installer regressions.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "7e6c58e5df04e9963bbaaa97240e503dbbfcabb6cc6ef08d40f6a2b829b6267f"
-        },
-        {
-          "line": 1468,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_review_model_plan",
-          "reason": "Return the validated model-plan record; the analyzer carries the registered environment selector through configuration reads, not a newly constructed name.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "cb6d37f8856d11fbe71886c4054dfd2c0c9f775174165de6b618ca2283fa77fb"
-        },
-        {
-          "line": 3758,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_running_auth_mode",
-          "reason": "Return only an allowlisted authentication mode or None from the live probe. The legacy Compose selector is input provenance, not the result.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "eec99caac6d9162f4484dfff6c78e36760fc67d3b9c180ccceaae74e08e5c5c9"
-        },
-        {
-          "line": 4131,
-          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
-          "function": "_backup_tool",
-          "reason": "Return the existing node backup entrypoint selected from its saved naming generation.",
-          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
-          "source_line_sha256": "7577cb4bdce2c1ca13a657e323596139805a87142a18d3d68fc2c5a1835ce144"
-        },
-        {
-          "line": 260,
-          "identifier": "unsupported legacy syntax (compound exception path with legacy bindings); use immutable contract-based construction",
-          "function": "_compose_environment",
-          "reason": "Validate the saved generator URL and pins before selecting relay settings; preserve the existing exception translation and refusal paths.",
-          "validation": "tests/test_oss_installer.py; tests/test_install_naming.py; tests/test_byom_egress_rework.py; tests/test_byom_review_regressions.py; tests/test_byom_deployment_regressions.py",
-          "source_line_sha256": "1030d0556e0cdf235244af8c5b692a7f68340b354e592bfaab9d9ecb9d776535"
-        },
-        {
-          "line": 623,
-          "identifier": "unsupported legacy syntax (legacy-bearing mutator call); use immutable contract-based construction",
-          "function": "_apply_external_generator",
-          "reason": "Update the caller-owned application settings with the validated endpoint and registered container-secrets path; preserve the in-place configuration handoff.",
-          "validation": "tests/test_oss_installer.py; tests/test_install_naming.py; tests/test_byom_egress_rework.py; tests/test_byom_review_regressions.py; tests/test_byom_deployment_regressions.py",
-          "source_line_sha256": "905db25d8b23f004bb33d4cd0adb4100da15b5f2f657d8ce5d689cffd1f80735"
-        },
-        {
-          "line": 3397,
+          "line": 543,
           "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
           "function": "_configure",
           "reason": "Pass the existing application and Compose mappings to endpoint configuration; preserve their mutations, validation and private key write behavior.",
           "validation": "tests/test_oss_installer.py; tests/test_install_naming.py; tests/test_byom_egress_rework.py; tests/test_byom_review_regressions.py; tests/test_byom_deployment_regressions.py",
-          "source_line_sha256": "02c4b720fd74a17f527e36deee55ed633980627f1a00be6865458a4e0a4be9e3"
+          "source_line_sha256": "d6cbf56a497820c806d2d2c879d8db4f74beb78be413d48155cda85407b1e0a8"
         },
         {
-          "line": 3399,
+          "line": 545,
           "identifier": "unsupported legacy composition; use a contract key",
           "function": "_configure",
           "reason": "Display the parsed external generator server, model and URL using the existing status text; this diagnostic does not construct an operational name.",
@@ -644,15 +284,39 @@
           "source_line_sha256": "06381c5427721fbf4e6acdc5d9b1dc0b8e97ec95c195302d2c919db776d34665"
         },
         {
-          "line": 3412,
+          "line": 552,
           "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
           "function": "_configure",
-          "reason": "Write the existing installation receipt through the unchanged private-file helper with the same serialization and replacement policy.",
-          "validation": "tests/test_oss_installer.py; tests/test_install_naming.py; tests/test_byom_egress_rework.py; tests/test_byom_review_regressions.py; tests/test_byom_deployment_regressions.py",
-          "source_line_sha256": "a14bd07aac9b5a7c51848ad4163d278f2dd777256531ad38544b3cbf3101f9d9"
+          "reason": "Update an existing environment key through the registered alias family; preserve serialization and the saved naming generation.",
+          "validation": "tests/test_install_naming.py",
+          "source_line_sha256": "8b4dea4454681ec31f5aa3e41f6b8c53049f35620f4696ff5fbc0b617c0b3a4d"
         },
         {
-          "line": 3525,
+          "line": 554,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_configure",
+          "reason": "Serialize and write the selected environment mapping and heading using existing registered paths; preserve bytes, order and naming generation.",
+          "validation": "tests/test_install_naming.py",
+          "source_line_sha256": "8fb7d0520e06bed155ed925a60b40282913b4e899b6ed621da2294340786194a"
+        },
+        {
+          "line": 555,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_configure",
+          "reason": "Serialize and write the selected environment mapping and heading using existing registered paths; preserve bytes, order and naming generation.",
+          "validation": "tests/test_install_naming.py",
+          "source_line_sha256": "fc4d62dc07c681c08c98ae7382b01f168f390ca4b0ed8ef00f19fedfce36e553"
+        },
+        {
+          "line": 556,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_configure",
+          "reason": "Serialize and write the selected environment mapping and heading using existing registered paths; preserve bytes, order and naming generation.",
+          "validation": "tests/test_install_naming.py",
+          "source_line_sha256": "fc21f7f16b1ff701ed11bf50ba5d84a1c58d58b9c56320d4654fcc9cadcde8d9"
+        },
+        {
+          "line": 560,
           "identifier": "unsupported legacy syntax (mapping unpacking); use immutable contract-based construction",
           "function": "_configure",
           "reason": "Serialize the installed identity and endpoint settings. Only legacy bundled profiles include their saved GPU and model selections. This receipt covers the complete installation mapping, including its auth and destination fields.",
@@ -661,7 +325,91 @@
           "source_line_count": 49
         },
         {
-          "line": 4111,
+          "line": 557,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_configure",
+          "reason": "Write the existing installation receipt through the unchanged private-file helper with the same serialization and replacement policy.",
+          "validation": "tests/test_oss_installer.py; tests/test_install_naming.py; tests/test_byom_egress_rework.py; tests/test_byom_review_regressions.py; tests/test_byom_deployment_regressions.py",
+          "source_line_sha256": "3698f0192baf65571c1cd8be3a9361ecf6835febfb21300824b69774d14caa72"
+        },
+        {
+          "line": 733,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_update",
+          "reason": "Update an existing environment key through the registered alias family; preserve serialization and the saved naming generation.",
+          "validation": "tests/test_install_naming.py",
+          "source_line_sha256": "46231645dc523c84201057bc1f581fbde811961edd13d754320af77dfc99b7ea"
+        }
+      ]
+    },
+    "scripts/installer/choices.py": {
+      "diagnostics": [
+        {
+          "line": 281,
+          "identifier": "unsupported legacy syntax (legacy-bearing mutator call); use immutable contract-based construction",
+          "function": "_apply_external_generator",
+          "reason": "Update the caller-owned application settings with the validated endpoint and registered container-secrets path; preserve the in-place configuration handoff.",
+          "validation": "tests/test_oss_installer.py; tests/test_install_naming.py; tests/test_byom_egress_rework.py; tests/test_byom_review_regressions.py; tests/test_byom_deployment_regressions.py",
+          "source_line_sha256": "905db25d8b23f004bb33d4cd0adb4100da15b5f2f657d8ce5d689cffd1f80735"
+        },
+        {
+          "line": 343,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_identity_fields",
+          "reason": "Return the ordered local identity prompts and existing generation-specific administrator defaults, preserving tuple shape and prompt values.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "cc421aaaae7bb8f5413f1a9ee43b448066011ad2c4de6f2cb0237b0b4743f9ef"
+        },
+        {
+          "line": 345,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_identity_fields",
+          "reason": "Return the ordered local identity prompts and existing generation-specific administrator defaults, preserving tuple shape and prompt values.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "5688aa57a8381d7f395df226a5185749c61172878ef68843b47c1fc7c9a3a3c8"
+        },
+        {
+          "line": 369,
+          "identifier": "unsupported legacy syntax (nonfinite or filtered legacy comprehension); use immutable contract-based construction",
+          "function": "_identity_options_valid",
+          "reason": "Select existing literal identity defaults and validate their contents; no naming generation or identifier construction is changed.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "7c007866503ac3bfea287e52839a11faf8c80892b1a64246e2edcd12fb78306f"
+        },
+        {
+          "line": 466,
+          "identifier": "unsupported legacy syntax (compound exception path with legacy bindings); use immutable contract-based construction",
+          "function": "_saved_provider_options_valid",
+          "reason": "Read and validate saved identity settings using field names from the existing literal table; exception handling refuses invalid settings.",
+          "validation": "tests/test_install_naming.py",
+          "source_line_sha256": "938c8428b963ef7e2a8d1b81486457b76660dfedf7bf0b0e1ef2aa9471a56d84"
+        }
+      ]
+    },
+    "scripts/installer/commands.py": {
+      "diagnostics": [
+        {
+          "line": 97,
+          "identifier": "unsupported legacy syntax (compound exception path with legacy bindings); use immutable contract-based construction",
+          "function": "_compose_environment",
+          "reason": "Validate the saved generator URL and pins before selecting relay settings; preserve the existing exception translation and refusal paths.",
+          "validation": "tests/test_oss_installer.py; tests/test_install_naming.py; tests/test_byom_egress_rework.py; tests/test_byom_review_regressions.py; tests/test_byom_deployment_regressions.py",
+          "source_line_sha256": "1030d0556e0cdf235244af8c5b692a7f68340b354e592bfaab9d9ecb9d776535"
+        },
+        {
+          "line": 110,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_compose_environment",
+          "reason": "Return the sanitized Compose environment with saved naming coordinates and the selected application filename; unrelated shell overrides were removed.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "7d173fee527fa6225b8b7a67f03c4408e79f57c33cb4bfa63b51ab3c25aee3d7"
+        }
+      ]
+    },
+    "scripts/installer/diagnostics.py": {
+      "diagnostics": [
+        {
+          "line": 147,
           "identifier": "unsupported legacy syntax (unmodeled callable consumer with legacy data); use immutable contract-based construction",
           "function": "_doctor_generator",
           "reason": "Compare the saved embedding record against configured model and revision values without writing or inferring index provenance.",
@@ -669,12 +417,308 @@
           "source_line_sha256": "0389406115e990b975f3ddc6c7aad72ea394781e64213720dfa9aefdb19d8b43"
         },
         {
-          "line": 4128,
+          "line": 164,
           "identifier": "unsupported legacy syntax (mutable attribute or container state); use immutable contract-based construction",
           "function": "_doctor_generator",
           "reason": "Temporarily set the selected generator allowlist for the existing schema probe; the existing finally path restores the prior environment value.",
           "validation": "tests/test_oss_installer.py; tests/test_install_naming.py; tests/test_byom_egress_rework.py; tests/test_byom_review_regressions.py; tests/test_byom_deployment_regressions.py",
           "source_line_sha256": "d6e2de9c8c6a3a7de32ba13dac48158af4feb1bc8a26862bcd53e999d26d6a71"
+        }
+      ]
+    },
+    "scripts/installer/hardware.py": {
+      "diagnostics": [
+        {
+          "line": 33,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "environment",
+          "reason": "Return the existing GPU/model configuration mapping with registered environment keys; values remain the already validated plan fields.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "40a9941102d48fdc17098f0b7e9f77a1649f502a15b2bd8f3b06a346e3d43860"
+        },
+        {
+          "line": 58,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "environment",
+          "reason": "Return the existing GPU/model configuration mapping with registered environment keys; values remain the already validated plan fields.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "40a9941102d48fdc17098f0b7e9f77a1649f502a15b2bd8f3b06a346e3d43860"
+        },
+        {
+          "line": 389,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_review_model_plan",
+          "reason": "Return the validated model-plan record; the analyzer carries the registered environment selector through configuration reads, not a newly constructed name.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "cb6d37f8856d11fbe71886c4054dfd2c0c9f775174165de6b618ca2283fa77fb"
+        }
+      ]
+    },
+    "scripts/installer/health.py": {
+      "diagnostics": [
+        {
+          "line": 194,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_running_auth_mode",
+          "reason": "Run the bounded authentication-mode diagnostic command; the command path is input and the process result is external diagnostic data.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "e7ed00f0bc1ff85d8c175fd40d7d7782d0802dbffd1829d901b3bb9563b18796"
+        },
+        {
+          "line": 201,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_running_auth_mode",
+          "reason": "Return only an allowlisted authentication mode or None from the live probe. The legacy Compose selector is input provenance, not the result.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "eec99caac6d9162f4484dfff6c78e36760fc67d3b9c180ccceaae74e08e5c5c9"
+        }
+      ]
+    },
+    "scripts/installer/node_paths.py": {
+      "diagnostics": [
+        {
+          "line": 75,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_detected_names",
+          "reason": "Return the existing node generation after rejecting conflicting metadata/storage markers; filenames remain fallback evidence and this result must not rename saved coordinates.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "8f269787acea23d63e3cdba71dcce36fef6009cab441948d3c4627c160df3be8"
+        },
+        {
+          "line": 79,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_detected_names",
+          "reason": "Return the existing node generation after rejecting conflicting metadata/storage markers; filenames remain fallback evidence and this result must not rename saved coordinates.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "436f8a39755da78275463bf28bec8c00ebc7b71604e6c8f815f9431e2f2df4fc"
+        },
+        {
+          "line": 82,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_detected_names",
+          "reason": "Return the existing node generation after rejecting conflicting metadata/storage markers; filenames remain fallback evidence and this result must not rename saved coordinates.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "ee4530f1f917992f40a55085b8ead6d8fecfa96615e4e8b5de71f29eb236d930"
+        },
+        {
+          "line": 95,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_default_server_name",
+          "reason": "Return the hostname from the central contract for the selected generation.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "97fa48c4265987674abb109011c2a4f7ad4aaa359feea053a5ed6e27938cbf34"
+        },
+        {
+          "line": 100,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_server_name_prompt",
+          "reason": "Return a human-facing hostname prompt containing the selected product display name.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "df872af46179bfcd82f31fdd2d7cd5e81c369ec360aea0a980d811388893e5c5"
+        },
+        {
+          "line": 114,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_default_root",
+          "reason": "Return the existing legacy root only when detected there, otherwise the fresh-install root from the contract.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "79e2d85c776317b226fd40e569ed082aa8843d850776f94be58a5959c2900282"
+        },
+        {
+          "line": 114,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_default_root",
+          "reason": "Detect an existing naming generation from the registered legacy root; the helper restricts the result to the declared generations.",
+          "validation": "tests/test_install_naming.py",
+          "source_line_sha256": "79e2d85c776317b226fd40e569ed082aa8843d850776f94be58a5959c2900282"
+        },
+        {
+          "line": 132,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_selected_app_env",
+          "reason": "Return one config-root child selected by explicit saved env alias or deterministic filename fallback; no file contents are merged or rewritten.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "0e430448fc9bc5d374063d0e4a8f1b15c6609f380d4634d12f656d188fee478c"
+        },
+        {
+          "line": 234,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "_matter_storage_layout_valid",
+          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
+          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
+          "source_line_sha256": "6b0078865c2e67b94faca706d5d208b15d5ba5a1bd37c8338360f02f9a7745d0"
+        },
+        {
+          "line": 237,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "_matter_storage_layout_valid",
+          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
+          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
+          "source_line_sha256": "268b9609d45ff6a86554de02818100960fc5209dbdb2b192680e3806d30ad56b"
+        },
+        {
+          "line": 239,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "_matter_storage_layout_valid",
+          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
+          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
+          "source_line_sha256": "73701e40e2ac37dbbdd778082c75b11c14a43eeed3e28972ee0c3c3547dfd13b"
+        },
+        {
+          "line": 240,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "_matter_storage_layout_valid",
+          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
+          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
+          "source_line_sha256": "2c22d4dbe3e5cc261e945e088b0866d9aa445283f175c4e6ead6eee54b0dc4b2"
+        },
+        {
+          "line": 241,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "_matter_storage_layout_valid",
+          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
+          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
+          "source_line_sha256": "1289bcedae0be057cee4ffbb60d6a769b11d2addfa70b8c3e39b19ac1a87440b"
+        },
+        {
+          "line": 242,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "_matter_storage_layout_valid",
+          "reason": "Inspect the selected registered managed-storage marker, parse its metadata and validate generation-specific identity; these reads and predicates do not introduce a new name.",
+          "validation": "tests/test_install_naming.py; tests/test_oss_installer.py",
+          "source_line_sha256": "2e1112430ce060ffc9e7d4258f093dcb6825608153ccd42d3ccf5afbb3d9d6cd"
+        }
+      ]
+    },
+    "scripts/installer/preflight.py": {
+      "diagnostics": [
+        {
+          "line": 237,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_collect_preflight",
+          "reason": "Inspect credential-path metadata and return a boolean without reading credential contents.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "ab9143080275dda9ed491b650e50c899a42ecdfb9412b7199259d9c093a2b14a"
+        },
+        {
+          "line": 238,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_collect_preflight",
+          "reason": "Record existing preflight observations and remedies; legacy-bearing text is diagnostic output and all names remain scanned.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "6f135325c4ca104d08c637012ff4d1ccca702f90ba32173ba869df98a3ebc16e"
+        },
+        {
+          "line": 293,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_collect_preflight",
+          "reason": "Record existing preflight observations and remedies; legacy-bearing text is diagnostic output and all names remain scanned.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "60525c70613ca7b01c94bb671a9f44a17ddf5c53ffa48f08090e1c68d83abd18"
+        },
+        {
+          "line": 302,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_collect_preflight",
+          "reason": "Record existing preflight observations and remedies; legacy-bearing text is diagnostic output and all names remain scanned.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "f7fc6ece14f190043bdd68c2f320809336ee588989c2a80b3b5211f96c415fbf"
+        }
+      ]
+    },
+    "scripts/installer/private_files.py": {
+      "diagnostics": [
+        {
+          "line": 246,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_env_text",
+          "reason": "Return the existing environment-file serialization; exact bytes, alias precedence, empty input and insertion order are covered by installer regressions.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "7e6c58e5df04e9963bbaaa97240e503dbbfcabb6cc6ef08d40f6a2b829b6267f"
+        },
+        {
+          "line": 333,
+          "identifier": "unsupported legacy syntax (legacy-bearing mutator call); use immutable contract-based construction",
+          "function": "_replace_env",
+          "reason": "Append a serialized setting already constructed from the registered environment family; preserve the original file ordering and line endings.",
+          "validation": "tests/test_install_naming.py",
+          "source_line_sha256": "68eadfab118d6b91eaed65fe37c514b61124fc450679480bb13e0dd4cf6f8a6d"
+        }
+      ]
+    },
+    "scripts/installer/provision.py": {
+      "diagnostics": [
+        {
+          "line": 92,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_provision",
+          "reason": "Execute existing provisioning commands with registered container coordinates through the unchanged command adapter.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "0c397cc3a7fdfd48019a26fe13440112fe1cfa5e6c5f50b2d95a2004ee274fdd"
+        },
+        {
+          "line": 99,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_provision",
+          "reason": "Execute existing provisioning commands with registered container coordinates through the unchanged command adapter.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "5c17525e9c3be2062bb9afa96c29fb1117d03f23d3b8a3b7f19821febd5c5ee5"
+        },
+        {
+          "line": 116,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_provision",
+          "reason": "Execute existing provisioning commands with registered container coordinates through the unchanged command adapter.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "3df10e7706c77ed6bb609bd255067baa9b7d51aca21cca7787dc7e0e32a08137"
+        },
+        {
+          "line": 125,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_provision",
+          "reason": "Execute existing provisioning commands with registered container coordinates through the unchanged command adapter.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "71efac7354a7a59650dfff208da6a9f50a24cdca518f62f3111d902ddc4df76f"
+        }
+      ]
+    },
+    "scripts/installer/recovery.py": {
+      "diagnostics": [
+        {
+          "line": 20,
+          "identifier": "unsupported legacy syntax (legacy helper return); use case_intelligence.legacy_names.name_value",
+          "function": "_backup_tool",
+          "reason": "Return the existing node backup entrypoint selected from its saved naming generation.",
+          "validation": "tests/test_install_naming.py; tests/test_rename_upgrade_invariant.py; tests/test_oss_installer.py",
+          "source_line_sha256": "7577cb4bdce2c1ca13a657e323596139805a87142a18d3d68fc2c5a1835ce144"
+        },
+        {
+          "line": 64,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_schedule_backup",
+          "reason": "Enable the already selected registered backup timer name through the existing command adapter.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "a27a16da36dfaaf7b7035854fa74757212ae4016bd35d24e438074cc41d4dc8e"
+        },
+        {
+          "line": 65,
+          "identifier": "unsupported legacy syntax (explicit legacy arguments to local callable); use immutable contract-based construction",
+          "function": "_schedule_backup",
+          "reason": "Write the already constructed registered backup-unit template atomically; no new naming generation or unit kind is introduced.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "8326dcb4fc6efe96fbebbc9de6b56d75a46162c60bc524d37464cbac00c86ca3"
+        }
+      ]
+    },
+    "scripts/installer/uninstall.py": {
+      "diagnostics": [
+        {
+          "line": 173,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "_uninstall",
+          "reason": "Validate the selected existing Compose project against the registered project-name pattern before uninstall; the refusal boundary remains unchanged.",
+          "validation": "tests/test_oss_installer.py",
+          "source_line_sha256": "5c7a02cf4873020102cd9d4e33361bec82d68c133032a37dcaab3a1ca67febe0"
         }
       ]
     },

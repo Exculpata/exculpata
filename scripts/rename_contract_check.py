@@ -1222,7 +1222,7 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
             module = node.module or ""
             if node.level:
                 parts = Path(location).parent.parts
-                package = list(parts[1:]) if parts and parts[0] == "src" else []
+                package = list(parts[1:]) if parts and parts[0] in {"src", "scripts"} else []
                 if node.level <= len(package):
                     module = ".".join([*package[:len(package) - node.level + 1], *module.split(".")]).rstrip(".")
                 else:
@@ -1833,7 +1833,12 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
                 callee = captured if isinstance(captured, ContainerValue) else None
             if callee == ContainerValue("unknown", ()):
                 unsupported(node, "invocation of legacy-carrying unknown value")
-            if callee is not None and callee.kind == "local_callable" and any(contains_stem(item) for item in call_inputs(node)):
+            # Moving a script helper into its package retains the same review
+            # boundary for direct calls, aliases and relative imports.
+            local_call = (
+                callee is not None and callee.kind == "local_callable"
+            ) or (reference or "").startswith(("installer.", "browser_acceptance."))
+            if local_call and any(contains_stem(item) for item in call_inputs(node)):
                 unsupported(node, "explicit legacy arguments to local callable")
             if callee is not None and callee.kind == "ambiguous_callable" and (legacy_value(callee) or any(contains_stem(item) for item in call_inputs(node))):
                 unsupported(node, "explicit legacy arguments to ambiguous callable")

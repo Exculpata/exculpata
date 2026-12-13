@@ -28,7 +28,7 @@ def test_note_populated_index_and_read_only_status(tmp_path, monkeypatch):
     monkeypatch.setenv("CASE_REVIEW_EMBEDDING_REVISION", "r")
     app_values = {"CASE_INTELLIGENCE_GENERATOR_BACKEND": "ollama"}
     compose_values = {"EXCULPATA_EMBEDDING_MODEL": "m", "EXCULPATA_EMBEDDING_REVISION": "r"}
-    monkeypatch.setattr(installer, "_dotenv", lambda file: compose_values if file.name == "compose.env" else app_values)
+    monkeypatch.setattr(installer.private_files, "_dotenv", lambda file: compose_values if file.name == "compose.env" else app_values)
     warnings = []
     console = SimpleNamespace(note=lambda message: None, warn=warnings.append)
     workbench = SimpleNamespace(postgres_ready=False)

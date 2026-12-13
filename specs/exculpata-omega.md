@@ -487,3 +487,47 @@ injections. Neither the limit nor the failure expectation changed.
   logger is created in discovery and the header selector in the request
   adapter is the existing compatibility helper. Six relocated diagnostics
   match the previous expressions byte for byte.
+
+### Installer, native restart and simulated upgrade containment
+
+The installer went from 5,544 baseline lines (5,548 after bridge checks)
+to 1,016. Its command entry composes separate path, private-file, hardware,
+preflight, configuration, provision, health, recovery and removal services.
+The previous entry point still resolves to the same module. An external
+comparison checked all 173 classes and functions after removing the new
+module qualifiers and accounting for the relocated model-staging path.
+All 84 network signatures matched including client call digests. The same
+23 file-context exclusions remain covered by the filename regression.
+All 53 installer naming receipts matched by function, diagnostic and text
+when ignoring the new owner qualifier. Seventeen expressions have updated
+digests for the explicit qualifier. The 49-line installation mapping retained
+its digest. Imported helper calls now receive local-call scrutiny, including
+aliases and relative imports. The executed authentication probe is unchanged
+(`adb0fbfd70a3e2cade142c7da019ab7806f76c134990952c54ffb06ce12ac65c`).
+Its test pins the live module binding and a reviewed wrapper digest.
+
+- `python -m pytest -q --tb=short tests/test_omega_installer_boundaries.py`
+  failed all 18 checks at `0aa1ec4` (2.41 seconds).
+- An early isolated run passed 2,931 and failed three. Two log protection
+  tests were changing the old module's root. A nested command mock captured
+  a real runner alias and invoked Docker Compose with a synthetic project.
+  The attempt began downloading image layers. It was stopped. Docker showed
+  no running containers or Compose projects, no new images or project
+  networks, and the original stopped development container and its volume.
+  Simulated upgrades now refuse all unmocked launches at the process boundary.
+  A harmless interpreter control proves that the refusal is active. The
+  three corrected cases and 17 related cases passed in 9.66 seconds.
+- `make fixture-check && python -m pytest -q -n 2 --dist loadfile --tb=short
+  tests/test_{install_naming,oss_installer,omega_installer_boundaries,dns_boundary,first_run_handoff,installed_package_boundary,installer_beta_ux,installer_health_wait,installer_profile_prompt,installer_terminal,model_acquisition_plan,model_bundle_migration,nemotron_installation,network_dual_gate,egress_followup,egress_review_gaps,bring_your_own_model,byom_deployment_regressions,byom_p8_regressions,fixture_inventory,rename_upgrade_invariant,hardware_round2,retrieval_round2,openai_standard_dialect,byom_review_regressions,solo_runtime}.py
+  tests/test_byom_receipt_guard_regressions.py tests/test_oidc_offline_policy.py tests/test_network_contract_filenames.py tests/test_packaging.py`
+  verified 654 fixture sources and passed 3,208 tests in 155.84 seconds.
+  `make network-contract && python scripts/rename_contract_check.py`
+  passed with 615 source-form contracts.
+- With the synthetic CI storage settings and separate ephemeral loopback
+  ports, `./install --solo --root "$root" --port "$first"` served the login
+  page after 2.583 seconds. An authenticated, CSRF-protected HTTP request
+  created a synthetic matter. After SIGTERM, `exculpata up --data-dir "$root"
+  --port "$second"` served login after 1.978 seconds. A fresh login saw the
+  same saved title at the same relative URL. Both listeners bound only
+  127.0.0.1, with no matching IPv6 listener. Both SQLite integrity and foreign
+  key checks passed after each shutdown. No model was contacted.

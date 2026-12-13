@@ -558,11 +558,11 @@ def test_installer_records_a_local_server_without_the_api_key(tmp_path, monkeypa
         result = {"status": "verified", "attempts": 1, "detail": "Synthetic schema check", "fix": ""}
         return subprocess.CompletedProcess(command, 0, json.dumps(result), "")
 
-    monkeypatch.setattr(installer, "_probe", probe)
-    monkeypatch.setattr(installer, "_wait_health", lambda *args, **kwargs: None)
-    monkeypatch.setattr(installer, "_verify_installed_package", lambda *args: None)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
+    monkeypatch.setattr(installer.health, "_wait_health", lambda *args, **kwargs: None)
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_package", lambda *args: None)
     monkeypatch.setattr(
-        installer, "_run",
+        installer.commands, "_run",
         lambda console, command, **kwargs: subprocess.CompletedProcess(list(command), 0, "", ""),
     )
     live = installer._parser().parse_args(["doctor", "--root", str(root)])

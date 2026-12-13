@@ -624,6 +624,9 @@ multiplicity rather than incorrectly asserting that those entire keys disappear.
 The table's record number is the one-based main `source` array index, not a line
 number or a runtime authorization. The filename test verifies the complete table
 against suppressed occurrences from the real repository inventory.
+Paths follow the current code. Records 898–903, 944–945 and 949 moved
+from `scripts/exculpata_install.py` into the installer package. The original
+record numbers, digests, details and multiplicities remain unchanged.
 
 | Main record | Path | Digest | Detail | Extension | Context |
 | --- | --- | --- | --- | --- | --- |
@@ -655,15 +658,15 @@ against suppressed occurrences from the real repository inventory.
 | 860 | `scripts/exculpata_backup.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
 | 864 | `scripts/exculpata_backup.py` | `9dc9baa5e9719de650a9d436c49d6d93ca64ddc5f677e67499c60881a30a47df` | `backup-status.json` | json | division |
 | 865 | `scripts/exculpata_backup.py` | `3df3c9e5a5a6f5e1c5fa735bdebe47732f6cea8a7a2d34b43728511cec01d973` | `backup.json` | json | division |
-| 898 | `scripts/exculpata_install.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
-| 899 | `scripts/exculpata_install.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
-| 900 | `scripts/exculpata_install.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
-| 901 | `scripts/exculpata_install.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
-| 902 | `scripts/exculpata_install.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
-| 903 | `scripts/exculpata_install.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
-| 944 | `scripts/exculpata_install.py` | `fb362910d898a3711cde7aec3c8c281e7e464caec39a99d90fe50cd83009ed47` | `provisioned.json` | json | division |
-| 945 | `scripts/exculpata_install.py` | `6573734df9fc41c1c129c990d7c179058c7e416da2c071afdeffb3f92baf2450` | `install-progress.json` | json | division |
-| 949 | `scripts/exculpata_install.py` | `3df3c9e5a5a6f5e1c5fa735bdebe47732f6cea8a7a2d34b43728511cec01d973` | `backup.json` | json | division |
+| 898 | `scripts/installer/node_paths.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
+| 899 | `scripts/installer/node_paths.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
+| 900 | `scripts/installer/capacity.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
+| 901 | `scripts/installer/capacity.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
+| 902 | `scripts/installer/uninstall.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
+| 903 | `scripts/installer/diagnostics.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
+| 944 | `scripts/installer/bootstrap.py` | `fb362910d898a3711cde7aec3c8c281e7e464caec39a99d90fe50cd83009ed47` | `provisioned.json` | json | division |
+| 945 | `scripts/installer/bootstrap.py` | `6573734df9fc41c1c129c990d7c179058c7e416da2c071afdeffb3f92baf2450` | `install-progress.json` | json | division |
+| 949 | `scripts/installer/recovery.py` | `3df3c9e5a5a6f5e1c5fa735bdebe47732f6cea8a7a2d34b43728511cec01d973` | `backup.json` | json | division |
 | 973 | `scripts/exculpata_install.py` | `9dc9baa5e9719de650a9d436c49d6d93ca64ddc5f677e67499c60881a30a47df` | `backup-status.json` | json | division |
 | 983 | `scripts/full-text-synthesis-restore-drill.py` | `ade1fbce1069898f2b7c1e1c092f980a10507f2918bee33dfaae0ab0bcbebb86` | `seed.json` | json | division |
 | 1182 | `scripts/run-browser-acceptance.py` | `834aa60b7b3085c08406d4bbe0f2d6c5811ca9ad1f74666deef53da29f614842` | `journey.log` | log | division |

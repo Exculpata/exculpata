@@ -14,14 +14,14 @@ from tests.test_oss_installer import installer
 @pytest.mark.parametrize("product_name", [CURRENT_PRODUCT, LEGACY_PRODUCT])
 @pytest.mark.parametrize("outcome", ["ready", "timeout", "incomplete"])
 def test_health_wait_is_calm_bounded_and_retains_final_reason(tmp_path, monkeypatch, capsys, outcome, product_name):
-    monkeypatch.setattr(installer, "_verify_installed_dns", lambda root: None)
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_dns", lambda root: None)
     root, _, _ = configured_node(tmp_path)
     clock = [0.0]
     probes = []
     monkeypatch.setattr(installer.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(installer.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
-    monkeypatch.setattr(installer, "_running_auth_mode", lambda *a: "local")
-    monkeypatch.setattr(installer, "_login_reachable", lambda *a: True)
+    monkeypatch.setattr(installer.health, "_running_auth_mode", lambda *a: "local")
+    monkeypatch.setattr(installer.health, "_login_reachable", lambda *a: True)
 
     def health(*args, **kwargs):
         probes.append(clock[0])
@@ -36,7 +36,7 @@ def test_health_wait_is_calm_bounded_and_retains_final_reason(tmp_path, monkeypa
             payload["capabilities"]["malware_scan"] = "unavailable"
         return io.BytesIO(json.dumps(payload).encode())
 
-    monkeypatch.setattr(installer.urllib.request, "urlopen", health)
+    monkeypatch.setattr(installer.health.urllib.request, "urlopen", health)
     console = installer.Console(color=False)
     if outcome == "ready":
         installer._wait_health(console, root)
@@ -71,14 +71,14 @@ def test_health_wait_is_calm_bounded_and_retains_final_reason(tmp_path, monkeypa
 
 def test_failed_dns_behavior_blocks_readiness_and_completion(tmp_path, monkeypatch):
     root, _, _ = configured_node(tmp_path)
-    monkeypatch.setattr(installer, '_running_auth_mode', lambda *a: 'local')
-    monkeypatch.setattr(installer, '_login_reachable', lambda *a: True)
+    monkeypatch.setattr(installer.health, '_running_auth_mode', lambda *a: 'local')
+    monkeypatch.setattr(installer.health, '_login_reachable', lambda *a: True)
     payload={'product':CURRENT_PRODUCT,'status':'ok','storage':{'status':'ready'},
              'capabilities':{'source_review':'ready','malware_scan':'ready'}}
-    monkeypatch.setattr(installer.urllib.request, 'urlopen', lambda *a,**kw: io.BytesIO(json.dumps(payload).encode()))
+    monkeypatch.setattr(installer.health.urllib.request, 'urlopen', lambda *a,**kw: io.BytesIO(json.dumps(payload).encode()))
     def reject(root):
         raise RuntimeError('DNS isolation is unverified')
-    monkeypatch.setattr(installer, '_verify_installed_dns', reject)
+    monkeypatch.setattr(installer.host_probes, '_verify_installed_dns', reject)
     with pytest.raises(RuntimeError, match='DNS isolation is unverified'):
         installer._wait_health(installer.Console(color=False),root)
     assert installer._install_progress(root)['phases']['selected_capabilities'] != 'complete'
@@ -109,13 +109,13 @@ def test_legacy_capsule_does_not_bypass_normal_health_acceptance(tmp_path, monke
     record = json.loads((root / "installation.json").read_text())
     record['release_path'] = str(release)
     (root / "installation.json").write_text(json.dumps(record))
-    monkeypatch.setattr(installer, '_running_auth_mode', lambda *a: 'local')
-    monkeypatch.setattr(installer, '_login_reachable', lambda *a: True)
+    monkeypatch.setattr(installer.health, '_running_auth_mode', lambda *a: 'local')
+    monkeypatch.setattr(installer.health, '_login_reachable', lambda *a: True)
     payload = {'product': CURRENT_PRODUCT, 'status': 'ok', 'storage': {'status': 'ready'},
                'capabilities': {'source_review': 'ready', 'malware_scan': 'ready'}}
-    monkeypatch.setattr(installer.urllib.request, 'urlopen', lambda *a, **kw: io.BytesIO(json.dumps(payload).encode()))
+    monkeypatch.setattr(installer.health.urllib.request, 'urlopen', lambda *a, **kw: io.BytesIO(json.dumps(payload).encode()))
     def reject(root):
         raise RuntimeError('DNS isolation is unverified')
-    monkeypatch.setattr(installer, '_verify_installed_dns', reject)
+    monkeypatch.setattr(installer.host_probes, '_verify_installed_dns', reject)
     with pytest.raises(RuntimeError, match='DNS isolation is unverified'):
         installer._wait_health(installer.Console(color=False), root)
