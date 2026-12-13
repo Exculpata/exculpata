@@ -104,7 +104,7 @@ session session_token request_token lease response_headers service_job_id extern
 message error error_message warnings warning traceback details stderr stdout created_by_name updated_by_name login_name provider_subject provider application_roles auth_method next_path
 '''.split())
 # Portable support references remain useful but cannot serve as live capabilities.
-_REF_KEYS = REFERENCE_COLUMNS | {'support_token', 'action_token'}
+_REF_KEYS = REFERENCE_COLUMNS | {'support_token', 'action_token', 'research_job_id', 'motivating_support_token'}
 _DYNAMIC_REFERENCE = re.compile(r'(?:[a-z][a-z_-]*-)?[0-9a-f]{32,64}|[SPLFR][0-9]+(?:C[0-9]+)?')
 
 
@@ -162,7 +162,30 @@ def reference(matter_id, value, *, actor=False):
     return domain + '-' + hashlib.sha256((domain + '\0' + matter_id + '\0' + str(value)).encode()).hexdigest()[:24]
 
 
-def portable(value, matter_id, *, depth=0):
+def _research_field(section, key, value):
+    """Recognize only the typed fields emitted by focused investigations."""
+    if section == 'workbench_message':
+        if key == 'workflow':
+            return value == 'research'
+        if key == 'research_title':
+            return isinstance(value, str) and len(value) <= 160
+        if key == 'research_job_id':
+            return isinstance(value, str) and re.fullmatch(r'research-job-[0-9a-f]{32}', value)
+    if section in {'passes', 'pending_searches'} and key == 'anchor':
+        return isinstance(value, str) and len(value) <= 80
+    if section == 'passes':
+        if key == 'motivating_support_token':
+            return isinstance(value, str) and (not value or re.fullmatch(r'[0-9a-f]{40}', value))
+        if key == 'retrieval_outcome':
+            return value in ('unavailable', 'zero_hits', 'no_new_evidence', 'new_evidence')
+        if key == 'hit_count' and value is None:
+            return True
+        if key in {'hit_count', 'analyzed_units', 'selected_passages', 'candidate_passages', 'new_evidence'}:
+            return type(value) is int and value >= 0
+    return False
+
+
+def portable(value, matter_id, *, depth=0, section=''):
     if depth > 48:
         raise ValueError('Preservation payload nesting exceeds the reviewed format.')
     if isinstance(value, dict):
@@ -170,7 +193,7 @@ def portable(value, matter_id, *, depth=0):
         for key, child in value.items():
             if key in _DROP_KEYS:
                 continue
-            if key not in _SAFE_KEYS and not _DYNAMIC_REFERENCE.fullmatch(key):
+            if key not in _SAFE_KEYS and not _DYNAMIC_REFERENCE.fullmatch(key) and not _research_field(section, key, child):
                 raise ValueError('Preservation payload contains an unreviewed field.')
             if key == 'matter_id' and child not in (None, matter_id):
                 raise ValueError('Preservation payload crosses a matter boundary.')
@@ -192,11 +215,14 @@ def portable(value, matter_id, *, depth=0):
                 if key in _MODEL_KEYS and isinstance(child, str):
                     if child.startswith(('/', '\\', '~')) or re.match(r'^[A-Za-z]:', child) or '://' in child:
                         raise ValueError('Preservation provenance contains a nonportable runtime location.')
-                child = portable(child, matter_id, depth=depth + 1)
+                steps = section == 'workbench_research_job' and key in {'passes', 'pending_searches'}
+                nested = key if steps and isinstance(child, list) else ''
+                child = portable(child, matter_id, depth=depth + 1, section=nested)
             out[reference(matter_id, key) if re.fullmatch(r'[0-9a-f]{40}', key) else origin_reference(matter_id, key)] = child
         return out
     if isinstance(value, list):
-        return [portable(item, matter_id, depth=depth + 1) for item in value]
+        return [portable(item, matter_id, depth=depth + 1, section=section if isinstance(item, dict) else '')
+                for item in value]
     if value is None or type(value) in (str, bool, int, float):
         return value
     raise ValueError('Preservation payload has an unsupported value.')
@@ -213,7 +239,15 @@ def project_row(table, row, matter_id):
         elif key == 'selections_json' and value is not None:
             value = [selection_reference(matter_id, item) for item in json.loads(value)]
         elif key.endswith('_json') and value is not None:
-            value = portable(json.loads(value), matter_id)
+            value = json.loads(value)
+            section = ''
+            if isinstance(value, dict):
+                if table == 'workbench_research_job' and key == 'result_json':
+                    section = table
+                elif (table == 'workbench_message' and key == 'payload_json'
+                      and value.get('workflow') == 'research' and 'research_job_id' in value):
+                    section = table
+            value = portable(value, matter_id, section=section)
         elif key == 'origin_id':
             value = origin_reference(matter_id, value)
         out[key] = value

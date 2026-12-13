@@ -14,3 +14,6 @@ _REPORT = re.compile(r"^report-[0-9a-f]{32}$")
 _REPORT_SECTION = re.compile(r"^report-section-[0-9a-f]{32}$")
 MAX_REPORT_CITATION_EXCERPT_CHARS = 6_000
 MAX_REPORT_SECTION_CITATIONS = 100
+
+_SOURCE_COLLECTION = re.compile(r"^source-collection-[0-9a-f]{32}$")
+_SOURCE_SET = re.compile(r"^source-set-[0-9a-f]{32}$")

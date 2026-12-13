@@ -163,3 +163,94 @@ def test_conversation_summaries_auto_title_and_explicit_rename(tmp_path):
             matter.matter_id, "conversation-" + "f" * 32, "Wrong matter"
         )
     store.close()
+
+
+def _count_sql_steps(store, read):
+    calls = []
+
+    def tick():
+        calls.append(1)
+        return 0
+
+    with store._lock:
+        store.connection.set_progress_handler(tick, 100)
+        try:
+            result = read()
+        finally:
+            store.connection.set_progress_handler(None, 0)
+    return len(calls), result
+
+
+def test_mixed_conversation_counts_do_not_multiply_job_histories(tmp_path):
+    store = WorkspaceStore(tmp_path / "workbench.sqlite", clock=lambda: FIXED)
+    _seed(store)
+    actor = "dev-taylor"
+    matter = store.create_matter("Synthetic deposition", "", actor).matter_id
+    conversation = store.get_conversation(matter).conversation_id
+
+    def count_steps(size):
+        steps, counts = _count_sql_steps(store, lambda: store.conversation_content_counts(matter, conversation))
+        assert counts == {
+            "messages": 2 * size, "answer_jobs": size, "research_jobs": size,
+            "active_answers": 0, "active_research": 0, "succeeded_research": 0,
+        }
+        return steps
+
+    try:
+        for number in range(1, 17):
+            answer, _ = store.queue_answer_job(
+                matter, conversation, actor, "Where?", f"answer-request-{number:032x}"
+            )
+            store.cancel_answer_job(matter, actor, answer.job_id)
+            research, _ = store.queue_research_job(
+                matter, actor, "What time?", "Timeline", f"research-request-{number:032x}",
+                conversation_id=conversation,
+            )
+            store.cancel_research_job(matter, actor, research.job_id)
+            if number == 8:
+                small = count_steps(number)
+        assert count_steps(16) <= 3 * max(small, 1)
+    finally:
+        store.close()
+
+
+def test_one_upload_chunk_does_not_reload_the_entire_batch(tmp_path):
+    store = WorkspaceStore(tmp_path / "workbench.sqlite", clock=lambda: FIXED)
+    _seed(store)
+    actor = "dev-taylor"
+    matter = store.create_matter("Synthetic batch", "", actor).matter_id
+    files = [
+        {"display_name": f"Note {i}", "relative_path": f"Note {i}.txt",
+         "media_type": "text/plain", "expected_size": 100}
+        for i in range(256)
+    ]
+    try:
+        session, items = store.create_upload_session(matter, actor, "Notes", files)
+        batch = session.upload_session_id
+        item = items[-1].upload_item_id
+        with pytest.raises(KeyError):
+            store.upload_item(matter, "dev-other", batch, item)
+        steps, item_read = _count_sql_steps(store, lambda: store.upload_item(matter, actor, batch, item))
+        assert item_read == items[-1]
+        assert steps < 10
+    finally:
+        store.close()
+
+
+def test_report_answers_filter_after_ordering_recent_active_threads(tmp_path):
+    store = WorkspaceStore(tmp_path / "workbench.sqlite", clock=lambda: FIXED)
+    _seed(store)
+    actor = "dev-taylor"
+    matter = store.create_matter("Synthetic interview notes", "", actor).matter_id
+    try:
+        for _ in range(4):
+            store.create_conversation(matter)
+        first, second, third, fourth, oldest = store.conversations(matter)
+        store.set_conversation_pinned(matter, fourth.conversation_id, actor, True)
+        for thread in (first, third, fourth, oldest):
+            store.append_message(matter, thread.conversation_id, "assistant", "Synthetic finding")
+        store.archive_conversation(matter, first.conversation_id, actor)
+        assert store._recent_answer_threads(matter, 2) == (fourth,)
+        assert store._recent_answer_threads(matter, 3) == (fourth, third)
+    finally:
+        store.close()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Mapping
 
 from .review_budget import budget_metadata, budget_description
@@ -892,6 +893,10 @@ class ReportCitationRecord:
     start_ms: int
     end_ms: int
     created_at: str
+
+    @property
+    def excerpt_digest(self) -> str:
+        return sha256(self.excerpt.encode()).hexdigest()
 
 
 @dataclass(frozen=True)

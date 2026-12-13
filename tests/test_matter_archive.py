@@ -247,6 +247,60 @@ def test_wrong_actor_and_active_matter_cannot_export(archive_case):
         build_matter_archive(bench, matter, OTHER)
 
 
+def test_focused_investigation_preserves_ledger_and_links_without_live_tokens(archive_case):
+    from case_intelligence.matter_archive_projection import reference
+    bench, matter, store = archive_case
+    conversation = bench.workspace.create_conversation(matter.matter_id, 'Generated context')
+    job, _ = bench.workspace.queue_research_job(matter.matter_id, OWNER, 'Where was the witness?',
+        'Generated investigation', 'research-request-' + 'a'*32, conversation_id=conversation.conversation_id)
+    bench.workspace.claim_research_job('generated-worker')
+    token = 'b'*40
+    step = dict(
+        anchor='Generated witness',
+        motivating_support_token=token,
+        retrieval_outcome='unavailable',
+        hit_count=None,
+        selected_passages=0,
+        analyzed_units=0,
+        candidate_passages=0,
+        new_evidence=0,
+    )
+    bench.workspace.finish_research_job(job.job_id, dict(passes=[step], pending_searches=[dict(
+        anchor=step['anchor'], support_token=token)]))
+    close(bench, matter)
+    artifact = build_matter_archive(bench, matter, OWNER, source_store=store)
+    try:
+        job_row, = records(artifact, 'workbench_research_job')
+        result = job_row['result_json']
+        messages = [row['payload_json'] for row in records(artifact, 'workbench_message')]
+        assert len(messages) == 2
+        assert job_row['job_id'] == reference(matter.matter_id, job.job_id)
+        assert all(item['research_job_id'] == job_row['job_id'] for item in messages)
+        assert any(item.get('research_title') == job.title for item in messages)
+        mapped = reference(matter.matter_id, token)
+        assert result['passes'] == [dict(step, motivating_support_token=mapped)]
+        assert result['pending_searches'] == [dict(anchor=step['anchor'], support_token=mapped)]
+    finally:
+        cleanup_archive(artifact)
+
+
+@pytest.mark.parametrize('table, field, payload', [
+    ('workbench_message', 'payload_json', {'workflow': 'research', 'research_job_id': 'PRIVATE-CANARY'}),
+    ('workbench_message', 'payload_json', {'research_title': 'PRIVATE-CANARY'}),
+    ('workbench_message', 'payload_json', {'passes': [{'anchor': 'PRIVATE-CANARY'}]}),
+    ('workbench_research_job', 'result_json', {'passes': [{'motivating_support_token': 'PRIVATE-CANARY'}]}),
+    ('workbench_research_job', 'result_json', {'passes': [{'hit_count': False}]}),
+    ('workbench_research_job', 'result_json', {'pending_searches': [{'retrieval_outcome': 'zero_hits'}]}),
+])
+def test_archive_rejects_unreviewed_investigation_metadata(table, field, payload):
+    from case_intelligence.matter_archive_projection import project_row
+    from case_intelligence.matter_archive_schema import exported_columns
+    row = dict.fromkeys(exported_columns(table))
+    row[field] = json.dumps(payload)
+    with pytest.raises(ValueError, match='unreviewed field'):
+        project_row(table, row, 'generated-matter')
+
+
 def test_nested_operational_fields_are_removed_and_unknown_fields_block(archive_case):
     bench, matter, store = archive_case
     conversation = bench.workspace.create_conversation(matter.matter_id, 'Generated context')

@@ -111,6 +111,17 @@ class NotebookStoreMixin:
             "support_token": support_token,
         }
 
+    def _citation_key(self, matter_id, token, digest):
+        # Older notes used only the token. A recording keeps its token across edits.
+        legacy = f"support:{token}"
+        saved = self._one(
+            "SELECT ref.excerpt_digest FROM workbench_notebook_item item "
+            "JOIN workbench_notebook_reference ref ON ref.item_id=item.item_id AND ref.matter_id=item.matter_id "
+            "WHERE item.matter_id=? AND item.dedupe_key=? AND ref.support_token=?",
+            (matter_id, legacy, token),
+        )
+        return legacy if saved and saved[0] == digest else f"{legacy}:{digest}"
+
     def create_notebook_item(
         self,
         matter_id: str,
@@ -438,6 +449,20 @@ class NotebookStoreMixin:
                 (matter_id, limit_value),
             ).fetchall()
         return tuple(self._notebook_item(row) for row in rows)
+
+    def binder_references(self, matter_id, actor_id, *, administrator_override=False, limit):
+        """Snapshot the team's selected source passages without copying private note bodies."""
+        with self._lock:
+            self._authorize_export_read(matter_id, actor_id, administrator_override=administrator_override)
+            rows = self.connection.execute(
+                "SELECT item.status, item.updated_at, ref.* FROM workbench_notebook_item item "
+                "LEFT JOIN workbench_notebook_reference ref "
+                "ON ref.item_id=item.item_id AND ref.matter_id=item.matter_id "
+                "WHERE item.matter_id=? AND item.origin='citation' AND item.is_pinned=1 "
+                "AND item.status<>'dismissed' ORDER BY item.created_at,item.item_id,ref.ordinal LIMIT ?",
+                (matter_id, limit + 1),
+            )
+            return tuple(dict(row) for row in rows)
 
     def _notebook_item_for_edit_locked(
         self, matter_id: str, actor_id: str, item_id: str, expected_updated_at: str,
