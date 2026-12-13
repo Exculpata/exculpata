@@ -31,7 +31,7 @@ def test_browser_scripts_use_guarded_staleness_wait():
     _assert_staleness_exceptions_unexpired(allowed)
     counts = {
         path.name: count
-        for path in sorted((ROOT / 'scripts').glob('browser*.py'))
+        for path in sorted([*ROOT.glob('scripts/browser*.py'), *ROOT.glob('scripts/browser_acceptance/**/*.py')])
         if path.name != 'browser_navigation.py'
         if (count := path.read_text().count('EC.staleness_of('))
     }
@@ -445,27 +445,33 @@ def test_reports_browser_timezone_survives_loss_of_cdp_session(runner, tmp_path,
         'reports_timezone', ROOT / 'scripts/browser-accept-reports-bundle.py')
     reports = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(reports)
+    from browser_acceptance import runtime
     monkeypatch.setattr(reports, 'create_workbench_app', Mock())
     listener = Mock()
     listener.getsockname.return_value = ('127.0.0.1', 12345)
-    monkeypatch.setattr(reports.socket, 'socket', Mock(return_value=listener))
-    monkeypatch.setattr(reports.uvicorn, 'Server', Mock())
-    monkeypatch.setattr(reports.threading, 'Thread', Mock())
+    from contextlib import closing
+    monkeypatch.setattr(runtime, 'socket', SimpleNamespace(socket=Mock(return_value=closing(listener))))
+    monkeypatch.setattr(runtime.uvicorn, 'Server', Mock())
+    thread = Mock()
+    thread.is_alive.return_value = False
+    monkeypatch.setattr(runtime.threading, 'Thread', Mock(return_value=thread))
     monkeypatch.setattr(sys, 'argv', [
         'reports', '--chrome-binary', '/synthetic/chrome',
         '--chromedriver', '/synthetic/chromedriver', '--output', str(tmp_path / 'output')])
     environments = []
 
-    def capture_launch(*, service, options):
+    def capture_launch(self, *, service, options):
         environments.append(dict(service.env))
         raise RuntimeError('Synthetic stop before browser launch')
 
-    monkeypatch.setattr(reports.webdriver, 'Chrome', capture_launch)
+    monkeypatch.setattr(runtime.webdriver.Chrome, '__init__', capture_launch)
     with pytest.raises(RuntimeError, match='Synthetic stop before browser launch'):
         reports.main()
     assert len(environments) == 1
     assert environments[0]['TZ'] == 'America/New_York'
     assert os.environ['TZ'] == 'UTC'
+    thread.join.assert_called_once_with(timeout=10)
+    listener.close.assert_called_once_with()
 
 
 def test_existing_output_is_preserved_and_no_journey_runs(runner, tmp_path, monkeypatch):
@@ -1092,7 +1098,8 @@ def test_browser_journeys_use_supported_navigation_helper():
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
     violations = []
-    for path in sorted((ROOT / 'scripts').glob('browser-accept-*.py')):
+    for path in sorted([*ROOT.glob('scripts/browser-accept-*.py'), *ROOT.glob('scripts/browser_case*.py'),
+                        *ROOT.glob('scripts/browser_acceptance/**/*.py')]):
         violations.extend(f'{path.name}:{line} .{method}' for line, method in lint.navigation_violations(path.read_text()))
     assert not violations, 'Use browser_navigation.navigate_to / browser_navigation.refresh_page: ' + ', '.join(violations)
 

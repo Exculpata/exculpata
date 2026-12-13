@@ -671,3 +671,39 @@ all four player checks in 2.63 s. `node --check` passed for
 repeated the exact, recording, saved Report, evidence graph and email
 paths with real clicks. These checks cover the generated records and
 the tested engine. They do not establish decoder or ASR quality.
+
+### Act 1 · shared browser journeys and independent workflow fixtures
+
+The 37 existing entry points use one loopback server, Chrome owner, bounded
+navigation, screenshot and shutdown implementation. Count every Python line
+in `scripts/browser-accept-*.py` and `scripts/browser_acceptance/**/*.py`,
+including helpers. The first consolidation checkpoint has 8,838 lines
+against 14,731 at baseline (5,893 removed, 40.00%). Synthetic cases shared
+by API tests and browser journeys live in the test fixture package. They
+exercise saved version anchors, scoped research, timeline, answer and
+review contracts without Selenium. The production net line ledger includes
+all new code under scripts. No assertions, screenshot labels, script
+entry points or navigation budgets were removed to meet the target.
+
+Two failing inventory controls demonstrated the risk of moving calls out
+of the scanned scripts. Both the fixture guard and the egress inventory now
+scan the new helpers and associated scenarios. Of 404 browser-related
+egress entries, 128 stayed in place. 38 moved retaining their operation,
+detail and AST fingerprint. One shared IPv4 socket bound exclusively to
+127.0.0.1 on port zero replaced per-journey sockets. One old local list
+shadowing a network library name is now called `context_reads`.
+`make network-contract` passed 472 tests in 288.17 seconds including the
+reference network tests. The inventory has 1,056 entries compared with
+1,294 before this change.
+
+An initial-navigation regression reproduced a blank document snapshot
+under Chrome's nonblocking page-load strategy. 84 runner and navigation
+checks passed after waiting for the first root element. The workflow
+handoff journey passed in 25.74 seconds. A recording retry also replaced
+the status element between locating it and reading the text. Its wait now
+reads the current matching element's rendered text inside one browser
+operation. The next check still reloads and asserts the persisted decision
+and zero submissions. The loose-file journey passed 39 checks in 297.69
+seconds on Chromium 156, including byte comparisons. These are individual
+results. A run concurrent with a template edit combined a new template and
+an old process and is excluded from the full-suite evidence.

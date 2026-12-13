@@ -1,15 +1,11 @@
 """Serve one coherent committed workbench revision in a synthetic harness."""
 from pathlib import Path
 import subprocess
-
 from starlette.responses import Response
-
 from tests.workbench_assets import WORKBENCH_SCRIPTS as SCRIPTS
-
 
 ROOT = Path(__file__).resolve().parents[2]
 STATIC = "src/case_intelligence/static/"
-
 
 def committed_frontend(app, revision):
     if not revision:

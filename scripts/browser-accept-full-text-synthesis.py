@@ -4,127 +4,41 @@
 The deterministic source-echo client exercises workflow plumbing and the real
 grounding verifier. It is not a representative local-model quality evaluation.
 """
-
-from __future__ import annotations
-
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
-
-from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, wait_for_replacement
-
-import argparse
+from browser_acceptance.runtime import ACTOR, By, Keys, arguments, downloads_in, record_into, scratch, serve, synthetic_app
+from tests.review_scenarios import SUPPORT, COMPETING, LATE, UNSUPPORTED, MANUAL_NOTE, dispatch_review
+from browser_navigation import evidence_passage, navigate_to, wait_for_replacement
 from copy import deepcopy
-from dataclasses import asdict
 import hashlib
-import io
 import json
-from pathlib import Path
-import socket
-import sys
-import tempfile
-import threading
 from urllib.parse import parse_qs, urlparse
 import zipfile
 
-import uvicorn
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "src")]
-from case_intelligence.generation import GenerationRejected, VerifiedReviewDecision
-from case_intelligence.pilot_uploads import PilotUnit
-from case_intelligence.workbench import create_workbench_app
-
-ACTOR = "development-taylor-morgan"
-SUPPORT = "Synthetic dispatch record 1 states the amber crate was delivered."
-COMPETING = "Synthetic dispatch record 24 states the amber crate was not delivered."
-LATE = "LateMarginCanary states the amber crate was returned undelivered."
-UNSUPPORTED = "A submarine transported 9999 satellites to Jupiter."
-MANUAL_NOTE = "Compare both dispatch accounts with the original gate record."
-
-
-class SourceEcho:
-    available = True
-
-    def __init__(self):
-        self.calls = []
-
-    def generate(self, **kwargs):
-        self.calls.append(kwargs)
-        return {"answerable": bool(kwargs["evidence"]), "claims": [
-            {"text": item.excerpt, "evidence_ids": [item.evidence_id]}
-            for item in kwargs["evidence"][:8]], "limitation": None,
-            "missing_information": ""}
-
+from tests.source_echo import SynthesisEcho as SourceEcho
 
 def main():
-    from synthetic_browser_environment import isolate_environment
-    isolate_environment()
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--chrome-binary", type=Path, required=True)
-    parser.add_argument("--chromedriver", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-    output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    downloads = output / "downloads"
-    downloads.mkdir(exist_ok=True)
+    args = arguments()
+    output = args.output
+    downloads = downloads_in(output)
     receipt = {"synthetic_only": True, "passed": False,
         "provenance": "Deterministic source echo; workflow validation, not model quality evaluation.",
         "checks": []}
 
-    def checked(message):
-        receipt["checks"].append(message)
-        print(message, flush=True)
+    checked = record_into(receipt["checks"])
 
-    with tempfile.TemporaryDirectory(prefix=f"{LEGACY_STEM}-full-text-synthesis-browser-") as temporary:
-        root = Path(temporary).resolve()
+    with scratch() as root:
         generator = SourceEcho()
-        app = create_workbench_app(root / "runtime", generator=generator, auth_mode="test")
-        listener = socket.socket()
-        listener.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-        options = Options()
-        options.binary_location = str(args.chrome_binary)
-        # Wait for document detachment ourselves: this avoids a pinned Chrome
-        # navigation race while retaining genuine browser clicks and downloads.
-        options.page_load_strategy = "none"
-        if sys.platform == "linux":
-            options.add_argument("--no-sandbox")
-        for flag in ("--headless=new", "--disable-dev-shm-usage", "--disable-gpu",
-                     "--no-proxy-server", "--window-size=1440,1000"):
-            options.add_argument(flag)
-        options.add_experimental_option("prefs", {"download.default_directory": str(downloads),
-            "download.prompt_for_download": False})
-        driver = None
-        try:
-            driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
-            allow_downloads_to(driver, downloads)
-            wait = WebDriverWait(driver, 45)
-            wait.until(lambda _: server.started)
-
-            def ready():
-                wait.until(lambda d: d.execute_script("return document.readyState") == "complete")
+        app = synthetic_app(root / 'runtime', generator=generator)
+        with serve(app, args) as host, host.record(receipt, html=True, tail=4500):
+            base = host.base
+            driver = host.browser(flags=('--disable-gpu',), strategy='none', downloads=downloads, timeout=45)
+            wait = driver.wait
 
             def go(path):
-                old = driver.find_element(By.TAG_NAME, "html")
                 navigate_to(driver, base + path, diagnostics=args.output, readiness_timeout=45)
-                wait_for_replacement(driver, wait, old)
-                ready()
 
             def activate(selector, *, keyboard=False, navigation=True):
-                element = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, selector)))
-                driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", element)
+                element = driver.clickable(selector)
+                driver.centered(element)
                 if keyboard:
                     # Focus precedes a real Enter key event, never form.submit().
                     driver.execute_script("arguments[0].focus()", element)
@@ -134,33 +48,17 @@ def main():
                     element.click()
                 if navigation:
                     wait_for_replacement(driver, wait, element)
-                    ready()
 
             def screenshot(name, width, target=None):
-                driver.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {
-                    "width": width, "height": 1000, "deviceScaleFactor": 1, "mobile": False})
-                if width < 901:
-                    wait.until(lambda d: d.execute_script(
-                        "return document.querySelector('[data-matter-rail]').getBoundingClientRect().right <= 1"))
-                wait.until(lambda d: d.execute_script(
-                    "return document.documentElement.scrollWidth <= window.innerWidth + 2"))
-                if target:
-                    driver.execute_script("arguments[0].scrollIntoView({block:'start',behavior:'instant'})",
-                        driver.find_element(By.CSS_SELECTOR, target))
-                    driver.execute_script("window.scrollBy({top:-80,left:0,behavior:'instant'})")
-                else:
-                    driver.execute_script("window.scrollTo(0,0)")
-                driver.save_screenshot(str(output / f"{name}-{width}.png"))
-                driver.execute_cdp_cmd("Emulation.clearDeviceMetricsOverride", {})
+                driver.capture_layout(f'{name}-{width}', width, target, slack=2)
 
             def download(job_id, format_name, suffix):
                 selector = f'a[href="{prefix}/research/{job_id}/export?format={format_name}"]'
-                link = driver.find_element(By.CSS_SELECTOR, selector)
+                link = driver.css(selector)
                 details = link.find_element(By.XPATH, "ancestor::details")
                 if not details.get_attribute("open"):
                     summary = details.find_element(By.TAG_NAME, "summary")
-                    driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", summary)
-                    summary.click()
+                    driver.click(summary)
                 before = set(downloads.glob("*" + suffix))
                 activate(selector, navigation=False)
                 return wait.until(lambda _: next((path for path in downloads.glob("*" + suffix)
@@ -168,64 +66,22 @@ def main():
 
             go("/")
             bench = app.state.workbench
-            matter = bench.create_matter("Synthetic dispatch synthesis", "Browser acceptance", ACTOR)
+            matter, dispatch, criterion = dispatch_review(bench)
             prefix = f"/matters/{matter.slug}"
-            store = bench.source_store(matter)
-            documents = []
-
-            def source(name, texts):
-                document, _ = store.store_stream(name, "text/plain", io.BytesIO(
-                    ("Synthetic original: " + name).encode()))
-                document.units = [asdict(PilotUnit(number, value,
-                    excerpt_digest=hashlib.sha256(value.encode()).hexdigest()))
-                    for number, value in enumerate(texts, 1)]
-                document.page_count = len(texts)
-                document.completed_units = document.total_units = len(texts)
-                store._save([document.document_id])
-                documents.append(document)
-                return document
-
-            dispatch = source("synthetic-dispatch.txt", [
-                f"Synthetic dispatch record {number} states the amber crate was delivered."
-                if number < 24 else COMPETING for number in range(1, 25)])
-            source("synthetic-no-finding.txt", ["Routine entry about a blue parcel."])
-            source("synthetic-failed.txt", ["ClassificationFailureCanary needs direct review."])
-            source("synthetic-empty.txt", [""])
-            source("synthetic-unsupported.txt", ["UnsupportedFindingCanary records a routine parcel."])
-            long_text = "Routine margin. " * 500 + LATE
-            assert long_text.index(LATE) > 6000
-            source("synthetic-late-margin.txt", [long_text])
-            bench._sync_source_catalog(matter, documents)
-            criterion, _ = bench.workspace.create_review_criterion(matter.matter_id, ACTOR,
-                title="Amber crate dispatch", instructions="Find statements about delivery of the amber crate.")
-
-            def classify(**kwargs):
-                text = kwargs["evidence"][0].excerpt
-                if "ClassificationFailureCanary" in text:
-                    raise GenerationRejected("Synthetic classification failure")
-                if "UnsupportedFindingCanary" in text:
-                    return VerifiedReviewDecision("include", UNSUPPORTED, ("S1",), True, 1)
-                included = "amber crate" in text
-                rationale = LATE if LATE in text else text if included else "No amber crate finding."
-                return VerifiedReviewDecision("include" if included else "not_identified",
-                    rationale, ("S1",) if included else (), True, 1)
-
-            bench.generator.classify_source = classify
             go(prefix + f"/full-review?criterion={criterion.criterion_id}")
             activate('button[value="full_text"]')
             run_id = parse_qs(urlparse(driver.current_url).query)["run"][0]
             wait.until(lambda _: bench.workspace.review_run(matter.matter_id, ACTOR, run_id).state == "succeeded")
             review_path = prefix + f"/full-review?criterion={criterion.criterion_id}&run={run_id}"
             go(review_path)
-            assert "Synthesize saved findings" in driver.find_element(By.TAG_NAME, "body").text
+            assert "Synthesize saved findings" in driver.body()
             screenshot("terminal-review", 1440, f'form[action$="/{run_id}/synthesize"]')
             screenshot("terminal-review", 390, f'form[action$="/{run_id}/synthesize"]')
             checked("Terminal full-text review offers one synthesis action after actual 24-unit review with separate gap outcomes")
 
             # Interrupt after two verified issue nodes and the next charged call
             # have been saved, before that call can return any model response.
-            checkpoint = bench.workspace.checkpoint_research_job
-            interrupted = []
+            checkpoint, interrupted = bench.workspace.checkpoint_research_job, []
 
             def interrupt_once(job_id, result, *args, **kwargs):
                 saved = checkpoint(job_id, result, *args, **kwargs)
@@ -243,9 +99,9 @@ def main():
             assert interrupted
             go(prefix + f"/research?job={job_id}")
             activate("details.research-finding > summary", navigation=False)
-            assert "3 of 32 generation requests charged" in driver.find_element(By.TAG_NAME, "body").text
-            assert "Issue section 1" in driver.find_element(By.TAG_NAME, "body").text
-            assert "Resume synthesis" in driver.find_element(By.TAG_NAME, "body").text
+            assert "3 of 32 generation requests charged" in driver.body()
+            assert "Issue section 1" in driver.body()
+            assert "Resume synthesis" in driver.body()
             screenshot("saved-interruption", 390, "details.research-finding")
             checked("Keyboard synthesis activation reaches inspectable failed checkpoint with two saved issue nodes and three charged requests")
 
@@ -275,30 +131,29 @@ def main():
             checked("Unsupported rationale and the decisive statement after character 6000 have inspectable omission reasons and never become model evidence")
 
             activate(".synthesis-input-receipt > details > summary", navigation=False)
-            receipt_card = driver.find_element(By.CSS_SELECTOR, ".synthesis-input-receipt")
+            receipt_card = driver.css(".synthesis-input-receipt")
             assert "24 of 26 candidate findings admitted" in receipt_card.text
             assert "Unsupported finding" in receipt_card.text and "Oversized original" in receipt_card.text
             assert "empty 1" in receipt_card.text and "failed 1" in receipt_card.text
             screenshot("synthesis-input-omissions", 390, ".synthesis-input-receipt")
             activate("details.research-finding > summary", navigation=False)
-            inspector = driver.find_element(By.CSS_SELECTOR, "details.research-finding")
+            inspector = driver.css("details.research-finding")
             assert SUPPORT in inspector.text and COMPETING in inspector.text
             assert "Intermediate summaries are not evidence sources" in inspector.text
-            assert "partial" in driver.find_element(By.TAG_NAME, "body").text.lower()
+            assert "partial" in driver.body().lower()
             for width in (1440, 390):
                 screenshot("synthesis-inspector", width, "details.research-finding")
             research_path = prefix + f"/research?job={job_id}"
             for unit_number, text in ((1, SUPPORT), (24, COMPETING)):
-                matching = [link for link in driver.find_elements(By.CSS_SELECTOR, "#research-support a")
+                matching = [link for link in driver.all_css("#research-support a")
                     if f"page {unit_number}" in link.text.lower()]
                 assert matching, f"No original navigation for unit {unit_number}"
                 page = driver.find_element(By.TAG_NAME, "html")
-                driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", matching[0])
-                matching[0].click()
+                driver.click(matching[0])
                 evidence_passage(driver, text)
                 assert driver.find_element(By.TAG_NAME, "html") == page
                 activate(".support-header-open")
-                assert text in driver.find_element(By.CSS_SELECTOR, ".extracted-reader").text
+                assert text in driver.css(".extracted-reader").text
                 go(research_path)
             checked("Shared hierarchy inspector and original-source reader retain supporting and competing accounts with 390px reflow")
 
@@ -327,33 +182,18 @@ def main():
             generator.available = False
             go(review_path + f"&source={dispatch.document_id}")
             activate('.review-decision-form input[value="uncertain"]', navigation=False)
-            note = driver.find_element(By.CSS_SELECTOR, '.review-decision-form textarea[name="note"]')
-            note.send_keys(MANUAL_NOTE)
+            driver.css('.review-decision-form textarea[name="note"]').send_keys(MANUAL_NOTE)
             activate('.review-decision-form button[type="submit"]', keyboard=True)
             decision = bench.workspace.review_decision(matter.matter_id, ACTOR, run_id, dispatch.document_id)
             assert decision.human_decision == "uncertain" and decision.human_note == MANUAL_NOTE
-            assert "Open source" in driver.find_element(By.ID, "decision-inspector").text
+            assert "Open source" in driver.by_id("decision-inspector").text
             screenshot("manual-ai-unavailable", 390, ".review-decision-form")
             checked("AI-unavailable terminal review still permits keyboard human validation and original-source navigation")
             receipt.update(passed=True, browser_version=driver.capabilities.get("browserVersion"),
                 generation_requests_charged=hierarchy["requests_spent"],
                 generation_responses=len(generator.calls),
                 input_receipt=job.result["full_text_synthesis_input"])
-        except Exception:
-            if driver is not None:
-                driver.save_screenshot(str(output / "failure.png"))
-                (output / "failure.html").write_text(driver.page_source)
-                print(driver.find_element(By.TAG_NAME, "body").text[-4500:], flush=True)
-            raise
-        finally:
-            (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
-            if driver is not None:
-                driver.quit()
-            server.should_exit = True
-            thread.join(timeout=10)
-            listener.close()
     print(json.dumps({key: value for key, value in receipt.items() if key != "input_receipt"}))
-
 
 if __name__ == "__main__":
     main()

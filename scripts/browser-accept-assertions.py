@@ -1,100 +1,29 @@
 #!/usr/bin/env python3
 """Synthetic original-source/event review in a disposable app with no model."""
-
-from __future__ import annotations
-
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
-
-from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, pin_evidence, wait_for_replacement
-
-import argparse
+from browser_acceptance.runtime import ACTOR, By, Keys, Select, arguments, downloads_in, record_into, scratch, serve, synthetic_app
+from browser_navigation import evidence_passage, pin_evidence, wait_for_replacement
 import json
-from pathlib import Path
-import socket
-import sys
-import tempfile
-import threading
 from urllib.parse import parse_qs, urlencode, urlparse
-
-import uvicorn
-from selenium import webdriver
 from selenium.common.exceptions import StaleElementReferenceException
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import Select, WebDriverWait
+from tests.assertion_scenarios import ORIGINALS as ACCOUNTS
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
-from synthetic_browser_environment import isolate_environment
-from case_intelligence.generation import UnavailableGenerator
-from case_intelligence.workbench import create_workbench_app
-
-ACTOR = 'development-taylor-morgan'
-ORIGINALS = (
-    ('supporting-account', 'Morgan Sample says Alex Example delivered the red parcel to Cedar Depot on 03/04/2026.'),
-    ('competing-account', 'Riley Demo says Alex Example did not deliver the red parcel to Cedar Depot on 03/04/2026.'),
-    ('unrelated-identity', 'Alex Example, the unrelated museum volunteer, catalogued postcards.'),
-    ('visitor-list', 'The visitor list contains Jordan Sample and Casey Demo. No interaction or relationship is recorded.'),
-)
-
+ORIGINALS = tuple((name.removeprefix('Generated ').removesuffix('.txt').replace(' ', '-'), text)
+                  for name, text in ACCOUNTS.items())
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--chrome-binary', type=Path, required=True)
-    parser.add_argument('--chromedriver', type=Path, required=True)
-    parser.add_argument('--output', type=Path, required=True)
-    args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
-    if any(args.output.iterdir()):
-        raise ValueError('Choose an empty output directory.')
-    isolate_environment()
-    checks = []
-    drivers = []
-
-    def record(message):
-        checks.append(message)
-        print(message, flush=True)
-
-    with tempfile.TemporaryDirectory(prefix=f"{LEGACY_STEM}-assertions-browser-") as temporary:
-        root = Path(temporary).resolve()
-        downloads = root / 'downloads'
-        downloads.mkdir()
+    args, checks = arguments(), []
+    record = record_into(checks)
+    with scratch() as root:
+        downloads = downloads_in(root)
         originals = []
         for name, content in ORIGINALS:
             original = root / ('generated-' + name + '.txt')
             original.write_text(content)
             originals.append(original)
-        app = create_workbench_app(root / 'runtime', generator=UnavailableGenerator(),
-            auth_mode='test', background_ingestion=True)
-        listener = socket.socket()
-        listener.bind(('127.0.0.1', 0))
-        base = f'http://127.0.0.1:{listener.getsockname()[1]}'
-        server = uvicorn.Server(uvicorn.Config(app, log_level='warning', access_log=False, ws='none'))
-        thread = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
-        thread.start()
-        try:
-            def browser():
-                options = Options()
-                options.binary_location = str(args.chrome_binary)
-                for flag in ('--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--window-size=1440,1000'):
-                    options.add_argument(flag)
-                options.add_experimental_option('prefs', {'download.default_directory': str(downloads),
-                    'download.prompt_for_download': False, 'download.directory_upgrade': True})
-                current = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
-                allow_downloads_to(current, downloads)
-                current.set_page_load_timeout(30)
-                current.set_script_timeout(30)
-                drivers.append(current)
-                return current
-
-            driver = browser()
-            wait = WebDriverWait(driver, 20)
-            wait.until(lambda _: server.started)
+        app = synthetic_app(root / 'runtime', background_ingestion=True)
+        with serve(app, args) as host, host.record(dict(synthetic_only=True, passed=False, checks=checks)) as report:
+            driver = host.browser(downloads=downloads)
+            wait = driver.wait
 
             def body(current=None):
                 try:
@@ -102,18 +31,9 @@ def main():
                 except StaleElementReferenceException:
                     return ''
 
-            def go(path):
-                navigate_to(driver, base + path, diagnostics=args.output)
+            go = driver.go
 
-            def click_element(element, *, current=None, navigation=True):
-                current = current or driver
-                current.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", element)
-                element.click()
-                if navigation:
-                    wait_for_replacement(current, WebDriverWait(current, 20), element)
-
-            def click(selector):
-                click_element(driver.find_element(By.CSS_SELECTOR, selector))
+            click = driver.submit_and_wait
 
             def form(action, current=None):
                 return (current or driver).find_element(By.CSS_SELECTOR,
@@ -129,11 +49,11 @@ def main():
                 Select(form(action, current).find_element(By.CSS_SELECTOR, f'select[name="{name}"]')).select_by_value(value)
 
             def submit(action, *, current=None):
-                click_element(form(action, current).find_element(By.CSS_SELECTOR, 'button[type="submit"], button:not([type])'), current=current)
+                (current or driver).submit_and_wait(form(action, current).find_element(By.CSS_SELECTOR, 'button[type="submit"], button:not([type])'))
 
             def source(term):
                 go(prefix + '?mode=search&q=' + term)
-                driver.find_element(By.CSS_SELECTOR, 'a.open-support-link').click()
+                driver.css('a.open-support-link').click()
                 return evidence_passage(driver, term)
 
             def create_identity(term, name, entity_type='person'):
@@ -148,7 +68,7 @@ def main():
 
             def create_record(title, record_type='event', *, keyboard=False):
                 go(entity_path)
-                click_element(driver.find_element(By.LINK_TEXT, 'Create event or assertion'))
+                click(driver.find_element(By.LINK_TEXT, 'Create event or assertion'))
                 assert 'Morgan Sample' in body()
                 select('record_type', record_type, action='create')
                 fill('title', title, action='create')
@@ -163,10 +83,10 @@ def main():
                     title_input = form('create').find_element(By.CSS_SELECTOR, '[name="title"]')
                     driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", title_input)
                     assert driver.execute_script('''const el = arguments[0];
-                        const box = el.getBoundingClientRect();
-                        const bar = document.querySelector('.topbar').getBoundingClientRect();
-                        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-                        return box.top >= bar.bottom && !!hit && el.contains(hit);''', title_input)
+                            const box = el.getBoundingClientRect();
+                            const bar = document.querySelector('.topbar').getBoundingClientRect();
+                            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+                            return box.top >= bar.bottom && !!hit && el.contains(hit);''', title_input)
                     title_input.click()
                     for _ in range(30):
                         active = driver.switch_to.active_element
@@ -184,20 +104,16 @@ def main():
                 return path
 
             go('/matters/new')
-            element = driver.find_element(By.ID, 'matter-name')
+            element = driver.by_id('matter-name')
             element.send_keys('Generated assertion evidence review')
             click('.matter-form button[type="submit"]')
             slug = urlparse(driver.current_url).path.split('/')[2]
             prefix = f'/matters/{slug}'
             go(prefix + '/setup')
-            collection_name = driver.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]")
-            collection_name.clear()
-            collection_name.send_keys("Synthetic assertions collection")
-            driver.find_element(By.ID, 'source-files').send_keys('\n'.join(str(path) for path in originals))
-            wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[data-upload-preflight-confirm]').is_enabled())
-            confirm = driver.find_element(By.CSS_SELECTOR, '[data-upload-preflight-confirm]')
-            driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", confirm)
-            confirm.click()
+            driver.fill("[data-upload-collection-name]", "Synthetic assertions collection")
+            driver.by_id('source-files').send_keys('\n'.join(str(path) for path in originals))
+            wait.until(lambda d: d.css('[data-upload-preflight-confirm]').is_enabled())
+            driver.click('[data-upload-preflight-confirm]')
             bench = app.state.workbench
             matter = bench.matter(slug, ACTOR)
             wait.until(lambda _: (
@@ -209,15 +125,15 @@ def main():
                 driver.set_window_size(width, 1000)
                 pane = source('Morgan')
                 save = pane.find_element(By.CSS_SELECTOR, '.support-save-button')
-                driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", save)
+                driver.centered(save)
                 # The real pointer target must be the button, rather than an
                 # overlapping source-navigation arrow or another toolbar item.
                 assert driver.execute_script('''const button = arguments[0];
-                    const box = button.getBoundingClientRect();
-                    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-                    return !!hit && button.contains(hit);''', save)
+                        const box = button.getBoundingClientRect();
+                        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+                        return !!hit && button.contains(hit);''', save)
                 assert pane.rect['width'] <= driver.execute_script('return innerWidth / 2')
-                driver.save_screenshot(str(args.output / f'assertion-source-toolbar-{width}.png'))
+                driver.screenshot(f'assertion-source-toolbar-{width}.png')
                 pin_evidence(driver, wait, ORIGINALS[0][1])
                 go(prefix + '/notebook')
                 assert ORIGINALS[0][1] in body()
@@ -237,9 +153,9 @@ def main():
             fill('attributed_to', 'Riley Demo, competing account', action='attach')
             submit('attach')
             assert 'Morgan Sample' in body() and 'Riley Demo' in body()
-            driver.save_screenshot(str(args.output / 'assertion-desktop.png'))
-            driver.execute_script("arguments[0].scrollIntoView({block:'start',behavior:'instant'})", driver.find_element(By.ID, 'accounts-heading'))
-            driver.save_screenshot(str(args.output / 'assertion-accounts.png'))
+            driver.screenshot('assertion-desktop.png')
+            driver.execute_script("arguments[0].scrollIntoView({block:'start',behavior:'instant'})", driver.by_id('accounts-heading'))
+            driver.screenshot('assertion-accounts.png')
             detail = bench.assertion_service(matter).detail(matter.matter_id, ACTOR, event_id)
             assert detail['record']['status'] == 'needs_review'
             assert detail['record']['raw_date'] == '03/04/2026' and not detail['record']['sort_date']
@@ -250,42 +166,41 @@ def main():
                 go(event_path + '?' + urlencode(dict(return_to=review_return)))
                 links = driver.find_elements(By.LINK_TEXT, 'Open original passage')
                 assert len(links) >= 2
-                click_element(links[index])
-                wait.until(lambda d: d.find_element(By.ID, 'support-pane'))
-                assert any(content in driver.find_element(By.ID, 'support-pane').text for _, content in ORIGINALS[:2])
+                click(links[index])
+                wait.until(lambda d: d.by_id('support-pane'))
+                assert any(content in driver.by_id('support-pane').text for _, content in ORIGINALS[:2])
                 if index == 1:
                     click('a.support-header-open')
-                click_element(driver.find_element(By.LINK_TEXT, 'Return to review context'))
+                click(driver.find_element(By.LINK_TEXT, 'Return to review context'))
                 wait.until(lambda _: 'Disputed parcel delivery' in body())
                 assert urlparse(driver.current_url).path == event_path
                 assert parse_qs(urlparse(driver.current_url).query)['return_to'] == [review_return]
             record('Both attributed accounts open their original passages; support pane and full source return directly to the same assertion and review context')
-            driver.execute_cdp_cmd('Emulation.setDeviceMetricsOverride', dict(width=390, height=844, deviceScaleFactor=1, mobile=False))
+            driver.viewport()
             go(event_path + '?' + urlencode(dict(return_to=review_return)))
-            click_element(driver.find_elements(By.LINK_TEXT, 'Open original passage')[0])
-            wait.until(lambda d: d.find_element(By.ID, 'support-pane'))
-            return_link = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, '#support-pane a.support-return-context')))
+            click(driver.find_elements(By.LINK_TEXT, 'Open original passage')[0])
+            wait.until(lambda d: d.by_id('support-pane'))
+            return_link = driver.visible('#support-pane a.support-return-context')
             wait.until(lambda d: d.execute_script(
                 "return document.getElementById('support-pane').getAnimations().every(a => a.playState !== 'running')"))
             assert return_link.text == 'Return to review context'
             wait.until(lambda d: d.execute_script('''const link = arguments[0];
-                const box = link.getBoundingClientRect();
-                const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-                return box.top >= 0 && box.bottom <= innerHeight && !!hit && link.contains(hit);''', return_link))
+                    const box = link.getBoundingClientRect();
+                    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+                    return box.top >= 0 && box.bottom <= innerHeight && !!hit && link.contains(hit);''', return_link))
             assert driver.execute_script('return document.documentElement.scrollWidth <= innerWidth')
-            driver.save_screenshot(str(args.output / 'assertion-source-return-mobile.png'))
-            click_element(return_link)
+            driver.screenshot('assertion-source-return-mobile.png')
+            click(return_link)
             assert urlparse(driver.current_url).path == event_path
             assert parse_qs(urlparse(driver.current_url).query)['return_to'] == [review_return]
-            driver.execute_cdp_cmd('Emulation.clearDeviceMetricsOverride', {})
-            driver.set_window_size(1440, 1000)
+            driver.desktop(1440, 1000)
             record('At 390 pixels the source drawer exposes a visible clickable return link to the same assertion and source-review query')
             depot_path = create_identity('Morgan', 'Cedar Depot', entity_type='place')
             go(event_path)
             role_form = form('add_role')
             role_details = role_form.find_element(By.XPATH, 'ancestor::details')
             summary = role_details.find_element(By.TAG_NAME, 'summary')
-            click_element(summary, navigation=False)
+            driver.click(summary)
             choices = Select(form('add_role').find_element(By.CSS_SELECTOR, 'select[name="entity_selection"]'))
             selected = next(option for option in choices.options if option.text.startswith('Cedar Depot'))
             choices.select_by_value(selected.get_attribute('value'))
@@ -319,14 +234,14 @@ def main():
             enclosing = delete_form.find_elements(By.XPATH, 'ancestor::details[not(@open)]')
             for details_element in enclosing:
                 summary = details_element.find_element(By.TAG_NAME, 'summary')
-                click_element(summary, navigation=False)
+                driver.click(summary)
             submit('delete')
             go(prefix + '/chronology')
             assert 'Corrected temporary assertion' not in body()
             record('A separate assertion can be corrected and removed from chronology')
             go(event_path)
-            other = browser()
-            navigate_to(other, base + event_path, diagnostics=args.output)
+            other = host.browser(downloads=downloads)
+            other.go(event_path)
             fill('title', 'Another reviewer saved title', action='update', current=other)
             submit('update', current=other)
             fill('title', 'Unsaved reviewer correction', action='update')
@@ -339,17 +254,16 @@ def main():
             for name, value in (('title', 'Unsaved reviewer correction'), ('statement', 'Unsaved interpretation kept for comparison.'),
                                 ('raw_date', 'around 03/04/2026'), ('date_uncertainty', 'Unsaved date caveat')):
                 assert form('update').find_element(By.CSS_SELECTOR, f'[name="{name}"]').get_attribute('value') == value
-            driver.save_screenshot(str(args.output / 'assertion-conflict.png'))
+            driver.screenshot('assertion-conflict.png')
             record('Two-browser stale edit preserves all submitted interpretation and date fields beside the saved revision')
-            driver.execute_cdp_cmd('Emulation.setDeviceMetricsOverride', dict(width=390, height=844, deviceScaleFactor=1, mobile=False))
+            driver.viewport()
             wait.until(lambda d: d.execute_script('return document.documentElement.scrollWidth <= innerWidth'))
             wait.until(lambda d: d.execute_script("return document.getElementById('matter-rail').getBoundingClientRect().right <= 1"))
-            driver.save_screenshot(str(args.output / 'assertion-mobile.png'))
+            driver.screenshot('assertion-mobile.png')
             driver.execute_script("arguments[0].scrollIntoView({block:'start',behavior:'instant'})", form('update'))
-            driver.save_screenshot(str(args.output / 'assertion-mobile-recovery.png'))
+            driver.screenshot('assertion-mobile-recovery.png')
             record('390-pixel reflow preserves evidence and correction controls without horizontal page overflow')
-            driver.execute_cdp_cmd('Emulation.clearDeviceMetricsOverride', {})
-            driver.set_window_size(1440, 1000)
+            driver.desktop(1440, 1000)
             fill('title', 'Delivery accounts remain incompatible', action='update')
             fill('statement', 'Morgan reports a delivery; Riley denies that delivery. Review has not resolved the disagreement.', action='update')
             fill('raw_date', '03/04/2026', action='update')
@@ -358,13 +272,12 @@ def main():
             go('/matters/new')
             go(prefix + '/chronology')
             assert 'Delivery accounts remain incompatible' in body()
-            driver.save_screenshot(str(args.output / 'assertion-chronology.png'))
+            driver.screenshot('assertion-chronology.png')
             click(f'a[href*="/assertions/{event_id}"]')
             assert 'Morgan Sample' in body() and 'Riley Demo' in body()
             record('Leaving and returning through chronology restores the reviewed disagreement and source support')
             before = set(downloads.iterdir())
-            export_link = driver.find_element(By.CSS_SELECTOR, f'a[href="{event_path}/export"]')
-            click_element(export_link, navigation=False)
+            driver.click(driver.css(f'a[href="{event_path}/export"]'))
             wait.until(lambda _: any(path not in before and path.suffix == '.json' for path in downloads.iterdir()))
             exported_path = next(path for path in downloads.iterdir() if path not in before and path.suffix == '.json')
             exported = json.loads(exported_path.read_text())
@@ -375,22 +288,8 @@ def main():
             assert exported['history'] and {(role['entity_id'], role['role']) for role in exported['roles']} == {
                 (entity_path.split('/')[-1], 'subject'), (depot_path.split('/')[-1], 'location')}
             record('Visible export action downloads review status, typed role, uncertain date, history, and both incompatible original accounts')
-            (args.output / 'receipt.json').write_text(json.dumps(dict(synthetic_only=True, passed=True,
-                checks=checks, browser=driver.capabilities.get('browserVersion'),
-                scope='Manual browser workflow without a model. Complete original-source restore, authorization, source changes and purge are covered by test_assertion_workflow.py.'), indent=2))
-        except Exception as exc:
-            if drivers:
-                drivers[0].save_screenshot(str(args.output / 'failure.png'))
-            (args.output / 'receipt.json').write_text(json.dumps(dict(synthetic_only=True, passed=False,
-                checks=checks, error=type(exc).__name__), indent=2))
-            raise
-        finally:
-            for driver in drivers:
-                driver.quit()
-            server.should_exit = True
-            thread.join(timeout=10)
-            listener.close()
-
+            report.update(passed=True, browser=driver.capabilities.get("browserVersion"),
+                          scope='Manual browser workflow without a model. Complete original-source restore, authorization, source changes and purge are covered by test_assertion_workflow.py.')
 
 if __name__ == '__main__':
     main()

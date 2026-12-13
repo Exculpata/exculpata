@@ -626,7 +626,24 @@ number or a runtime authorization. The filename test verifies the complete table
 against suppressed occurrences from the real repository inventory.
 Paths follow the current code. Records 898–903, 944–945 and 949 moved
 from `scripts/exculpata_install.py` into the installer package. The original
-record numbers, digests, details and multiplicities remain unchanged.
+record numbers, digests, details and multiplicities of those installer records remain unchanged.
+
+The shared browser driver later replaced four independent generated-source
+writers (607, 631, 654 and 685) with the single write shown at 607. Loose-file
+fixtures now use the same five nested selection paths as their API tests.
+Records 550, 553 and 556 were individual path components in those fixtures.
+Their three separate division expressions no longer exist. The table therefore
+carries 40 current occurrences from the original 46. A separate exact count
+of receiver expressions in the filename test covers the consolidated receipt
+writers. The two comparisons still require equality of the complete inventories
+with and without structural context, including every repeated occurrence.
+
+The contract also inventories Python scenario modules shared with API tests,
+the Cedar source generator and the deterministic response clients. Their
+synthetic input literals keep their original fingerprints where they moved.
+One loopback socket constructor now belongs to the server context manager.
+It binds an ephemeral port on IPv4 loopback. No browser process gets an
+additional network destination through these changes.
 
 | Main record | Path | Digest | Detail | Extension | Context |
 | --- | --- | --- | --- | --- | --- |
@@ -646,14 +663,8 @@ record numbers, digests, details and multiplicities remain unchanged.
 | 439 | `scripts/browser-accept-email-coverage.py` | `eaa3b668f38bd7c630e701879ab7b338c228812a63f61a47d726b56b6e73a290` | `damaged.pdf` | pdf | division |
 | 538 | `scripts/browser-accept-intake-receipts.py` | `b48152b3ad1a85681c670025958b8b9ed69ec8d702cc66e70cae0a9d1425b152` | `resume.txt` | txt | division |
 | 539 | `scripts/browser-accept-intake-receipts.py` | `8efad9c7de03296e3da4cd49fd8981a1e8ba4e162a20034f47df877be5a1f993` | `capacity-limited.txt` | txt | division |
-| 550 | `scripts/browser-accept-loose-file-preflight.py` | `5ea8a2478572a4c9116a5880f19c07ce966314d5d781c901cfe4c74cc86b43c5` | `incident-notes.txt` | txt | division |
-| 553 | `scripts/browser-accept-loose-file-preflight.py` | `eaa3b668f38bd7c630e701879ab7b338c228812a63f61a47d726b56b6e73a290` | `damaged.pdf` | pdf | division |
-| 556 | `scripts/browser-accept-loose-file-preflight.py` | `a8ef9e8466d92c23d0a78c632ebc12931b9aa1af4cc6f1cc2e6016a9d366c29f` | `oversize.txt` | txt | division |
-| 607 | `scripts/browser-accept-matter-rename.py` | `8ffce577845a5740a2d042617b49546a1c5140dae2f9e31e0c3b348fb3a0b61d` | `generated-source.txt` | txt | division |
-| 631 | `scripts/browser-accept-notebook-conflicts.py` | `8ffce577845a5740a2d042617b49546a1c5140dae2f9e31e0c3b348fb3a0b61d` | `generated-source.txt` | txt | division |
-| 654 | `scripts/browser-accept-report-conflicts.py` | `8ffce577845a5740a2d042617b49546a1c5140dae2f9e31e0c3b348fb3a0b61d` | `generated-source.txt` | txt | division |
+| 607 | `scripts/browser_acceptance/conflicts.py` | `8ffce577845a5740a2d042617b49546a1c5140dae2f9e31e0c3b348fb3a0b61d` | `generated-source.txt` | txt | division |
 | 667 | `scripts/browser-accept-reports-bundle.py` | `f6bd61c429eeb4f1fea36720e745eceba905e5e93a8b9a81919400e18bb0992f` | `generated-note.txt` | txt | division |
-| 685 | `scripts/browser-accept-review-decision-conflicts.py` | `8ffce577845a5740a2d042617b49546a1c5140dae2f9e31e0c3b348fb3a0b61d` | `generated-source.txt` | txt | division |
 | 734 | `scripts/browser-accept-upload-occurrences.py` | `eafb4aff19bc57c3106afe5e1d4aef0b6422e0de242745e6e94f7d5733ab1cc1` | `report.txt` | txt | division |
 | 860 | `scripts/exculpata_backup.py` | `33b93bf6bfddc583596ad10e3d565a703ec0e978f19dcc9678e7020d6cbcaad9` | `installation.json` | json | division |
 | 864 | `scripts/exculpata_backup.py` | `9dc9baa5e9719de650a9d436c49d6d93ca64ddc5f677e67499c60881a30a47df` | `backup-status.json` | json | division |

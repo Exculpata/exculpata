@@ -4,73 +4,15 @@
 The deterministic answer client checks routing and cited-answer presentation;
 it does not measure model quality. Every action uses the existing product UI.
 """
-
-from __future__ import annotations
-
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
-
+from browser_acceptance.runtime import ACTOR, ActionChains, By, EC, Keys, arguments, scratch, serve, synthetic_app
+from tests.routing_scenarios import LEDGER_TEXT as SOURCE_TEXT, EXACT, QUESTION, UNSUPPORTED_QUESTION, EVERY_SOURCE, SyntheticAnswerGenerator, arrival
 from browser_navigation import navigate_to, refresh_page
-
-import argparse
-import io
+from functools import partial
 import json
 import os
-from pathlib import Path
-import socket
-import sys
-import tempfile
-import threading
 from urllib.parse import parse_qs, urlsplit
-
-import uvicorn
-from selenium import webdriver
 from selenium.common.exceptions import StaleElementReferenceException
-from selenium.webdriver import ActionChains
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from synthetic_browser_environment import isolate_environment
 from case_intelligence.ask_router import classify
-from case_intelligence.workbench import create_workbench_app
-
-ACTOR = "development-taylor-morgan"
-SOURCE_NAME = "Synthetic arrival ledger.txt"
-SOURCE_TEXT = "The amber bicycle arrived at noon."
-EXACT = '"amber bicycle"'
-QUESTION = "When did the amber bicycle arrive?"
-UNSUPPORTED_QUESTION = "Why did the amber bicycle arrive at noon?"
-EVERY_SOURCE = "Find every record about the amber bicycle."
-
-
-class SyntheticAnswerGenerator:
-    available = True
-
-    def __init__(self):
-        self.calls = 0
-
-    def generate(self, *, question, evidence, **kwargs):
-        self.calls += 1
-        if question == UNSUPPORTED_QUESTION:
-            return {"answerable": False, "claims": [], "limitation": None,
-                    "missing_information": "The synthetic arrival record gives no reason."}
-        return {"answerable": bool(evidence), "claims": [
-            {"text": item.excerpt, "evidence_ids": [item.evidence_id]}
-            for item in evidence[:1]], "limitation": None, "missing_information": ""}
-
-
-def prepare_output(output: Path) -> None:
-    if output.is_symlink() or (output.exists() and (not output.is_dir() or any(output.iterdir()))):
-        raise ValueError("Choose a fresh or empty output directory; existing results were preserved.")
-    output.mkdir(parents=True, exist_ok=True)
-
 
 def wait_for_destination(wait, path, reason):
     """Re-find the route reason if answer completion replaces the document."""
@@ -83,7 +25,7 @@ def wait_for_destination(wait, path, reason):
             path, reason):
             return False
         try:
-            element = driver.find_element(By.CSS_SELECTOR, ".one-box-route-reason")
+            element = driver.find_element(By.CSS_SELECTOR, '.one-box-route-reason')
             assert element.is_displayed() and reason in element.text
         except StaleElementReferenceException:
             # The next poll checks the destination again and gets a fresh handle.
@@ -92,109 +34,27 @@ def wait_for_destination(wait, path, reason):
 
     wait.until(arrived)
 
-
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--chrome-binary", type=Path, required=True)
-    parser.add_argument("--chromedriver", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args(argv)
-    prepare_output(args.output)
-    isolate_environment()
+    args = arguments(argv)
     os.environ["CASE_INTELLIGENCE_DEEPER_INVESTIGATION"] = "1"
-    report = {"synthetic_only": True, "passed": False, "checks": []}
-    checks = report["checks"]
-    with tempfile.TemporaryDirectory(prefix=f"{LEGACY_STEM}-one-box-") as temporary:
+    checks = []
+    report = dict(synthetic_only=True, passed=False, checks=checks)
+    with scratch() as temporary:
         generator = SyntheticAnswerGenerator()
-        app = create_workbench_app(Path(temporary) / "runtime", generator=generator,
-            auth_mode="test", learned_retrieval=False, background_ingestion=False)
+        app = synthetic_app(temporary / 'runtime', generator=generator, isolated=True)
         bench = app.state.workbench
-        matter = bench.create_matter("Synthetic shared entry", "Invented browser acceptance records", ACTOR)
-        empty = bench.create_matter("Synthetic empty shared entry", "Invented empty matter", ACTOR)
-        document, _ = bench.source_store(matter).store_stream(SOURCE_NAME, "text/plain",
-            io.BytesIO(SOURCE_TEXT.encode()))
-        bench._sync_source_catalog(matter, [document])
+        matter, empty, document = arrival(bench)
         prefix = f"/matters/{matter.slug}"
-        listener = socket.socket()
-        listener.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-        options = Options()
-        options.binary_location = str(args.chrome_binary)
-        for flag in ("--headless=new", "--no-sandbox", "--disable-dev-shm-usage",
-                     "--no-proxy-server", "--window-size=1440,1000"):
-            options.add_argument(flag)
-        driver = None
-        try:
-            driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
-            driver.set_page_load_timeout(30)
-            wait = WebDriverWait(driver, 30)
-            wait.until(lambda _: server.started)
+        with serve(app, args) as host, host.record(report, location=True):
+            base = host.base
+            driver = host.browser(timeout=30)
+            wait, find = driver.wait, driver.css
+            js = driver.execute_script
 
-            def find(selector):
-                return driver.find_element(By.CSS_SELECTOR, selector)
-
-            def js(script, *values):
-                return driver.execute_script(script, *values)
-
-            def click(element):
-                js("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", element)
-                element.click()
-
-            def native_focus_visible(element):
-                previous = None
-
-                def settled_and_visible(_):
-                    nonlocal previous
-                    measurement = js("""const e=arguments[0],r=e.getBoundingClientRect();
-                        const top=document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0;
-                        const dock=document.querySelector('[data-assistant-expand]');
-                        const d=dock?.getBoundingClientRect();
-                        let bottom=d && dock.getClientRects().length && d.width>innerWidth/2
-                            && d.bottom>=innerHeight-2 ? d.top : innerHeight;
-                        const composer=e.closest('.deeper-investigation')
-                            && e.closest('.workspace-main')?.querySelector('.composer-wrap');
-                        const c=composer?.getBoundingClientRect();
-                        const s=getComputedStyle(e);
-                        const outline=c && s.outlineStyle!=='none'
-                            ? Math.max(0,(parseFloat(s.outlineWidth)||0)+(parseFloat(s.outlineOffset)||0)) : 0;
-                        if(c && composer.getClientRects().length) bottom=Math.min(bottom,c.top);
-                        return {control:e.id || e.dataset.oneBoxKind || e.tagName,
-                            focused:document.activeElement===e,focus_visible:e.matches(':focus-visible'),
-                            top:r.top,bottom:r.bottom,left:r.left,right:r.right,
-                            focus_bottom:r.bottom+outline,composer_top:c?.top ?? null,
-                            available_top:top,available_bottom:bottom,viewport_width:innerWidth,
-                            scroll_y:scrollY,center_unobscured:e.contains(document.elementFromPoint(
-                                r.left+r.width/2,r.top+r.height/2))};""", element)
-                    report["last_focus_geometry"] = measurement
-                    geometry = (measurement["top"], measurement["bottom"], measurement["scroll_y"])
-                    settled = previous is not None and all(abs(now - before) <= .5
-                        for now, before in zip(geometry, previous, strict=True))
-                    previous = geometry
-                    return (settled and measurement["focused"] and measurement["focus_visible"]
-                        and measurement["center_unobscured"]
-                        and measurement["top"] >= measurement["available_top"] - 1
-                        and measurement["bottom"] <= measurement["available_bottom"] + 1
-                        and measurement["focus_bottom"] <= measurement["available_bottom"] + 1
-                        and measurement["left"] >= -1
-                        and measurement["right"] <= measurement["viewport_width"] + 1)
-
-                wait.until(settled_and_visible,
-                    "Native keyboard focus is outside the unobscured viewport or hidden behind another control")
-
-            def keyboard_to(element):
-                for _ in range(100):
-                    if driver.switch_to.active_element == element:
-                        assert element.is_displayed() and element.is_enabled()
-                        native_focus_visible(element)
-                        return
-                    ActionChains(driver).send_keys(Keys.TAB).perform()
-                raise AssertionError("The requested control is absent from the native keyboard tab order")
+            click, keyboard_to = driver.click, partial(driver.keyboard_to, report=report)
 
             def home_submit(text, *, keyboard=False):
-                navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
+                driver.go(prefix + '/home')
                 field = find("#one-box-question")
                 assert field.is_enabled()
                 if keyboard:
@@ -204,7 +64,7 @@ def main(argv=None):
                 if keyboard:
                     ActionChains(driver).send_keys(Keys.TAB).perform()
                     assert driver.switch_to.active_element == button
-                    native_focus_visible(button)
+                    driver.require_focus(button, report)
                     button.send_keys(Keys.ENTER)
                 else:
                     click(button)
@@ -225,30 +85,27 @@ def main(argv=None):
                 if not find("[data-one-box-switch]").get_property("open"):
                     keyboard_to(summary)
                     summary.send_keys(Keys.ENTER)
-                controls = driver.find_elements(By.CSS_SELECTOR, "[data-one-box-kind]")
+                controls = driver.all_css("[data-one-box-kind]")
                 assert {item.get_attribute("data-one-box-kind") for item in controls} == (
                     {"exact", "question", "every_source"} - {current})
                 assert all(item.is_displayed() and item.is_enabled() for item in controls)
                 return controls
 
-            def no_overflow():
-                wait.until(lambda _: js("return document.documentElement.scrollWidth <= innerWidth"))
-
             def no_review_started():
                 assert bench.workspace.review_runs(matter.matter_id, ACTOR) == ()
                 assert bench.workspace.review_criteria(matter.matter_id, ACTOR) == ()
 
-            navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
+            driver.go(prefix + '/home')
             field = find("#one-box-question")
             assert field.accessible_name == "Ask a question or search discovery"
             assert js("return Array.from(arguments[0].labels).some(e=>e.getClientRects().length)", field)
             form = find("[data-one-box-form]")
             assert urlsplit(form.get_attribute("action")).path == prefix + "/one-box"
             assert form.find_element(By.CSS_SELECTOR, 'input[name="csrf_token"]').get_attribute("value")
-            assert driver.find_elements(By.CSS_SELECTOR, 'main [name="question"]') == [field]
+            assert driver.all_css('main [name="question"]') == [field]
             assert find("[data-upload-form]").get_attribute("action") == base + prefix + "/uploads"
             nav = {item.get_attribute("title"): urlsplit(item.get_attribute("href"))
-                for item in driver.find_elements(By.CSS_SELECTOR, ".matter-section-tabs a")}
+                for item in driver.all_css(".matter-section-tabs a")}
             assert nav["Discovery"].path == prefix + "/setup"
             assert parse_qs(nav["Discovery"].query)["view"] == ["list"]
             assert nav["Case File"].path == prefix + "/work-product"
@@ -292,42 +149,41 @@ def main(argv=None):
             assert generator.calls == 0
             checks.append("Both every-source arrivals leave criteria, review runs and generation untouched until explicit confirmation")
 
-            driver.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {
-                "width": 430, "height": 932, "deviceScaleFactor": 1, "mobile": False})
-            navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
-            no_overflow()
+            driver.viewport(430, 932)
+            driver.go(prefix + '/home')
+            driver.wait_for_fit()
             field = find("#one-box-question")
             keyboard_to(field)
             assert js("return innerWidth") == 430
             assert js("const r=arguments[0].getBoundingClientRect();return r.left>=0&&r.right<=innerWidth", field)
-            driver.save_screenshot(str(args.output / "one-box-home-430.png"))
+            driver.screenshot('one-box-home-430.png')
             checks.append("At 430 CSS pixels, native Tab keeps the labeled box fully visible with its center unobscured and no horizontal overflow")
 
             home_submit(QUESTION, keyboard=True)
             conversation()
             wait.until(lambda _: js("return document.querySelector('.answer-claims')?.textContent.includes(arguments[0])", SOURCE_TEXT))
             assert generator.calls == 1
-            assert not driver.find_elements(By.CSS_SELECTOR, "[data-deeper-investigation]")
+            assert not driver.all_css("[data-deeper-investigation]")
             checks.append("A supported generated answer has no deeper-investigation offer")
             conversations = bench.workspace.conversations(matter.matter_id)
             messages = tuple(message for conversation in conversations
                 for message in bench.workspace.messages(matter.matter_id, conversation.conversation_id))
             assert [message.content for message in messages if message.role == "user"] == [QUESTION]
             checks.append("Native Tab and Enter submit a question through the existing cited-answer flow exactly once with unchanged text")
-            no_overflow()
-            driver.save_screenshot(str(args.output / "one-box-answer-430.png"))
+            driver.wait_for_fit()
+            driver.screenshot('one-box-answer-430.png')
             checks.append("The 430-pixel answer fits the viewport and keeps the submitted question out of its URL")
             click(find(".citation-ref"))
             wait.until(lambda _: find("#support-pane").is_displayed() and SOURCE_TEXT in find("#support-pane").text)
-            no_overflow()
+            driver.wait_for_fit()
             checks.append("The generated answer citation opens the original supporting passage")
 
-            navigate_to(driver, base + f"/matters/{empty.slug}/home", diagnostics=args.output)
+            driver.go(f'/matters/{empty.slug}/home')
             assert not find("#one-box-question").is_enabled()
             assert not find("[data-one-box-form] button[type=submit]").is_enabled()
             described = find("#one-box-question").get_attribute("aria-describedby").split()
-            assert any(driver.find_element(By.ID, identifier).is_displayed()
-                and driver.find_element(By.ID, identifier).text.strip() for identifier in described)
+            assert any(driver.by_id(identifier).is_displayed()
+                and driver.by_id(identifier).text.strip() for identifier in described)
             checks.append("An empty matter disables the box and submit control with a visible associated readiness hint")
 
             # Retain the real research admission path and make its queued result
@@ -351,7 +207,7 @@ def main(argv=None):
             assert any(message.role == "assistant" and message.payload.get("kind") == "not-supported" for message in messages)
             refresh_page(driver, wait)
             wait.until(lambda _: js("return !!document.querySelector('[data-deeper-investigation]')"))
-            offers = driver.find_elements(By.CSS_SELECTOR, "[data-deeper-investigation]")
+            offers = driver.all_css("[data-deeper-investigation]")
             assert len(offers) == 1
             offer = offers[0]
             assert urlsplit(offer.get_attribute("action")).path == prefix + "/ask"
@@ -366,8 +222,8 @@ def main(argv=None):
             button = offer.find_element(By.CSS_SELECTOR, 'button[type="submit"]')
             assert button.text == "Investigate this more deeply"
             keyboard_to(button)
-            no_overflow()
-            driver.save_screenshot(str(args.output / "deeper-investigation-offer-430.png"))
+            driver.wait_for_fit()
+            driver.screenshot('deeper-investigation-offer-430.png')
             button.click()  # One native activation; no automatic or retried submit.
             wait.until(lambda _: len(bench.workspace.research_jobs(matter.matter_id, ACTOR)) == 1)
             wait.until(lambda _: js("return !!document.querySelector('.conversation-research-progress')"))
@@ -377,34 +233,14 @@ def main(argv=None):
             assert job.idempotency_key.startswith("research-request-")
             progress = find(".conversation-research-progress")
             assert progress.is_displayed() and job.job_id in progress.get_attribute("data-status-url")
-            assert any(UNSUPPORTED_QUESTION in item.text for item in driver.find_elements(
-                By.CSS_SELECTOR, "#conversation-heading, .user-question"))
+            assert any(UNSUPPORTED_QUESTION in item.text for item in driver.all_css("#conversation-heading, .user-question"))
             refresh_page(driver, wait)
             wait.until(lambda _: js("return !!document.querySelector('.conversation-research-progress')"))
             assert len(bench.workspace.research_jobs(matter.matter_id, ACTOR)) == 1
             assert generator.calls == 2
             checks.append("At 430 pixels, one native offer click queues exactly one canonical research job with the unchanged question and conversation; refreshing never resubmits it")
             report["passed"] = True
-            (args.output / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
             print(json.dumps(report))
-        except Exception as error:
-            report.update(passed=False, error={"type": type(error).__name__, "message": str(error)[:2000]})
-            if driver is not None:
-                try:
-                    location = urlsplit(driver.current_url)
-                    report["failure_location"] = location.path + ("?" + location.query if location.query else "")
-                    driver.save_screenshot(str(args.output / "failure.png"))
-                except Exception as capture_error:
-                    report["screenshot_error"] = type(capture_error).__name__
-            (args.output / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
-            raise
-        finally:
-            if driver is not None:
-                driver.quit()
-            server.should_exit = True
-            thread.join(10)
-            listener.close()
-
 
 if __name__ == "__main__":
     main()

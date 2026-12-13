@@ -126,17 +126,7 @@ def test_html_alternative_and_unattached_message_text(tmp_path):
     assert "StandaloneHtmlCanary" in extract_email(path)[0].text
 
 
-class EvidenceEchoGenerator:
-    available = True
-
-    def generate(self, **kwargs):
-        evidence = kwargs["evidence"]
-        return {
-            "answerable": bool(evidence),
-            "claims": [{"text": evidence[0].excerpt, "evidence_ids": [evidence[0].evidence_id]}] if evidence else [],
-            "limitation": None,
-            "missing_information": "" if evidence else "No matching support.",
-        }
+from tests.source_echo import EmailEcho as EvidenceEchoGenerator
 
 
 @pytest.mark.parametrize("email_kind", ["message", "related", "message/news"])

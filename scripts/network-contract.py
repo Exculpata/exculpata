@@ -300,7 +300,11 @@ def source_inventory(root):
     references are reviewed too, including an aliased function not yet called.
     """
     found = []
+    # Reusable synthetic fixtures also run in standalone acceptance programs.
     paths = sorted(set((root / "src").rglob("*.py")) |
+                   set((root / "tests").rglob("*_scenarios.py")) |
+                   set(root.glob("tests/cedar_sources.py")) |
+                   set(root.glob("tests/source_echo.py")) |
                    set(root.glob("services/*/src/**/*.py")) |
                    set(root.glob("deploy/**/*.py")) |
                    set(root.glob("scripts/**/*.py")))

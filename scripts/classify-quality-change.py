@@ -16,6 +16,9 @@ ROOT_DOCUMENTS = {
 }
 MAX_DIFF_BYTES = 8 * 1024 * 1024
 BROWSER_DEPENDENCIES = {
+    b"tests/workbench_assets.py",
+    b"tests/cedar_sources.py",
+    b"tests/source_echo.py",
     b".github/workflows/quality-gates.yml",
     b"scripts/classify-quality-change.py",
     b"scripts/run-browser-acceptance.py",
@@ -105,6 +108,7 @@ def browser_path(path: bytes) -> bool:
     parts = path.split(b"/")
     return (
         path in BROWSER_DEPENDENCIES
+        or (parts[0] == b"tests" and path.endswith(b"_scenarios.py"))
         or path.startswith(b".github/actions/apt-deps/")
         or (parts[0] == b"scripts" and b"browser" in path)
         or (parts[0] == b"src" and any(

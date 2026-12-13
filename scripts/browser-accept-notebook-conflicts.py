@@ -1,257 +1,108 @@
 #!/usr/bin/env python3
 """Synthetic two-reviewer note conflicts, source support, export, and close in Chrome."""
+from browser_navigation import evidence_passage, wait_for_replacement
+from browser_acceptance.production import work_product
+from browser_acceptance.conflicts import OWNER, SharedReview, run_review
+from browser_acceptance.runtime import Browser, EC, Select, WebDriverWait
 
-from __future__ import annotations
+def review(team: SharedReview, owner: Browser, reviewer: Browser, matter, support, checks):
+    bench = team.app.state.workbench
+    prefix, owner_id = f"/matters/{matter.slug}", team.principal(OWNER)
+    team.enroll(reviewer, matter, owner_id)
+    note = bench.workspace.all_notebook_items(matter.matter_id, owner_id)[0]
+    note_path = prefix + f'/notebook?edit={note.item_id}'
+    editor = '.notebook-edit-panel '
+    owner.go(note_path)
+    reviewer.go(note_path)
+    owner.fill(editor + 'input[name=title]', 'Owner saved title')
+    owner.fill(editor + 'textarea[name=body]', 'Owner saved details.')
+    owner.submit_and_wait(editor + 'button[type=submit]')
+    reviewer.fill(editor + 'input[name=title]', 'Member proposed title')
+    reviewer.fill(editor + 'textarea[name=body]', 'Member unsaved details.')
+    reviewer.fill(editor + 'input[name=date_label]', 'Date remains uncertain')
+    Select(reviewer.css(editor + 'select[name=item_type]')).select_by_value('event')
+    Select(reviewer.css(editor + 'select[name=status]')).select_by_value('disputed')
+    reviewer.click(editor + 'input[name=pinned]')
+    reviewer.submit_and_wait(editor + 'button[type=submit]')
+    assert 'changed since the page was opened' in reviewer.body()
+    assert 'Owner saved details.' in reviewer.body()
+    assert reviewer.css('textarea[name=body]').get_attribute('value') == 'Member unsaved details.'
+    assert reviewer.css('input[name=date_label]').get_attribute('value') == 'Date remains uncertain'
+    assert reviewer.css('input[name=pinned]').is_selected()
+    assert Select(reviewer.css('select[name=item_type]')).first_selected_option.get_attribute('value') == 'event'
+    reviewer.screenshot('note-conflict-desktop.png')
+    reviewer.set_window_size(390, 844)
+    assert not reviewer.by_id('matter-rail').is_displayed()
+    assert reviewer.execute_script('return document.documentElement.scrollWidth <= innerWidth')
+    reviewer.execute_script("arguments[0].scrollIntoView({block: 'start', behavior: 'instant'})", reviewer.by_id('unsaved-note-heading'))
+    reviewer.screenshot('note-conflict-mobile.png')
+    checks.append('Two team members see shared notes; stale edits retain all proposed fields with the saved version')
 
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
+    owner.go(note_path)
+    owner.fill(editor + 'textarea[name=body]', 'Owner follow-up details.')
+    owner.submit_and_wait(editor + 'button[type=submit]')
+    reviewer.submit_and_wait('.notebook-item-form button[type=submit]')
+    assert 'Owner follow-up details.' in reviewer.body() and 'changed since the page was opened' in reviewer.body()
+    reviewer.fill('textarea[name=body]', 'Combined reviewed note: owner follow-up and member details.')
+    Select(reviewer.css('select[name=status]')).select_by_value('needs_review')
+    reviewer.submit_and_wait('.notebook-item-form button[type=submit]')
+    reviewer.set_window_size(1440, 1000)
+    owner.go(prefix + '/notebook')
+    assert 'Combined reviewed note' in owner.body()
+    assert 'Updated by Member' in owner.body()
+    reviewer.go(support)
+    evidence_passage(reviewer, 'the blue vehicle arrived at noon')
+    checks.append('A second intervening edit conflicts again; reviewed combined edit saves with attribution and original source support')
 
-from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, pin_evidence, wait_for_replacement
+    owner.go(prefix + '/notebook')
+    reviewer.go(note_path)
+    reviewer.fill(editor + 'textarea[name=body]', 'Combined reviewed note with a later addition.')
+    reviewer.submit_and_wait(editor + 'button[type=submit]')
+    owner.submit_and_wait(f'#{note.item_id} .confirm-action')
+    assert 'changed since the page was opened' in owner.body()
+    current = bench.workspace.notebook_item(matter.matter_id, owner_id, note.item_id)
+    assert current.body == 'Combined reviewed note with a later addition.' and current.status == 'needs_review'
+    owner.go(prefix + '/notebook')
+    owner.submit_and_wait(f'#{note.item_id} .confirm-action')
+    reviewed = bench.workspace.notebook_item(matter.matter_id, owner_id, note.item_id)
+    assert reviewed.body == current.body and reviewed.status == 'confirmed'
+    checks.append('Stale Confirm refuses unseen changed text; refreshed confirmation changes status without rewriting the note')
 
-import argparse
-import json
-import socket
-import sys
-import tempfile
-import threading
-import zipfile
-from pathlib import Path
-from urllib.parse import urlparse
+    reviewer.go(prefix + '/notebook')
+    owner.go(note_path)
+    owner.fill(editor + 'textarea[name=body]', 'Combined reviewed note for export.')
+    owner.submit_and_wait(editor + 'button[type=submit]')
+    def delete(driver, identifier):
+        button = driver.click(f'#{identifier} .danger-link')
+        WebDriverWait(driver, 10).until(EC.alert_is_present()).accept()
+        wait_for_replacement(driver, WebDriverWait(driver, 20), button)
+    delete(reviewer, note.item_id)
+    assert 'changed since the page was opened' in reviewer.body()
+    assert bench.workspace.notebook_item(matter.matter_id, owner_id, note.item_id).body == 'Combined reviewed note for export.'
+    checks.append('Stale Delete keeps newer teammate work and requires review of the current note')
 
-import uvicorn
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import Select, WebDriverWait
+    owner.go(prefix + '/notebook')
+    owner.fill('.notebook-tools input[name=title]', 'Generated removable note')
+    owner.fill('.notebook-tools textarea[name=body]', 'Temporary synthetic note.')
+    owner.submit_and_wait('.notebook-tools .notebook-item-form button[type=submit]')
+    removable = next(item for item in bench.workspace.all_notebook_items(matter.matter_id, owner_id) if item.title == 'Generated removable note')
+    reviewer.go(prefix + f'/notebook?edit={removable.item_id}')
+    reviewer.fill(editor + 'textarea[name=body]', 'Unsaved text retained after teammate deletion.')
+    delete(owner, removable.item_id)
+    reviewer.submit_and_wait(editor + 'button[type=submit]')
+    assert 'was deleted' in reviewer.body()
+    assert reviewer.css('textarea[name=body]').get_attribute('value') == 'Unsaved text retained after teammate deletion.'
+    assert not reviewer.all_css('.notebook-item-form button[type=submit]')
+    assert len(bench.workspace.all_notebook_items(matter.matter_id, owner_id)) == 1
+    checks.append('Deleted-note recovery retains unsaved text without recreating the note or source links')
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
-from browser_case_exit import BrowserCaseExit, completed_zip  # noqa: E402
-from case_intelligence.generation import UnavailableGenerator  # noqa: E402
-from case_intelligence.identity import KerberosSettings, KERBEROS_SECRET_HEADER, KERBEROS_USER_HEADER  # noqa: E402
-from case_intelligence.workbench import create_workbench_app  # noqa: E402
+    with work_product(owner, prefix, team.downloads) as archive:
+        texts = [archive.read(name).decode('utf-8') for name in archive.namelist() if name.endswith(('.md', '.json'))]
+        assert any('Combined reviewed note for export.' in text for text in texts)
+        assert any('the blue vehicle arrived at noon' in text for text in texts)
+        assert not any(name.endswith('generated-source.txt') for name in archive.namelist())
+    team.exit(owner, matter).complete()
+    checks.append('Export contains the reviewed note and exact source support; normal closure preserves external original')
 
-OWNER = 'owner@EXAMPLE.TEST'
-ADMIN = 'admin@EXAMPLE.TEST'
-MEMBER = 'member@EXAMPLE.TEST'
-SECRET = 'synthetic_browser_proxy_secret_' + '0' * 40
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--chrome-binary', type=Path, required=True)
-    parser.add_argument('--chromedriver', type=Path, required=True)
-    parser.add_argument('--output', type=Path, required=True)
-    args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
-    checks = []
-    with tempfile.TemporaryDirectory(prefix=f"{LEGACY_STEM}-note-conflicts-browser-") as temporary:
-        root = Path(temporary).resolve()
-        downloads = root / 'downloads'
-        downloads.mkdir()
-        original = root / 'generated-source.txt'
-        original.write_bytes(b'Synthetic source: the blue vehicle arrived at noon.\n')
-        original_bytes = original.read_bytes()
-        app = create_workbench_app(
-            root / 'runtime', generator=UnavailableGenerator(), auth_mode='kerberos',
-            secure_cookie=True, background_ingestion=True,
-            kerberos_settings=KerberosSettings(
-                realm='EXAMPLE.TEST', proxy_secret=SECRET,
-                allowed_groups=frozenset({'reviewers'}),
-                administrator_groups=frozenset({'administrators'}),
-            ),
-            kerberos_profile_resolver=lambda identity: (identity.split('@')[0].title(), identity.lower()),
-            kerberos_group_resolver=lambda identity: {'administrators'} if identity == ADMIN else {'reviewers'},
-        )
-        listener = socket.socket()
-        listener.bind(('127.0.0.1', 0))
-        base = f'http://127.0.0.1:{listener.getsockname()[1]}'
-        server = uvicorn.Server(uvicorn.Config(app, log_level='warning', access_log=False, ws='none'))
-        thread = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
-        thread.start()
-        browsers = []
-        try:
-            def browser(identity):
-                options = Options()
-                options.binary_location = str(args.chrome_binary)
-                for flag in ('--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--window-size=1440,1000'):
-                    options.add_argument(flag)
-                driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
-                browsers.append(driver)
-                allow_downloads_to(driver, downloads)
-                driver.execute_cdp_cmd('Network.enable', {})
-                driver.execute_cdp_cmd('Network.setExtraHTTPHeaders', {'headers': {
-                    KERBEROS_USER_HEADER: identity, KERBEROS_SECRET_HEADER: SECRET,
-                }})
-                return driver
-            owner, admin = browser(OWNER), browser(MEMBER)
-            wait = WebDriverWait(owner, 20)
-            wait.until(lambda _: server.started)
-            def go(driver, path):
-                navigate_to(driver, base + path, diagnostics=args.output)
-            def fill(driver, selector, value):
-                field = driver.find_element(By.CSS_SELECTOR, selector)
-                field.clear()
-                field.send_keys(value)
-            def click(driver, selector):
-                button = driver.find_element(By.CSS_SELECTOR, selector)
-                driver.execute_script("arguments[0].scrollIntoView({block: 'center', behavior: 'instant'})", button)
-                button.click()
-                return button
-            def submit(driver, selector):
-                button = click(driver, selector)
-                wait_for_replacement(driver, WebDriverWait(driver, 20), button)
-            def body(driver):
-                return driver.find_element(By.TAG_NAME, 'body').text
-
-            go(owner, '/matters/new')
-            fill(owner, '#matter-name', 'Generated shared note review')
-            submit(owner, '.matter-form button[type=submit]')
-            slug = urlparse(owner.current_url).path.split('/')[2]
-            prefix = f'/matters/{slug}'
-            go(owner, prefix + '/setup')
-            collection_name = owner.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]")
-            collection_name.clear()
-            collection_name.send_keys("Synthetic notebook-conflicts collection")
-            owner.find_element(By.ID, 'source-files').send_keys(str(original))
-            wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[data-upload-preflight-confirm]').is_enabled())
-            click(owner, '[data-upload-preflight-confirm]')
-            bench = app.state.workbench
-            owner_id = bench.workspace.connection.execute(
-                'SELECT principal_id FROM workbench_principal WHERE provider_subject=?', (OWNER,)
-            ).fetchone()[0]
-            matter = bench.matter(slug, owner_id)
-            document = wait.until(lambda _: next((d for d in bench.source_store(matter).documents.values() if d.state == 'ready'), None))
-            token = bench._support_token(bench._candidate(matter, document, document.parsed_units()[0], 1))
-            support = prefix + f'?support={token}#support-pane'
-            go(owner, support)
-            pin_evidence(owner, wait, 'the blue vehicle arrived at noon')
-            checks.append('Browser upload, exact source passage, and saved case note')
-
-            go(admin, '/matters/new')
-            member_id = bench.workspace.connection.execute(
-                'SELECT principal_id FROM workbench_principal WHERE provider_subject=?', (MEMBER,)
-            ).fetchone()[0]
-            bench.workspace.add_member(matter.matter_id, member_id, owner_id)
-            note = bench.workspace.all_notebook_items(matter.matter_id, owner_id)[0]
-            note_path = prefix + f'/notebook?edit={note.item_id}'
-            editor = '.notebook-edit-panel '
-            go(owner, note_path)
-            go(admin, note_path)
-            fill(owner, editor + 'input[name=title]', 'Owner saved title')
-            fill(owner, editor + 'textarea[name=body]', 'Owner saved details.')
-            submit(owner, editor + 'button[type=submit]')
-            fill(admin, editor + 'input[name=title]', 'Member proposed title')
-            fill(admin, editor + 'textarea[name=body]', 'Member unsaved details.')
-            fill(admin, editor + 'input[name=date_label]', 'Date remains uncertain')
-            Select(admin.find_element(By.CSS_SELECTOR, editor + 'select[name=item_type]')).select_by_value('event')
-            Select(admin.find_element(By.CSS_SELECTOR, editor + 'select[name=status]')).select_by_value('disputed')
-            click(admin, editor + 'input[name=pinned]')
-            submit(admin, editor + 'button[type=submit]')
-            assert 'changed since the page was opened' in body(admin)
-            assert 'Owner saved details.' in body(admin)
-            assert admin.find_element(By.CSS_SELECTOR, 'textarea[name=body]').get_attribute('value') == 'Member unsaved details.'
-            assert admin.find_element(By.CSS_SELECTOR, 'input[name=date_label]').get_attribute('value') == 'Date remains uncertain'
-            assert admin.find_element(By.CSS_SELECTOR, 'input[name=pinned]').is_selected()
-            assert Select(admin.find_element(By.CSS_SELECTOR, 'select[name=item_type]')).first_selected_option.get_attribute('value') == 'event'
-            admin.save_screenshot(str(args.output / 'note-conflict-desktop.png'))
-            admin.set_window_size(390, 844)
-            assert not admin.find_element(By.ID, 'matter-rail').is_displayed()
-            assert admin.execute_script('return document.documentElement.scrollWidth <= innerWidth')
-            admin.execute_script("arguments[0].scrollIntoView({block: 'start', behavior: 'instant'})", admin.find_element(By.ID, 'unsaved-note-heading'))
-            admin.save_screenshot(str(args.output / 'note-conflict-mobile.png'))
-            checks.append('Two team members see shared notes; stale edits retain all proposed fields with the saved version')
-
-            go(owner, note_path)
-            fill(owner, editor + 'textarea[name=body]', 'Owner follow-up details.')
-            submit(owner, editor + 'button[type=submit]')
-            submit(admin, '.notebook-item-form button[type=submit]')
-            assert 'Owner follow-up details.' in body(admin) and 'changed since the page was opened' in body(admin)
-            fill(admin, 'textarea[name=body]', 'Combined reviewed note: owner follow-up and member details.')
-            Select(admin.find_element(By.CSS_SELECTOR, 'select[name=status]')).select_by_value('needs_review')
-            submit(admin, '.notebook-item-form button[type=submit]')
-            admin.set_window_size(1440, 1000)
-            go(owner, prefix + '/notebook')
-            assert 'Combined reviewed note' in body(owner)
-            assert 'Updated by Member' in body(owner)
-            go(admin, support)
-            evidence_passage(admin, 'the blue vehicle arrived at noon')
-            checks.append('A second intervening edit conflicts again; reviewed combined edit saves with attribution and original source support')
-
-            go(owner, prefix + '/notebook')
-            go(admin, note_path)
-            fill(admin, editor + 'textarea[name=body]', 'Combined reviewed note with a later addition.')
-            submit(admin, editor + 'button[type=submit]')
-            submit(owner, f'#{note.item_id} .confirm-action')
-            assert 'changed since the page was opened' in body(owner)
-            current = bench.workspace.notebook_item(matter.matter_id, owner_id, note.item_id)
-            assert current.body == 'Combined reviewed note with a later addition.' and current.status == 'needs_review'
-            go(owner, prefix + '/notebook')
-            submit(owner, f'#{note.item_id} .confirm-action')
-            reviewed = bench.workspace.notebook_item(matter.matter_id, owner_id, note.item_id)
-            assert reviewed.body == current.body and reviewed.status == 'confirmed'
-            checks.append('Stale Confirm refuses unseen changed text; refreshed confirmation changes status without rewriting the note')
-
-            go(admin, prefix + '/notebook')
-            go(owner, note_path)
-            fill(owner, editor + 'textarea[name=body]', 'Combined reviewed note for export.')
-            submit(owner, editor + 'button[type=submit]')
-            def delete(driver, identifier):
-                button = click(driver, f'#{identifier} .danger-link')
-                WebDriverWait(driver, 10).until(EC.alert_is_present()).accept()
-                wait_for_replacement(driver, WebDriverWait(driver, 20), button)
-            delete(admin, note.item_id)
-            assert 'changed since the page was opened' in body(admin)
-            assert bench.workspace.notebook_item(matter.matter_id, owner_id, note.item_id).body == 'Combined reviewed note for export.'
-            checks.append('Stale Delete keeps newer teammate work and requires review of the current note')
-
-            go(owner, prefix + '/notebook')
-            fill(owner, '.notebook-tools input[name=title]', 'Generated removable note')
-            fill(owner, '.notebook-tools textarea[name=body]', 'Temporary synthetic note.')
-            submit(owner, '.notebook-tools .notebook-item-form button[type=submit]')
-            removable = next(item for item in bench.workspace.all_notebook_items(matter.matter_id, owner_id) if item.title == 'Generated removable note')
-            go(admin, prefix + f'/notebook?edit={removable.item_id}')
-            fill(admin, editor + 'textarea[name=body]', 'Unsaved text retained after teammate deletion.')
-            delete(owner, removable.item_id)
-            submit(admin, editor + 'button[type=submit]')
-            assert 'was deleted' in body(admin)
-            assert admin.find_element(By.CSS_SELECTOR, 'textarea[name=body]').get_attribute('value') == 'Unsaved text retained after teammate deletion.'
-            assert not admin.find_elements(By.CSS_SELECTOR, '.notebook-item-form button[type=submit]')
-            assert len(bench.workspace.all_notebook_items(matter.matter_id, owner_id)) == 1
-            checks.append('Deleted-note recovery retains unsaved text without recreating the note or source links')
-
-            go(owner, prefix + '/settings')
-            before_bundle = set(downloads.iterdir())
-            click(owner, f'a[href="{prefix}/export"]')
-            bundle = wait.until(lambda _: completed_zip(downloads, before_bundle))
-            with zipfile.ZipFile(bundle) as archive:
-                texts = [archive.read(name).decode('utf-8') for name in archive.namelist() if name.endswith(('.md', '.json'))]
-                assert any('Combined reviewed note for export.' in text for text in texts)
-                assert any('the blue vehicle arrived at noon' in text for text in texts)
-                assert not any(name.endswith('generated-source.txt') for name in archive.namelist())
-            exit_flow = BrowserCaseExit(owner, base, app, matter, downloads)
-            exit_flow.prepare()
-            exit_flow.confirm_name(matter.display_name)
-            wait.until(lambda _: bench.workspace.matter_lifecycle(matter.matter_id).state == 'deleted')
-            assert original.read_bytes() == original_bytes
-            checks.append('Export contains the reviewed note and exact source support; normal closure preserves external original')
-            (args.output / 'result.json').write_text(json.dumps({'passed': len(checks), 'checks': checks}, indent=2) + '\n')
-            print(json.dumps({'passed': len(checks), 'checks': checks}))
-        except Exception:
-            for index, driver in enumerate(browsers):
-                driver.save_screenshot(str(args.output / f'failure-{index}.png'))
-            raise
-        finally:
-            for driver in browsers:
-                driver.quit()
-            server.should_exit = True
-            thread.join(timeout=15)
-            if thread.is_alive():
-                raise RuntimeError('Synthetic server did not stop')
-
-
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    run_review(review, 'Generated shared note review', "Synthetic notebook-conflicts collection")

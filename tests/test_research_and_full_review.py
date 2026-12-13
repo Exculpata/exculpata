@@ -31,20 +31,7 @@ from case_intelligence.workspace_store import WorkspaceProblem, WorkspaceStore
 ACTOR = "development-workflow-user"
 
 
-class EvidenceEchoGenerator:
-    available = True
-
-    def generate(self, **kwargs):
-        evidence = kwargs["evidence"]
-        return {
-            "answerable": bool(evidence),
-            "claims": [
-                {"text": item.excerpt[:600], "evidence_ids": [item.evidence_id]}
-                for item in evidence[:1]
-            ],
-            "limitation": None,
-            "missing_information": "",
-        }
+from tests.source_echo import ReviewEcho as EvidenceEchoGenerator
 
 
 def _store(tmp_path: Path, count: int = 4):

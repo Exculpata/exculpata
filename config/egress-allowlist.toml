@@ -2379,16 +2379,238 @@ digest = "52ac22c2c61c79c9655242d4af22dc97a7cfbdc1a1c1d92f964cf1d5c3de17da"
 detail = "pyvenv.cfg"
 
 [[source]]
-path = "scripts/browser-accept-account-controls.py"
+path = "scripts/browser_acceptance/conflicts.py"
+kind = "host"
+digest = "56075d9c7252be5397bae8d60064ebecb0b9ad9f910d446d14b00d7a85887192"
+detail = "example.test"
+
+[[source]]
+path = "scripts/browser_acceptance/entity_review.py"
+kind = "host"
+digest = "1852c7e115fba9fed74f630a534a75ff3add6909205fcfcdf702dd70678b4e1f"
+detail = "entity-desktop.png"
+
+[[source]]
+path = "scripts/browser_acceptance/entity_review.py"
+kind = "host"
+digest = "30db34db18beaca7a9b3efde6086a229d39a78cf56faa06cc06c156e21b5c01e"
+detail = "entity-mobile.png"
+
+[[source]]
+path = "scripts/browser_acceptance/entity_review.py"
+kind = "host"
+digest = "3baa09d284424bb6b3838d0714217b532a537bb3990dee6689fe87adcaaf956b"
+detail = "discovery-mobile.png"
+
+[[source]]
+path = "scripts/browser_acceptance/entity_review.py"
+kind = "host"
+digest = "87c44ae8c3143c2b13ebc83dcaebeb0ef0e342c1ea20ce00a1f2b0b436f39213"
+detail = "guided-discovery-desktop.png"
+
+[[source]]
+path = "scripts/browser_acceptance/entity_review.py"
+kind = "host"
+digest = "899cce25e2642d2352ae34aec74ac30fa0c8ea1c310f0615c6228695a30ec391"
+detail = "discovery-desktop.png"
+
+[[source]]
+path = "scripts/browser_acceptance/entity_review.py"
+kind = "host"
+digest = "cff8381c727b5dfb40d750a9c302215602a6fccfec2c5a6977b07a3019cd346c"
+detail = "reconciliation-mobile.png"
+
+[[source]]
+path = "scripts/browser_acceptance/entity_review.py"
+kind = "host"
+digest = "d0c5d9ef52e44c7c794e099843396520d47097bfb10262245622dd044a049580"
+detail = "entity-mobile-recovery.png"
+
+[[source]]
+path = "scripts/browser_acceptance/entity_review.py"
+kind = "host"
+digest = "ea9872d7690109efa3c5fd0cac67dd31b49808c7a599599fd63599f12743bd50"
+detail = "entity-conflict.png"
+
+[[source]]
+path = "scripts/browser_acceptance/entity_review.py"
+kind = "host"
+digest = "ee84e793d01d74719655c5b8104dd316d84ca93285b222535a4ef850ff59815b"
+detail = "guided-discovery-mobile.png"
+
+[[source]]
+path = "scripts/browser_acceptance/preview.py"
+kind = "host"
+digest = "3c28bb43fc9d4ab084f196f57f6542130abb98a80e3e98bc14c6da49bff6d66e"
+detail = "emulation.setscriptexecutiondisabled"
+
+[[source]]
+path = "scripts/browser_acceptance/preview.py"
+kind = "host"
+digest = "3c28bb43fc9d4ab084f196f57f6542130abb98a80e3e98bc14c6da49bff6d66e"
+detail = "emulation.setscriptexecutiondisabled"
+
+[[source]]
+path = "scripts/browser_acceptance/preview.py"
+kind = "host"
+digest = "486688d37d6dc7c6c055076bdee15b1de75ccc22c5fb5f6c58fb356ccb067ec3"
+detail = "no-javascript-folder.png"
+
+[[source]]
+path = "scripts/browser_acceptance/preview.py"
+kind = "host"
+digest = "55c08838e32537cd519aaeac028f9137e6768b1fd3eec74bba02ac67bcdb4418"
+detail = "network.requestwillbesent"
+
+[[source]]
+path = "scripts/browser_acceptance/preview.py"
+kind = "host"
+digest = "5ea8a2478572a4c9116a5880f19c07ce966314d5d781c901cfe4c74cc86b43c5"
+detail = "incident-notes.txt"
+
+[[source]]
+path = "scripts/browser_acceptance/preview.py"
+kind = "host"
+digest = "da6950c2cc3fdcdbfbe1fde17bb3084623c9ac1481f0875784be14ce1998a4e4"
+detail = "mobile-partial-upload.png"
+
+[[source]]
+path = "scripts/browser_acceptance/recovery.py"
+kind = "host"
+digest = "5ea8a2478572a4c9116a5880f19c07ce966314d5d781c901cfe4c74cc86b43c5"
+detail = "incident-notes.txt"
+
+[[source]]
+path = "scripts/browser_acceptance/runtime.py"
+kind = "client"
+digest = "7f9ffff628ed2796c269bd0360a0bffe8836eb8e96fc8f2d8ae7b3d9b43d7d17"
+detail = "socket.socket"
+
+[[source]]
+path = "scripts/browser_acceptance/runtime.py"
 kind = "client"
 digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
 detail = "network import"
 
 [[source]]
-path = "scripts/browser-accept-account-controls.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
+path = "scripts/browser_acceptance/runtime.py"
+kind = "host"
+digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
+detail = "127.0.0.1"
+
+[[source]]
+path = "scripts/browser_acceptance/runtime.py"
+kind = "host"
+digest = "27e1f22bb8b7a5476609917dbecd7f29578635aa5bc5d10b832da3324bef9b60"
+detail = "network.enable"
+
+[[source]]
+path = "scripts/browser_acceptance/runtime.py"
+kind = "host"
+digest = "3f7f923e2092e60ff6873b5072ceccc652260ad88134dcf58c3aa5b03fb91b89"
+detail = "network.setextrahttpheaders"
+
+[[source]]
+path = "scripts/browser_acceptance/runtime.py"
+kind = "host"
+digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
+detail = "emulation.setdevicemetricsoverride"
+
+[[source]]
+path = "scripts/browser_acceptance/runtime.py"
+kind = "host"
+digest = "4e92815206b44c8d388963805346a1064b958f0483af8feb8359ac80c2eacb48"
+detail = "failure.html"
+
+[[source]]
+path = "scripts/browser_acceptance/runtime.py"
+kind = "host"
+digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
+detail = "failure.png"
+
+[[source]]
+path = "scripts/browser_acceptance/runtime.py"
+kind = "host"
+digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
+detail = "127.0.0.1:"
+
+[[source]]
+path = "scripts/browser_acceptance/runtime.py"
+kind = "host"
+digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
+detail = "emulation.cleardevicemetricsoverride"
+
+[[source]]
+path = "scripts/browser_acceptance/runtime.py"
+kind = "host"
+digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
+detail = "emulation.cleardevicemetricsoverride"
+
+[[source]]
+path = "tests/review_scenarios.py"
+kind = "host"
+digest = "00bd01a5ac28df9737c8561c2a7832b6bec8d2fde0511da3bad10ed55dfbb508"
+detail = "synthetic-dispatch.txt"
+
+[[source]]
+path = "tests/review_scenarios.py"
+kind = "host"
+digest = "1c2e0328cae321156ec9445b8beb01bc991ae1da497fae4249f54d48bc1d56c4"
+detail = "synthetic-ledger.txt"
+
+[[source]]
+path = "tests/review_scenarios.py"
+kind = "host"
+digest = "2b592e81d4572f525425262b477f91e2703979226a173bae2ed11f55d2c659fc"
+detail = "synthetic-no-finding.txt"
+
+[[source]]
+path = "tests/review_scenarios.py"
+kind = "host"
+digest = "617b215ffe1e01facbbc9a1a8764cd1c64aca8d7c737868f088c1f8eae9f523c"
+detail = "synthetic-empty.txt"
+
+[[source]]
+path = "tests/review_scenarios.py"
+kind = "host"
+digest = "956aa02910e00df411239210b10ffae1637e0e87928b82739faedebd939456ea"
+detail = "synthetic-unsupported.txt"
+
+[[source]]
+path = "tests/review_scenarios.py"
+kind = "host"
+digest = "a8b1b37f1d782d2abcc4916f9a6d6d249f5cabf66d0f6aa527143b8d949bde63"
+detail = "synthetic-failed.txt"
+
+[[source]]
+path = "tests/review_scenarios.py"
+kind = "host"
+digest = "b251aae47dd2ddfa3c654500e4c40a4d2bfccf92459bddf9ce18cc4d91397a72"
+detail = "synthetic-late-margin.txt"
+
+[[source]]
+path = "tests/timeline_scenarios.py"
+kind = "host"
+digest = "2a12e0273d1838442e88cfcf23fa81372295a568ca3df92d0bb6bcbe1cbb285c"
+detail = "second.txt"
+
+[[source]]
+path = "tests/timeline_scenarios.py"
+kind = "host"
+digest = "5c61ecd404cbfd527c4a1fc810cf661abf112f9f39a3d04af29ac0d425d42437"
+detail = "undated.txt"
+
+[[source]]
+path = "tests/timeline_scenarios.py"
+kind = "host"
+digest = "aab97556cecaa26d836e8f909d66208e47f10f98842760b68016079475cac8d7"
+detail = "first.txt"
+
+[[source]]
+path = "tests/workspace_scenarios.py"
+kind = "host"
+digest = "0f225091d29ce1c6a5c2a4b2d3406eaf0df40424f205b55d88f4730f92c95790"
+detail = "opaque.bin"
 
 [[source]]
 path = "scripts/browser-accept-account-controls.py"
@@ -2401,156 +2623,12 @@ path = "scripts/browser-accept-account-controls.py"
 kind = "host"
 digest = "2ea5cd8ff231568b21c7571d94beb5b55b415dc7ccc7546f39db25cd196c47ca"
 detail = "synthetic.reviewer"
-
-[[source]]
-path = "scripts/browser-accept-account-controls.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-account-controls.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-account-controls.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-activity.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-activity.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-activity.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-activity.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-activity.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
 
 [[source]]
 path = "scripts/browser-accept-activity.py"
 kind = "host"
 digest = "3c28bb43fc9d4ab084f196f57f6542130abb98a80e3e98bc14c6da49bff6d66e"
 detail = "emulation.setscriptexecutiondisabled"
-
-[[source]]
-path = "scripts/browser-accept-activity.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-ask-heading.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-ask-heading.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-ask-heading.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-ask-heading.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-ask-heading.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-ask-heading.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-ask-heading.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-assertions.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-assertions.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-assertions.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-assertions.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-assertions.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-assertions.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-assertions.py"
-kind = "host"
-digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
-detail = "emulation.cleardevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-assertions.py"
-kind = "host"
-digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
-detail = "emulation.cleardevicemetricsoverride"
 
 [[source]]
 path = "scripts/browser-accept-assertions.py"
@@ -2595,76 +2673,10 @@ digest = "32800cdff2abaf1376b9a8c043e8e0e449c6c968f06c7f2b03693bfc94e10f4b"
 detail = "assertion-chronology.png"
 
 [[source]]
-path = "scripts/browser-accept-assertions.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-assistant-collapse-focus.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-assistant-collapse-focus.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-assistant-collapse-focus.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-assistant-collapse-focus.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
 path = "scripts/browser-accept-assistant-collapse-focus.py"
 kind = "host"
 digest = "a22191b07c7c088a546080ac98608ab43e4a021522fc516581976c4e6e319962"
 detail = "page.addscripttoevaluateonnewdocument"
-
-[[source]]
-path = "scripts/browser-accept-assistant-dock.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-assistant-dock.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-assistant-dock.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-assistant-dock.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-assistant-dock.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-assistant-dock.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
 
 [[source]]
 path = "scripts/browser-accept-assistant-dock.py"
@@ -2698,42 +2710,6 @@ detail = "dock-draft-1440.png"
 
 [[source]]
 path = "scripts/browser-accept-briefing.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-briefing.py"
-kind = "client"
-digest = "afb3bcae06294e8a9171e01e854164e44aafd5effbbbd99245e56a45e80de393"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-briefing.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-briefing.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-briefing.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-briefing.py"
-kind = "host"
-digest = "0f225091d29ce1c6a5c2a4b2d3406eaf0df40424f205b55d88f4730f92c95790"
-detail = "opaque.bin"
-
-[[source]]
-path = "scripts/browser-accept-briefing.py"
 kind = "host"
 digest = "b8935d0ec3971f6c11a56fdc6034b1b812e223dafd9f9cfb8abfc359ea4d5a73"
 detail = "briefing-question-430.png"
@@ -2758,42 +2734,6 @@ detail = "failure.html"
 
 [[source]]
 path = "scripts/browser-accept-cited-context.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-cited-context.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-cited-context.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-cited-context.py"
-kind = "client"
-digest = "c3c2660007874b800923da7b2ed2eff96ad1b86a201d09a31a1eb49ee9a7f084"
-detail = "requests.append"
-
-[[source]]
-path = "scripts/browser-accept-cited-context.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-cited-context.py"
-kind = "client"
-digest = "00f7ff9d7f44c0b822340db7c9ab7ebc8eb0694828d8910539d497ac37eaff86"
-detail = "requests"
-
-[[source]]
-path = "scripts/browser-accept-cited-context.py"
 kind = "host"
 digest = "3c28bb43fc9d4ab084f196f57f6542130abb98a80e3e98bc14c6da49bff6d66e"
 detail = "emulation.setscriptexecutiondisabled"
@@ -2815,18 +2755,6 @@ path = "scripts/browser-accept-cited-context.py"
 kind = "host"
 digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
 detail = "emulation.cleardevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-cited-context.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-cited-context.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
 
 [[source]]
 path = "scripts/browser-accept-cited-context.py"
@@ -2857,78 +2785,6 @@ path = "scripts/browser-accept-cited-context.py"
 kind = "host"
 digest = "3a69134be8a104a46c4c894381f88ade06e05adb9e9ed763197d047dfb4aa989"
 detail = "cited-context-answer-return.png"
-
-[[source]]
-path = "scripts/browser-accept-cited-context.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-compiled-reports.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-compiled-reports.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-compiled-reports.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-compiled-reports.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-compiled-reports.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-compiled-reports.py"
-kind = "host"
-digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
-detail = "emulation.cleardevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-compiled-reports.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-dusk.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-dusk.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-dusk.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-dusk.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
 
 [[source]]
 path = "scripts/browser-accept-dusk.py"
@@ -2967,24 +2823,6 @@ digest = "e090e6cf5149a84fd6e03240bcaac279e3b3bc9ad38098941176d393a625bd40"
 detail = "accent-mobile.png"
 
 [[source]]
-path = "scripts/browser-accept-dusk.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-email-coverage.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-email-coverage.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
 path = "scripts/browser-accept-email-coverage.py"
 kind = "host"
 digest = "ffd5204723a4f6520e5c39d9936a3b2e3395a8104fece2db26285c3d4044e076"
@@ -2995,12 +2833,6 @@ path = "scripts/browser-accept-email-coverage.py"
 kind = "host"
 digest = "ffd5204723a4f6520e5c39d9936a3b2e3395a8104fece2db26285c3d4044e076"
 detail = "generated.eml"
-
-[[source]]
-path = "scripts/browser-accept-email-coverage.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
 
 [[source]]
 path = "scripts/browser-accept-email-coverage.py"
@@ -3031,252 +2863,12 @@ path = "scripts/browser-accept-email-coverage.py"
 kind = "host"
 digest = "e39538e7f27a7bf579cd9b85a103c0f0b86b60b788534295538d0301a9c5dce6"
 detail = "notes.txt"
-
-[[source]]
-path = "scripts/browser-accept-email-coverage.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-email-coverage.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
 
 [[source]]
 path = "scripts/browser-accept-email-coverage.py"
 kind = "host"
 digest = "eaa3b668f38bd7c630e701879ab7b338c228812a63f61a47d726b56b6e73a290"
 detail = "damaged.pdf"
-
-[[source]]
-path = "scripts/browser-accept-email-coverage.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-email-coverage.py"
-kind = "host"
-digest = "4e92815206b44c8d388963805346a1064b958f0483af8feb8359ac80c2eacb48"
-detail = "failure.html"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "host"
-digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
-detail = "emulation.cleardevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "host"
-digest = "1852c7e115fba9fed74f630a534a75ff3add6909205fcfcdf702dd70678b4e1f"
-detail = "entity-desktop.png"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "host"
-digest = "ea9872d7690109efa3c5fd0cac67dd31b49808c7a599599fd63599f12743bd50"
-detail = "entity-conflict.png"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "host"
-digest = "30db34db18beaca7a9b3efde6086a229d39a78cf56faa06cc06c156e21b5c01e"
-detail = "entity-mobile.png"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "host"
-digest = "d0c5d9ef52e44c7c794e099843396520d47097bfb10262245622dd044a049580"
-detail = "entity-mobile-recovery.png"
-
-[[source]]
-path = "scripts/browser-accept-entities.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
-detail = "emulation.cleardevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
-detail = "emulation.cleardevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
-detail = "emulation.cleardevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "1852c7e115fba9fed74f630a534a75ff3add6909205fcfcdf702dd70678b4e1f"
-detail = "entity-desktop.png"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "ea9872d7690109efa3c5fd0cac67dd31b49808c7a599599fd63599f12743bd50"
-detail = "entity-conflict.png"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "30db34db18beaca7a9b3efde6086a229d39a78cf56faa06cc06c156e21b5c01e"
-detail = "entity-mobile.png"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "d0c5d9ef52e44c7c794e099843396520d47097bfb10262245622dd044a049580"
-detail = "entity-mobile-recovery.png"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "87c44ae8c3143c2b13ebc83dcaebeb0ef0e342c1ea20ce00a1f2b0b436f39213"
-detail = "guided-discovery-desktop.png"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "ee84e793d01d74719655c5b8104dd316d84ca93285b222535a4ef850ff59815b"
-detail = "guided-discovery-mobile.png"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "899cce25e2642d2352ae34aec74ac30fa0c8ea1c310f0615c6228695a30ec391"
-detail = "discovery-desktop.png"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "3baa09d284424bb6b3838d0714217b532a537bb3990dee6689fe87adcaaf956b"
-detail = "discovery-mobile.png"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "cff8381c727b5dfb40d750a9c302215602a6fccfec2c5a6977b07a3019cd346c"
-detail = "reconciliation-mobile.png"
-
-[[source]]
-path = "scripts/browser-accept-entity-discovery.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-evidence-graph.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-evidence-graph.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-evidence-graph.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-evidence-graph.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-evidence-graph.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
 
 [[source]]
 path = "scripts/browser-accept-evidence-graph.py"
@@ -3297,90 +2889,6 @@ digest = "54ba50bef8e592ea4d524bc39188eba721adb895167057b9778bcb5fe1fc9658"
 detail = "connections-mobile-source-return.png"
 
 [[source]]
-path = "scripts/browser-accept-evidence-graph.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-exact-search.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-exact-search.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-exact-search.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-exact-search.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-exact-search.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-exact-search.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-full-text-review.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-full-text-review.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-full-text-review.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-full-text-review.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-full-text-review.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-full-text-review.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-full-text-review.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
 path = "scripts/browser-accept-full-text-review.py"
 kind = "host"
 digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
@@ -3409,24 +2917,6 @@ path = "scripts/browser-accept-full-text-review.py"
 kind = "host"
 digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
 detail = "emulation.cleardevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-full-text-review.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-full-text-review.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-full-text-review.py"
-kind = "host"
-digest = "1c2e0328cae321156ec9445b8beb01bc991ae1da497fae4249f54d48bc1d56c4"
-detail = "synthetic-ledger.txt"
 
 [[source]]
 path = "scripts/browser-accept-full-text-review.py"
@@ -3442,123 +2932,9 @@ detail = "full-review-resume.png"
 
 [[source]]
 path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
 kind = "host"
 digest = "00bd01a5ac28df9737c8561c2a7832b6bec8d2fde0511da3bad10ed55dfbb508"
 detail = "synthetic-dispatch.txt"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "00bd01a5ac28df9737c8561c2a7832b6bec8d2fde0511da3bad10ed55dfbb508"
-detail = "synthetic-dispatch.txt"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "2b592e81d4572f525425262b477f91e2703979226a173bae2ed11f55d2c659fc"
-detail = "synthetic-no-finding.txt"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "a8b1b37f1d782d2abcc4916f9a6d6d249f5cabf66d0f6aa527143b8d949bde63"
-detail = "synthetic-failed.txt"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "617b215ffe1e01facbbc9a1a8764cd1c64aca8d7c737868f088c1f8eae9f523c"
-detail = "synthetic-empty.txt"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "956aa02910e00df411239210b10ffae1637e0e87928b82739faedebd939456ea"
-detail = "synthetic-unsupported.txt"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "b251aae47dd2ddfa3c654500e4c40a4d2bfccf92459bddf9ce18cc4d91397a72"
-detail = "synthetic-late-margin.txt"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
-detail = "emulation.cleardevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-full-text-synthesis.py"
-kind = "host"
-digest = "4e92815206b44c8d388963805346a1064b958f0483af8feb8359ac80c2eacb48"
-detail = "failure.html"
-
-[[source]]
-path = "scripts/browser-accept-intake-receipts.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-intake-receipts.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-intake-receipts.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-intake-receipts.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-intake-receipts.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
 
 [[source]]
 path = "scripts/browser-accept-intake-receipts.py"
@@ -3585,174 +2961,6 @@ digest = "0f225091d29ce1c6a5c2a4b2d3406eaf0df40424f205b55d88f4730f92c95790"
 detail = "opaque.bin"
 
 [[source]]
-path = "scripts/browser-accept-intake-receipts.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "client"
-digest = "27cbb1d5e7ad02417b2cfaf435170cd0ae3006213608233e11b4b70c069e6ca6"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "client"
-digest = "cb825dba404326c26636628338ac039dc158cc7b7ea44b4a630ecb5e824d9112"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "5ea8a2478572a4c9116a5880f19c07ce966314d5d781c901cfe4c74cc86b43c5"
-detail = "incident-notes.txt"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "5ea8a2478572a4c9116a5880f19c07ce966314d5d781c901cfe4c74cc86b43c5"
-detail = "incident-notes.txt"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "7ac1da2d54d28ef4146203ed844b34a5fb7ed370b6b7f684d91c9b9fe4d2f294"
-detail = "scan.png"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "9337d101921a6daf40227049618281890a459d92cd0f3e392c50658b16b9710d"
-detail = "messages.zip"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "55c08838e32537cd519aaeac028f9137e6768b1fd3eec74bba02ac67bcdb4418"
-detail = "network.requestwillbesent"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "3c28bb43fc9d4ab084f196f57f6542130abb98a80e3e98bc14c6da49bff6d66e"
-detail = "emulation.setscriptexecutiondisabled"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "3c28bb43fc9d4ab084f196f57f6542130abb98a80e3e98bc14c6da49bff6d66e"
-detail = "emulation.setscriptexecutiondisabled"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "30bacb8c935c56758284ebccfd07a9562bb74096967b5de1ac03fd62d135bee5"
-detail = "record-00004.txt"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "b47df6af93a9a195044048943590f37f84ffb8b1856ef83cf88319ee80fa6a1d"
-detail = "desktop-preflight.png"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "73ccf7ae3c2a9ae0b6b090a8e7d7ff09b70697bc444342becdb22675e35729d4"
-detail = "mobile-preflight.png"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "da6950c2cc3fdcdbfbe1fde17bb3084623c9ac1481f0875784be14ce1998a4e4"
-detail = "mobile-partial-upload.png"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "474d41fc95a86eed33ad08554d8aa48cd62674a8376b7a152e707948fd7c24d7"
-detail = "partial.txt"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "9808933cc16572b67241aef06f399242021ea5e09ab435eeb64fc738f352bcc3"
-detail = "cancelled.txt"
-
-[[source]]
-path = "scripts/browser-accept-loose-file-preflight.py"
-kind = "host"
-digest = "486688d37d6dc7c6c055076bdee15b1de75ccc22c5fb5f6c58fb356ccb067ec3"
-detail = "no-javascript-folder.png"
-
-[[source]]
-path = "scripts/browser-accept-matter-context.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-matter-context.py"
-kind = "host"
-digest = "cf254e772e45a5c9c477102dd40aa8d5acbc9109f517a740ff53da5f172c76ab"
-detail = "browser-accept-matter-knowledge.py"
-
-[[source]]
-path = "scripts/browser-accept-matter-context.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-matter-context.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-matter-context.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-matter-context.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-matter-context.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
 path = "scripts/browser-accept-matter-context.py"
 kind = "host"
 digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
@@ -3777,46 +2985,10 @@ digest = "b39d737163bc6dcbc23042cc063768fd16b2ad58d74a35b791105e0d47470337"
 detail = "context-supplied-mobile.png"
 
 [[source]]
-path = "scripts/browser-accept-matter-context.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-matter-knowledge.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-matter-knowledge.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-matter-knowledge.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-matter-knowledge.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
 path = "scripts/browser-accept-matter-knowledge.py"
 kind = "host"
 digest = "342d4ef6a9e8bfcac304b3303ba75de8dd0aaa94c95ddc933d1af08c1158a1a3"
 detail = "page.removescripttoevaluateonnewdocument"
-
-[[source]]
-path = "scripts/browser-accept-matter-knowledge.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
 
 [[source]]
 path = "scripts/browser-accept-matter-knowledge.py"
@@ -3831,42 +3003,6 @@ digest = "30ea58eb19914c7f601a528cedd124fd40d2734e441d2382171980129623b32f"
 detail = "knowledge-light-amber-mobile.png"
 
 [[source]]
-path = "scripts/browser-accept-matter-knowledge.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-matter-purpose.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-matter-purpose.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-matter-purpose.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-matter-purpose.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-matter-purpose.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
 path = "scripts/browser-accept-matter-purpose.py"
 kind = "host"
 digest = "1e6b497e888227142d247299d126dbb26386dc8dc14144f0d705c328e37162ca"
@@ -3879,58 +3015,10 @@ digest = "01dd75708459a878b576fe4b46e6ebd4d61aff5ed03fa1a98dd5df0b85e6e395"
 detail = "purpose-conflict-320.png"
 
 [[source]]
-path = "scripts/browser-accept-matter-purpose.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-matter-rename.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-matter-rename.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
 path = "scripts/browser-accept-matter-rename.py"
 kind = "host"
 digest = "8ffce577845a5740a2d042617b49546a1c5140dae2f9e31e0c3b348fb3a0b61d"
 detail = "generated-source.txt"
-
-[[source]]
-path = "scripts/browser-accept-matter-rename.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-matter-rename.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-matter-rename.py"
-kind = "host"
-digest = "27e1f22bb8b7a5476609917dbecd7f29578635aa5bc5d10b832da3324bef9b60"
-detail = "network.enable"
-
-[[source]]
-path = "scripts/browser-accept-matter-rename.py"
-kind = "host"
-digest = "3f7f923e2092e60ff6873b5072ceccc652260ad88134dcf58c3aa5b03fb91b89"
-detail = "network.setextrahttpheaders"
-
-[[source]]
-path = "scripts/browser-accept-matter-rename.py"
-kind = "host"
-digest = "56075d9c7252be5397bae8d60064ebecb0b9ad9f910d446d14b00d7a85887192"
-detail = "example.test"
 
 [[source]]
 path = "scripts/browser-accept-matter-rename.py"
@@ -3943,30 +3031,6 @@ path = "scripts/browser-accept-matter-rename.py"
 kind = "host"
 digest = "bcdafdc2932fd63339b75455fed1780751f345f9c01663ef7f5c7a009337eb34"
 detail = "settings-mobile.png"
-
-[[source]]
-path = "scripts/browser-accept-media-preflight.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-media-preflight.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-media-preflight.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-media-preflight.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
 
 [[source]]
 path = "scripts/browser-accept-media-preflight.py"
@@ -4012,51 +3076,9 @@ detail = "failure.html"
 
 [[source]]
 path = "scripts/browser-accept-notebook-conflicts.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-notebook-conflicts.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-notebook-conflicts.py"
 kind = "host"
 digest = "8ffce577845a5740a2d042617b49546a1c5140dae2f9e31e0c3b348fb3a0b61d"
 detail = "generated-source.txt"
-
-[[source]]
-path = "scripts/browser-accept-notebook-conflicts.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-notebook-conflicts.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-notebook-conflicts.py"
-kind = "host"
-digest = "27e1f22bb8b7a5476609917dbecd7f29578635aa5bc5d10b832da3324bef9b60"
-detail = "network.enable"
-
-[[source]]
-path = "scripts/browser-accept-notebook-conflicts.py"
-kind = "host"
-digest = "3f7f923e2092e60ff6873b5072ceccc652260ad88134dcf58c3aa5b03fb91b89"
-detail = "network.setextrahttpheaders"
-
-[[source]]
-path = "scripts/browser-accept-notebook-conflicts.py"
-kind = "host"
-digest = "56075d9c7252be5397bae8d60064ebecb0b9ad9f910d446d14b00d7a85887192"
-detail = "example.test"
 
 [[source]]
 path = "scripts/browser-accept-notebook-conflicts.py"
@@ -4069,36 +3091,6 @@ path = "scripts/browser-accept-notebook-conflicts.py"
 kind = "host"
 digest = "98512b9522ab711a0cc81ce5e3f3c0f9bef6cf141dcd3fbc4cef078884b246d8"
 detail = "note-conflict-mobile.png"
-
-[[source]]
-path = "scripts/browser-accept-one-box.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-one-box.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-one-box.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-one-box.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-one-box.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
 
 [[source]]
 path = "scripts/browser-accept-one-box.py"
@@ -4119,58 +3111,10 @@ digest = "08f9f1f682ce21e481bb884d29aaf6716fddbd3aa11baad15531073d004fefbb"
 detail = "deeper-investigation-offer-430.png"
 
 [[source]]
-path = "scripts/browser-accept-one-box.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-report-conflicts.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-report-conflicts.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
 path = "scripts/browser-accept-report-conflicts.py"
 kind = "host"
 digest = "8ffce577845a5740a2d042617b49546a1c5140dae2f9e31e0c3b348fb3a0b61d"
 detail = "generated-source.txt"
-
-[[source]]
-path = "scripts/browser-accept-report-conflicts.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-report-conflicts.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-report-conflicts.py"
-kind = "host"
-digest = "27e1f22bb8b7a5476609917dbecd7f29578635aa5bc5d10b832da3324bef9b60"
-detail = "network.enable"
-
-[[source]]
-path = "scripts/browser-accept-report-conflicts.py"
-kind = "host"
-digest = "3f7f923e2092e60ff6873b5072ceccc652260ad88134dcf58c3aa5b03fb91b89"
-detail = "network.setextrahttpheaders"
-
-[[source]]
-path = "scripts/browser-accept-report-conflicts.py"
-kind = "host"
-digest = "56075d9c7252be5397bae8d60064ebecb0b9ad9f910d446d14b00d7a85887192"
-detail = "example.test"
 
 [[source]]
 path = "scripts/browser-accept-report-conflicts.py"
@@ -4192,18 +3136,6 @@ detail = "manifest.json"
 
 [[source]]
 path = "scripts/browser-accept-reports-bundle.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-reports-bundle.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-reports-bundle.py"
 kind = "host"
 digest = "f6bd61c429eeb4f1fea36720e745eceba905e5e93a8b9a81919400e18bb0992f"
 detail = "generated-note.txt"
@@ -4213,18 +3145,6 @@ path = "scripts/browser-accept-reports-bundle.py"
 kind = "host"
 digest = "f6bd61c429eeb4f1fea36720e745eceba905e5e93a8b9a81919400e18bb0992f"
 detail = "generated-note.txt"
-
-[[source]]
-path = "scripts/browser-accept-reports-bundle.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-reports-bundle.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
 
 [[source]]
 path = "scripts/browser-accept-reports-bundle.py"
@@ -4271,68 +3191,14 @@ detail = "export-needs-attention.png"
 [[source]]
 path = "scripts/browser-accept-reports-bundle.py"
 kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-reports-bundle.py"
-kind = "host"
-digest = "4e92815206b44c8d388963805346a1064b958f0483af8feb8359ac80c2eacb48"
-detail = "failure.html"
-
-[[source]]
-path = "scripts/browser-accept-reports-bundle.py"
-kind = "host"
 digest = "dd36113a1ed2d9349341cfcfd4874562bdfc244f9b2dc89d09d89f48b8cabcd7"
 detail = "unavailable-references.jsonl"
-
-[[source]]
-path = "scripts/browser-accept-review-decision-conflicts.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-review-decision-conflicts.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
 
 [[source]]
 path = "scripts/browser-accept-review-decision-conflicts.py"
 kind = "host"
 digest = "8ffce577845a5740a2d042617b49546a1c5140dae2f9e31e0c3b348fb3a0b61d"
 detail = "generated-source.txt"
-
-[[source]]
-path = "scripts/browser-accept-review-decision-conflicts.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-review-decision-conflicts.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-review-decision-conflicts.py"
-kind = "host"
-digest = "27e1f22bb8b7a5476609917dbecd7f29578635aa5bc5d10b832da3324bef9b60"
-detail = "network.enable"
-
-[[source]]
-path = "scripts/browser-accept-review-decision-conflicts.py"
-kind = "host"
-digest = "3f7f923e2092e60ff6873b5072ceccc652260ad88134dcf58c3aa5b03fb91b89"
-detail = "network.setextrahttpheaders"
-
-[[source]]
-path = "scripts/browser-accept-review-decision-conflicts.py"
-kind = "host"
-digest = "56075d9c7252be5397bae8d60064ebecb0b9ad9f910d446d14b00d7a85887192"
-detail = "example.test"
 
 [[source]]
 path = "scripts/browser-accept-review-decision-conflicts.py"
@@ -4348,51 +3214,9 @@ detail = "decision-conflict-mobile.png"
 
 [[source]]
 path = "scripts/browser-accept-review-report.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-review-report.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-review-report.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-review-report.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-review-report.py"
 kind = "host"
 digest = "f96216b37ceaec746716b5f43679d95a09a3e4c98a72685365bcc7f0e8023779"
 detail = "emulation.cleardevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-review-report.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-source-folders.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-source-folders.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
 
 [[source]]
 path = "scripts/browser-accept-source-folders.py"
@@ -4403,24 +3227,6 @@ detail = "north-reference.txt"
 [[source]]
 path = "scripts/browser-accept-source-folders.py"
 kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-source-folders.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-source-folders.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-source-folders.py"
-kind = "host"
 digest = "e39538e7f27a7bf579cd9b85a103c0f0b86b60b788534295538d0301a9c5dce6"
 detail = "notes.txt"
 
@@ -4429,30 +3235,6 @@ path = "scripts/browser-accept-source-folders.py"
 kind = "host"
 digest = "e39538e7f27a7bf579cd9b85a103c0f0b86b60b788534295538d0301a9c5dce6"
 detail = "notes.txt"
-
-[[source]]
-path = "scripts/browser-accept-source-folders.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-source-folders.py"
-kind = "host"
-digest = "4e92815206b44c8d388963805346a1064b958f0483af8feb8359ac80c2eacb48"
-detail = "failure.html"
-
-[[source]]
-path = "scripts/browser-accept-source-roles.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-source-roles.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
 
 [[source]]
 path = "scripts/browser-accept-source-roles.py"
@@ -4463,98 +3245,8 @@ detail = "synthetic-charge.txt"
 [[source]]
 path = "scripts/browser-accept-source-roles.py"
 kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-source-roles.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-source-roles.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-source-roles.py"
-kind = "host"
 digest = "0dfe9b7dc59a808eaaff7795cad8088944b5761661ab1525b9e42b47165f1209"
 detail = "source-role-conflict-320.png"
-
-[[source]]
-path = "scripts/browser-accept-source-roles.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-timeline-draft.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-timeline-draft.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-timeline-draft.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-timeline-draft.py"
-kind = "host"
-digest = "aab97556cecaa26d836e8f909d66208e47f10f98842760b68016079475cac8d7"
-detail = "first.txt"
-
-[[source]]
-path = "scripts/browser-accept-timeline-draft.py"
-kind = "host"
-digest = "2a12e0273d1838442e88cfcf23fa81372295a568ca3df92d0bb6bcbe1cbb285c"
-detail = "second.txt"
-
-[[source]]
-path = "scripts/browser-accept-timeline-draft.py"
-kind = "host"
-digest = "5c61ecd404cbfd527c4a1fc810cf661abf112f9f39a3d04af29ac0d425d42437"
-detail = "undated.txt"
-
-[[source]]
-path = "scripts/browser-accept-timeline-draft.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-timeline-draft.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-upload-occurrences.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-upload-occurrences.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-upload-occurrences.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
 
 [[source]]
 path = "scripts/browser-accept-upload-occurrences.py"
@@ -4565,50 +3257,14 @@ detail = "report.txt"
 [[source]]
 path = "scripts/browser-accept-upload-occurrences.py"
 kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-upload-occurrences.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-upload-occurrences.py"
-kind = "host"
 digest = "36141eb783770492f9ad4a052d6f9c608e57ee917f3050cdf567471c36b4f389"
 detail = "synthetic-separate-productions.png"
-
-[[source]]
-path = "scripts/browser-accept-upload-occurrences.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-upload-occurrences.py"
-kind = "host"
-digest = "4e92815206b44c8d388963805346a1064b958f0483af8feb8359ac80c2eacb48"
-detail = "failure.html"
-
-[[source]]
-path = "scripts/browser-accept-workflow-handoff.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
 
 [[source]]
 path = "scripts/browser-accept-workflow-handoff.py"
 kind = "client"
 digest = "cfbd7ec4ab90c790a3496fb5a193e231c9da8bca6d9889b3be7473a4db02dd73"
 detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-workflow-handoff.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
 
 [[source]]
 path = "scripts/browser-accept-workflow-handoff.py"
@@ -4624,12 +3280,6 @@ detail = "subprocess.popen"
 
 [[source]]
 path = "scripts/browser-accept-workflow-handoff.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-workflow-handoff.py"
 kind = "client"
 digest = "4822a9f941ae5feb91cb6eae43b57abfd5b5e5f93eacfa6ccb9894bb90b77bf1"
 detail = "httpx.Client"
@@ -4639,12 +3289,6 @@ path = "scripts/browser-accept-workflow-handoff.py"
 kind = "client"
 digest = "5efa53c715c46e100a05b9005eb17b96881300ca0c6138e6d8d44800281752ce"
 detail = "httpx.Client.post"
-
-[[source]]
-path = "scripts/browser-accept-workflow-handoff.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
 
 [[source]]
 path = "scripts/browser-accept-workflow-handoff.py"
@@ -4714,36 +3358,6 @@ detail = "failure.html"
 
 [[source]]
 path = "scripts/browser-accept-workspace-layout.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
-
-[[source]]
-path = "scripts/browser-accept-workspace-layout.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-workspace-layout.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-workspace-layout.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-workspace-layout.py"
-kind = "host"
-digest = "4c5ddb2b91fe1bb018d402cfb3095630be3f4b83da8d5fea82d39e50ac13d7a2"
-detail = "emulation.setdevicemetricsoverride"
-
-[[source]]
-path = "scripts/browser-accept-workspace-layout.py"
 kind = "host"
 digest = "3f73cc3392648cb25203944ab8c3db7bbb218824764b42606f7b133d1ee4edd2"
 detail = "emulation.setemulatedmedia"
@@ -4753,18 +3367,6 @@ path = "scripts/browser-accept-workspace-layout.py"
 kind = "host"
 digest = "3f73cc3392648cb25203944ab8c3db7bbb218824764b42606f7b133d1ee4edd2"
 detail = "emulation.setemulatedmedia"
-
-[[source]]
-path = "scripts/browser-accept-workspace-layout.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
-
-[[source]]
-path = "scripts/browser-accept-zoom.py"
-kind = "client"
-digest = "932b3f0505007bf9e16c61c8416174cabd7aa9eb7f568be58061951c8d711ae6"
-detail = "network import"
 
 [[source]]
 path = "scripts/browser-accept-zoom.py"
@@ -4777,30 +3379,6 @@ path = "scripts/browser-accept-zoom.py"
 kind = "host"
 digest = "3e5ed55166859e6d093597f9eace94e82fdcdc834c65acb01a601967afec4a61"
 detail = "developer.chrome.com"
-
-[[source]]
-path = "scripts/browser-accept-zoom.py"
-kind = "client"
-digest = "a6c16fea11a4b0e02a6ae1a76c485b8e4e4bbb7b219344058b7a7683c4d7a272"
-detail = "socket.socket"
-
-[[source]]
-path = "scripts/browser-accept-zoom.py"
-kind = "host"
-digest = "e5bbaa5c200d71497223c00c7cf0672b2dd7da41669a3e552a065a5daba591f3"
-detail = "127.0.0.1:"
-
-[[source]]
-path = "scripts/browser-accept-zoom.py"
-kind = "host"
-digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
-detail = "127.0.0.1"
-
-[[source]]
-path = "scripts/browser-accept-zoom.py"
-kind = "host"
-digest = "7be7f189bf3c314192f7c338787689b575ba9638f462104111868c784fbf662f"
-detail = "failure.png"
 
 [[source]]
 path = "scripts/check-publication-candidate.py"
@@ -7397,12 +5975,6 @@ path = "scripts/browser_navigation_lint.py"
 kind = "host"
 digest = "a08d923a644b5153b0463fe298f1a180e0a873705503d80722ee150728d169f7"
 detail = "selenium.webdriver.support.ui"
-
-[[source]]
-path = "scripts/browser_navigation_lint.py"
-kind = "host"
-digest = "77aa4feec487dd9a1a62685af06ef63108785874bb965ceabf9f1d3e81d5ef8a"
-detail = "selenium.webdriver."
 
 [[source]]
 path = "scripts/browser_navigation_lint.py"

@@ -5,8 +5,13 @@ import ast
 
 _DRIVER = 'driver'
 _WAIT = 'driver-wait'
+_HOST = 'journey-loopback'
+_FACTORY = 'driver-constructor'
+_LIBRARY = {'browser_acceptance', 'browser_acceptance.runtime',
+            'scripts.browser_acceptance', 'scripts.browser_acceptance.runtime'}
 _CONSTRUCTORS = {'Chrome', 'ChromiumEdge', 'Edge', 'Firefox', 'Ie', 'Remote', 'Safari', 'WebDriver'}
 _MODULES = {'selenium', 'selenium.webdriver', 'selenium.webdriver.support', 'selenium.webdriver.support.ui'}
+_MODULES.update(_LIBRARY | {'scripts'})
 for _browser in ('chrome', 'chromium', 'edge', 'firefox', 'ie', 'remote', 'safari'):
     _MODULES.update({f'selenium.webdriver.{_browser}', f'selenium.webdriver.{_browser}.webdriver'})
 
@@ -34,6 +39,7 @@ def navigation_violations(source: str) -> list[tuple[int, str]]:
         owners[id(node)] = scope
         if isinstance(node, ast.ClassDef):
             child = id(node)
+            scopes[scope]['locals'].add(node.name)
             scopes[child] = {'parent': scope, 'locals': set(), 'class': True}
             # Bases, decorators and metaclass arguments are evaluated outside
             # the class namespace; every expression still needs an owner.
@@ -89,6 +95,13 @@ def navigation_violations(source: str) -> list[tuple[int, str]]:
                 scope = parent
         return scope, ast.unparse(node)
 
+    def constructs_driver(names):
+        return _FACTORY in names or any(
+            name.startswith('selenium.webdriver.') and name.rsplit('.', 1)[-1] in _CONSTRUCTORS
+            or name in {f'{module}.Browser' for module in _LIBRARY}
+            for name in names
+        )
+
     def tags(node):
         if node is None:
             return set()
@@ -100,11 +113,22 @@ def navigation_violations(source: str) -> list[tuple[int, str]]:
             result.update(f'{name}.{node.attr}' for name in base if name in _MODULES)
             if _DRIVER in base and node.attr in {'get', 'refresh'}:
                 result.add(f'raw:{node.attr}')
+            if _DRIVER in base and node.attr == 'wait':
+                result.add(_WAIT)
+            if _HOST in base and node.attr == 'browser':
+                result.add(_FACTORY)
+            if _HOST in base and node.attr == 'drivers':
+                result.add('driver-list')
+        elif isinstance(node, ast.Subscript) and 'driver-list' in tags(node.value):
+            result.add(_DRIVER)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            result.update(tags(node.left) | tags(node.right))
         elif isinstance(node, ast.Call):
             called = tags(node.func)
-            if any(name.startswith('selenium.webdriver.') and name.rsplit('.', 1)[-1] in _CONSTRUCTORS
-                   for name in called):
+            if constructs_driver(called):
                 result.add(_DRIVER)
+            if called & {f'{module}.serve' for module in _LIBRARY}:
+                result.add(_HOST)
             if (any(name.endswith('.WebDriverWait') for name in called)
                     and node.args and _DRIVER in tags(node.args[0])):
                 result.add(_WAIT)
@@ -146,6 +170,15 @@ def navigation_violations(source: str) -> list[tuple[int, str]]:
     while changed:
         changed = False
         for node in nodes:
+            if isinstance(node, ast.ClassDef) and any(constructs_driver(tags(base)) for base in node.bases):
+                changed |= bind(owners[id(node)], node.name, {_FACTORY})
+                for method in node.body:
+                    if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        parameters = [*method.args.posonlyargs, *method.args.args]
+                        if parameters:
+                            changed |= bind(id(method), parameters[0].arg, {_DRIVER})
+            if isinstance(node, ast.withitem) and node.optional_vars is not None:
+                changed |= assign(node.optional_vars, node.context_expr)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
                 parameters = [*node.args.posonlyargs, *node.args.args]
                 for parameter, default in zip(reversed(parameters), reversed(node.args.defaults), strict=False):
@@ -161,7 +194,7 @@ def navigation_violations(source: str) -> list[tuple[int, str]]:
                 changed |= assign(node.target, node.value)
             if isinstance(node, ast.arg) and node.annotation is not None:
                 annotation = tags(node.annotation)
-                if any(name.startswith('selenium.webdriver.') and name.endswith('.WebDriver') for name in annotation):
+                if constructs_driver(annotation):
                     changed |= bind(owners[id(node)], node.arg, {_DRIVER})
             if isinstance(node, ast.Return):
                 changed |= bind(owners[id(node)], '<return>', tags(node.value))

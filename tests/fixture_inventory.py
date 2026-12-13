@@ -91,10 +91,12 @@ def check_inventory_source(source, filename, *, reviews=None):
 
 
 def inventory_paths(root):
-    """Include untracked fixtures and the corpus bridge that seeds live product state."""
+    """Include untracked fixtures, synthetic journeys and the corpus bridge."""
     root = Path(root)
     paths = set((root / 'tests').rglob('*.py'))
     paths.discard(root / 'tests/fixture_write.py')
+    paths.update((root / 'scripts').glob('browser-accept-*.py'))
+    paths.update((root / 'scripts/browser_acceptance').rglob('*.py'))
     bridge = root / 'scripts/corpus_product.py'
     if bridge.exists():
         paths.add(bridge)

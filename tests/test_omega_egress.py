@@ -251,3 +251,12 @@ def test_build_trust_never_adds_an_application_secret_or_disables_verification(t
     dockerfile = (ROOT / "Dockerfile").read_text()
     assert "--mount=type=secret,id=build_ca" in dockerfile and "--trusted-host" not in dockerfile
     assert dockerfile.count("--require-hashes") >= 3
+
+@pytest.mark.parametrize("folder", ["tests", "tests/shared"])
+def test_reusable_scenarios_stay_inside_source_inventory(tmp_path, network_checker, folder):
+    path = tmp_path / folder / "generated_scenarios.py"
+    path.parent.mkdir(parents=True)
+    path.write_text('import socket\nsocket.create_connection(("synthetic.example.test", 443))\n')
+    inventory = network_checker.source_inventory(tmp_path)
+    assert any(kind == "client" for _, _, kind, _, _ in inventory)
+    assert any(kind == "host" and detail == "synthetic.example.test" for _, _, kind, _, detail in inventory)

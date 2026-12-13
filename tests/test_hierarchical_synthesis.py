@@ -12,17 +12,7 @@ from case_intelligence.hierarchical_synthesis import (
 )
 
 
-class SourceEcho:
-    available = True
-
-    def __init__(self):
-        self.calls = []
-
-    def generate(self, **kwargs):
-        self.calls.append(kwargs)
-        return {"answerable": True, "claims": [
-            {"text": source.excerpt, "evidence_ids": [source.evidence_id]}
-            for source in kwargs["evidence"][:8]], "limitation": None, "missing_information": ""}
+from tests.source_echo import PopulatedEcho as SourceEcho
 
 
 @pytest.fixture

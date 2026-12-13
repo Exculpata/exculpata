@@ -14,19 +14,26 @@ from case_intelligence.identity import SESSION_COOKIE
 from case_intelligence.matter_archive_verifier import verify_matter_archive
 
 
-def completed_zip(directory: Path, before: set[Path]) -> Path | None:
+def completed_download(directory: Path, before: set[Path], suffix: str) -> Path | None:
     paths = list(directory.iterdir())
     if any(path.suffix == ".crdownload" for path in paths):
         return None
     for path in paths:
-        if path in before or path.suffix != ".zip":
+        if path in before or path.suffix != suffix:
             continue
         try:
-            if path.is_file() and zipfile.is_zipfile(path):
-                return path
+            if not path.is_file() or path.stat().st_size == 0:
+                continue
+            if suffix in {".zip", ".docx"} and not zipfile.is_zipfile(path):
+                continue
         except OSError:
-            continue  # Chrome can still be renaming the completed download.
+            continue  # Chrome may still be renaming its temporary download.
+        return path
     return None
+
+
+def completed_zip(directory, before):
+    return completed_download(directory, before, ".zip")
 
 
 class BrowserPage:
@@ -39,9 +46,9 @@ class BrowserPage:
         self.wait.until(EC.presence_of_element_located((By.TAG_NAME, "body")))
 
     def go(self, path: str):
-        previous = self.driver.find_element(By.TAG_NAME, "html")
-        self.driver.get(self.base + path)
-        wait_for_replacement(self.driver, self.wait, previous)
+        if self.driver.base != self.base:
+            raise ValueError("Exit must stay within the synthetic application.")
+        self.driver.go(path, readiness_timeout=60)
         self.ready()
 
     def click(self, selector: str, *, submit: bool = False):
@@ -72,7 +79,7 @@ class BrowserCaseExit(BrowserPage):
         self.prefix = f"/matters/{matter.slug}"
         self.preview_subject = preview_subject
 
-    def prepare(self):
+    def prepare(self, *, retain=None):
         self.go(self.prefix + "/close")
         self.click(f'form[action="{self.prefix}/close/begin"] button[type=submit]', submit=True)
         assert self.bench.workspace.matter_lifecycle(self.matter.matter_id).state == "closing"
@@ -87,10 +94,19 @@ class BrowserCaseExit(BrowserPage):
         assert manifest["exit_id"] == current.exit_id
         assert manifest["export_id"] == current.export_id
         assert manifest["original_source_files_included"] is True
+        if retain:
+            downloaded = retain(downloaded)
+            self.click(f'.close-explanation a[href="{self.prefix}/close"]')
+            self.wait.until(lambda d: "observed delivery of the complete archive to your account" in d.body())
         self.fresh_confirmation()
         return downloaded, manifest
 
-    def fresh_confirmation(self):
+    def complete(self):
+        self.prepare()
+        self.confirm_name(self.matter.display_name)
+        self.wait.until(lambda _: self.bench.workspace.matter_lifecycle(self.matter.matter_id).state == "deleted")
+
+    def fresh_confirmation(self, *, expected="closing"):
         current = self.bench.workspace.case_lifecycle.current_exit(self.matter.matter_id)
         eligible = datetime.fromisoformat(current.eligible_after.replace("Z", "+00:00"))
         # The app and data belong only to this disposable synthetic harness.
@@ -106,10 +122,12 @@ class BrowserCaseExit(BrowserPage):
         self.go(self.prefix + "/close")
         session = self.driver.get_cookie(SESSION_COOKIE)
         assert session and (not previous_session or session["value"] != previous_session["value"])
-        assert self.bench.workspace.matter_lifecycle(self.matter.matter_id).state == "closing"
+        assert self.bench.workspace.matter_lifecycle(self.matter.matter_id).state == expected
         self.click(f'form[action="{self.prefix}/close/confirm"] button[type=submit]', submit=True)
         self.wait.until(EC.visibility_of_element_located((By.ID, "confirmed-name")))
         assert self.driver.find_element(By.CSS_SELECTOR, '.close-matter-form input[name="token"]').get_attribute("value")
+
+        return current
 
     def confirm_name(self, name: str):
         field = self.driver.find_element(By.ID, "confirmed-name")
