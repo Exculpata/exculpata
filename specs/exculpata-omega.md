@@ -450,3 +450,40 @@ writers even after an assertion fails.
 - `make fixture-check && python -m pytest -q --tb=short
   tests/test_account_writer_isolation.py --count=5` verified 653 fixture
   sources and passed 15 of 15 in 10.76 seconds.
+
+### Workbench composition and active grants
+
+The workbench is now 1,043 lines against 7,587 at the baseline. A structural
+comparison matched 157 class methods across 11 classes after changing
+three static dispatch sites to class methods. Request identity, anti-forgery,
+lease transfer and send-time revalidation have one owner. Downloads,
+readiness and binder construction use one preparation function. The same
+workspace owns each original transaction. The request adapter obtains the
+current audit writer, matter lookup and report exporter at use time.
+The live application contains 388 modules with zero cycles or prohibited
+edges. All 29 workbench network inventory occurrences kept their exact
+type, detail and digest. Eighteen now belong to extracted modules.
+
+The scratch application copy lacked the browser-runner script. Its 51
+passes and two setup errors were superseded by the complete checkout.
+The long production summary and export pass that overlapped the previous
+split returned 2,291 passes and the three earlier byte-limit injection
+failures in 2,170.87 seconds. Those cases passed after correcting the
+injections. Neither the limit nor the failure expectation changed.
+
+- `make fixture-check` verified 653 sources.
+- `python -m pytest -q -n 3 --dist loadfile --tb=short
+  tests/test_{authority_contract,transaction_boundaries,omega_worker_boundaries,matter_authority_audit,export_readiness,legacy_transcript_support,automatic_discovery,review_content_basis_regressions,scalable_ingestion,full_text_export_leases,full_text_reports_integration,full_text_response_lifecycle,full_text_synthesis_fences,investigation_planner,matter_management,matter_continuity_lifecycle,reports_bundle,transcript_search_freshness,retrieval_matter_grants,case_archive_delivery,local_login_lanes,review_quality,courtroom_binder}.py`
+  passed 573 in 308.58 seconds, including both route inventories, response
+  cancellation, late authority changes, transcript refresh, actual report
+  assembly and binder export.
+- `make network-contract && python -m pytest -q --tb=short
+  tests/test_import_boundaries.py tests/test_omega_import_policy.py
+  tests/test_omega_worker_boundaries.py tests/test_export_text_controls.py
+  && python scripts/rename_contract_check.py` passed. The test phase passed
+  63 in 21.86 seconds. The naming check retained 615 exact contracts.
+  Two logger-call diagnostics and one ambiguous header-call diagnostic no
+  longer arise after extraction. Their unused receipts were removed. The
+  logger is created in discovery and the header selector in the request
+  adapter is the existing compatibility helper. Six relocated diagnostics
+  match the previous expressions byte for byte.

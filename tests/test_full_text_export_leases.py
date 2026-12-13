@@ -184,18 +184,18 @@ def test_response_construction_failure_releases_unstarted_reader(workspace, monk
 
 
 def test_bundle_byte_limit_releases_ledger_reader(workspace, monkeypatch):
-    from case_intelligence import workbench
+    from case_intelligence import bundle_routes
     client, bench, matter = workspace
     run, _ = completed_text_run(bench, matter, ['The amber bicycle arrived.'])
-    original = workbench.iter_text_export
+    original = bundle_routes.iter_text_export
     admitted = []
     def bounded(*args, **kwargs):
         stream = original(*args, **kwargs)
         admitted.append(stream)
         # Reach the real bundle consumer's ledger byte gate after admission.
-        monkeypatch.setattr(workbench, 'MAX_BUNDLE_UNCOMPRESSED_BYTES', 1)
+        monkeypatch.setattr(bundle_routes, 'MAX_BUNDLE_UNCOMPRESSED_BYTES', 1)
         return stream
-    monkeypatch.setattr(workbench, 'iter_text_export', bounded)
+    monkeypatch.setattr(bundle_routes, 'iter_text_export', bounded)
     response = client.get(f'/matters/{matter.slug}/export')
     assert response.status_code == 409
     assert 'Download the full-text ledger separately' in response.text

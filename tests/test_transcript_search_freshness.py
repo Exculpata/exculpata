@@ -11,7 +11,7 @@ import pytest
 from tests.fixture_write import fixture_write
 from fastapi.testclient import TestClient
 
-from case_intelligence import workbench as module
+from case_intelligence import workbench as module, workbench_index
 from case_intelligence.generation import UnavailableGenerator
 from case_intelligence.pilot_uploads import PilotDocument
 
@@ -64,8 +64,8 @@ def projection(monkeypatch):
     monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
     result = SearchProjection()
     monkeypatch.setattr(module, "apply_postgres_migrations", lambda _: None)
-    monkeypatch.setattr(module, "retain_postgres_workbench_matters", lambda *a, **kw: None)
-    monkeypatch.setattr(module, "upsert_postgres_document", result.upsert)
+    monkeypatch.setattr(workbench_index, "retain_postgres_workbench_matters", lambda *a, **kw: None)
+    monkeypatch.setattr(workbench_index, "upsert_postgres_document", result.upsert)
     return result
 
 

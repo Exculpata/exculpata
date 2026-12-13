@@ -100,7 +100,7 @@ def test_denied_matter_keeps_lexical_results_and_other_matters_providers(endpoin
     bench.workspace.model_grant_allows.side_effect = lambda matter_id, _destination: matter_id == "matter-alpha"
     for matter_id in ("matter-bravo", "matter-alpha"):
         item = Candidate(matter_id, "document", "chunk", "Notes.txt", 1, f"Synthetic note from {matter_id}")
-        monkeypatch.setattr("case_intelligence.workbench.PostgresHybridBackend",
+        monkeypatch.setattr("case_intelligence.workbench_support.PostgresHybridBackend",
                             lambda *args, item=item, **kwargs: InMemoryHybridBackend([item]))
         retriever = bench._retriever(SimpleNamespace(matter_id=matter_id))
         assert retriever.search(matter_id, "synthetic note")[0].document_id == "document"

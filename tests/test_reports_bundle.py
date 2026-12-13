@@ -83,12 +83,12 @@ def test_empty_bundle_has_empty_report_inventory(workspace):
 def test_report_limit_returns_no_complete_bundle_and_releases_lease(workspace, monkeypatch):
     client, bench, matter = workspace
     saved_report(bench, matter)
-    monkeypatch.setattr("case_intelligence.workbench.MAX_FINAL_BUNDLE_REPORTS", 0)
+    monkeypatch.setattr("case_intelligence.bundle_routes.MAX_FINAL_BUNDLE_REPORTS", 0)
     response = client.get(f"/matters/{matter.slug}/export")
     assert response.status_code == 409
     assert "No complete bundle" in response.text
     assert "Report" in response.text
-    monkeypatch.setattr("case_intelligence.workbench.MAX_FINAL_BUNDLE_REPORTS", 500)
+    monkeypatch.setattr("case_intelligence.bundle_routes.MAX_FINAL_BUNDLE_REPORTS", 500)
     assert client.get(f"/matters/{matter.slug}/export").status_code == 200
 
 
@@ -175,7 +175,7 @@ def test_bad_citation_never_returns_a_complete_bundle(workspace, column, value):
 def test_report_row_and_byte_limits_fail_without_omission(workspace, monkeypatch, limit):
     client, bench, matter = workspace
     saved_report(bench, matter)
-    monkeypatch.setattr("case_intelligence.workbench." + limit, 1)
+    monkeypatch.setattr("case_intelligence.bundle_routes." + limit, 1)
     response = client.get(f"/matters/{matter.slug}/export")
     assert response.status_code == 409
     assert "No complete bundle" in response.text

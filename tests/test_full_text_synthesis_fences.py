@@ -748,7 +748,7 @@ def test_maximum_unsealed_population_uses_one_aggregate_streaming_budget(
 
 @pytest.mark.parametrize("limit", ["text", "serialized", "record", "deadline"])
 def test_preparation_refuses_at_bounded_actual_original_reader(workspace, monkeypatch, limit):
-    import case_intelligence.workbench as module
+    import case_intelligence.workbench_synthesis as module
     from case_intelligence.pilot_uploads import PilotDocument
 
     _, bench, matter, model = workspace

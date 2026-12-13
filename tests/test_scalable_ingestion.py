@@ -528,7 +528,7 @@ def test_parallel_ingestion_serializes_the_shared_postgres_connection(monkeypatc
         with state_lock:
             active -= 1
 
-    monkeypatch.setattr("case_intelligence.workbench.upsert_postgres_document", fake_upsert)
+    monkeypatch.setattr("case_intelligence.workbench_index.upsert_postgres_document", fake_upsert)
 
     def index(document):
         started.wait(timeout=2)

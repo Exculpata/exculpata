@@ -146,7 +146,7 @@ def test_proposals_are_grounded_bounded_and_cannot_set_scope():
 def test_time_budget_stops_before_another_search(chain, monkeypatch):
     bench, _, _, job, calls, _ = chain
     claimed = bench.workspace.claim_research_job('synthetic-worker')
-    monkeypatch.setattr('case_intelligence.workbench.monotonic', lambda: 0 if not calls else 901)
+    monkeypatch.setattr('case_intelligence.workbench_research.monotonic', lambda: 0 if not calls else 901)
     result = bench._process_research_job(claimed, lambda: False)
     assert len(calls) == 1 and result['stop_reason'] == 'time_budget'
 

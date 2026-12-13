@@ -20,6 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import case_intelligence.workbench as workbench_module
+from case_intelligence import bundle_routes
 import case_intelligence.work_product_exports as export_module
 from case_intelligence.generation import UnavailableGenerator
 from case_intelligence.identity import (
@@ -1383,7 +1384,7 @@ def test_final_bundle_refuses_excess_investigation_ledgers_without_omission(
         _seed_empty_research(bench, matter, owner_id, "b")
         _seed_empty_research(bench, matter, owner_id, "c")
         monkeypatch.setattr(
-            workbench_module, "MAX_FINAL_BUNDLE_LEDGER_ITEMS", 1, raising=False
+            bundle_routes, "MAX_FINAL_BUNDLE_LEDGER_ITEMS", 1
         )
 
         refused = client.get(f"/matters/{slug}/export", headers=_headers(OWNER))
@@ -1438,7 +1439,7 @@ def test_final_bundle_refuses_excess_source_check_ledgers_without_omission(
             )
         assert bench.workspace.finish_review_run(second.run_id).state == "succeeded"
         monkeypatch.setattr(
-            workbench_module, "MAX_FINAL_BUNDLE_LEDGER_ITEMS", 1, raising=False
+            bundle_routes, "MAX_FINAL_BUNDLE_LEDGER_ITEMS", 1
         )
 
         refused = client.get(f"/matters/{slug}/export", headers=_headers(OWNER))
@@ -1522,14 +1523,14 @@ def test_source_stream_and_bundle_hold_deletion_lease_until_response_finishes(
 
         entered_bundle = threading.Event()
         release_bundle = threading.Event()
-        real_bundle = workbench_module.export_matter_bundle
+        real_bundle = bundle_routes.export_matter_bundle
 
         def paused_bundle(*args, **kwargs):
             entered_bundle.set()
             assert release_bundle.wait(timeout=5)
             return real_bundle(*args, **kwargs)
 
-        monkeypatch.setattr(workbench_module, "export_matter_bundle", paused_bundle)
+        monkeypatch.setattr(bundle_routes, "export_matter_bundle", paused_bundle)
 
         def get_bundle() -> None:
             responses["bundle"] = client.get(

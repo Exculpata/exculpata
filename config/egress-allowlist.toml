@@ -1996,19 +1996,19 @@ digest = "1e36c28904dbe84da1d510f84128608aa627fbb13e71fa8c23fcc446c8c4e809"
 detail = "service_endpoints.open_service_request"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "17b14a21bdcf391aeeca1fcb1e6a38945cdf2b65aee68173d11c78ff7a4ed500"
 detail = "http.disconnect"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "54da4751b1cad7ff800542042c0528cca2a82eb45c05262826ad9a92116acd31"
 detail = "security.csrf"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "54da4751b1cad7ff800542042c0528cca2a82eb45c05262826ad9a92116acd31"
 detail = "security.csrf"
@@ -2098,7 +2098,7 @@ digest = "2c3522009091ee669d9ad70702e22d08e06fe1365755a01e07f38c1d06ec0999"
 detail = "support.open"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
@@ -2116,7 +2116,7 @@ digest = "57e30e265e41d2fa7d6198893c18c660c7cfe8697f56acfcae2960ced8ab2112"
 detail = "conversation.delete"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "b6a4cdb4f87fcf0709c2167a621dcbb8f31b5a7798fa1779c6c21e13e03189dc"
 detail = "matter.access"
@@ -2140,13 +2140,13 @@ digest = "19e36255972107d42b8cecb77ef5622e842e8a50778a6ed8dd1ce94732daca9e"
 detail = "0.0.0.0"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/workbench_lifecycle.py"
 kind = "host"
 digest = "d3894428d67fd3b74047ad1a7017d9bc9fcd437fa37b59ea07e8722144d1c099"
 detail = "upload.cleanup"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
@@ -2164,19 +2164,19 @@ digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "eff8e7ca506627fe15dda5e0e512fcaad70b6d520f37cc76597fdb4f2d83a1a3"
 detail = "::1"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "b6a4cdb4f87fcf0709c2167a621dcbb8f31b5a7798fa1779c6c21e13e03189dc"
 detail = "matter.access"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "b6a4cdb4f87fcf0709c2167a621dcbb8f31b5a7798fa1779c6c21e13e03189dc"
 detail = "matter.access"
@@ -2188,7 +2188,7 @@ digest = "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
 detail = "127.0.0.1"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "eff8e7ca506627fe15dda5e0e512fcaad70b6d520f37cc76597fdb4f2d83a1a3"
 detail = "::1"
@@ -2206,13 +2206,13 @@ digest = "bd2fea7fcbabaa546f1eab8185daad862fdc14009546be7eee9a4b28af362262"
 detail = "search.execute"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "b6a4cdb4f87fcf0709c2167a621dcbb8f31b5a7798fa1779c6c21e13e03189dc"
 detail = "matter.access"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/request_authority.py"
 kind = "host"
 digest = "b6a4cdb4f87fcf0709c2167a621dcbb8f31b5a7798fa1779c6c21e13e03189dc"
 detail = "matter.access"
@@ -2224,31 +2224,31 @@ digest = "bd2fea7fcbabaa546f1eab8185daad862fdc14009546be7eee9a4b28af362262"
 detail = "search.execute"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/workbench_lifecycle.py"
 kind = "host"
 digest = "d3894428d67fd3b74047ad1a7017d9bc9fcd437fa37b59ea07e8722144d1c099"
 detail = "upload.cleanup"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/bundle_routes.py"
 kind = "host"
 digest = "e5675b17900f8a8cd287b452ea2ff5c1f4611cbe5774affc248a752d4265bb37"
 detail = "discovery.json"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/bundle_routes.py"
 kind = "host"
 digest = "1e8809804a14faaf3c87b477a837e3fd6c4709a1faf8e7d4aa770ae8212cdfe7"
 detail = "entity.json"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/bundle_routes.py"
 kind = "host"
 digest = "61f70adf8afd898813bf60ed4912c452dd18e4c42b8aa52d9686ef44efeaf1a1"
 detail = "assertion.json"
 
 [[source]]
-path = "src/case_intelligence/workbench.py"
+path = "src/case_intelligence/bundle_routes.py"
 kind = "host"
 digest = "260a43df6fb18a04734e9e0a9243f8ac97a5c1b58ed93719c7723b7fc5f15efc"
 detail = "full-text-ledger.json"

@@ -279,7 +279,7 @@ def test_authenticated_exports_history_rename_and_owner_close_delete_end_to_end(
 
 
 def test_failed_storage_purge_is_hidden_from_review_and_owner_can_retry(tmp_path, monkeypatch):
-    import case_intelligence.workbench as workbench_module
+    import case_intelligence.workbench_lifecycle as workbench_module
 
     runtime = tmp_path / "runtime"
     original_delete = workbench_module.securely_delete_owned_tree
@@ -336,7 +336,7 @@ def test_failed_storage_purge_is_hidden_from_review_and_owner_can_retry(tmp_path
 def test_clip_export_lease_blocks_purge_and_strict_cleanup_failure_is_retryable(
     tmp_path, monkeypatch
 ):
-    import case_intelligence.workbench as workbench_module
+    import case_intelligence.workbench_lifecycle as workbench_module
 
     runtime = tmp_path / "runtime"
     with TestClient(

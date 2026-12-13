@@ -351,7 +351,7 @@ def test_one_failing_matter_does_not_stop_the_others(workbench, monkeypatch):
 
 
 def test_sealing_is_reported_as_progress_when_the_step_cap_is_reached(workbench, monkeypatch):
-    import case_intelligence.workbench as workbench_module
+    import case_intelligence.workbench_discovery as workbench_module
     client, bench, matter, _runtime = workbench
     for index in range(7):
         upload(client, matter.slug, f"Synthetic memo {index}.txt", f"Riley Placeholder{index} arrived.".encode())
@@ -677,7 +677,7 @@ def test_a_colliding_principal_is_never_trusted(workbench):
 
 
 def test_first_coordinator_pass_always_sweeps(tmp_path, monkeypatch):
-    import case_intelligence.workbench as workbench_module
+    import case_intelligence.workbench_discovery as workbench_module
     swept = []
     monkeypatch.setattr(workbench_module, "monotonic", lambda: 1.0)  # Just after host boot.
     coordinator = AutomaticDiscoveryCoordinator(
@@ -1000,7 +1000,7 @@ def test_a_forced_stop_mid_unit_leaves_the_store_consistent(tmp_path, monkeypatc
 
 def test_closing_waits_for_the_discovery_worker(monkeypatch):
     import threading
-    import case_intelligence.workbench as workbench_module
+    import case_intelligence.workbench_discovery as workbench_module
     started, release, finished = threading.Event(), threading.Event(), threading.Event()
     def slow_pass(ids, should_stop=None):
         started.set()

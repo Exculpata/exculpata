@@ -1122,82 +1122,6 @@
         }
       ]
     },
-    "src/case_intelligence/workbench.py": {
-      "diagnostics": [
-        {
-          "line": 818,
-          "identifier": "unsupported legacy syntax (mutable attribute or container state); use immutable contract-based construction",
-          "function": "__init__",
-          "reason": "Store a Thread object whose complete maintenance/discovery name was already checked; preserve scheduling, locking and lifecycle behavior.",
-          "validation": "tests/test_matter_continuity_lifecycle.py",
-          "source_line_sha256": "a494dde74e1b5cd4c9cacbdaecde075536704559e74bd6e5dc0cd74040adf97a"
-        },
-        {
-          "line": 897,
-          "identifier": "unsupported legacy syntax (mutable attribute or container state); use immutable contract-based construction",
-          "function": "__init__",
-          "reason": "Store a Thread object whose complete maintenance/discovery name was already checked; preserve scheduling, locking and lifecycle behavior.",
-          "validation": "tests/test_matter_continuity_lifecycle.py",
-          "source_line_sha256": "a494dde74e1b5cd4c9cacbdaecde075536704559e74bd6e5dc0cd74040adf97a"
-        },
-        {
-          "line": 6352,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "_local_login_trust_warning",
-          "reason": "Emit fixed content-free local sign-in trust warnings through the existing retained logger namespace; every caller passes a fixed literal message and the call does not construct a new logger name.",
-          "validation": "tests/test_local_login_client_key.py; tests/test_local_login_lanes.py",
-          "source_line_sha256": "5fca22c4713c2a97a67128067c70ae24d76492771ea96c220c2063ab16009c5a"
-        },
-        {
-          "line": 6556,
-          "identifier": "unsupported legacy syntax (explicit legacy arguments to ambiguous callable); use immutable contract-based construction",
-          "function": "create_workbench_app",
-          "reason": "Check the existing local diagnostic-header proof through the identity service configured with resolver callbacks; this boolean authorization check consumes a header value and does not emit an identifier.",
-          "validation": "tests/test_auth_entrypoints.py",
-          "source_line_sha256": "02d8ae0e69deccf74f3ab1c0f227cd4a700d3636e447b6c5dd6f4bca79536a06"
-        },
-        {
-          "line": 823,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "__init__",
-          "reason": "Start an already-constructed maintenance or discovery thread with its retained registered thread name; startup does not derive a new identifier.",
-          "validation": "tests/test_expired_matter_recovery.py; tests/test_automatic_discovery.py",
-          "source_line_sha256": "97591caa516130e3a50881639ff1186c2c052f8a30cc26cda1f48885d01722b0"
-        },
-        {
-          "line": 900,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "__init__",
-          "reason": "Start an already-constructed maintenance or discovery thread with its retained registered thread name; startup does not derive a new identifier.",
-          "validation": "tests/test_expired_matter_recovery.py; tests/test_automatic_discovery.py",
-          "source_line_sha256": "97591caa516130e3a50881639ff1186c2c052f8a30cc26cda1f48885d01722b0"
-        },
-        {
-          "line": 3197,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "automatic_discovery_pass",
-          "reason": "Emit fixed content-free warning messages through the existing retained logger namespace; the call does not construct a new logger name.",
-          "validation": "tests/test_automatic_discovery.py; tests/test_automatic_discovery_transactions.py",
-          "source_line_sha256": "ddca3f2c0cd328045252b1b95e334c4a9afcb4881c7e4c42413ce473127e358a"
-        },
-        {
-          "line": 3206,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "automatic_discovery_pass",
-          "reason": "Emit fixed content-free warning messages through the existing retained logger namespace; the call does not construct a new logger name.",
-          "validation": "tests/test_automatic_discovery.py; tests/test_automatic_discovery_transactions.py",
-          "source_line_sha256": "a50c47bde7ffab13f0f12088ad483977ee6e2b47a71b93b4d804fdc52aeed61e"
-        },
-        {
-          "line": 1087,
-          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
-          "function": "__init__",
-          "reason": "Emit the embedding provenance warning through the existing retained logger namespace without constructing a new logger name or changing index state.",
-          "validation": "tests/test_bring_your_own_model.py; tests/test_byom_p8_regressions.py; tests/test_byom_followup_regressions.py",
-          "source_line_sha256": "ff3cf3740f2dae16a17a3ac1d218089fd85a72d7d1ff7b17cadbc743dcec0167"
-        }
-      ]
-    },
     "src/case_intelligence/workflow_jobs.py": {
       "diagnostics": [
         {
@@ -5147,6 +5071,62 @@
           "reason": "Return a sanitized user filename stem or the existing registered export fallback; reserved device names and empty names select the fallback.",
           "validation": "tests/test_work_product_exports.py",
           "source_line_sha256": "dedb0676885e5f3811d63b7518e0517ce8c2eea7870e0d4c895b7df55e6c7717"
+        }
+      ]
+    },
+    "src/case_intelligence/workbench_lifecycle.py": {
+      "diagnostics": [
+        {
+          "line": 44,
+          "identifier": "unsupported legacy syntax (mutable attribute or container state); use immutable contract-based construction",
+          "function": "__init__",
+          "reason": "Store a Thread object whose complete maintenance/discovery name was already checked; preserve scheduling, locking and lifecycle behavior.",
+          "validation": "tests/test_matter_continuity_lifecycle.py",
+          "source_line_sha256": "a494dde74e1b5cd4c9cacbdaecde075536704559e74bd6e5dc0cd74040adf97a"
+        },
+        {
+          "line": 49,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "__init__",
+          "reason": "Start an already-constructed maintenance or discovery thread with its retained registered thread name; startup does not derive a new identifier.",
+          "validation": "tests/test_expired_matter_recovery.py; tests/test_automatic_discovery.py",
+          "source_line_sha256": "97591caa516130e3a50881639ff1186c2c052f8a30cc26cda1f48885d01722b0"
+        }
+      ]
+    },
+    "src/case_intelligence/workbench_discovery.py": {
+      "diagnostics": [
+        {
+          "line": 49,
+          "identifier": "unsupported legacy syntax (mutable attribute or container state); use immutable contract-based construction",
+          "function": "__init__",
+          "reason": "Store a Thread object whose complete maintenance/discovery name was already checked; preserve scheduling, locking and lifecycle behavior.",
+          "validation": "tests/test_matter_continuity_lifecycle.py",
+          "source_line_sha256": "a494dde74e1b5cd4c9cacbdaecde075536704559e74bd6e5dc0cd74040adf97a"
+        },
+        {
+          "line": 52,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "__init__",
+          "reason": "Start an already-constructed maintenance or discovery thread with its retained registered thread name; startup does not derive a new identifier.",
+          "validation": "tests/test_expired_matter_recovery.py; tests/test_automatic_discovery.py",
+          "source_line_sha256": "97591caa516130e3a50881639ff1186c2c052f8a30cc26cda1f48885d01722b0"
+        },
+        {
+          "line": 278,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "automatic_discovery_pass",
+          "reason": "Emit fixed content-free warning messages through the existing retained logger namespace; the call does not construct a new logger name.",
+          "validation": "tests/test_automatic_discovery.py; tests/test_automatic_discovery_transactions.py",
+          "source_line_sha256": "ddca3f2c0cd328045252b1b95e334c4a9afcb4881c7e4c42413ce473127e358a"
+        },
+        {
+          "line": 287,
+          "identifier": "unsupported legacy syntax (invocation of legacy-carrying unknown value); use immutable contract-based construction",
+          "function": "automatic_discovery_pass",
+          "reason": "Emit fixed content-free warning messages through the existing retained logger namespace; the call does not construct a new logger name.",
+          "validation": "tests/test_automatic_discovery.py; tests/test_automatic_discovery_transactions.py",
+          "source_line_sha256": "a50c47bde7ffab13f0f12088ad483977ee6e2b47a71b93b4d804fdc52aeed61e"
         }
       ]
     }

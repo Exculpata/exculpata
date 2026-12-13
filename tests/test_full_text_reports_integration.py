@@ -354,7 +354,7 @@ def test_bundle_ledger_and_source_check_share_concurrent_adjudication_snapshot(w
     from concurrent.futures import ThreadPoolExecutor
     from contextlib import closing
     from case_intelligence.workspace_store import WorkspaceStore
-    import case_intelligence.workbench as module
+    import case_intelligence.bundle_routes as module
     client, bench, matter = workspace
     run, documents = completed_text_run(bench, matter, ['The amber bicycle arrived.'])
     document = documents[0]

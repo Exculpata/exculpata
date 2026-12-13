@@ -10,6 +10,7 @@ from dataclasses import asdict
 import pytest
 
 import case_intelligence.workbench as workbench_module
+from case_intelligence import workbench_index
 from case_intelligence.generation import UnavailableGenerator, VerifiedReviewDecision
 from case_intelligence.workbench import CaseIntelligenceWorkbench
 from case_intelligence.workspace_store import WorkspaceProblem, WorkspaceStore
@@ -474,7 +475,7 @@ def test_postgres_retention_failure_does_not_skip_legacy_basis_repair(
         raise RuntimeError("synthetic PostgreSQL retention outage")
 
     monkeypatch.setattr(
-        workbench_module,
+        workbench_index,
         "retain_postgres_workbench_matters",
         retention_unavailable,
     )
@@ -578,7 +579,7 @@ def test_postgres_projection_and_rollback_failure_keeps_repairing_catalogs(
         lambda _cursor: None,
     )
     monkeypatch.setattr(
-        workbench_module,
+        workbench_index,
         "retain_postgres_workbench_matters",
         lambda *_args, **_kwargs: None,
     )
