@@ -5,6 +5,7 @@ from tests.routing_scenarios import SOURCE_NAME, blue_crate as seed, seed_answer
 from case_intelligence.legacy_names import LEGACY_STEM
 import io
 import json
+import re
 from case_intelligence.managed_storage import StoragePolicy
 
 def main(argv=None):
@@ -26,9 +27,32 @@ def main(argv=None):
             find, js = driver.css, driver.execute_script
             rect = lambda element: js("return arguments[0].getBoundingClientRect().toJSON()", element)
 
+            def hold(pattern, count=1):
+                js("""
+                    const [pattern, count] = arguments, saved = window.fetch, matches = new RegExp(pattern);
+                    let pending = count;
+                    window.__blocked = [];
+                    window.fetch = async (url, init) => {
+                      if (matches.test(String(url))) {
+                        if (--pending === 0) window.fetch = saved;
+                        await new Promise(resolve => window.__blocked.push(resolve));
+                      }
+                      return saved.call(window, url, init);
+                    };
+                """, pattern, count)
+
+            def release():
+                wait.until(lambda _: js("return window.__blocked.length > 0"))
+                js("window.__blocked.shift()()")
+
+            def check_navigation(held):
+                picker = js("return document.querySelector('[data-assistant-conversation-picker]')?.disabled")
+                assert picker in (None, held)
+                assert new_chat and all(b.get_attribute("aria-disabled") == ("true" if held else None) for b in new_chat)
+
             def open_page(path):
                 driver.go(path)
-                wait.until(lambda _: js("return document.readyState") == "complete")
+                driver.ready()
                 # A remembered collapsed dock must not hide the controls under test.
                 if "assistant-collapsed" in find("body").get_attribute("class"):
                     find("[data-assistant-expand]").click()
@@ -107,8 +131,7 @@ def main(argv=None):
             assert draft.find_element(By.CSS_SELECTOR, ".assistant-suggestions-heading").text == "Suggested for this source"
             assert scope().startswith("All searchable sources"), scope()
             # A slow scope response must hold the composer: nothing can be sent or typed meanwhile.
-            js("const original = window.fetch; window.fetch = (url, init) => /\\/sources\\/[^/]+\\/ask/.test(String(url))"
-                   " ? new Promise((resolve) => setTimeout(resolve, 1500)).then(() => original(url, init)) : original(url, init);")
+            hold("/sources/[^/]+/ask")
             find("#assistant-question").send_keys("Synthetic unsent draft")
             draft.find_elements(By.CSS_SELECTOR, "[data-assistant-suggestion]")[2].click()
             composer = js("const t=document.querySelector('#assistant-question'), b=t.form.querySelector('button[type=submit]');"
@@ -122,6 +145,7 @@ def main(argv=None):
             assert js(held) == [True, True, "Synthetic unsent draft"], js(held)
             js("document.querySelector('#assistant-question').form.requestSubmit()")
             assert js(held) == [True, True, "Synthetic unsent draft"], js(held)
+            release()
             wait.until(lambda _: find("#assistant-question").get_attribute("value")
                        == "Which dates appear in this source, and what happened on each?")
             assert scope() == "Only · " + SOURCE_NAME, scope()
@@ -192,8 +216,7 @@ def main(argv=None):
             suggest.send_keys(Keys.ENTER)
             add = wait.until(lambda _: card.is_displayed() and card.find_element(By.XPATH, ".//button[starts-with(normalize-space(), 'Add ')]"))
             # A slow Add holds Dismiss and Suggest, so feedback never says nothing was added while it may succeed.
-            js("const original = window.fetch; window.fetch = (url, init) => /\\/suggestions\\/claims\\/\\d+$/.test(String(url))"
-                   " ? new Promise((resolve) => setTimeout(resolve, 1500)).then(() => original(url, init)) : original(url, init);")
+            hold(r"/suggestions/claims/\d+$")
             add.click()
             wait.until(lambda _: status.text == "Adding suggestions…")
             dismiss = card.find_element(By.XPATH, ".//button[normalize-space()='Dismiss']")
@@ -201,14 +224,14 @@ def main(argv=None):
             dismiss.click()
             suggest.click()
             assert card.is_displayed() and status.text == "Adding suggestions…", status.text
+            release()
             wait.until(lambda _: status.text.startswith("Added "))
             assert suggest.get_attribute("aria-disabled") is None
             assert "date" in status.text, status.text
             assert inbox.is_displayed() and timeline.is_displayed() and not card.is_displayed()
             assert identity_count() == len(labels)
             assert driver.current_url.startswith(base + reader), driver.current_url
-            driver.no_overflow()
-            driver.screenshot('dock-suggested-1440.png')
+            driver.screenshot('dock-suggested-1440.png', check=driver.no_overflow)
             js("arguments[0].focus()", suggest)
             suggest.send_keys(Keys.ENTER)
             wait.until(lambda _: status.text.startswith("No new people, things or dates"))
@@ -228,8 +251,7 @@ def main(argv=None):
                 show_actions("claim")
                 form = wait.until(lambda _: driver.css("[data-assistant-suggest-passage]"))
                 assert rect(form.find_element(By.CSS_SELECTOR, "button"))["right"] <= width + 1
-                driver.no_overflow()
-                driver.screenshot(f'dock-suggest-{width}.png')
+                driver.screenshot(f'dock-suggest-{width}.png', check=driver.no_overflow)
             bench = app.state.workbench
             matter = bench.workspace.get_matter(prefix.rsplit("/", 1)[1], ACTOR)
             long_name = "Synthetic-" + "unbroken" * 24 + ".txt"
@@ -249,8 +271,7 @@ def main(argv=None):
                 box = rect(element)
                 assert box["left"] >= -1 and box["right"] <= 321, box
             assert js("return arguments[0].scrollWidth <= arguments[0].clientWidth + 1", sources)
-            driver.no_overflow()
-            driver.screenshot('dock-suggest-preview-320.png')
+            driver.screenshot('dock-suggest-preview-320.png', check=driver.no_overflow)
             checks.append("At 390px and 320px the answer-passage Suggest control fits, and an open proposal naming a long unbroken filename wraps without sideways scrolling")
 
             # Draft questions: a proposal card that saves nothing until Save.
@@ -284,8 +305,7 @@ def main(argv=None):
             assert len(items) == 2 and all("Sources: " in item.text for item in items), [item.text for item in items]
             assert "did not pass citation and text checks" in card.text
             assert saved_notes() == 0
-            driver.no_overflow()
-            driver.screenshot('dock-draft-1440.png')
+            driver.screenshot('dock-draft-1440.png', check=driver.no_overflow)
             dismiss = card.find_element(By.XPATH, ".//button[normalize-space()='Dismiss']")
             js("arguments[0].focus()", dismiss)
             dismiss.send_keys(Keys.ENTER)
@@ -299,9 +319,7 @@ def main(argv=None):
             wait.until(lambda _: card.is_displayed() and card.find_elements(By.CSS_SELECTOR, ".question-draft-list li"))
             assert card.find_element(By.CSS_SELECTOR, "h3").text.startswith("Discovery requests")
             # A slow replacement draft holds the open card's Save and Dismiss, so no save is lost with the card.
-            js("window.__originalFetch = window.fetch; window.fetch = (url, init) => /\\/questions$/.test(String(url))"
-                   " ? new Promise((resolve) => setTimeout(resolve, 1500)).then(() => window.__originalFetch(url, init))"
-                   " : window.__originalFetch(url, init);")
+            hold("/questions$")
             find('[data-assistant-draft-questions] button[value="witness"]').click()
             wait.until(lambda _: find("[data-question-draft-status]").text.startswith("Drafting from the cited passages"))
             old_save = card.find_element(By.XPATH, ".//button[normalize-space()='Save to case notes']")
@@ -310,16 +328,14 @@ def main(argv=None):
             old_save.click()
             assert saved_notes() == 0
             # Conversation navigation is held while the draft is pending, so New chat cannot discard it.
-            assert js("return document.querySelector('[data-assistant-conversation-picker]')?.disabled ?? true")
             new_chat = driver.all_css("[data-assistant-new-chat]")
-            assert new_chat and all(button.get_attribute("aria-disabled") == "true" for button in new_chat)
+            check_navigation(True)
             js("arguments[0].click()", new_chat[0])
             assert js("return arguments[0].isConnected", card)
+            release()
             wait.until(lambda _: draft_shown(card, "Questions for a witness"))
             assert saved_notes() == 0
-            assert not js("return document.querySelector('[data-assistant-conversation-picker]')?.disabled ?? false")
-            assert all(button.get_attribute("aria-disabled") is None for button in new_chat)
-            js("window.fetch = window.__originalFetch;")
+            check_navigation(False)
             # The second answer's card is open too, so two saves can overlap.
             second_form = driver.all_css("[data-assistant-draft-questions]")[1]
             second_card = driver.all_css("[data-question-draft-card]")[1]
@@ -328,9 +344,7 @@ def main(argv=None):
             wait.until(lambda _: second_card.is_displayed() and second_card.find_elements(By.CSS_SELECTOR, ".question-draft-list li"))
             # A slow Save holds Dismiss and the draft buttons until its result is known; the second
             # card's save is slower, so navigation stays held until both are known.
-            js("const original = window.fetch; window.fetch = (url, init) => /\\/questions\\/save$/.test(String(url))"
-                   " ? new Promise((resolve) => setTimeout(resolve, url === arguments[0] ? 4000 : 1500)).then(() => original(url, init))"
-                   " : original(url, init);", second_card.find_element(By.CSS_SELECTOR, "form").get_attribute("action"))
+            hold("/questions/save$", 2)
             card.find_element(By.XPATH, ".//button[normalize-space()='Save to case notes']").click()
             wait.until(lambda _: "Saving…" in card.text)
             second_card.find_element(By.XPATH, ".//button[normalize-space()='Save to case notes']").click()
@@ -338,20 +352,19 @@ def main(argv=None):
             held_dismiss = card.find_element(By.XPATH, ".//button[normalize-space()='Dismiss']")
             assert held_dismiss.get_attribute("aria-disabled") == "true"
             # Conversation navigation is held too, so the dock is not replaced before the result shows.
-            assert js("return document.querySelector('[data-assistant-conversation-picker]')?.disabled ?? true")
             new_chat = driver.all_css("[data-assistant-new-chat]")
-            assert all(button.get_attribute("aria-disabled") == "true" for button in new_chat)
+            check_navigation(True)
             held_dismiss.click()
             assert card.is_displayed() and saved_notes() == 0
+            release()
             wait.until(lambda _: "Questions saved to case notes for review." in card.text)
             assert card.find_element(By.LINK_TEXT, "Open case notes").get_attribute("href").endswith(prefix + "/notebook")
             # The first save finished, but the second is still pending: navigation stays held.
             assert "Saving…" in second_card.text
-            assert js("return document.querySelector('[data-assistant-conversation-picker]')?.disabled ?? true")
-            assert all(button.get_attribute("aria-disabled") == "true" for button in new_chat)
+            check_navigation(True)
+            release()
             wait.until(lambda _: "Questions saved to case notes for review." in second_card.text)
-            assert not js("return document.querySelector('[data-assistant-conversation-picker]')?.disabled ?? false")
-            assert all(button.get_attribute("aria-disabled") is None for button in new_chat)
+            check_navigation(False)
             assert saved_notes() == 2
             assert driver.current_url.startswith(base + notes), driver.current_url
             # A dock refresh (here through the dock's Cancel path, answered synthetically) that
@@ -359,16 +372,11 @@ def main(argv=None):
             js("""
                   const dock = document.querySelector('[data-assistant-dock]');
                   const status = dock.dataset.statusRoot + 'synthetic-job';
-                  window.__delayQuestions = pattern => {
-                    window.fetch = async (url, init) => {
-                      if (url === status + '/cancel' && init.method === 'POST') {
-                        return Response.json({state:'cancelled', status_url:status, message:'Request cancelled'});
-                      }
-                      if (pattern?.test(String(url))) await new Promise(resolve => setTimeout(resolve, 1500));
-                      return window.__originalFetch(url, init);
-                    };
-                  };
-                  window.__delayQuestions(new RegExp('/questions(/save)?$'));
+                  window.__originalFetch = window.fetch;
+                  window.__cancelOnly = (url, init) => url === status + '/cancel' && init.method === 'POST'
+                    ? Promise.resolve(Response.json({state:'cancelled', status_url:status, message:'Request cancelled'}))
+                    : window.__originalFetch(url, init);
+                  window.fetch = window.__cancelOnly;
                 """)
             press_cancel = """
                   const dock = document.querySelector('[data-assistant-dock]');
@@ -385,10 +393,12 @@ def main(argv=None):
             find('[data-assistant-draft-questions] button[value="discovery"]').click()
             # The card still shows the saved witness draft until the slow replacement arrives.
             wait.until(lambda _: draft_shown(card, "Discovery requests"))
+            hold("/questions/save$")
             card.find_element(By.XPATH, ".//button[normalize-space()='Save to case notes']").click()
             wait.until(lambda _: "Saving…" in card.text)
             js(press_cancel)
             assert js("return window.__oldDock.isConnected") and "Saving…" in card.text
+            release()
             wait.until(lambda _: not js("return window.__oldDock.isConnected"))
             carried = find("[data-assistant-draft-questions] [data-question-draft-status]")
             assert "Questions saved to case notes for review." in carried.text, carried.text
@@ -399,13 +409,13 @@ def main(argv=None):
             card = find("[data-question-draft-card]")
             wait.until(lambda _: card.is_displayed()
                        and card.find_elements(By.XPATH, ".//button[normalize-space()='Save to case notes']"))
-            js("const fragment = document.querySelector('[data-assistant-dock]').dataset.fragmentUrl;"
-                   " const previous = window.fetch; window.fetch = (url, init) => String(url).includes(fragment)"
-                   " ? new Promise((resolve) => setTimeout(resolve, 2000)).then(() => window.__originalFetch(url, init))"
-                   " : previous(url, init);")
+            fragment = find("[data-assistant-dock]").get_attribute("data-fragment-url")
+            assert fragment
+            hold(re.escape(fragment), 2)
             js(press_cancel)
             card.find_element(By.XPATH, ".//button[normalize-space()='Save to case notes']").click()
             assert "The assistant is updating. Try Save again in a moment." in card.text, card.text
+            release()
             wait.until(lambda _: not js("return window.__oldDock.isConnected"))
             assert saved_notes() == 3
             # The open, unsaved draft is carried into the refreshed dock for review.
@@ -417,13 +427,15 @@ def main(argv=None):
             js(press_cancel)
             find('[data-assistant-draft-questions] button[value="discovery"]').click()
             assert draft_status() == "The assistant is updating. Try drafting again in a moment.", draft_status()
+            release()
             wait.until(lambda _: not js("return window.__oldDock.isConnected"))
             # A refresh that arrives while a slow draft is in flight waits for it, then carries it over.
-            js("window.__delayQuestions(new RegExp('/questions$'))")
+            hold("/questions$")
             find('[data-assistant-draft-questions] button[value="discovery"]').click()
             wait.until(lambda _: draft_status().startswith("Drafting from the cited passages"))
             js(press_cancel)
             assert js("return window.__oldDock.isConnected")
+            release()
             wait.until(lambda _: not js("return window.__oldDock.isConnected"))
             card = find("[data-question-draft-card]")
             wait.until(lambda _: draft_shown(card, "Discovery requests"))
@@ -459,7 +471,7 @@ def main(argv=None):
             first_conversation = conversation.conversation_id
             other = bench.workspace.create_conversation(matter.matter_id, "Synthetic second chat")
             bench.workspace.append_message(matter.matter_id, other.conversation_id, "user", "Synthetic other question")
-            js("window.__delayQuestions()")
+            js("window.fetch = window.__cancelOnly")
             js(press_cancel)
             wait.until(lambda _: not js("return window.__oldDock.isConnected"))
             wait.until(lambda _: js("return [...document.querySelectorAll('[data-assistant-conversation-picker] option')]"
@@ -497,8 +509,7 @@ def main(argv=None):
                 wait.until(lambda _, card=card: card.is_displayed() and card.find_elements(By.CSS_SELECTOR, ".question-draft-list li"))
                 box = rect(card)
                 assert box["left"] >= -1 and box["right"] <= width + 1, (width, box)
-                driver.no_overflow()
-                driver.screenshot(f'dock-draft-{width}.png')
+                driver.screenshot(f'dock-draft-{width}.png', check=driver.no_overflow)
             checks.append("At 390px and 320px the draft actions and proposal card fit without sideways scrolling")
 
             receipt["passed"] = True

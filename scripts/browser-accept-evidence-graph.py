@@ -121,8 +121,7 @@ def main():
             open_accounts()
             evidence = driver.by_id('connection-evidence')
             driver.execute_script("arguments[0].scrollIntoView({block:'start',behavior:'instant'})", evidence)
-            driver.no_overflow()
-            driver.screenshot('connections-light-amber-mobile-evidence.png')
+            driver.screenshot('connections-light-amber-mobile-evidence.png', check=driver.no_overflow)
             click(driver.css('.graph-account-competing a.graph-original-link'))
             pane = driver.visible('#support-pane')
             assert ORIGINALS['Generated competing account.txt'] in pane.text

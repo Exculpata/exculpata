@@ -241,15 +241,13 @@ def main(argv=None):
                 driver.wait_for_fit()
                 assert js("return innerWidth") == 430
                 chosen = choose_question(bench, matter)
-                driver.wait_for_fit()
-                driver.screenshot('briefing-question-430.png')
+                driver.screenshot('briefing-question-430.png', check=driver.wait_for_fit)
                 assert find("#one-box-question").get_attribute("value") == chosen
                 checks.append("At 430 pixels, native Tab and Enter fill and focus the unobscured one box without submitting or creating answer/research work")
                 navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
                 heading = find("[data-discovery-briefing]")
                 js("arguments[0].scrollIntoView({block:'start',behavior:'instant'})", heading)
-                driver.wait_for_fit()
-                driver.screenshot('briefing-sections-430.png')
+                driver.screenshot('briefing-sections-430.png', check=driver.wait_for_fit)
                 checks.append("The briefing remains within the 430-pixel viewport without horizontal overflow")
 
             app = configured_app(runtime, briefing=False)

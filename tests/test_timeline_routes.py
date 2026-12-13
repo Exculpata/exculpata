@@ -223,7 +223,11 @@ def test_relative_reference_in_separate_file_stays_unresolved_on_reopen(tmp_path
         assert response.status_code == 200
         payload = response.json()
         assert len(payload["conflicts"]) == 1
-        [entry] = [e for e in payload["entries"] if e["date_label"] == "The next morning"]
+        assert len(payload["entries"]) == 2
+        assert [e["sort_key"] for e in payload["entries"]] == ["2034-04-18", "2034-04-19"]
+        assert not any(e["date_label"] == "The next morning" for e in payload["entries"])
+        [entry] = payload["undated"]
+        assert entry["date_label"] == "The next morning"
         assert entry["sort_key"] == ""
         assert "Calendar date unresolved" in entry["uncertainty"]
         [citation] = entry["citations"]

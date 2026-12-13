@@ -168,8 +168,7 @@ def main(argv=None):
                 for message in bench.workspace.messages(matter.matter_id, conversation.conversation_id))
             assert [message.content for message in messages if message.role == "user"] == [QUESTION]
             checks.append("Native Tab and Enter submit a question through the existing cited-answer flow exactly once with unchanged text")
-            driver.wait_for_fit()
-            driver.screenshot('one-box-answer-430.png')
+            driver.screenshot('one-box-answer-430.png', check=driver.wait_for_fit)
             checks.append("The 430-pixel answer fits the viewport and keeps the submitted question out of its URL")
             click(find(".citation-ref"))
             wait.until(lambda _: find("#support-pane").is_displayed() and SOURCE_TEXT in find("#support-pane").text)
@@ -220,8 +219,7 @@ def main(argv=None):
             button = offer.find_element(By.CSS_SELECTOR, 'button[type="submit"]')
             assert button.text == "Investigate this more deeply"
             keyboard_to(button)
-            driver.wait_for_fit()
-            driver.screenshot('deeper-investigation-offer-430.png')
+            driver.screenshot('deeper-investigation-offer-430.png', check=driver.wait_for_fit)
             button.click()  # One native activation; no automatic or retried submit.
             wait.until(lambda _: len(bench.workspace.research_jobs(matter.matter_id, ACTOR)) == 1)
             wait.until(lambda _: js("return !!document.querySelector('.conversation-research-progress')"))

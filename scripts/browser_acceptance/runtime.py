@@ -159,8 +159,8 @@ class Browser(webdriver.Chrome):
         self.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", dict(
             width=width, height=height, deviceScaleFactor=scale, mobile=mobile))
 
-    def no_overflow(self):
-        assert self.execute_script('return document.documentElement.scrollWidth <= innerWidth'), 'Page scrolls sideways'
+    def no_overflow(self, slack=0):
+        assert self.execute_script('return document.documentElement.scrollWidth <= innerWidth + arguments[0]', slack), 'Page scrolls sideways'
 
     def wait_for_fit(self):
         self.wait.until(lambda d: d.execute_script("return document.documentElement.scrollWidth <= innerWidth"))
@@ -306,7 +306,9 @@ class Browser(webdriver.Chrome):
         self.screenshot(name + ".png")
         self.execute_cdp_cmd("Emulation.clearDeviceMetricsOverride", {})
 
-    def screenshot(self, name):
+    def screenshot(self, name, *, check=None):
+        if check is not None:
+            check()
         if not self.save_screenshot(str(self.output / name)):
             raise OSError("The browser could not save the requested screenshot.")
 

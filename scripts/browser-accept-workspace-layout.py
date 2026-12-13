@@ -42,15 +42,12 @@ def main(argv=None):
             def go(suffix):
                 driver.go(prefix + suffix)
                 wait.until(lambda _: js("return document.fonts.status === 'loaded'"))
-                no_page_overflow()
+                driver.no_overflow(slack=1)
 
             def screenshot(name):
                 driver.screenshot(f'{name}.png')
 
             elements = driver.all_css
-
-            def no_page_overflow():
-                assert js("return document.documentElement.scrollWidth <= innerWidth + 1"), "Page scrolls sideways"
 
             def fits(element, container=None):
                 bounds = rect(element)
@@ -156,7 +153,7 @@ def main(argv=None):
                 assert not panel.is_displayed()
                 assert not js("return arguments[0].contains(document.activeElement)", panel)
                 assert question.get_property("value") == draft
-                no_page_overflow()
+                driver.no_overflow(slack=1)
             checks.append("Native matter chooser scrolls independently to the last of 37 matters and filters by title")
             checks.append("Escape closes the matter chooser and Tab bypasses its links")
             checks.append("History opens by keyboard, scrolls independently through 28 conversations and filters titles")
@@ -250,7 +247,7 @@ def main(argv=None):
                 assert find("[data-source-bulk-submit]").is_enabled()
                 action = row.find_element(By.CSS_SELECTOR, ".source-open-action")
                 reachable(action)
-                no_page_overflow()
+                driver.no_overflow(slack=1)
                 measurements[f"mobile_source_{width}"] = {"row": rect(row), "filename": name_bounds, "status": rect(status)}
                 screenshot(f"sources-mobile-actions-{width}")
                 destination = action.get_attribute("href")
@@ -353,7 +350,7 @@ def main(argv=None):
                     assert js("return parseFloat(getComputedStyle(document.documentElement).fontSize)") >= 32
                 else:
                     js("const s=document.createElement('style');s.textContent='*{line-height:1.5!important;letter-spacing:.12em!important;word-spacing:.16em!important}p{margin-bottom:2em!important}';document.head.append(s)")
-                no_page_overflow()
+                driver.no_overflow(slack=1)
                 for selector in (".notebook-tools", ".notebook-library", ".notebook-stats", ".notebook-filter-form"):
                     fits(find(selector), find(".notebook-shell"))
                 button = find(".suggestion-tool button")

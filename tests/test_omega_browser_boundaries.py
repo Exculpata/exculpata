@@ -198,3 +198,58 @@ def test_initial_empty_document_cannot_count_as_a_completed_navigation(runtime, 
     navigation.navigate_to(driver, target, diagnostics=None)
     root.is_enabled.assert_called_once()
     driver.get.assert_called_once_with(target)
+
+
+def test_slow_requests_are_released_individually_after_their_assertions():
+    """Exercise the actual in-page fetch wrapper with a fake clock and no network."""
+    import ast
+    import subprocess
+
+    script = (SCRIPTS / "browser-accept-assistant-dock.py").read_text()
+    tree = ast.parse(script)
+    hold, = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "hold"]
+    body = ast.literal_eval(hold.body[0].value.args[0])
+    result = subprocess.run(["node", "-e", r"""
+        const assert = require("node:assert/strict");
+        global.window = {};
+        let calls = [];
+        window.fetch = async function (url, init) {
+          assert.equal(this, window);
+          calls.push([url, init]);
+          return init.id;
+        };
+        global.setTimeout = () => assert.fail("An elapsed delay cannot authorize release");
+        const saved = window.fetch;
+        Function(process.argv[1])("/questions/save$", 2);
+        (async function () {
+          const first = window.fetch("/a/questions/save", {id: 1});
+          assert.equal(await window.fetch("/status", {id: 0}), 0);
+          const second = window.fetch("/b/questions/save", {id: 2});
+          assert.equal(window.fetch, saved);
+          assert.equal(window.__blocked.length, 2);
+          assert.deepEqual(calls, [["/status", {id: 0}]]);
+          window.__blocked.shift()();
+          assert.equal(await first, 1);
+          assert.deepEqual(calls.at(-1), ["/a/questions/save", {id: 1}]);
+          assert.equal(window.__blocked.length, 1);
+          window.__blocked.shift()();
+          assert.equal(await second, 2);
+          assert.deepEqual(calls.at(-1), ["/b/questions/save", {id: 2}]);
+          assert.equal(calls.length, 3);
+          console.log("both complete");
+        })().catch(error => { console.error(error); process.exitCode = 1; });
+    """, body], check=True, text=True, timeout=10, stdout=subprocess.PIPE)
+    assert result.stdout.strip() == "both complete"
+
+
+def test_screenshot_cannot_be_saved_before_layout_checks(runtime):
+    captured = []
+    standin = SimpleNamespace(output=ROOT, save_screenshot=lambda path: captured.append(path) or True)
+    def overflow():
+        raise AssertionError("overflow")
+
+    with pytest.raises(AssertionError, match="overflow"):
+        runtime.Browser.screenshot(standin, "refused.png", check=overflow)
+    assert captured == []
+    runtime.Browser.screenshot(standin, "ready.png", check=lambda: captured.append("checked"))
+    assert captured == ["checked", str(ROOT / "ready.png")]

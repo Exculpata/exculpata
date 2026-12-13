@@ -772,3 +772,26 @@ This exercised all 42 questions and scored the 34 with relevant passages.
 v2 fingerprint `4b1b985b6ebe748fc11cbbfa2b5e03de70c233013b843668000f601ec6a6caab`.
 The SHA-256 of UTF-8 JSON for the per-question rows with sorted keys was
 `2873708a795b4d7a9c1416b6424e6e2c74fd1bb5fed18cf7ccc8cd928efa56cd`.
+
+### Act 1 · deterministic pending-operation checks
+
+A second real browser failure on the Assistant dock exposed a test race.
+The 1.5 second timer completed between asserting disabled navigation and
+attempting the blocked New chat click. The detached draft card failed the
+existing connection assertion. The synthetic in-page wrapper now holds
+each matched request behind a promise and releases it only after the
+pending-state checks. Both overlapping saves still go through the real
+handler, separately released and counted. An independent Node check
+forbids a timer in the wrapper, observes the first and second writes in
+order and checks that unrelated requests and the original fetch survive.
+Layout assertions are shared by the screenshot method and failure prevents
+writing a screenshot. Browser code now totals 8,836 lines. 33 focused checks
+passed in 3.31 s, including the frozen line count. Browser runs on Chromium
+confirmed the corrected dock, layout, matter context and one-box checks.
+
+A separate pytest selection passed 619 checks and failed seven. Six used
+the mixed process and template noted earlier. The new date-isolation test
+also looked for an unresolved date among ordered entries. It now requires
+exactly two dated results in order and exactly one separate undated result
+with the original excerpt and no borrowed citation. A new process ran all
+seven and related API controls, 25/25 passed in 183.04 s.
