@@ -2614,34 +2614,6 @@
         }
       ]
     },
-    "src/case_intelligence/static/review-bench.js": {
-      "diagnostics": [
-        {
-          "line": 37,
-          "identifier": "unsupported JavaScript construction (interpolated template) at 38-37:63 sha256=a455b0b14a0f8170f08afe82f5661a9f26ebf8bdafa48000bd0ee504aaa6b20a; use the rename-compat contract helper",
-          "function": "source columns 38-37:63",
-          "reason": "Retain this exact existing interface text, selector, route or persisted-key expression at its pinned use site. Preserve native interpolation conversion/evaluation order, output bytes and escaping. Literal namespaces remain checked and no arbitrary template family is exempted.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "d8b63c7ffe5b3f6275c4a8dbcfc7588ab51f55b59be499ff6d047de175bcd239"
-        },
-        {
-          "line": 44,
-          "identifier": "unsupported JavaScript construction (+) at 20-44:29 sha256=d4a5776d00115cfb1bc08c78f874ec20f7a58c2fbf285a17bbbf158fe7bd64a7; use the rename-compat contract helper",
-          "function": "source columns 20-44:29",
-          "reason": "Retain this exact existing synthetic browser counters, geometry or indexes expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "8d126140d56467b96a4b708429d34a89b22699439c19511091f9d23ccad24948"
-        },
-        {
-          "line": 44,
-          "identifier": "unsupported JavaScript construction (+) at 58-44:67 sha256=d4a5776d00115cfb1bc08c78f874ec20f7a58c2fbf285a17bbbf158fe7bd64a7; use the rename-compat contract helper",
-          "function": "source columns 58-44:67",
-          "reason": "Retain this exact existing synthetic browser counters, geometry or indexes expression with its original JavaScript operator. No numeric type is inferred; native ToPrimitive/coercion, operand order and any assignment target read/write remain unchanged.",
-          "validation": "tests/test_gateway_static_assets.py; tests/test_rename_javascript_consumers.py",
-          "source_line_sha256": "8d126140d56467b96a4b708429d34a89b22699439c19511091f9d23ccad24948"
-        }
-      ]
-    },
     "scripts/accept-answer-context-model.py": {
       "diagnostics": [
         {

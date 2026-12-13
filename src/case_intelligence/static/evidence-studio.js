@@ -58,13 +58,14 @@
       link.addEventListener("click", (event) => {
         event.preventDefault();
         seekTo(link.dataset.seek, link.dataset.target);
-        history.replaceState(null, "", `#${link.dataset.target}`);
+        if (link.hash) history.replaceState(null, "", link.hash);
       });
     });
+    const following = cues.slice(1);
     media.addEventListener("timeupdate", () => {
       const current = cues.find((cue, index) => {
         const start = Number(cue.dataset.seek);
-        const next = index + 1 < cues.length ? Number(cues[index + 1].dataset.seek) : Infinity;
+        const next = following[index] ? Number(following[index].dataset.seek) : Infinity;
         return media.currentTime >= start && media.currentTime < next;
       });
       if (current) activateCue(current);
