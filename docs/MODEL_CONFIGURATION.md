@@ -222,7 +222,7 @@ run once in the background and return cached status to pages and health checks.
 HTTP rejection or malformed response bodies report refusal, not network failure.
 
 A saved review bundle can continue to run its private retrieval worker.
-`CASE_REVIEW_MODEL_DEVICE=cpu` runs its Granite embedding model and ModernBERT
+`CASE_REVIEW_MODEL_DEVICE=cpu` runs its Granite embedding model and Granite English R2
 reranker on CPU. When an index already contains
 vectors and the embedding model or revision changes, `doctor` and startup say
 that existing indexes must be rebuilt. Exculpata does not rebuild them
@@ -244,7 +244,7 @@ probes, answers, source classification and question drafting; it is never put in
 the URL. Generator redirects and ambient proxies remain disabled.
 
 The unconditional metadata deny set also covers the documented
-[Alibaba ECS metadata service](https://www.alibabacloud.com/help/en/ecs/user-guide/view-instance-metadata/),
+ECS instance metadata service at 100.100.100.200,
 including IPv4-mapped IPv6 forms and hostnames resolving to that destination.
 Remote consent cannot permit it.
 

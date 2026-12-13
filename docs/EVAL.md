@@ -324,8 +324,8 @@ unmeasured with null scores and a reason. Synthetic validation is not quality ev
 records CPU only (`potato`), one consumer GPU with approximately 16-24 GiB VRAM
 (`consumer`), and two L40S GPUs (`ultra`) over the versioned defense suite at k=8.
 Set `CASE_REVIEW_POSTGRES_TEST_DSN` to a disposable synthetic PostgreSQL database.
-Pinned Granite and ModernBERT models load offline through the retrieval worker;
-there is no deterministic fallback. Canonical profile ids use the merged catalog: potato
+Pinned Granite embedding and reranking models load offline through the retrieval worker.
+There is no deterministic fallback. Canonical profile ids use the merged catalog: potato
 uses `potato`/`cpu`, consumer uses `gpu-16`/`gpu-24`, and ultra uses `ultra`.
 Settings quote the merged catalog entries. Model revisions and licenses come from `config/models.json`.
 
@@ -339,3 +339,26 @@ counts, rates, executed devices, hardware, suite fingerprint, UTC start, duratio
 command, Git commit and source digest, plus per-tier retrieval and harness cards.
 The digest identifies uncommitted evaluator sources. No release threshold or
 GPU quality floor is established by these synthetic measurements.
+
+## Paired offline ranking check
+
+From a source checkout with the baseline commit available, the retrieval
+dependencies, the pinned embedding and both reranker snapshots already
+cached, set `CASE_REVIEW_POSTGRES_TEST_DSN` to a disposable synthetic database.
+Run `PYTHONPATH=src python scripts/compare-rerankers.py`. Use an isolated
+database and run one evaluator at a time. The suite selects its own
+synthetic matter IDs and removes those rows on exit. Do not use an
+operational store.
+
+The pair uses v2, one CPU embedding model, the same PostgreSQL retrieval
+path, fusion depth 40, learned thresholds and k=8. It reads the old pin
+from the baseline Git object. Every question runs, including abstentions.
+For answerable questions, macro recall is the mean fraction of distinct
+supporting passages retrieved. Binary nDCG uses the same relevant set,
+discounted by log2(rank + 1) and normalized by the ideal top eight.
+Completeness measures the fraction of questions for which **each** required
+fact has at least one retrieved support. The JSON includes question IDs and
+ranked passage IDs for reproduction. Exit 1 stops adoption if either recall
+or completeness drops by more than two percentage points. Exit 2 means no
+valid paired measurement. Neither outcome permits a rollout. A deterministic
+adapter check only exercises the evaluation path.

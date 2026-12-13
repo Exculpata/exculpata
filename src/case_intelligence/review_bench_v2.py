@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from .retrieval_models import DEFAULT_EMBEDDING_MODEL, DEFAULT_RERANKER_MODEL
+from .retrieval_models import (
+    DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_REVISION, DEFAULT_RERANKER_MODEL, DEFAULT_RERANKER_REVISION,
+)
 
 import hashlib
 import os
@@ -74,11 +76,8 @@ class LazySentenceTransformerEmbedding:
                     "trust_remote_code": False,
                     **_in_process_device(),
                 }
-                if not Path(self._model_name).exists():
-                    from .embedding_index import DEFAULT_EMBEDDING_REVISION
-
-                    if self._model_name == DEFAULT_EMBEDDING_MODEL:
-                        kwargs["revision"] = DEFAULT_EMBEDDING_REVISION
+                if self._model_name == DEFAULT_EMBEDDING_MODEL and not Path(self._model_name).exists():
+                    kwargs["revision"] = DEFAULT_EMBEDDING_REVISION
                 if kwargs.get("device") == "cpu" or not kwargs.get("device"):
                     try:
                         import torch
@@ -132,12 +131,11 @@ class LazySentenceTransformerReranker:
             except ImportError as exc:
                 raise RuntimeError("model-backed ranking is unavailable") from exc
             try:
-                self._model = CrossEncoder(
-                    self._model_name,
-                    local_files_only=self._local_only,
-                    trust_remote_code=False,
-                    **_in_process_device(),
-                )
+                options = _in_process_device()
+                if self._model_name == DEFAULT_RERANKER_MODEL and not Path(self._model_name).exists():
+                    options["revision"] = DEFAULT_RERANKER_REVISION
+                self._model = CrossEncoder(self._model_name, local_files_only=self._local_only,
+                                           trust_remote_code=False, **options)
             except Exception as exc:
                 raise RuntimeError("model-backed ranking is unavailable") from exc
         scores = self._model.predict([(query, item.text) for item in candidates])

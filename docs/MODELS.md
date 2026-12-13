@@ -4,16 +4,27 @@ Exculpata is local-first by default. The shipped retrieval and review stack is:
 
 - Bundled generator: the generator pinned in `config/models.json` fails the project's origin rule, so do not use it for real cases.
 - Dense retrieval: `ibm-granite/granite-embedding-english-r2`.
-- Reranking: GTE ModernBERT cross-encoder; a Granite reranker swap is pending.
+- Reranking: `ibm-granite/granite-embedding-reranker-english-r2` at `d09d3d6971b689bf9c23839e45a470874d46e13a`.
 - Speech recognition: faster-whisper `large-v3`, orchestrated by WhisperX.
 - Diarization: `nvidia/Nemotron-3-Diarization` by default; pyannote Community-1 is an optional gated alternative.
 - Review: deterministic checks of citation references and text consistency after generation.
 
 ## Allowed for real cases
 
-The origin rule excludes Chinese-origin models from real cases, including the bundled generator and reranker.
-Do not use the bundled generator or reranker for real cases. The pending reranker
-swap is not part of the shipped stack.
+The origin rule excludes Chinese-origin models from real cases, including
+the bundled generator. Keep the Granite English R2 reranker restricted to
+synthetic evaluation pending the paired retrieval gate and local review.
+Do not use either for real cases.
+
+The reranker uses Apache-2.0. The [model card](https://huggingface.co/ibm-granite/granite-embedding-reranker-english-r2/blob/d09d3d6971b689bf9c23839e45a470874d46e13a/README.md)
+as reported in [the public review](https://github.com/Exculpata/exculpata/pull/437)
+describes Granite Embedding English R2 with GneissWeb pretraining, web
+title/body pairs, permissively licensed pairs, internal technical pairs
+and IBM-generated synthetic pairs. The publisher reports excluding
+MS MARCO. This is a secondhand disclosure, without training-corpus
+verification. No claim qualification follows from that disclosure.
+Run the [paired ranking check](EVAL.md#paired-offline-ranking-check) with
+both cached snapshots before deciding whether to use the replacement.
 
 The origin-eligible components today are Granite embedding, faster-whisper ASR,
 and Nemotron diarization. Origin eligibility does not replace license, offline

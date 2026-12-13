@@ -730,3 +730,45 @@ boundaries and the frozen retired-switch check passed 113/113 in 397.26 s.
 The graph has 387 modules, zero cycles and zero forbidden edges. The
 workbench shrank to 1,041 lines. The corrected recording retry completed
 all seven browser checks in 97.54 s including the original-byte comparison.
+
+### Act 1 · a pinned reranker with a blocked learned comparison (#435)
+
+Four concrete regressions for catalog consistency, nine installer profiles,
+the local CPU loader and the private worker health record failed on
+`0aa1ec4` in 5.11 s. Catalog, deployment, worker, evaluation and portfolio
+now select `ibm-granite/granite-embedding-reranker-english-r2` at
+`d09d3d6971b689bf9c23839e45a470874d46e13a`. The older environment-variable
+fallback still works. No active references to the previous model or
+revision remain. The staff-view leakage checks now reject a broader family
+of identifiers. The ECS metadata address remains non-consentable.
+`THIRD_PARTY_NOTICES.md` and `docs/MODELS.md` identify the Apache-2.0
+declaration and the training-data disclosure as secondhand via the public
+review. No weights, license texts or qualification passes were invented.
+
+The review, staging, tier, portfolio and retrieval selection passed 207
+tests with 4 optional tests skipped in 144.52 s. The 15 Granite tests and
+the frozen default check passed 800/800 in 26.60 s using
+`python -m pytest -q --count=50 tests/test_omega_granite.py tests/test_omega_gauntlet_core.py::test_default_reranker_revision_and_license`.
+The loader tests use instrumented constructors, no model weights.
+
+| PostgreSQL v2 ranking at 8 | Macro passage recall | nDCG | Complete fact support |
+| --- | ---: | ---: | ---: |
+| Prior learned reranker | Unmeasured | Unmeasured | Unmeasured |
+| Granite learned reranker | Unmeasured | Unmeasured | Unmeasured |
+| Deterministic path control only | 1.000000 | 0.9811673786684942 | 1.000000 |
+
+`PYTHONPATH=src python scripts/compare-rerankers.py` returned 2. The
+optional inference runtime was absent. Neither paired model was cached.
+The proxy refused the upstream CONNECT request with HTTP 403, including
+the authorized retry. The existing public comparison also lacks measured
+results. The stop rule is **unresolved** and blocks rollout. The script
+reads the previous pin from the immutable baseline and rejects a drop
+over two percentage points on either recall measure. No thresholds were
+tuned and no real-case qualification is asserted.
+
+The evaluator's `measure` function also ran against
+`PostgresHybridRetriever(load_suite(), adapters=hybrid_adapters(None))`.
+This exercised all 42 questions and scored the 34 with relevant passages.
+v2 fingerprint `4b1b985b6ebe748fc11cbbfa2b5e03de70c233013b843668000f601ec6a6caab`.
+The SHA-256 of UTF-8 JSON for the per-question rows with sorted keys was
+`2873708a795b4d7a9c1416b6424e6e2c74fd1bb5fed18cf7ccc8cd928efa56cd`.

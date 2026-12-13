@@ -440,7 +440,7 @@ def test_staff_pages_omit_backend_and_storage_details(tmp_path):
             "postgres",
             "pgvector",
             "granite",
-            "modernbert",
+            "bert",
             "ollama",
             "model id",
             "vector score",

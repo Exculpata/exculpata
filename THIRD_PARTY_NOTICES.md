@@ -51,7 +51,7 @@ network service.
 The immutable IDs and revisions are recorded in `config/models.json`. The
 current declarations are:
 
-- Qwen3.5 4B, Qwen3.5 9B, Granite Embedding English R2, and GTE ModernBERT reranker:
+- Qwen3.5 4B, Qwen3.5 9B, Granite Embedding English R2, and Granite Embedding Reranker English R2:
   Apache-2.0 as declared upstream;
 - faster-whisper large-v3: MIT as declared upstream;
 - torchaudio English and Spanish alignment artifacts: BSD-2-Clause as declared
@@ -60,6 +60,16 @@ current declarations are:
 - optional pyannote Community-1 diarization: CC-BY-4.0 and gated upstream terms;
 - Community-1 dependency artifacts: upstream-terms review is still required
   before any redistribution or supported deployment claim.
+
+The reranker is `ibm-granite/granite-embedding-reranker-english-r2` at
+`d09d3d6971b689bf9c23839e45a470874d46e13a` (Apache-2.0).
+The [pinned model card](https://huggingface.co/ibm-granite/granite-embedding-reranker-english-r2/blob/d09d3d6971b689bf9c23839e45a470874d46e13a/README.md)
+as summarized in [the public lineage review](https://github.com/Exculpata/exculpata/pull/437)
+describes the Granite Embedding English R2 encoder, GneissWeb pretraining
+and ranking pairs from web titles and bodies, permissively licensed
+datasets, internal technical material and IBM-generated synthetic data.
+The upstream description excludes MS MARCO. This records the publisher's
+account. The individual training examples have not been audited here.
 
 No model weights are committed to this repository. The installer retrieves
 exact revisions only after the operator reviews applicable terms. A Hugging

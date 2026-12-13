@@ -20,19 +20,16 @@ from .compat_env import env
 from .retrieval_limits import (
     MAX_BODY_BYTES, MAX_EMBEDDING_TEXTS, MAX_QUERY_CHARS, MAX_RERANK_TEXTS, MAX_TEXT_CHARS,
 )
+from .retrieval_models import (
+    DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_REVISION, DEFAULT_RERANKER_MODEL, DEFAULT_RERANKER_REVISION,
+)
 
-EMBEDDING_MODEL = os.getenv(
-    "CASE_REVIEW_EMBEDDING_MODEL", "ibm-granite/granite-embedding-english-r2"
-)
-EMBEDDING_REVISION = os.getenv(
-    "CASE_REVIEW_EMBEDDING_REVISION", "47ea694b257b703fee9253d75c2b1f2985180498"
-)
-RERANKER_MODEL = os.getenv(
-    "CASE_REVIEW_RERANKER_MODEL", "Alibaba-NLP/gte-reranker-modernbert-base"
-)
-RERANKER_REVISION = os.getenv(
-    "CASE_REVIEW_RERANKER_REVISION", "f7481e6055501a30fb19d090657df9ec1f79ab2c"
-)
+EMBEDDING_MODEL = os.getenv("CASE_REVIEW_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
+EMBEDDING_REVISION = os.getenv("CASE_REVIEW_EMBEDDING_REVISION", DEFAULT_EMBEDDING_REVISION)
+RERANKER_MODEL = os.getenv("CASE_REVIEW_RERANKER_MODEL", DEFAULT_RERANKER_MODEL)
+RERANKER_REVISION = os.getenv("CASE_REVIEW_RERANKER_REVISION", DEFAULT_RERANKER_REVISION)
+
+
 def _model_device() -> str:
     """Embeddings and reranking stay in this process. CPU is an explicit device, not a remote API."""
 
@@ -151,6 +148,8 @@ def health() -> dict[str, object]:
         "embedding_model": EMBEDDING_MODEL,
         "embedding_revision": EMBEDDING_REVISION,
         "reranker_loaded": _reranker is not None,
+        "reranker_model": RERANKER_MODEL,
+        "reranker_revision": RERANKER_REVISION,
     }
 
 
