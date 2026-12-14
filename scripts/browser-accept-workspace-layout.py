@@ -1,151 +1,53 @@
 #!/usr/bin/env python3
 """Exercise the local matter workspace with long synthetic records and conflicting accounts."""
-
-from __future__ import annotations
-
-from case_intelligence.legacy_names import LEGACY_STEM
-
-from browser_navigation import navigate_to
-
-import argparse
-import io
+from browser_acceptance.runtime import ActionChains, By, Keys, ROOT, Select, arguments, failure_evidence as failure_evidence, prepare_output as prepare_output, revision, scratch, serve
+from tests.workspace_scenarios import SOURCE_NAME, SOURCE_TEXT, long_history as seed
 import json
-from pathlib import Path
-import socket
 import subprocess
-import sys
-import tempfile
-import threading
 from urllib.parse import urlsplit
-
-import uvicorn
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.actions.wheel_input import ScrollOrigin
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import Select, WebDriverWait
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
 from case_intelligence.generation import UnavailableGenerator
 from case_intelligence.managed_storage import StoragePolicy
-from case_intelligence.pilot_uploads import TEXT_LINES_PER_CHUNK
 from case_intelligence.workbench import create_workbench_app
 
-ACTOR = "development-taylor-morgan"
-SOURCE_NAME = "Synthetic source — North Annex receiving notes with a deliberately long recognizable filename.txt"
-SOURCE_TEXT = "The blue crate arrived at the North Annex at 09:15."
-
-
-def prepare_output(output: Path) -> None:
-    """Accept the runner's new empty directory, never overwrite older evidence."""
-    if output.is_symlink() or (output.exists() and (not output.is_dir() or any(output.iterdir()))):
-        raise ValueError("Choose a fresh or empty output directory; existing results were preserved.")
-    output.mkdir(parents=True, exist_ok=True)
-
-
-def failure_evidence(output: Path, driver, report: dict, error: Exception) -> None:
-    report.update(passed=False, error={"type": type(error).__name__, "message": str(error)[:2000]})
-    if driver is not None:
-        try:
-            driver.save_screenshot(str(output / "failure.png"))
-        except Exception as capture_error:
-            report["screenshot_error"] = type(capture_error).__name__
-    (output / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
-
-
-
-def seed(bench):
-    for index in range(36):
-        bench.create_matter(f"Synthetic workspace {index:02}", "Invented layout acceptance", ACTOR)
-    matter = bench.create_matter("Synthetic long review", "Invented records for layout acceptance", ACTOR)
-    document, _ = bench.source_store(matter).store_stream(SOURCE_NAME, "text/plain",
-        io.BytesIO((SOURCE_TEXT + "\n" * TEXT_LINES_PER_CHUNK + "A second entry was signed at 11:20.").encode()))
-    bench.source_store(matter).store_stream(
-        "Synthetic gate log.txt", "text/plain", io.BytesIO(SOURCE_TEXT.replace("09:15", "10:15").encode())
-    )
-    for index in range(32):
-        bench.workspace.create_notebook_item(matter.matter_id, ACTOR, item_type="note", status="needs_review",
-            title=f"Synthetic observation {index:02}", body="The invented reviewer is checking the blue crate against the source record. " * 18)
-    for index in range(28):
-        conversation = bench.workspace.create_conversation(matter.matter_id, f"Synthetic conversation {index:02}", actor_id=ACTOR)
-    for index in range(16):
-        bench.workspace.append_message(matter.matter_id, conversation.conversation_id, "user", f"What does synthetic passage {index + 1} say?")
-        bench.workspace.append_message(matter.matter_id, conversation.conversation_id, "assistant",
-            "This invented response exercises a long review page. " * 6)
-    candidate = bench._candidate(matter, document, document.parsed_units()[0], 1)
-    return f"/matters/{matter.slug}", conversation.conversation_id, bench._support_token(candidate)
-
-
 def main(argv=None):
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--chrome-binary", type=Path, required=True)
-    parser.add_argument("--chromedriver", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args(argv)
-    prepare_output(args.output)
-    from synthetic_browser_environment import isolate_environment
-    isolate_environment()
+    args = arguments(argv)
     checks, alignment, conversation_layouts, measurements, viewports = [], {}, {}, {}, []
     receipt = {"passed": False, "synthetic_only": True,
         "provenance": "temporary synthetic records; no model or live storage",
-        "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "commit": revision(),
         "working_tree_clean": not bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()),
         "checks": checks, "left_edges": alignment, "conversation_layouts": conversation_layouts,
         "measurements": measurements, "viewports": viewports,
         "unrun_checks": ["native browser zoom", "OS text scaling", "WebKit", "physical mobile", "screen reader", "authenticated sign-out"]}
 
-    with tempfile.TemporaryDirectory(prefix=f"{LEGACY_STEM}-layout-") as temporary:
-        app = create_workbench_app(Path(temporary).resolve() / "runtime", auth_mode="test",
+    with scratch() as temporary:
+        app = create_workbench_app(temporary / "runtime", auth_mode="test",
             generator=UnavailableGenerator(), learned_retrieval=False, background_ingestion=False,
             storage_policy=StoragePolicy(reserve_bytes=0))
         prefix, conversation, support = seed(app.state.workbench)
-        listener = socket.socket()
-        listener.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-        options = Options()
-        options.binary_location = str(args.chrome_binary)
-        # Match the existing disposable journeys on hosted Linux runners.
-        if sys.platform == "linux":
-            options.add_argument("--no-sandbox")
-        for flag in ("--headless=new", "--disable-dev-shm-usage", "--window-size=1440,900"):
-            options.add_argument(flag)
-        driver = None
-        try:
-            driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
-            wait = WebDriverWait(driver, 15)
+        with serve(app, args) as host, host.record(receipt):
+            driver = host.browser(size='1440,900', timeout=15)
+            wait = driver.wait
             receipt["browser"] = {"name": driver.capabilities["browserName"], "version": driver.capabilities["browserVersion"]}
-            wait.until(lambda _: server.started)
-            find = lambda selector: driver.find_element(By.CSS_SELECTOR, selector)
-            js = driver.execute_script
+            find, js = driver.css, driver.execute_script
             rect = lambda element: js("return arguments[0].getBoundingClientRect().toJSON()", element)
             scroll = lambda element: js("return arguments[0].scrollTop", element)
 
             def viewport(width, height):
                 if f"{width}x{height}" not in viewports:
                     viewports.append(f"{width}x{height}")
-                driver.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {
-                    "width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+                driver.viewport(width, height)
 
             def go(suffix):
-                navigate_to(driver, base + prefix + suffix, diagnostics=args.output)
+                driver.go(prefix + suffix)
                 wait.until(lambda _: js("return document.fonts.status === 'loaded'"))
-                no_page_overflow()
+                driver.no_overflow(slack=1)
 
             def screenshot(name):
-                driver.save_screenshot(str(args.output / f"{name}.png"))
+                driver.screenshot(f'{name}.png')
 
-            def elements(selector):
-                return driver.find_elements(By.CSS_SELECTOR, selector)
-
-            def no_page_overflow():
-                assert js("return document.documentElement.scrollWidth <= innerWidth + 1"), "Page scrolls sideways"
+            elements = driver.all_css
 
             def fits(element, container=None):
                 bounds = rect(element)
@@ -159,7 +61,6 @@ def main(argv=None):
                 js("arguments[0].scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})", element)
                 wait.until(lambda _: js("const r=arguments[0].getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight+1 && arguments[0].contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))", element))
                 fits(element)
-
 
             def scroll_panel(panel, last):
                 bounds = fits(panel)
@@ -220,7 +121,7 @@ def main(argv=None):
                 switcher = find('.matter-switcher[popovertarget="matter-rail"]')
                 switcher.send_keys(Keys.ENTER)
                 rail = find("#matter-rail")
-                wait.until(lambda _: rail.is_displayed())
+                wait.until(lambda _, rail=rail: rail.is_displayed())
                 matters = elements("[data-matter-item]")
                 assert len(matters) == 37
                 measurements[f"matters_{width}x{height}"] = scroll_panel(rail, matters[-1])
@@ -230,7 +131,7 @@ def main(argv=None):
                 screenshot(f"matter-filter-{width}x{height}")
                 find("#matter-filter").send_keys(Keys.TAB)
                 driver.switch_to.active_element.send_keys(Keys.ESCAPE)
-                wait.until(lambda _: not rail.is_displayed())
+                wait.until(lambda _, rail=rail: not rail.is_displayed())
                 switcher.send_keys(Keys.TAB)
                 assert driver.switch_to.active_element == find(".matter-section-tabs a")
 
@@ -252,7 +153,7 @@ def main(argv=None):
                 assert not panel.is_displayed()
                 assert not js("return arguments[0].contains(document.activeElement)", panel)
                 assert question.get_property("value") == draft
-                no_page_overflow()
+                driver.no_overflow(slack=1)
             checks.append("Native matter chooser scrolls independently to the last of 37 matters and filters by title")
             checks.append("Escape closes the matter chooser and Tab bypasses its links")
             checks.append("History opens by keyboard, scrolls independently through 28 conversations and filters titles")
@@ -277,7 +178,7 @@ def main(argv=None):
             screenshot("source-beside-conversation")
             checks.append("Search opens a verified passage beside the conversation")
             find("[data-evidence-close]").click()
-            wait.until(lambda _: not driver.find_elements(By.CSS_SELECTOR, "#support-pane"))
+            wait.until(lambda _: not driver.all_css("#support-pane"))
             checks.append("Close returns to the active conversation cleanly")
 
             go("/compare")
@@ -309,7 +210,7 @@ def main(argv=None):
                     destination = urlsplit(link.get_attribute("href"))
                     reachable(link)
                     link.send_keys(Keys.ENTER)
-                    wait.until(lambda _: urlsplit(driver.current_url).path == destination.path)
+                    wait.until(lambda _, destination=destination: urlsplit(driver.current_url).path == destination.path)
                     assert find(".matter-section-tabs [aria-current]").get_attribute("title") == label
                     if label == "Case File":
                         sections = elements(".work-product-tabs a")
@@ -346,12 +247,12 @@ def main(argv=None):
                 assert find("[data-source-bulk-submit]").is_enabled()
                 action = row.find_element(By.CSS_SELECTOR, ".source-open-action")
                 reachable(action)
-                no_page_overflow()
+                driver.no_overflow(slack=1)
                 measurements[f"mobile_source_{width}"] = {"row": rect(row), "filename": name_bounds, "status": rect(status)}
                 screenshot(f"sources-mobile-actions-{width}")
                 destination = action.get_attribute("href")
                 action.click()
-                wait.until(lambda _: urlsplit(driver.current_url).path == urlsplit(destination).path)
+                wait.until(lambda _, destination=destination: urlsplit(driver.current_url).path == urlsplit(destination).path)
                 wait.until(lambda _: SOURCE_TEXT in find("main").text)
 
             checks.append("Mobile keyboard navigation reaches all four destinations and eight Case File sections")
@@ -374,15 +275,15 @@ def main(argv=None):
             def suggestion_ready(_):
                 nonlocal previous_suggestion_geometry
                 result = js("""const e=arguments[0],r=e.getBoundingClientRect();
-                    const top=document.querySelector('.topbar').getBoundingClientRect().bottom;
-                    return {focused:document.activeElement===e,top:r.top,bottom:r.bottom,
-                        topbar_bottom:top,viewport_height:innerHeight,scroll_y:scrollY,
-                        unobscured:e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};""", suggestion)
+                        const top=document.querySelector('.topbar').getBoundingClientRect().bottom;
+                        return {focused:document.activeElement===e,top:r.top,bottom:r.bottom,
+                            topbar_bottom:top,viewport_height:innerHeight,scroll_y:scrollY,
+                            unobscured:e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};""", suggestion)
                 measurements["short_desktop_suggestion_click"] = result
                 geometry = (result["top"], result["bottom"], result["scroll_y"])
                 settled = (previous_suggestion_geometry is not None
                     and all(abs(current - previous) <= .5
-                        for current, previous in zip(geometry, previous_suggestion_geometry)))
+                        for current, previous in zip(geometry, previous_suggestion_geometry, strict=True)))
                 previous_suggestion_geometry = geometry
                 return (settled and result["focused"] and result["unobscured"]
                     and result["top"] >= result["topbar_bottom"] - 1
@@ -391,8 +292,8 @@ def main(argv=None):
             wait.until(suggestion_ready)
             fits(suggestion)
             suggestion.click()
-            wait.until(lambda _: driver.find_elements(By.CSS_SELECTOR, ".notebook-item.status-suggested .notebook-provenance a"))
-            candidate = next(item for item in driver.find_elements(By.CSS_SELECTOR, ".notebook-item.status-suggested") if "North Annex" in item.text)
+            wait.until(lambda _: driver.all_css(".notebook-item.status-suggested .notebook-provenance a"))
+            candidate = next(item for item in driver.all_css(".notebook-item.status-suggested") if "North Annex" in item.text)
             assert "suggested" in candidate.text.casefold()
             support_link = candidate.find_element(By.CSS_SELECTOR, ".notebook-provenance a")
             reachable(support_link)
@@ -449,7 +350,7 @@ def main(argv=None):
                     assert js("return parseFloat(getComputedStyle(document.documentElement).fontSize)") >= 32
                 else:
                     js("const s=document.createElement('style');s.textContent='*{line-height:1.5!important;letter-spacing:.12em!important;word-spacing:.16em!important}p{margin-bottom:2em!important}';document.head.append(s)")
-                no_page_overflow()
+                driver.no_overflow(slack=1)
                 for selector in (".notebook-tools", ".notebook-library", ".notebook-stats", ".notebook-filter-form"):
                     fits(find(selector), find(".notebook-shell"))
                 button = find(".suggestion-tool button")
@@ -472,17 +373,7 @@ def main(argv=None):
             screenshot("notes-balanced-4k")
             checks.append("At 3840x2160 notes maintain a bounded reading measure")
             receipt["passed"] = True
-            (args.output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
             print(json.dumps(receipt))
-        except Exception as exc:
-            failure_evidence(args.output, driver, receipt, exc)
-            raise
-        finally:
-            if driver is not None:
-                driver.quit()
-            server.should_exit = True
-            thread.join(10)
-
 
 if __name__ == "__main__":
     main()

@@ -12,17 +12,7 @@ from case_intelligence.hierarchical_synthesis import (
 )
 
 
-class SourceEcho:
-    available = True
-
-    def __init__(self):
-        self.calls = []
-
-    def generate(self, **kwargs):
-        self.calls.append(kwargs)
-        return {"answerable": True, "claims": [
-            {"text": source.excerpt, "evidence_ids": [source.evidence_id]}
-            for source in kwargs["evidence"][:8]], "limitation": None, "missing_information": ""}
+from tests.source_echo import PopulatedEcho as SourceEcho
 
 
 @pytest.fixture
@@ -293,7 +283,7 @@ def test_transcript_backed_investigation_renders_caution_and_portable_version_li
     # Isolate this output/provenance regression from Linux ffprobe placement.
     # The uploaded fixture and persisted transcript still use the real media workflow.
     from case_intelligence.pilot_uploads import _MediaProbe
-    monkeypatch.setattr("case_intelligence.pilot_uploads._probe_media",
+    monkeypatch.setattr("case_intelligence.upload_admission._probe_media",
                         lambda source, media_type: _MediaProbe(10000, False, True))
     from case_intelligence.media_preflight import REVISION
     monkeypatch.setattr("case_intelligence.media_evidence.inspect_recording", lambda *args, **kwargs: {

@@ -323,6 +323,9 @@
                   "run": "da38cd54801cd47c354a30f400274ce6532cb565ef8ec6d1aa5ac543d4814308"
                 },
                 {
+                  "env": {
+                    "CORPUS_GUARD_BASE_SHA": "${{ github.event.pull_request.head.sha || github.sha }}"
+                  },
                   "if": "${{ always() }}",
                   "name": "Verify reviewed corpus inputs are unchanged",
                   "run": "a6ba23aea7c854940db83e866c66ed299ce5dc87ba5e8821564a8f55f3c24c97"
@@ -385,6 +388,9 @@
                   "run": "47dcfdebd3d20acd9e703d918313d0b8923a4116fbc4077904a1bfaeccf66757"
                 },
                 {
+                  "env": {
+                    "CORPUS_GUARD_BASE_SHA": "${{ github.event.pull_request.head.sha || github.sha }}"
+                  },
                   "if": "${{ always() }}",
                   "name": "Verify reviewed corpus inputs are unchanged",
                   "run": "a6ba23aea7c854940db83e866c66ed299ce5dc87ba5e8821564a8f55f3c24c97"
@@ -630,7 +636,7 @@
                   },
                   "id": "scope",
                   "name": "Select smoke coverage",
-                  "run": "18a9dc2a0a3ad15a392807ebed8df5766fb4daa5aaef5c8a68c7c59264e84ae3"
+                  "run": "734e13d707c3d88d772c8a63442e42816abe453616c3c4ba006221d28542fc45"
                 },
                 {
                   "if": "steps.scope.outputs.run != 'true'",
@@ -968,12 +974,17 @@
                 {
                   "if": "${{ needs.change-scope.outputs.docs_only != 'true' }}",
                   "name": "Check unused imports and locals",
-                  "run": "bbf91af7ecff6fede08249196741e2f99a6384e4cea540198ad8bac995f03ab4"
+                  "run": "e02380908511a2f9e98a29901267adc07747b83fa722345466c3baa7a6c8070b"
                 },
                 {
                   "if": "${{ needs.change-scope.outputs.docs_only != 'true' }}",
                   "name": "Enforce repository network contract",
                   "run": "09342aee0463c050910b7676a5a8d6dd68de1136e16954d3434b05c349212f2d"
+                },
+                {
+                  "if": "${{ needs.change-scope.outputs.docs_only != 'true' }}",
+                  "name": "Verify fixture ownership",
+                  "run": "4301cc061ac2743df236219d4fbecf8dce374b1309f0b322bc7094d898cfa29a"
                 },
                 {
                   "if": "${{ needs.change-scope.outputs.docs_only != 'true' && matrix.shard == 0 }}",
@@ -1728,6 +1739,11 @@
               {
                 "expected": null,
                 "name": "Enforce repository network contract",
+                "unavailable": null
+              },
+              {
+                "expected": null,
+                "name": "Verify fixture ownership",
                 "unavailable": null
               },
               {
@@ -2543,6 +2559,10 @@
             },
             {
               "state": "RUN",
+              "step": "Verify fixture ownership"
+            },
+            {
+              "state": "RUN",
               "step": "Verify application shard collection"
             },
             {
@@ -2631,6 +2651,10 @@
             {
               "state": "RUN",
               "step": "Enforce repository network contract"
+            },
+            {
+              "state": "RUN",
+              "step": "Verify fixture ownership"
             },
             {
               "state": "SKIP",
@@ -3193,6 +3217,10 @@
             },
             {
               "state": "RUN",
+              "step": "Verify fixture ownership"
+            },
+            {
+              "state": "RUN",
               "step": "Verify application shard collection"
             },
             {
@@ -3281,6 +3309,10 @@
             {
               "state": "RUN",
               "step": "Enforce repository network contract"
+            },
+            {
+              "state": "RUN",
+              "step": "Verify fixture ownership"
             },
             {
               "state": "SKIP",
@@ -3843,6 +3875,10 @@
             },
             {
               "state": "SKIP",
+              "step": "Verify fixture ownership"
+            },
+            {
+              "state": "SKIP",
               "step": "Verify application shard collection"
             },
             {
@@ -3931,6 +3967,10 @@
             {
               "state": "SKIP",
               "step": "Enforce repository network contract"
+            },
+            {
+              "state": "SKIP",
+              "step": "Verify fixture ownership"
             },
             {
               "state": "SKIP",

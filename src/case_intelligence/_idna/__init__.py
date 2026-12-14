@@ -30,6 +30,6 @@ with zipfile.ZipFile(io.BytesIO(data)) as source:
         sys.modules[fullname] = module
         exec(compile(source.read("idna/" + name + ".py"), module.__file__, "exec"), module.__dict__)
         globals()[name] = module
-IDNAError, encode = core.IDNAError, core.encode
-__version__ = package_data.__version__
+IDNAError, encode = globals()["core"].IDNAError, globals()["core"].encode
+__version__ = globals()["package_data"].__version__
 del data, source, module, name, fullname

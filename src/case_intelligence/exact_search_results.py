@@ -15,8 +15,12 @@ import time
 from typing import Iterable, Protocol
 
 from .exact_search import And, Literal, Not, Or, ParsedQuery, Proximity, match_positionals, matching_spans, parse_query, tokenize_text
-from .media_evidence import format_timestamp
-from .pilot_uploads import DOCX_MEDIA_TYPE, EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, TEXT_LINES_PER_CHUNK, PilotDocument, PilotStore, PilotUnit, is_media_type
+from .evidence_contracts import format_timestamp
+from .upload_contracts import (
+    DOCX_MEDIA_TYPE, EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, TEXT_LINES_PER_CHUNK, is_media_type,
+)
+from .pilot_records import PilotDocument, PilotUnit
+from .pilot_uploads import PilotStore
 from .unit_stream import UnitRecordLimit
 
 _SECTION_MEDIA_TYPES = {DOCX_MEDIA_TYPE} | EMAIL_MEDIA_TYPES | SPREADSHEET_MEDIA_TYPES
@@ -433,7 +437,7 @@ def search_documents(
     start = (selected_page - 1) * page_size
     selected = tuple(replace(item, previews=tuple({
         **passage_preview(unit, item.explanation, media_type=item.media_type, budget_check=check_budget), "position": position,
-    } for position, unit in zip(item.passage_positions, item.passages))) for item in matches[start:start + page_size])
+    } for position, unit in zip(item.passage_positions, item.passages, strict=True))) for item in matches[start:start + page_size])
     check_budget()
     return ExactSearchPage(parsed, selected, len(matches),
                            eligible, population, dict(exclusions), selected_page, pages,

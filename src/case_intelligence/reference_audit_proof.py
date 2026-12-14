@@ -10,7 +10,7 @@ import hashlib
 from itertools import batched
 import json
 
-from .pilot_uploads import IMAGE_MEDIA_TYPES, is_media_type
+from .upload_contracts import IMAGE_MEDIA_TYPES, is_media_type
 from .workbench_assistant_investigations import BATES_REFERENCE, BatesLabels, document_bates_map
 
 

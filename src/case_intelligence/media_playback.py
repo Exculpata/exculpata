@@ -13,9 +13,11 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Callable
 
-from .pilot_uploads import PilotDocument, PilotStore, UploadProblem, PlaybackChildStuck
+from .pilot_records import PilotDocument
+from .pilot_uploads import PilotStore
+from .upload_contracts import UploadProblem, PlaybackChildStuck
 from .playback_process_helper import STUCK_MESSAGE
-from .workspace_store import MatterRecord
+from .store_records import MatterRecord
 
 LOGGER = logging.getLogger(__name__)
 
@@ -146,7 +148,7 @@ class BrowserPlaybackCoordinator:
                     task.document_id,
                     task.source_version_id,
                     maximum_output_bytes=requested,
-                    cancelled=lambda: self._cancelled(
+                    cancelled=lambda task=task: self._cancelled(
                         task.matter_id, task.document_id
                     ),
                     force_full=task.force_full,

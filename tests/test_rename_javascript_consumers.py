@@ -1,5 +1,6 @@
 """Execute the source-locked construction consumers with synthetic inputs."""
 import json
+from functools import cache
 from pathlib import Path
 import re
 import shutil
@@ -8,6 +9,8 @@ import subprocess
 import pytest
 from tree_sitter import Language, Parser
 import tree_sitter_javascript
+
+from tests.workbench_assets import WORKBENCH_SCRIPTS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,8 +23,16 @@ def run_node(source):
     assert result.returncode == 0, result.stderr
 
 
+@cache
+def source_bytes(relative):
+    path = ROOT / relative
+    if path.name == WORKBENCH_SCRIPTS[0]:
+        return b"\n".join((path.parent / script).read_bytes() for script in WORKBENCH_SCRIPTS)
+    return path.read_bytes()
+
+
 def declaration(name, relative='src/case_intelligence/static/case-intelligence.js'):
-    source = (ROOT / relative).read_bytes()
+    source = source_bytes(relative)
     tree = Parser(Language(tree_sitter_javascript.language())).parse(source)
     pending = [tree.root_node]
     while pending:
@@ -221,7 +232,7 @@ assistantDock=null;assert.equal(assistantFragmentUrl('ignored'),'');
 
 def node_expressions(relative, node_type, predicate):
     """Extract real expressions; expected results below do not come from receipts."""
-    source = (ROOT / relative).read_bytes()
+    source = source_bytes(relative)
     tree = Parser(Language(tree_sitter_javascript.language())).parse(source)
     pending = [tree.root_node]
     found = []
@@ -304,7 +315,7 @@ assert.equal(new URL(origin).hostname,'127.0.0.1');
 
 @pytest.mark.parametrize('filename,lines', [
     ('browser-accept-assistant-passage.cjs', [58,87,99,100,104,110,117,118,120,126,135,141,160,162]),
-    ('browser-accept-manual-review.cjs', [104,110,113,139,148,149,151,168,169,171,183,200,201,224,274,340,341,369,373,383,396,404,406,410,420,428,432,493,501,540,564,565,584,594,616,624,638,646,655,678,706,709]),
+    ('browser-accept-manual-review.cjs', [125,132,135,161,170,171,173,190,191,193,205,222,223,254,304,374,375,403,407,417,430,438,440,444,454,462,466,527,535,578,602,603,622,632,654,662,682,690,699,722,750,753]),
     ('qa-people-browser.cjs', [19,28,35,53,61,62,63,64,65,67,82,84]),
     ('qa-team-groups-browser.cjs', [16,23,33,39,40,41,58,63,64,65,66,72,75,76,79,80]),
 ])
@@ -356,8 +367,8 @@ assert.deepEqual(EXPRESSIONS,[
  '/matters/m-1/upload-sessions/..%2Fother%3Fx%3D1%23fragment',
  '/matters/m-1/upload-sessions/upload-session-1?compact=true',
  '/matters/m-1/upload-sessions/upload-session-1/cancel',
- '/matters/m-1/assistant?assistant_from=sources',
- '/matters/m-1/sources/source-1/content?download=0#page=2&view=FitH&navpanes=0'
+ '/matters/m-1/sources/source-1/content?download=0#page=2&view=FitH&navpanes=0',
+ '/matters/m-1/assistant?assistant_from=sources'
 ]);
 '''.replace('EXPRESSIONS', source))
 

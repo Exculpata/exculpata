@@ -21,63 +21,9 @@ from case_intelligence.workbench import create_workbench_app
 from case_intelligence.work_product_exports import ExportProblem, validate_research_basis
 from case_intelligence.workflow_jobs import WorkflowFailure
 from case_intelligence.workspace_store import WorkspaceStore
-from tests.test_matter_media_workflow import ImmediateMediaProcessor
 
 
-QUESTION = (
-    "Compare supported agreements, conflicts, and unresolved questions across "
-    "the documents and recording about Pump Cedar."
-)
-DOCUMENTS = {
-    "Inspection note.txt": (
-        "During a training exercise, Pump Cedar showed an 18 psi reading while "
-        "a reference gauge showed 12 psi. The operator paused the exercise. "
-        "The reason for the difference was not yet established."
-    ),
-    "Maintenance entry.txt": (
-        "A technician replaced Pump Cedar's sensor after the exercise. The entry "
-        "does not record a follow-up comparison against the reference gauge."
-    ),
-    "Calibration comparison.txt": (
-        "The exercise display exceeded the reference gauge by 6 psi. "
-        "The maintenance entry lacks a documented verification measurement."
-    ),
-    "Break-room inventory.txt": "The inventory lists four cups and two chairs.",
-}
-TRANSCRIPT = (
-    "I saw the operator stop the exercise after comparing two readings.",
-    "I did not watch the sensor replacement",
-    "or any later measurement.",
-)
-
-
-class CedarGenerator:
-    """Return a close, independently supported sentence per selected passage."""
-
-    available = True
-
-    def generate(self, **kwargs):
-        claims = []
-        for source in kwargs["evidence"][:8]:
-            text = source.excerpt.split(". ", 1)[0]
-            if source.evidence_kind == "transcript":
-                text = "The machine transcript appears to say that " + text
-            claims.append({"text": text, "evidence_ids": [source.evidence_id]})
-        return {"answerable": bool(claims), "claims": claims,
-                "limitation": None, "missing_information": ""}
-
-
-class CedarMediaProcessor(ImmediateMediaProcessor):
-    """Controlled transcription transport; the generated WAV does not test ASR."""
-
-    def transcript(self, owner, external_job_id):
-        value = super().transcript(owner, external_job_id)
-        for index, (segment, text) in enumerate(zip(value["segments"], TRANSCRIPT)):
-            segment.update(text=text, model_text=text, start=index * 4.0,
-                           end=(index + 1) * 4.0, overlap=False,
-                           speaker={"cluster_id": "SPEAKER_00", "display_name": "SPEAKER_00",
-                                    "identity_state": "cluster"})
-        return value
+from tests.cedar_sources import DOCUMENTS, QUESTION, CedarGenerator, CedarMediaProcessor
 
 
 @pytest.fixture
@@ -85,7 +31,7 @@ def cedar(tmp_path, monkeypatch):
     # The supported Linux gate provides /usr/bin media tools. For local developer
     # runs, inspect these same WAV bytes with the installed executable instead.
     if not Path("/usr/bin/ffprobe").is_file():
-        from case_intelligence import media_preflight, pilot_uploads
+        from case_intelligence import media_preflight, source_playback
         executables = {f"/usr/bin/{name}": shutil.which(name) for name in ("ffprobe", "ffmpeg")}
         assert all(executables.values()), "Install media tools to inspect the generated fixture"
         def command_for(command):
@@ -95,7 +41,7 @@ def cedar(tmp_path, monkeypatch):
         def popen(command, *args, **kwargs):
             return subprocess.Popen(command_for(command), *args, **kwargs)
         shim = SimpleNamespace(**{**vars(subprocess), "run": run, "Popen": popen})
-        monkeypatch.setattr(pilot_uploads, "subprocess", shim)
+        monkeypatch.setattr(source_playback, "subprocess", shim)
         monkeypatch.setattr(media_preflight, "subprocess", shim)
     app = create_workbench_app(
         tmp_path / "runtime", generator=CedarGenerator(), auth_mode="test",

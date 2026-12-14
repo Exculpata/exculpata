@@ -1,11 +1,6 @@
 """Persist independent mode and accent choices, including the legacy theme upgrade."""
 from importlib import resources
 
-from fastapi import Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
-
-from .compat_env import response_headers
-from .identity import IdentityService
 from .store_records import PrincipalPreferenceRecord
 
 CHOICES = {"theme": ("dark", "light"), "accent": ("cyan", "green", "amber")}
@@ -34,7 +29,7 @@ def read_preference(workspace, principal_id):
 
 
 def set_preference(workspace, principal_id, field, value):
-    from .workspace_store import WorkspaceProblem
+    from .store_records import WorkspaceProblem
     selected = (value or "").strip().casefold()
     if field not in CHOICES or selected not in CHOICES[field]:
         raise WorkspaceProblem(f"Choose an available appearance {field}.")
@@ -48,25 +43,3 @@ def set_preference(workspace, principal_id, field, value):
             (principal.principal_id, selected, workspace._now()),
         )
         return read_preference(workspace, principal_id)
-
-
-def register_appearance_routes(app, *, workspace, require_csrf, auth_context, audit):
-    def save(request, field, value, next_path):
-        context = auth_context(request)
-        if value not in CHOICES[field]:
-            raise HTTPException(400, f"Choose an available appearance {field}.")
-        preference = set_preference(workspace, context.principal_id, field, value)
-        audit(request, f"preference.{field}", "success", context=context,
-              object_type="principal", object_id=context.principal_id)
-        return RedirectResponse(IdentityService.safe_next(next_path, default="/"), status_code=303,
-                                headers=response_headers(field.title(), getattr(preference, field)))
-
-    @app.post("/preferences/theme", dependencies=[Depends(require_csrf)], include_in_schema=False)
-    def theme(request: Request, theme: str = Form(..., max_length=24),
-              next_path: str = Form("/", alias="next", max_length=2_048)):
-        return save(request, "theme", theme, next_path)
-
-    @app.post("/preferences/accent", dependencies=[Depends(require_csrf)], include_in_schema=False)
-    def accent(request: Request, accent: str = Form(..., max_length=24),
-               next_path: str = Form("/", alias="next", max_length=2_048)):
-        return save(request, "accent", accent, next_path)

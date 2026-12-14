@@ -71,6 +71,10 @@ def write_probe(root: Path, destination: Path, case: dict) -> Path:
                   "from fastapi.testclient import TestClient\n"
                   "from tests.fixture_write import fixture_write\n"
                   "from case_intelligence import workbench as module\n"
+                  "try:\n"
+                  "    from case_intelligence import workbench_index\n"
+                  "except ImportError:\n"
+                  "    workbench_index = module\n"
                   "from case_intelligence.generation import UnavailableGenerator\n"
                   "from case_intelligence.pilot_uploads import PilotDocument\n"
                   "ACTOR = 'development-taylor-morgan'\n")

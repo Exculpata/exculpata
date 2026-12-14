@@ -54,9 +54,9 @@ def test_main_preserves_stdin_for_password_reader(
     def stop_before_writes(*args, **kwargs):
         raise RuntimeError("synthetic stop after password input")
 
-    monkeypatch.setattr(installer, "_preflight", lambda *a, **kw: ())
-    monkeypatch.setattr(installer, "_password", password_reader)
-    monkeypatch.setattr(installer, "_prepare_directories", stop_before_writes)
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda *a, **kw: ())
+    monkeypatch.setattr(installer.bootstrap, "_password", password_reader)
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", stop_before_writes)
     assert installer.main() == 1
     assert seen == [(None, secret)]
     output = capsys.readouterr().out
@@ -85,7 +85,7 @@ def test_explicit_legacy_tier_is_accepted_as_metadata(monkeypatch, tmp_path):
         seen.append(args.model_tier)
         raise RuntimeError("synthetic stop before provisioning")
 
-    monkeypatch.setattr(installer, "_preflight", preflight)
+    monkeypatch.setattr(installer.preflight, "_preflight", preflight)
     assert installer.main() == 1
     assert seen == ["gpu-8"]
     assert not (tmp_path / "node").exists()
@@ -104,7 +104,7 @@ def test_default_collects_identity_without_selecting_a_bundle_or_tier(monkeypatc
         seen.append((args.admin_username, args.admin_display_name, args.models, args.model_tier))
         raise RuntimeError("synthetic stop before provisioning")
 
-    monkeypatch.setattr(installer, "_preflight", preflight)
+    monkeypatch.setattr(installer.preflight, "_preflight", preflight)
     assert installer.main() == 1
     assert seen == [("synthetic.admin", "Synthetic Administrator", "none", None)]
     assert len(prompts) == 3
@@ -128,11 +128,11 @@ def test_selected_tier_is_saved_and_preserved_on_resume(tmp_path, monkeypatch, t
     assert "external_generator" not in record
     seen = []
     scripted_input(monkeypatch, [])
-    monkeypatch.setattr(installer, "_password", lambda args: "synthetic-bootstrap-password")
-    monkeypatch.setattr(installer, "_preflight", lambda *a, **kw: ())
-    monkeypatch.setattr(installer, "_run", lambda *a, **kw: None)
-    monkeypatch.setattr(installer, "_handoff", lambda *a, **kw: None)
-    monkeypatch.setattr(installer, "_provision", lambda console, args, *a, **kw: seen.append(args.model_tier))
+    monkeypatch.setattr(installer.bootstrap, "_password", lambda args: "synthetic-bootstrap-password")
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda *a, **kw: ())
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **kw: None)
+    monkeypatch.setattr(installer.health, "_handoff", lambda *a, **kw: None)
+    monkeypatch.setattr(installer.provision, "_provision", lambda console, args, *a, **kw: seen.append(args.model_tier))
     monkeypatch.setattr(sys, "argv", ["install", "install", "--resume", "--root", str(root),
                                     "--model-tier", "gpu-24", "--non-interactive"])
     assert installer.main() == 0

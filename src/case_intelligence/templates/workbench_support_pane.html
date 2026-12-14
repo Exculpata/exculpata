@@ -23,8 +23,8 @@
   <div class="support-toolbar">
     {% if support.previous_href %}<a class="icon-button" href="{{ entity_context_href(support.previous_href, entity_return_to|default(request.query_params.get('entity_return_to', ''))) }}" aria-label="Previous section"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></a>{% else %}<span class="icon-button disabled"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></span>{% endif %}
     {% set fallback_return = support_return_to|default(request.url.path ~ '?' ~ request.url.query ~ '#support-pane') %}
-    <a href="/matters/{{ matter.slug }}/entities?support={{ support.support_token }}&amp;return_to={{ (entity_return_to|default(request.query_params.get('entity_return_to', '')) or fallback_return)|urlencode }}">Attach to entity</a>
-    <a href="/matters/{{ matter.slug }}/chronology?support={{ support.support_token }}&amp;return_to={{ (entity_return_to|default(request.query_params.get('entity_return_to', '')) or fallback_return)|urlencode }}">Use in event or assertion</a>
+    <a href="/matters/{{ matter.slug }}/entities?support={{ support.support_token }}&amp;return_to={{ (support_return_to|default('') or entity_return_to|default(request.query_params.get('entity_return_to', '')) or fallback_return)|urlencode }}">Attach to entity</a>
+    <a href="/matters/{{ matter.slug }}/chronology?support={{ support.support_token }}&amp;return_to={{ (support_return_to|default('') or entity_return_to|default(request.query_params.get('entity_return_to', '')) or fallback_return)|urlencode }}">Use in event or assertion</a>
     {% if _compare_href %}<a href="{{ _compare_href }}">Compare</a>{% endif %}
     <span class="support-position">{{ support.location }}</span>
     <form method="post" action="/matters/{{ matter.slug }}/notebook/from-support/{{ support.support_token }}" data-working-form data-working-label="Saving…">

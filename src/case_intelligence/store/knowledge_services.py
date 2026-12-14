@@ -6,11 +6,10 @@ Existing store entry points remain inherited; no new connection or commit owner.
 
 class KnowledgeServicesMixin:
     def _matter_purpose_service(self, *, administrator_override=False):
-        from ..matter_purpose import MatterPurposeService
         from ..matter_purpose_repository import MatterPurposeRepository
         unit = self.entity_repository(export_read=administrator_override,
                                       administrator_override=administrator_override)
-        return MatterPurposeService(MatterPurposeRepository(unit, self._append_audit_event_locked))
+        return MatterPurposeRepository(unit, self._append_audit_event_locked)
 
     def matter_purpose(self, matter_id, actor_id, *, administrator_override=False,
                        check_authority=lambda: None):
@@ -40,4 +39,3 @@ class KnowledgeServicesMixin:
         from ..assertion_repository import AssertionRepository
         return AssertionRepository(self.entity_repository(
             export_read=export_read, administrator_override=administrator_override))
-

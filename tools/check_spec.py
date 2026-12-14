@@ -658,7 +658,7 @@ class StaticForbidden:
             raise RuleNotInterpretable()
         annotations = [ast.parse(text, mode="eval").body for text in
                        ("str", "str", "dict[str, str]", "bool")]
-        for actual, expected in zip([arg.annotation for arg in args.args] + [node.returns], annotations):
+        for actual, expected in zip([arg.annotation for arg in args.args] + [node.returns], annotations, strict=True):
             if actual is not None and ast.dump(actual) != ast.dump(expected):
                 raise RuleNotInterpretable()
         if any(arg.type_comment for arg in args.args):
@@ -908,7 +908,7 @@ def check_import_boundary(spec: Spec, repo: Path, report: Report) -> None:
                 report.add("OK", "b", f"{mod} is new and {map_rel} is inside the allowed paths")
 
     prescriptions = []
-    for n, (line, heading) in enumerate(zip(spec.lines, spec.headings), 1):
+    for n, (line, heading) in enumerate(zip(spec.lines, spec.headings, strict=True), 1):
         if line.startswith("#") or NEGATION_RE.search(line):
             continue
         if not REUSE_RE.search(line) and not re.search(r"reuse", heading, re.I):
@@ -1225,11 +1225,11 @@ def design_fence(spec: Spec, repo: Path, report: Report) -> None:
         for m in matched:
             by_name[Path(m).name] = by_name.get(Path(m).name, 0) + 1
 
-        def named(m: str) -> bool:
+        def named(m: str, counts=by_name) -> bool:
             if covered(m, fence_paths):
                 return True
             name = Path(m).name   # a bare file name counts only as a whole token and only when it is unambiguous
-            return by_name[name] == 1 and re.search(r"(?<![\w/.\-])" + re.escape(name) + r"(?![\w\-])", text) is not None
+            return counts[name] == 1 and re.search(r"(?<![\w/.\-])" + re.escape(name) + r"(?![\w\-])", text) is not None
 
         missing = [m for m in matched if not named(m)]
         if not missing:

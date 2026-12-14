@@ -1,6 +1,7 @@
 """Review leads from chronology and differences between rendered and native pages."""
 from __future__ import annotations
 
+from itertools import pairwise
 from collections import Counter
 from datetime import datetime
 from email.utils import parsedate_to_datetime
@@ -40,7 +41,7 @@ def email_hops(message, findings, gaps):
         except (IndexError, ValueError, OverflowError, TypeError):
             gaps.append("mail_hop_clock_unresolved")
             times.append(None)
-    for index, (later, earlier) in enumerate(zip(times, times[1:]), 1):
+    for index, (later, earlier) in enumerate(pairwise(times), 1):
         if earlier and later and earlier > later:
             findings.append(dict(kind="hop_reversal", received_header=index,
                                  difference_seconds=int((earlier - later).total_seconds())))

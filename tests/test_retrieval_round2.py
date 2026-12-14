@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from case_intelligence import embedding_index, retrieval_endpoints as endpoints
-from case_intelligence import review_bench_v2 as review
+from case_intelligence import retrieval_adapters as review
 from case_intelligence.pilot_uploads import PilotDocument
 from case_intelligence.workbench import CaseIntelligenceWorkbench
 

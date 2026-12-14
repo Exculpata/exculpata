@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import io
 import threading
-import time
-import wave
 import zipfile
 
 from fastapi.testclient import TestClient
@@ -22,19 +20,8 @@ from case_intelligence.report_materials import snapshot_report_materials
 from case_intelligence.workbench import create_workbench_app
 from case_intelligence.workspace_store import WorkspaceProblem, WorkspaceStore
 from tests.test_guided_reports import finished, queue
-from tests.test_matter_media_workflow import ImmediateMediaProcessor
 
-ACTOR = "development-taylor-morgan"
-INSPECTION = (
-    "During a training exercise, Pump Cedar showed an 18 psi reading while a "
-    "reference gauge showed 12 psi. The operator paused the exercise. "
-    "The reason for the difference was not yet established."
-)
-RECOLLECTION = (
-    "I saw the operator stop the exercise after comparing two readings. "
-    "I did not watch the sensor replacement or any later measurement."
-)
-QUESTION = "What can we establish about the discrepancy, what happened afterward, and what remains unverified?"
+from tests.answer_scenarios import ACTOR, INSPECTION, RECOLLECTION, QUESTION, CedarProcessor, synthetic_pcm, await_sources
 
 
 def inspection_pdf():
@@ -54,22 +41,6 @@ def inspection_pdf():
     return output.getvalue()
 
 
-def synthetic_pcm():
-    output = io.BytesIO()
-    with wave.open(output, "wb") as audio:
-        audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
-        audio.writeframes(b"\x00\x00" * 8000 * 3)
-    return output.getvalue()
-
-
-class CedarProcessor(ImmediateMediaProcessor):
-    def transcript(self, owner, external_job_id):
-        result = super().transcript(owner, external_job_id)
-        segment = {**result["segments"][0], "start": 0.5, "end": 2.5,
-                   "text": RECOLLECTION, "model_text": RECOLLECTION}
-        return {**result, "segments": [segment]}
-
-
 class RetrievedTextClient:
     available = True
 
@@ -85,7 +56,7 @@ class RetrievedTextClient:
 def cedar(tmp_path, monkeypatch):
     monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
     app = create_workbench_app(tmp_path / "runtime", generator=RetrievedTextClient(),
-        auth_mode="test", media_processor=CedarProcessor(), media_poll_seconds=.01)
+        auth_mode="test", media_processor=CedarProcessor(RECOLLECTION), media_poll_seconds=.01)
     with TestClient(app) as client:
         bench = app.state.workbench
         bench.answers.close()
@@ -96,33 +67,7 @@ def cedar(tmp_path, monkeypatch):
                        ("Staff recollection recording.wav", synthetic_pcm(), "audio/wav")]:
             uploaded = client.post(f"/matters/{matter.slug}/uploads", files=[("files", upload)], follow_redirects=False)
             assert uploaded.status_code == 303, uploaded.text
-        store = bench.source_store(matter)
-        deadline = time.monotonic() + 8
-        continued_inspections = set()
-        while time.monotonic() < deadline:
-            documents = tuple(store.documents.values())
-            for document in documents:
-                if document.media_type == "audio/wav" and document.state == "needs_review":
-                    job = bench.workspace.media_job(matter.matter_id, document.document_id, document.version_id)
-                    inspection_id = job.preflight.get("inspection_id") if job else None
-                    if (job and job.state == "cancelled" and inspection_id
-                            and inspection_id not in continued_inspections):
-                        # The silent PCM carrier deliberately needs the supported
-                        # human decision once its durable inspection is held.
-                        # The source can still say needs_review after requeue.
-                        response = client.post(f"/matters/{matter.slug}/sources/{store.action_token(document)}/recording-check",
-                            data={"action": "continue", "inspection_id": inspection_id}, follow_redirects=False)
-                        assert response.status_code == 303, response.text
-                        continued_inspections.add(inspection_id)
-            readiness = bench.workspace.matter_readiness(matter.matter_id)
-            if (len(documents) == 2 and all(document.state == "ready" for document in documents)
-                    and readiness.can_query and readiness.searchable_count == 2):
-                break
-            time.sleep(.01)
-        assert (len(documents) == 2 and all(document.state == "ready" for document in documents)
-                and readiness.can_query and readiness.searchable_count == 2), (
-            [(d.display_name, d.state, d.message) for d in documents], readiness,
-        )
+        documents = await_sources(client, matter, 2, timeout=8)
         documents = {"transcript" if doc.media_type == "audio/wav" else "pdf": doc for doc in documents}
         assert "18 psi" in documents["pdf"].parsed_units()[0].text
         assert RECOLLECTION in documents["transcript"].parsed_units()[0].text

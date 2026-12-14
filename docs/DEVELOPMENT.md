@@ -121,6 +121,15 @@ capability claims when behavior changes; keep historical receipts dated.
 
 ### Synthetic fixture writes
 
+Run `make fixture-check` locally. Both CI shards run the same source inventory
+before the application suite. It checks the root test tree, including
+untracked Python sources, and the application bridge `scripts/corpus_product.py`.
+For device setup use `device_fixture(registry)`. For the development inventory
+or the source registry use `inventory_fixture(store)` or `source_fixture(store)`.
+These helpers enter the real owner transaction and reject retained or
+cross-thread handles. Independent PostgreSQL setup uses `postgres_execute`,
+`postgres_cursor`, and `postgres_commit` on psycopg objects.
+
 Tests that start background workers must respect their job ownership and the
 workspace transaction lock. Prefer public workflow transitions over direct SQL
 to establish retry states. If a fixture manually claims and completes a job,
@@ -144,7 +153,7 @@ transitions outside the SQL fixture. The inventory rejects workspace method call
 inside SQL scopes, including private methods and saved aliases, rather than guessing
 which public methods commit. An unknown method name selected with `getattr` still
 retains a known workspace receiver for this rule. Explicit media mode retains its separate non-atomic
-seed contract. Deliberate isolated callback probes need an exact-statement reason.
+seed contract. Deliberate isolated callback probes require statement review.
 Yielded connections, cursors and saved methods are valid only on the owning
 thread during the boundary; expired or transferred handles raise before touching
 SQLite. Retained, returned or passed cursor results acquired inside a fixture
@@ -179,7 +188,7 @@ hold the source workspace lock outside a fixture transaction. Backups inside
 `fixture_write` remain unsupported even through the raw connection.
 Connection-limit changes and interruption also
 require the owning lock or fixture boundary; deliberate cross-thread cancellation
-experiments need an exact-statement concurrency reason.
+experiments require statement review.
 Use the yielded handle for scripts, connection contexts and explicit transaction
 control, including direct, saved or unbound `__enter__`/`__exit__` calls.
 DDL, transactional metadata PRAGMAs, CTE writes and semicolon/BOM-prefixed writes
@@ -188,9 +197,9 @@ without an implicit transaction. PRAGMA setters support only `user_version` and
 `application_id`; other setters and action PRAGMAs fail before execution, including
 inside scripts and EXPLAIN. Read-only PRAGMA queries remain supported. Deliberate
 independent-connection configuration, such as a contention writer's busy timeout,
-requires the owning lock and an exact-statement reason. ATTACH, DETACH and VACUUM
+uses `fail_fast_on_contention` under the owning lock. ATTACH, DETACH and VACUUM
 are rejected; deliberate raw attachment injection is limited to explicitly
-annotated negative tests on isolated synthetic connections. Outer scripts execute complete SQLite statements within the fixture
+reviewed negative tests on isolated synthetic connections. Outer scripts execute complete SQLite statements within the fixture
 transaction, without sqlite3's implicit pre-script commit; explicit transaction
 commands and rollback conflict policies in scripts are rejected before execution.
 A nested handle rejects `executescript`, commit/rollback, transaction-control SQL, rollback conflict clauses and
@@ -265,10 +274,16 @@ Shared checker harnesses reuse that module; they do not own a second fixture
 deny list. Optional precision improvements in
 [#333](https://github.com/Exculpata/exculpata/issues/333) must preserve these gates.
 
-Structural rejection cannot be suppressed with `# fixture-write:` comments.
-Exact-statement exceptions remain available for deliberate raw SQLite operations
-in isolated synthetic contention, corruption, migration and lifetime tests. They
-never establish ownership for later operations. Negative runtime probes that need
+Prose never suppresses a diagnostic. If acquiring the ordinary lock would
+invalidate a contention, migration, restore, observer, fault or negative-control
+test, explain the purpose beside the operation and review the exact statement.
+Inspect `check_fixture_writes(source, relative_path)` for its qualified scope,
+rule and normalized Python AST SHA-256. Record the repository-relative path,
+scope, rule, digest and purpose as one CSV row in `tests/fixture_operations.csv`.
+Keep records and tests in the same change. Every row must match exactly one
+operation and rule. Changed, duplicated, unscoped and stale entries fail.
+No record can authorize structural violations, deferred SQL, or a write
+to the wrong owner within a fixture scope. Negative runtime probes that need
 unsupported syntax use fixed named inputs through `tests.fixture_probe`; their
 same source is both executed and checked for rejection. Callback identity,
 expiration, transaction rollback and actual raw side effects remain asserted.
@@ -287,8 +302,8 @@ assignments, and recognizes keyword workspace arguments. Dynamic
 PRAGMAs require a yielded handle; use parameterized table-valued PRAGMA queries
 for dynamic schema inspection. Class-local aliases remain separate from module and enclosing function aliases;
 methods and comprehensions resolve names through their lexical scope. A direct
-SQLite connection to a workspace path keeps that provenance: exempting its
-creation does not exempt subsequent writes, contexts or transaction control.
+SQLite connection to a workspace path keeps that provenance. Reviewing its
+creation confers no permission for subsequent writes, contexts or transaction control.
 Alias assignments across branches, loops and exception paths are merged
 conservatively. Dynamic SQL must use the yielded handle so transaction-ending
 statements cannot bypass its runtime checks.

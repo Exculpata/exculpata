@@ -7,7 +7,7 @@ from .stream import DecodedLines
 
 def page_facts(record):
     """Project only explicitly supplied components; references remain strings."""
-    raw = dict(zip(record.headers, record.cells or ()))
+    raw = dict(zip(record.headers, record.cells or (), strict=True))
     components = dict(record.optional_values)
     filename = components["location_filename"]
     directory = components.get("location_directory")
@@ -20,7 +20,7 @@ def page_facts(record):
 
 
 def optional_values(record, values=None):
-    raw = dict(zip(record.headers, record.cells or ()))
+    raw = dict(zip(record.headers, record.cells or (), strict=False))
     pairs = list(record.optional_values)
     pairs.extend((name, raw[name]) for name in ("boundary", "offset", "location", "rotation") if name in raw)
     components = dict(record.optional_values)
@@ -28,7 +28,7 @@ def optional_values(record, values=None):
         pairs.append(("image_type", components["location_image_type"]))
     if values is not None:
         pairs.extend(zip(("page_label", "volume", "path", "document_break", "page_count"),
-                         (values[0], values[1], values[2], values[3], values[6])))
+                         (values[0], values[1], values[2], values[3], values[6]), strict=True))
     return tuple(pairs)
 
 

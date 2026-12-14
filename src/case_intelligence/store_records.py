@@ -4,7 +4,17 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from .review_budget import budget_metadata, budget_description
-from .source_locations import SourceScanItem
+
+
+@dataclass(frozen=True)
+class SourceScanItem:
+    relative_path: str
+    display_name: str
+    media_type: str
+    byte_size: int
+    stable_device: int
+    stable_inode: int
+    stable_mtime_ns: int
 
 
 class WorkspaceProblem(ValueError):
@@ -910,3 +920,8 @@ class AnswerNotebookContextRecord:
     body: str
     date_label: str
     content_digest: str
+
+
+# Citation columns shared by human knowledge, graph and assertion readers.
+REFERENCE_FIELDS = ('document_id', 'source_version_id', 'source_name', 'location',
+                    'unit_number', 'chunk_id', 'excerpt_digest', 'excerpt', 'support_token')

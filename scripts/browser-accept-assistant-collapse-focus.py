@@ -1,32 +1,6 @@
 #!/usr/bin/env python3
 """Synthetic regression for deferred assistant collapse and expand focus."""
-
-from __future__ import annotations
-
-import argparse
-import json
-from pathlib import Path
-import socket
-import sys
-import tempfile
-import threading
-from urllib.parse import urlparse
-
-import uvicorn
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-
-from browser_navigation import navigate_to, wait_for_replacement
-from synthetic_browser_environment import isolate_environment
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-
-from case_intelligence.generation import UnavailableGenerator
-from case_intelligence.workbench import create_workbench_app
+from browser_acceptance.runtime import arguments, scratch, serve, synthetic_app
 
 DELAY_COLLAPSE_FRAME = """
 (() => {
@@ -54,57 +28,19 @@ DELAY_COLLAPSE_FRAME = """
 })();
 """
 
-
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--chrome-binary", type=Path, required=True)
-    parser.add_argument("--chromedriver", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-    if args.output.exists() and any(args.output.iterdir()):
-        raise ValueError("Choose a new or empty output directory.")
-    args.output.mkdir(parents=True, exist_ok=True)
-    isolate_environment()
+    args = arguments()
     report = dict(synthetic_only=True, passed=False, checks=[])
-    driver = None
-    with tempfile.TemporaryDirectory(prefix="exculpata-collapse-focus-") as temporary:
-        app = create_workbench_app(
-            Path(temporary).resolve() / "runtime", auth_mode="preview",
-            generator=UnavailableGenerator(), background_ingestion=False,
-            learned_retrieval=False,
-        )
-        listener = socket.socket()
-        listener.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-        options = Options()
-        options.binary_location = str(args.chrome_binary)
-        for flag in ("--headless=new", "--no-sandbox", "--disable-dev-shm-usage",
-                     "--no-proxy-server", "--window-size=1440,1000"):
-            options.add_argument(flag)
-        try:
-            driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
-            driver.set_page_load_timeout(30)
-            driver.set_script_timeout(30)
-            driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {
-                "source": DELAY_COLLAPSE_FRAME,
-            })
+    with scratch() as temporary:
+        app = synthetic_app(temporary / 'runtime', auth_mode='preview', isolated=True)
+        with serve(app, args) as host, host.record(report):
+            driver = host.browser()
+            driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": DELAY_COLLAPSE_FRAME})
             report["browser_version"] = driver.capabilities["browserVersion"]
-            wait = WebDriverWait(driver, 20)
-            wait.until(lambda _: server.started)
+            wait, find = driver.wait, driver.css
+            go = driver.go
 
-            def find(selector):
-                return driver.find_element(By.CSS_SELECTOR, selector)
-
-            def go(path):
-                navigate_to(driver, base + path, diagnostics=args.output)
-
-            def submit(selector):
-                element = find(selector)
-                element.click()
-                wait_for_replacement(driver, wait, element)
+            submit = driver.submit_and_wait
 
             def collapsed():
                 return driver.execute_script(
@@ -118,20 +54,17 @@ def main():
             def expand():
                 find("[data-assistant-expand]").click()
                 wait.until(lambda d: d.execute_script("""
-                    const dock = document.querySelector('[data-assistant-dock]');
-                    const target = dock.querySelector('textarea:not(:disabled)')
-                        || dock.querySelector('[data-assistant-collapse]');
-                    return !document.body.classList.contains('assistant-collapsed')
-                        && document.activeElement === target;
-                """))
+                        const dock = document.querySelector('[data-assistant-dock]');
+                        const target = dock.querySelector('textarea:not(:disabled)')
+                            || dock.querySelector('[data-assistant-collapse]');
+                        return !document.body.classList.contains('assistant-collapsed')
+                            && document.activeElement === target;
+                    """))
 
             go("/auth/login?next=/matters/manage")
             submit('button[name="identity_subject"][value="taylor-morgan"]')
             wait.until(lambda d: "/auth/login" not in d.current_url)
-            go("/matters/new")
-            find("#matter-name").send_keys("Synthetic assistant focus acceptance")
-            submit(".matter-form button[type=submit]")
-            wait.until(lambda d: urlparse(d.current_url).path.endswith("/setup"))
+            driver.new_matter("Synthetic assistant focus acceptance")
             if collapsed():
                 expand()
             assert not collapsed()
@@ -164,17 +97,7 @@ def main():
             report["checks"].append("C: Expand with no other action focuses the enabled textarea or collapse button")
             assert not report.get("failures"), report.get("failures")
             report["passed"] = True
-        finally:
-            try:
-                if driver:
-                    driver.quit()
-            finally:
-                server.should_exit = True
-                thread.join(timeout=10)
-                listener.close()
-                (args.output / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -214,7 +214,7 @@ def test_documented_identifiers_match_code_or_the_legacy_list():
 
 
 def test_browser_readiness_harnesses_use_the_dispatched_event():
-    producer = _read("src/case_intelligence/static/case-intelligence.js")
+    producer = _read("src/case_intelligence/static/workbench-activity.js")
     assert f'CustomEvent("{CURRENT_STEM}:readiness"' in producer
     for driver in ("matter-knowledge", "email-coverage"):
         source = _read(f"scripts/browser-accept-{driver}.py")
@@ -229,10 +229,10 @@ def test_activity_readiness_events_initialize_and_preserve_both_names():
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js is required to execute the browser event regression")
-    source = _read("src/case_intelligence/static/case-intelligence.js")
+    source = _read("src/case_intelligence/static/workbench-activity.js")
     activity = source.split(
         "/* A workspace-wide activity drawer keeps background work visible across pages. */", 1
-    )[1].split("/* Compact matter navigation, persisted appearance, and the cross-workspace assistant. */", 1)[0]
+    )[1].split("/* Per-workflow progress polling. */", 1)[0]
     script = r'''
 const assert = require('node:assert/strict');
 const delays = [];

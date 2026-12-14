@@ -10,6 +10,11 @@ evidence integrity and the rules that still require human judgment.
 For hand-written policy checks, follow the
 [bounded fail-closed contract](CODING_STANDARDS.md#bounded-fail-closed-checker-contract).
 
+Run `make fixture-check` before the application suite. Use `fixture_write` for
+workspace setup and `device_fixture` for the local login registry. Comments
+grant no permission. A deliberate raw operation requires an individually
+reviewed statement in `tests/fixture_operations.csv` and its purpose by the test.
+
 ## Restate the goal before coding
 
 Read the issue, current comments, assignees, claims and related PRs. Respect

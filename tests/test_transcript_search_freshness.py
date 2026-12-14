@@ -1,4 +1,5 @@
 """Synthetic HTTP edits, durable stores and restart reconciliation; no models."""
+from tests.fixture_write import source_fixture
 import hashlib
 import io
 import shutil
@@ -10,7 +11,7 @@ import pytest
 from tests.fixture_write import fixture_write
 from fastapi.testclient import TestClient
 
-from case_intelligence import workbench as module
+from case_intelligence import workbench as module, workbench_index
 from case_intelligence.generation import UnavailableGenerator
 from case_intelligence.pilot_uploads import PilotDocument
 
@@ -38,9 +39,9 @@ class SearchProjection:
         assert sql.startswith("SELECT document_id,current_source_version_id")
         self.matter_id = params[0]
 
-    def fetchall(self):
-        return [(key[1], value["source_version_id"]) for key, value in self.documents.items()
-                if key[0] == self.matter_id]
+    def __iter__(self):
+        return ((key[1], value["source_version_id"]) for key, value in self.documents.items()
+                if key[0] == self.matter_id)
 
     def commit(self):
         pass
@@ -63,8 +64,8 @@ def projection(monkeypatch):
     monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
     result = SearchProjection()
     monkeypatch.setattr(module, "apply_postgres_migrations", lambda _: None)
-    monkeypatch.setattr(module, "retain_postgres_workbench_matters", lambda *a, **kw: None)
-    monkeypatch.setattr(module, "upsert_postgres_document", result.upsert)
+    monkeypatch.setattr(workbench_index, "retain_postgres_workbench_matters", lambda *a, **kw: None)
+    monkeypatch.setattr(workbench_index, "upsert_postgres_document", result.upsert)
     return result
 
 
@@ -221,9 +222,9 @@ def test_old_registry_without_receipt_is_backfilled_once(tmp_path, projection):
         store = bench.source_store(matter)
         payload = store._document_payload(document)
         payload.pop("transcript_index_basis", None)
-        with store.mutation_guard(), store._registry:
-            # fixture-write: Source registry fixture mutation holds its dedicated source mutation guard.
-            store._registry.execute("UPDATE source_document SET payload=? WHERE document_id=?",
+        with source_fixture(store) as db:
+            # Source registry fixture mutation holds its dedicated source mutation guard.
+            db.execute("UPDATE source_document SET payload=? WHERE document_id=?",
                 (json.dumps(payload), document.document_id))
     before = projection.writes
     with TestClient(app(runtime, projection)) as client:

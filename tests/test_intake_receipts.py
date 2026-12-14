@@ -374,7 +374,7 @@ def test_receipt_bundle_limits_refuse_complete_claim_without_omitting_rows(tmp_p
     w, m, receipts = seed(tmp_path)
     try:
         ready(receipts, m)
-        monkeypatch.setattr('case_intelligence.work_product_exports.MAX_BUNDLE_UNCOMPRESSED_BYTES', 20)
+        monkeypatch.setattr('case_intelligence.export_contracts.MAX_BUNDLE_UNCOMPRESSED_BYTES', 20)
         with pytest.raises(WorkspaceProblem, match='No complete bundle'):
             receipts.export(m.matter_id, OWNER)
         assert len(receipts.recent(m.matter_id, OWNER)) == 1

@@ -246,7 +246,7 @@ def _class_history(issuer, kind, dates, dag, gaps):
             if not members or not outstanding:
                 gaps.append(f"{day}: no complete prior snapshot to validate a split.")
 
-            def adjust(value):
+            def adjust(value, factor=factor):
                 return (
                     dag.compute("multiply", value, factor) if value and factor else None
                 )

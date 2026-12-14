@@ -21,14 +21,14 @@ def database(tmp_path):
 
 @pytest.mark.parametrize('media', [False, True])
 def test_legacy_autocommit_failure_never_persists_raw_fixture_dml(database, tmp_path, media):
-    # fixture-write: Configure legacy autocommit solely to reproduce the rejected fixture mode.
+    # Configure legacy autocommit solely to reproduce the rejected fixture mode.
     database.connection.isolation_level = None
     entered = []
     failure = None
     try:
         with fixture_write(database, media=media):
             entered.append(True)
-            # fixture-write: Deliberately reproduce raw DML that historically survived this failed fixture.
+            # Deliberately reproduce raw DML that historically survived this failed fixture.
             database.connection.execute("INSERT INTO synthetic_fixture VALUES ('synthetic escaped row')")
             raise ValueError('synthetic fixture failure')
     except (RuntimeError, ValueError) as error:
@@ -41,12 +41,12 @@ def test_legacy_autocommit_failure_never_persists_raw_fixture_dml(database, tmp_
 
 @pytest.mark.parametrize('pending', [False, True])
 def test_rejection_preserves_existing_connection_state_and_caller_work(database, pending):
-    # fixture-write: Configure the unsupported mode before testing that fixture entry is side-effect free.
+    # Configure the unsupported mode before testing that fixture entry is side-effect free.
     database.connection.isolation_level = None
     if pending:
-        # fixture-write: Establish an explicit caller transaction in legacy autocommit for entry rejection.
+        # Establish an explicit caller transaction in legacy autocommit for entry rejection.
         database.connection.execute('BEGIN IMMEDIATE')
-        # fixture-write: Keep caller-owned pending data that rejected fixture entry must preserve.
+        # Keep caller-owned pending data that rejected fixture entry must preserve.
         database.connection.execute("INSERT INTO synthetic_fixture VALUES ('caller')")
     factory = database.connection.row_factory
     with pytest.raises(RuntimeError, match='fixture_write.*legacy autocommit'):
@@ -72,11 +72,11 @@ def test_yielded_handle_rejects_switch_to_legacy_autocommit_before_committing(da
 
 
 def test_autocommit_false_with_none_isolation_preserves_pep249_caller_transaction(database):
-    # fixture-write: Configure supported PEP249 transaction control on this isolated synthetic connection.
+    # Configure supported PEP249 transaction control on this isolated synthetic connection.
     database.connection.autocommit = False
-    # fixture-write: isolation_level is ignored in PEP249 mode and must remain supported here.
+    # isolation_level is ignored in PEP249 mode and must remain supported here.
     database.connection.isolation_level = None
-    # fixture-write: Seed pending PEP249 caller data before exercising fixture savepoint rollback.
+    # Seed pending PEP249 caller data before exercising fixture savepoint rollback.
     database.connection.execute("INSERT INTO synthetic_fixture VALUES ('caller')")
     with pytest.raises(ValueError, match='inner rollback'):
         with fixture_write(database) as connection:
@@ -88,9 +88,9 @@ def test_autocommit_false_with_none_isolation_preserves_pep249_caller_transactio
 
 
 def test_switch_from_pep249_to_legacy_none_is_rejected_before_mode_change(database):
-    # fixture-write: Establish caller-owned PEP249 mode before testing rejected fixture mode changes.
+    # Establish caller-owned PEP249 mode before testing rejected fixture mode changes.
     database.connection.autocommit = False
-    # fixture-write: PEP249 ignores this setting; preserve it across the rejected mode change.
+    # PEP249 ignores this setting; preserve it across the rejected mode change.
     database.connection.isolation_level = None
     with fixture_write(database) as connection:
         with pytest.raises(RuntimeError, match="nested fixture_write cannot end its caller's transaction"):
@@ -101,7 +101,7 @@ def test_switch_from_pep249_to_legacy_none_is_rejected_before_mode_change(databa
 
 @pytest.mark.parametrize('isolation_level', ['', 'DEFERRED', 'IMMEDIATE', 'EXCLUSIVE'])
 def test_supported_legacy_transaction_modes_retain_exception_rollback(database, isolation_level):
-    # fixture-write: Configure a supported synthetic transaction mode before testing rollback behavior.
+    # Configure a supported synthetic transaction mode before testing rollback behavior.
     database.connection.isolation_level = isolation_level
     with pytest.raises(ValueError, match='synthetic rollback'):
         with fixture_write(database) as connection:

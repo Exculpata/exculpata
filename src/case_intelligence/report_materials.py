@@ -15,12 +15,14 @@ import re
 import time
 from typing import Mapping
 
-from .answer_presentation import answer_content, modality_coverage_notice, rejected_answer_notice, review_rejection_notice
-from .generation import LEGACY_VERIFICATION_OMISSION_NOTICE, VERIFICATION_OMISSION_NOTICE
+from .saved_notices import answer_content, modality_coverage_notice, rejected_answer_notice, review_rejection_notice
+from .evidence_contracts import LEGACY_VERIFICATION_OMISSION_NOTICE, VERIFICATION_OMISSION_NOTICE
 from .report_compilation import CompilationMaterial
 from .unit_stream import UnitRecordLimit
-from .work_product_exports import MAX_EXPORT_TEXT_CHARS, validate_research_basis
-from .workspace_store import MAX_REPORT_CITATION_EXCERPT_CHARS, MAX_REPORT_SECTION_CITATIONS, WorkspaceProblem, is_full_text_synthesis
+from .export_contracts import MAX_EXPORT_TEXT_CHARS
+from .research_exports import validate_research_basis
+from .store import MAX_REPORT_CITATION_EXCERPT_CHARS, MAX_REPORT_SECTION_CITATIONS
+from .store_records import WorkspaceProblem, is_full_text_synthesis
 
 MAX_SELECTIONS = 20
 MAX_MATERIALS = 500
@@ -289,7 +291,7 @@ class _References:
             # The digest and locator above still bind the complete unit, including
             # text after this display prefix. Report callers never use this mode.
             if value["support_token"] in self.source_windows:
-                from .answer_evidence import validated_window_text
+                from .evidence_contracts import validated_window_text
                 canonical["excerpt"] = validated_window_text(unit.text, self.source_windows[value["support_token"]])
             else:
                 canonical["excerpt"] = unit.text[:MAX_NOTEBOOK_PREVIEW_CHARS]

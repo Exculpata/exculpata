@@ -119,7 +119,7 @@ def test_T7_nonmember(tmp_path, monkeypatch):
                     if event.action == 'production_summary.export']
 
 
-@pytest.mark.parametrize('endpoint,expected_calls', list(zip(ENDPOINTS, (3, 2, 2))))
+@pytest.mark.parametrize('endpoint,expected_calls', list(zip(ENDPOINTS, (3, 2, 2), strict=True)))
 def test_T7_membership_revoked_mid_request(production_client, monkeypatch, endpoint, expected_calls):
     p = acceptance(production_client)
     workspace = p.client.app.state.workbench.workspace

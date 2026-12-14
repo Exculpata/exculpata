@@ -1,4 +1,5 @@
 """The same ordinary-table migration, service and seek queries on both engines."""
+from tests.fixture_write import postgres_execute
 from dataclasses import replace
 from pathlib import Path
 import sqlite3
@@ -26,8 +27,8 @@ class BorrowedPostgres:
         self.connection = connection
 
     def execute(self, sql, parameters=()):
-        # fixture-write: Forward real SQL only on this test's isolated PostgreSQL schema connection.
-        return self.connection.execute(sql.replace('?', '%s'), parameters)
+        # Forward real SQL only on this test's isolated PostgreSQL schema connection.
+        return postgres_execute(self.connection, sql.replace('?', '%s'), parameters)
 
     def transaction(self):
         return self.connection.transaction()
@@ -39,15 +40,15 @@ def isolated_connection(postgres_base_dsn):
     from psycopg import sql
     schema = 'synthetic_discovery_' + uuid4().hex
     with psycopg.connect(postgres_base_dsn, autocommit=True) as connection:
-        # fixture-write: Create only this test's uniquely named synthetic schema.
-        connection.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
+        # Create only this test's uniquely named synthetic schema.
+        postgres_execute(connection, sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
         try:
-            # fixture-write: Scope the independent connection to the owned synthetic schema.
-            connection.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(schema)))
+            # Scope the independent connection to the owned synthetic schema.
+            postgres_execute(connection, sql.SQL('SET search_path TO {}').format(sql.Identifier(schema)))
             yield connection
         finally:
-            # fixture-write: Drop only the uniquely named schema owned by this test.
-            connection.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(schema)))
+            # Drop only the uniquely named schema owned by this test.
+            postgres_execute(connection, sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(schema)))
 
 
 def test_portable_migration_and_queries_match_sqlite(production, isolated_connection):
@@ -66,16 +67,16 @@ def test_portable_migration_and_queries_match_sqlite(production, isolated_connec
         for connection in (sqlite, BorrowedPostgres(isolated_connection)):
             for statement in (minimal + migration).split(';'):
                 if statement.strip():
-                    # fixture-write: Apply reviewed DDL only to standalone synthetic SQLite or isolated PostgreSQL.
+                    # Apply reviewed DDL only to standalone synthetic SQLite or isolated PostgreSQL.
                     connection.execute(statement)
-            # fixture-write: Seed a minimal parent only in the isolated portability database.
+            # Seed a minimal parent only in the isolated portability database.
             connection.execute('INSERT INTO workbench_matter VALUES (?)', (matter.matter_id,))
             document_id = next(iter(bench.source_store(matter).documents))
-            # fixture-write: Synthetic human-work rows belong only to the independent portability database.
+            # Synthetic human-work rows belong only to the independent portability database.
             connection.execute('INSERT INTO workbench_discovery_identifier VALUES (?,?,?)', (matter.matter_id, document_id, 'TEAM007'))
-            # fixture-write: Minimal Coding definition in the owned synthetic database.
+            # Minimal Coding definition in the owned synthetic database.
             connection.execute('INSERT INTO workbench_discovery_code VALUES (?,?,?,?,?)', (matter.matter_id, 'synthetic', 'Synthetic code', 1, 1))
-            # fixture-write: Minimal effective event in the owned synthetic database.
+            # Minimal effective event in the owned synthetic database.
             connection.execute('INSERT INTO workbench_discovery_code_event VALUES (?,?,?,?,?,?,?)',
                                (matter.matter_id, 1, document_id, 'synthetic', 'apply', 'synthetic-actor', '2025-01-01T00:00:00Z'))
             if connection is sqlite:

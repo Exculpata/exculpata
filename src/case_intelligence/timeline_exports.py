@@ -1,51 +1,9 @@
 """Review exports retaining every original citation and its date basis."""
 import csv
-import html
 import io
 import json
-import re
-import unicodedata
 
-from .derived_text import presentation_text
-from .work_product_exports import _csv_safe
-
-
-def _export_presentation_text(text: str) -> str:
-    text = presentation_text(text)
-    return ''.join(' ' if unicodedata.category(c) == 'Cf' or c in '\u2028\u2029' else c for c in text)
-
-
-def safe(value):
-    # Use the notebook presentation/control policy before inspecting formula
-    # prefixes. Format characters and Unicode line separators cannot hide them.
-    text = _export_presentation_text(str(value or ''))
-    text = _csv_safe(text)
-    probe = unicodedata.normalize('NFKC', text).replace('\u2212', '-').lstrip()
-    return "'" + text if probe.startswith(('=', '+', '-', '@', '|', '%')) else text
-
-
-def _md_escape(text: str) -> str:
-    value = html.escape(_export_presentation_text(text), quote=False)
-    for character in ('\\', '`', '*', '_', '[', ']', '(', ')', '#', '|', '!', '~', '='):
-        value = value.replace(character, '\\' + character)
-    value = value.replace('—', '&#8212;').replace('·', '&#183;')
-    value = re.sub(r'^([-+]|[0-9]{1,9}[.)])',
-                   lambda match: match[0][:-1] + '\\' + match[0][-1], value)
-    return re.sub(r'^[ \t]+', lambda match: ''.join(f'&#{ord(c)};' for c in match[0]), value)
-
-
-def _md_single_line(text: str) -> str:
-    return _md_escape(_export_presentation_text(text).rstrip())
-
-
-def md_inline(text: object) -> str:
-    value = re.sub(r'\r\n|[\n\r\u2028\u2029]', ' ', '' if text is None else str(text))
-    return _md_single_line(value)
-
-
-def md_block_quoted(text: object) -> str:
-    value = re.sub(r'\r\n|[\r\u2028\u2029]', '\n', '' if text is None else str(text))
-    return '\n'.join('> ' + _md_single_line(line) for line in value.split('\n'))
+from .export_rendering import safe, md_inline, md_block_quoted
 
 
 def export_timeline(payload, format_name):

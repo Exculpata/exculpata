@@ -5,7 +5,7 @@ import uuid
 from typing import Mapping
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
-from .workspace_store import (
+from .store_records import (
     MatterRecord,
     WorkspaceProblem,
     ReportEditConflict,

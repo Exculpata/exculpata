@@ -14,13 +14,10 @@ from typing import Any
 
 from .container_evidence import ARCHIVE_MINIMUM
 from .managed_storage import format_bytes
-from .pilot_uploads import (
-    EXTENDED_SOURCE_SUFFIXES,
-    PilotStore,
-    UploadProblem,
-    canonical_media_type,
-    maximum_file_bytes,
+from .upload_contracts import (
+    EXTENDED_SOURCE_SUFFIXES, UploadProblem, canonical_media_type, maximum_file_bytes,
 )
+from .pilot_uploads import PilotStore
 
 
 PREFLIGHT_STATES = (

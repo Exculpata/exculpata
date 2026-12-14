@@ -1,7 +1,7 @@
 """Pure Bates gap facts. See docs/BATES_GAPS.md for the conservative boundary."""
 from collections import defaultdict
 from dataclasses import dataclass
-from itertools import groupby
+from itertools import groupby, pairwise
 import re
 import unicodedata
 from typing import Iterable, Literal
@@ -142,7 +142,7 @@ def compute_bates_gaps(docs: Iterable[BatesDocument]) -> tuple[GapFact, ...]:
         first, last = spans[0][0], max(s[1] for s in spans)
         width = max(max(s[2:4]) for s in spans)
 
-        def label(n, padding=width):
+        def label(n, padding=width, prefix=prefix):
             return prefix + str(n).zfill(padding)
 
         intervals = [(a, last if b is None else b, c) for a, b, c in reaches[prefix]]
@@ -170,7 +170,7 @@ def compute_bates_gaps(docs: Iterable[BatesDocument]) -> tuple[GapFact, ...]:
                             for a, b, c in intervals if a < lo and b > right]
                 cuts = sorted({right + 1, lo} | {n for a, b, _ in covering for n in (a, b + 1)})
                 pieces = [(a, b - 1, frozenset(c for x, y, c in covering if x <= a <= y))
-                          for a, b in zip(cuts, cuts[1:])]
+                          for a, b in pairwise(cuts)]
                 for reached, runs in groupby(pieces, key=lambda p: p[2]):
                     runs = list(runs)
                     lower, upper = runs[0][0], runs[-1][1]

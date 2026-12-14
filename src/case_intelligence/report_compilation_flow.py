@@ -7,8 +7,8 @@ from .generation_matter import generation_matter_scope
 from .report_compilation import CompilationBudget, CompilationProblem, compilation_fingerprint, compile_report
 from .report_compilation_jobs import ReportCompilationCoordinator, ReportCompilationJobs
 from .report_materials import snapshot_report_materials, validate_compiled_material_citations
-from .workspace_store import WorkspaceProblem
-from .work_product_exports import ExportProblem
+from .store_records import WorkspaceProblem
+from .export_contracts import ExportProblem
 
 
 def _positive_setting(name: str, default: int) -> int:

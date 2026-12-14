@@ -5,7 +5,7 @@ import os
 
 from .briefing import build_briefing
 from .intake_receipts import IntakeReceipts
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def _processing(readiness):

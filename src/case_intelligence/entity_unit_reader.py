@@ -9,7 +9,7 @@ import os
 import stat
 import threading
 
-from .pilot_uploads import PilotUnit
+from .pilot_records import PilotUnit
 from .unit_stream import iter_unit_records, MAX_UNIT_RECORD_CHARS
 
 READ_BYTES = 64 * 1024

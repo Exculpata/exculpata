@@ -72,7 +72,7 @@ import subprocess
 @pytest.mark.parametrize("accepted,needs_staging,blocked", [(False, True, True), (True, True, False), (False, False, False)])
 def test_unattended_terms_preflight_and_verified_resume(tmp_path, ready_host, monkeypatch,
                                                         accepted, needs_staging, blocked):
-    monkeypatch.setattr(installer, "_probe", lambda command: subprocess.CompletedProcess(command, 0,
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda command: subprocess.CompletedProcess(command, 0,
         "0, Synthetic GPU, 49152, 47000, 8.9" if command[0] == "nvidia-smi" else '{"nvidia": {}}', ""))
     args = preflight_args(tmp_path, "--models", "all", "--enable-diarization", "--non-interactive",
                           "--password-stdin", *(["--accept-model-terms"] if accepted else []))
@@ -87,8 +87,8 @@ def test_installer_previews_and_passes_acknowledgement_to_stager(tmp_path, monke
     def run(console, command, **kwargs):
         calls.append(command)
         return subprocess.CompletedProcess(command, 1 if "verify" in command else 0, "", "")
-    monkeypatch.setattr(installer, "_run", run)
-    monkeypatch.setattr(installer, "_hf_token", lambda *a: pytest.fail("Nemotron requested hub token"))
+    monkeypatch.setattr(installer.commands, "_run", run)
+    monkeypatch.setattr(installer.bootstrap, "_hf_token", lambda *a: pytest.fail("Nemotron requested hub token"))
     args = installer._parser().parse_args(["install", "--root", str(tmp_path / "node"), "--models", "all",
         "--auth", "local", "--non-interactive", "--dry-run", "--prepare-only", "--accept-model-terms",
         "--transcription-languages", "en,es", "--enable-diarization"])

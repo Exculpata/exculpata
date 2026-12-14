@@ -1,6 +1,12 @@
+"""Compatibility entry point and explicitly rooted synthetic v2 review fixtures.
+
+The only interactive executable is the authenticated workbench. The fixture
+factory is restricted to tests exercising historical uploads and citations.
+"""
 from __future__ import annotations
 
-import argparse
+from .sqlite_store import read_rows
+from tempfile import TemporaryDirectory
 import hashlib
 import json
 import os
@@ -14,7 +20,7 @@ from pathlib import Path
 from typing import Protocol, Sequence
 from urllib.parse import quote_plus
 
-import uvicorn
+from . import workbench
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -28,31 +34,24 @@ from .jobs import JobService
 from .retrieval import RetrievalService, SearchRequest
 from .sqlite_store import SQLiteStore
 from .tickets import TicketStore
-from .pilot_uploads import MAX_FILES, PilotStore, RawUploadLimitMiddleware, UploadProblem
-from .retrieval_limits import INPUT_BLOCKED_STAGE, RetrievalInputProblem
-from .review_bench_v2 import (
-    Candidate,
-    DeterministicEmbeddingAdapter,
-    DeterministicReranker,
-    HybridRetriever,
-    InMemoryHybridBackend,
-    LazySentenceTransformerEmbedding,
-    LazySentenceTransformerReranker,
+from .upload_contracts import MAX_FILES, UploadProblem
+from .pilot_uploads import PilotStore, RawUploadLimitMiddleware
+from .retrieval_input import INPUT_BLOCKED_STAGE, RetrievalInputProblem, RetrievalUnavailable
+from .retrieval_candidates import Candidate
+from .hybrid_retrieval import (
+    DeterministicEmbeddingAdapter, DeterministicReranker, HybridRetriever, InMemoryHybridBackend,
     PostgresHybridBackend,
-    RemoteEmbeddingAdapter,
-    RemoteRerankerAdapter,
-    delete_postgres_document,
-    delete_postgres_matter_documents,
-    connect_postgres_from_environment,
-    extract_pdf_pages,
-    initialize_postgres_demo,
-    upsert_postgres_document,
 )
+from .review_bench_v2 import (
+    evaluation_adapters, connect_postgres_from_environment, initialize_postgres_demo,
+)
+from .postgres_retrieval import (
+    delete_postgres_document, delete_postgres_matter_documents, upsert_postgres_document,
+)
+from .native_pdf import extract_pdf_pages
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
-PROJECT_ROOT = PACKAGE_ROOT.parents[1]
 DEMO_SOURCE_ROOT = PACKAGE_ROOT / "demo_data/sources"
-DEFAULT_RUNTIME = PROJECT_ROOT / ".tmp/review-bench"
 
 MATTERS = {
     "alpha": {
@@ -128,10 +127,6 @@ class Citation:
 class GroundedAnswer:
     text: str
     citations: tuple[Citation, ...]
-
-
-class RetrievalUnavailable(RuntimeError):
-    """The configured retrieval path failed; this is not a substantive no-match."""
 
 
 class AnswerProvider(Protocol):
@@ -328,10 +323,17 @@ class ExtractiveAnswerProvider:
 
 class ReviewBench:
     def __init__(self, runtime_dir: Path, provider: AnswerProvider | None = None) -> None:
-        self.runtime_dir = Path(runtime_dir)
+        if os.getenv("CASE_INTELLIGENCE_TEST_MODE") != "1":
+            raise RuntimeError("The synthetic review fixture is available only in tests.")
+        root = Path(runtime_dir)
+        if root.is_symlink() or any(parent.is_symlink() for parent in root.parents):
+            raise RuntimeError("review bench runtime cannot be a symlink")
+        root.mkdir(parents=True, exist_ok=True)
+        # Never replace an existing catalog or source directory, even in a test.
+        self._generated = TemporaryDirectory(dir=root, prefix="review-fixture-")
+        self.runtime_dir = Path(self._generated.name)
         self.provider = provider or ExtractiveAnswerProvider()
-        self._prepare_runtime()
-        self.pilot = PilotStore(self.runtime_dir / "pilot")
+        self.pilot = PilotStore(root / "pilot")
         self.transcripts = self._load_transcripts()
         alpha_pages = extract_pdf_pages(PACKAGE_ROOT / "demo_data/synthetic_case_report.pdf")
         bravo_pages = tuple(
@@ -339,67 +341,30 @@ class ReviewBench:
             for page in alpha_pages
         )
         self.pdf_pages = {"alpha": alpha_pages, "bravo": bravo_pages}
-        demo_candidates = tuple(
-            Candidate(
-                details["matter_id"],
-                "synthetic-report",
-                f"page-{page.page_number}-chunk-1",
-                "Synthetic incident report.pdf",
-                page.page_number,
-                page.text,
-            )
-            for slug, details in MATTERS.items()
-            if slug != "pilot"
-            for page in self.pdf_pages[slug]
+        self._demo = tuple(
+            Candidate(MATTERS[slug]["matter_id"], "synthetic-report", f"page-{page.page_number}-chunk-1",
+                      "Synthetic incident report.pdf", page.page_number, page.text)
+            for slug, pages in self.pdf_pages.items() for page in pages
         )
-        self._fallback_hybrid = HybridRetriever(
-            InMemoryHybridBackend(demo_candidates),
-            DeterministicEmbeddingAdapter(),
-            DeterministicReranker(),
-        )
-        self.hybrid = self._fallback_hybrid
         self.postgres_connection = connect_postgres_from_environment()
         self.postgres_ready = False
         self.models_ready = False
         self.embedding = DeterministicEmbeddingAdapter()
         if self.postgres_connection is not None:
             try:
-                worker_url = os.getenv("CASE_REVIEW_MODEL_WORKER_URL")
-                if worker_url and os.getenv("CASE_REVIEW_ENABLE_MODELS") == "1":
-                    embedding = RemoteEmbeddingAdapter(worker_url)
-                    reranker = RemoteRerankerAdapter(worker_url)
-                else:
-                    embedding = LazySentenceTransformerEmbedding.from_environment()
-                    reranker = LazySentenceTransformerReranker.from_environment()
-                self.embedding = (
-                    embedding if embedding.available and reranker.available
-                    else DeterministicEmbeddingAdapter()
-                )
+                embedding, reranker, learned = evaluation_adapters()
                 initialize_postgres_demo(
                     self.postgres_connection,
-                    {
-                        details["matter_id"]: self.pdf_pages[slug]
-                        for slug, details in MATTERS.items()
-                        if slug in self.pdf_pages
-                    },
-                    embedder=embedding if embedding.available and reranker.available else None,
+                    {MATTERS[key]["matter_id"]: pages for key, pages in self.pdf_pages.items()},
+                    embedder=embedding if learned else None,
                 )
-                if embedding.available and reranker.available:
-                    self.hybrid = HybridRetriever(
-                        PostgresHybridBackend(self.postgres_connection, pilot_store=self.pilot),
-                        embedding,
-                        reranker,
-                        minimum_dense_score=0.72,
-                        minimum_rerank_score=0.80,
-                    )
-                    self.models_ready = True
-                else:
-                    self.hybrid = HybridRetriever(
-                        PostgresHybridBackend(self.postgres_connection, pilot_store=self.pilot),
-                        DeterministicEmbeddingAdapter(), DeterministicReranker(),
-                        minimum_dense_score=2.0,
-                        minimum_rerank_score=float("inf"),
-                    )
+                self.hybrid = HybridRetriever(
+                    PostgresHybridBackend(self.postgres_connection, pilot_store=self.pilot),
+                    embedding, reranker,
+                    minimum_dense_score=0.72 if learned else 2.0,
+                    minimum_rerank_score=0.80 if learned else float("inf"),
+                )
+                self.embedding, self.models_ready = embedding, learned
                 self.postgres_ready = True
             except Exception:
                 self.postgres_connection.close()
@@ -428,19 +393,6 @@ class ReviewBench:
         )
         self._seed()
         self._refresh_pilot_retrieval(index_postgres=True)
-
-    def _prepare_runtime(self) -> None:
-        if self.runtime_dir.exists():
-            if self.runtime_dir.is_symlink():
-                raise RuntimeError("review bench runtime cannot be a symlink")
-            for generated in (self.runtime_dir / "catalog.sqlite", self.runtime_dir / "sources"):
-                if generated.is_symlink():
-                    raise RuntimeError("review bench generated state cannot be a symlink")
-                if generated.is_dir():
-                    shutil.rmtree(generated)
-                elif generated.exists():
-                    generated.unlink()
-        self.runtime_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
     def _load_transcripts() -> dict[str, tuple[TranscriptCue, ...]]:
@@ -483,6 +435,7 @@ class ReviewBench:
         self.store.close()
         if self.postgres_connection is not None:
             self.postgres_connection.close()
+        self._generated.cleanup()
 
     def capabilities(self) -> dict[str, str]:
         return {
@@ -513,13 +466,13 @@ class ReviewBench:
                 for item in self.pilot.documents.values()
             )
         matter_id = self.matter(slug)["matter_id"]
-        rows = self.store.connection.execute(
+        rows = read_rows(self.store.connection,
             "SELECT sf.display_name,sf.media_type,sf.availability,j.state "
             "FROM source_file sf LEFT JOIN job j "
             "ON j.source_version_id=sf.current_source_version_id "
             "WHERE sf.matter_id=? ORDER BY sf.display_name",
             (matter_id,),
-        ).fetchall()
+        )
         projected: list[StaffSource] = []
         for row in rows:
             name = row["display_name"]
@@ -727,10 +680,8 @@ class ReviewBench:
         )
 
     def _refresh_pilot_retrieval(self, *, index_postgres: bool) -> None:
-        existing = tuple(self._fallback_hybrid.backend.candidates)
-        synthetic = tuple(item for item in existing if item.matter_id != "matter-pilot")
         self._fallback_hybrid = HybridRetriever(
-            InMemoryHybridBackend(synthetic + self._pilot_candidates()),
+            InMemoryHybridBackend(self._demo + self._pilot_candidates()),
             DeterministicEmbeddingAdapter(), DeterministicReranker(),
         )
         if not self.postgres_ready:
@@ -806,13 +757,16 @@ class ReviewBench:
         }
 
 
-def create_app(runtime_dir: Path | None = None) -> FastAPI:
-    bench = ReviewBench(runtime_dir or DEFAULT_RUNTIME)
+def create_app(runtime_dir: Path) -> FastAPI:
+    """Build the synthetic regression fixture with an explicit disposable root."""
+    bench = ReviewBench(runtime_dir)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        yield
-        bench.close()
+        try:
+            yield
+        finally:
+            bench.close()
 
     app = FastAPI(title="Case Review Bench", lifespan=lifespan)
     app.add_middleware(RawUploadLimitMiddleware)
@@ -875,7 +829,7 @@ def create_app(runtime_dir: Path | None = None) -> FastAPI:
                 action_error = "Search could not run. Your sources are still saved; try again in a moment."
         return templates.TemplateResponse(
             request=request,
-            name="workspace.html",
+            name="review_fixture.html",
             context={
                 "slug": slug,
                 "matter": matter,
@@ -956,61 +910,36 @@ def create_app(runtime_dir: Path | None = None) -> FastAPI:
             raise HTTPException(404, "Source not found") from exc
         return RedirectResponse("/matters/pilot?notice=Source+removed", status_code=303)
 
-    @app.get("/matters/{slug}/sources/synthetic-report", response_class=HTMLResponse)
-    def pdf_source_viewer(
-        request: Request, slug: str, page: int = Query(1, ge=1, le=10000)
-    ):
-        try:
-            matter = bench.matter(slug)
-            document = bench.pdf_document(slug, page)
-        except (KeyError, LookupError) as exc:
-            raise HTTPException(404, "Source page not found") from exc
+    def source_page(request, slug, document, focus_line=0):
         return templates.TemplateResponse(
-            request=request,
-            name="source.html",
-            context={
-                "slug": slug,
-                "matter": matter,
-                "document": document,
-                "focus_line": 0,
-                "page_focus": True,
-            },
+            request=request, name="review_fixture.html",
+            context=dict(slug=slug, matter=bench.matter(slug), document=document, focus_line=focus_line),
         )
+
+    @app.get("/matters/{slug}/sources/synthetic-report", response_class=HTMLResponse)
+    def pdf_source_viewer(request: Request, slug: str, page: int = Query(1, ge=1, le=10000)):
+        try:
+            return source_page(request, slug, bench.pdf_document(slug, page))
+        except LookupError as exc:
+            raise HTTPException(404, "Source page not found") from exc
 
     @app.get("/matters/{slug}/sources/report", response_class=HTMLResponse)
     def source_viewer(request: Request, slug: str, line: int = Query(1, ge=1, le=10000)):
         try:
-            matter = bench.matter(slug)
-            document = bench.document(slug)
-        except (KeyError, LookupError) as exc:
+            return source_page(request, slug, bench.document(slug), line)
+        except LookupError as exc:
             raise HTTPException(404, "Source not found") from exc
-        return templates.TemplateResponse(
-            request=request,
-            name="source.html",
-            context={"slug": slug, "matter": matter, "document": document, "focus_line": line},
-        )
 
     @app.get("/matters/pilot/sources/{document_id}", response_class=HTMLResponse)
     def pilot_source_viewer(
-        request: Request,
-        document_id: str,
-        page: int = Query(1, ge=1, le=100000),
+        request: Request, document_id: str, page: int = Query(1, ge=1, le=100000),
         line: int = Query(1, ge=1, le=10000000),
     ):
         try:
             document = bench.pilot_document(document_id, page, line)
-        except (KeyError, LookupError) as exc:
+            return source_page(request, "pilot", document, line if "page_number" not in document else 0)
+        except LookupError as exc:
             raise HTTPException(404, "Source location not found") from exc
-        return templates.TemplateResponse(
-            request=request,
-            name="source.html",
-            context={
-                "slug": "pilot",
-                "matter": MATTERS["pilot"],
-                "document": document,
-                "focus_line": line if "page_number" not in document else 0,
-            },
-        )
 
     @app.get("/api/matters/{slug}/transcript")
     def transcript(slug: str) -> dict[str, object]:
@@ -1035,13 +964,7 @@ def create_app(runtime_dir: Path | None = None) -> FastAPI:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the local synthetic Case Review Bench")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
-    args = parser.parse_args()
-    if args.host != "127.0.0.1":
-        parser.error("the review bench is restricted to 127.0.0.1")
-    uvicorn.run(create_app(), host=args.host, port=args.port, access_log=False)
+    workbench.main(default_port=8765, loopback_only=True)
 
 
 if __name__ == "__main__":

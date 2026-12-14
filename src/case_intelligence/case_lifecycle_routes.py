@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from .case_lifecycle_support import (cleanup_archives, idle,
     install_archive, source_lock, verified_archive)
 from .matter_archive import build_matter_archive
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 from .identity import SESSION_COOKIE, OIDC_STATE_COOKIE
 from . import case_oidc
 from .compat_env import kerberos_headers

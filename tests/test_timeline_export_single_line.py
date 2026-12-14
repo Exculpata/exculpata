@@ -235,7 +235,7 @@ def test_payload_cannot_escape_its_markdown_slot(path, suffix, bucket):
 
     assert any('SlotMarker' in token.content for block in expected for token in block)
     assert [block_shape(block) for block in actual] == [block_shape(block) for block in expected]
-    for old, new in zip(expected, actual):
+    for old, new in zip(expected, actual, strict=True):
         if not any('SlotMarker' in token.content for token in old):
             assert block_text(new) == block_text(old)
         else:

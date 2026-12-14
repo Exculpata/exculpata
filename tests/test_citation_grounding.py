@@ -39,7 +39,7 @@ def test_unique_pdf_focus_uses_real_page_coordinates_and_does_not_pollute_render
     marked = Image.open(io.BytesIO(highlighted.content)).convert("RGB")
     changed = ImageChops.difference(original, marked).getbbox()
     assert changed is not None
-    assert changed == pytest.approx(tuple(x * s for x, s in zip(bbox, original.size * 2)), abs=4)
+    assert changed == pytest.approx(tuple(x * s for x, s in zip(bbox, original.size * 2, strict=True)), abs=4)
     assert client.get(path).content == result.content
     for ambiguous in ("the", "imaginary phrase"):
         fallback = client.get(path, params={"focus": ambiguous, "highlight": 1})

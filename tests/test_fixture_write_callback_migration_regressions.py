@@ -19,17 +19,17 @@ def test_projection_callback_changes_hold_the_owning_lock(request, monkeypatch, 
             return getattr(original, name)
 
         def __enter__(self):
-            # fixture-write: Forward the instrumented product connection context unchanged so caller transaction behavior remains observable.
+            # Forward the instrumented product connection context unchanged so caller transaction behavior remains observable.
             return original.__enter__()
 
         def __exit__(self, *args):
-            # fixture-write: Forward the instrumented product connection context unchanged so caller transaction behavior remains observable.
+            # Forward the instrumented product connection context unchanged so caller transaction behavior remains observable.
             return original.__exit__(*args)
 
         def set_trace_callback(self, callback):
             assert store._lock._is_owned(), 'callback replacement requires the owning workspace lock'
             observed.append(callback is not None)
-            return original.set_trace_callback(callback)  # fixture-write: Forward only after asserting ownership; acquiring the lock here would conceal the regression.
+            return original.set_trace_callback(callback)  # Forward only after asserting ownership; acquiring the lock here would conceal the regression.
 
     with store._lock:
         store.connection = CheckedConnection()

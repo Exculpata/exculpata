@@ -28,7 +28,11 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY deploy/egress-proxy/proxy.py ./deploy/egress-proxy/proxy.py
 COPY requirements /opt/recordbench/requirements
-RUN pip install --no-cache-dir --no-build-isolation --require-hashes -r /opt/recordbench/requirements/build.lock \
+# A build-only CA bundle may be provided on managed networks. It is never
+# installed into the OS trust store, copied to an image layer or used at runtime.
+RUN --mount=type=secret,id=build_ca \
+    if [ -f /run/secrets/build_ca ]; then export PIP_CERT=/run/secrets/build_ca; fi \
+    && pip install --no-cache-dir --no-build-isolation --require-hashes -r /opt/recordbench/requirements/build.lock \
     && pip install --no-cache-dir --no-build-isolation --require-hashes -r /opt/recordbench/requirements/application.lock \
     && pip install --no-cache-dir --no-deps --no-build-isolation . \
     && pip check

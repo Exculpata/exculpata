@@ -24,11 +24,11 @@ class RecordingConnection:
         setattr(self._connection, name, value)
 
     def __enter__(self):
-        # fixture-write: Forward the real connection context without changing caller transaction behavior.
+        # Forward the real connection context without changing caller transaction behavior.
         return self._connection.__enter__()
 
     def __exit__(self, *args):
-        # fixture-write: Forward the real connection context without changing caller transaction behavior.
+        # Forward the real connection context without changing caller transaction behavior.
         return self._connection.__exit__(*args)
 
     def executescript(self, sql_script):
@@ -42,7 +42,7 @@ class RecordingConnection:
 
             with ThreadPoolExecutor(1) as pool:
                 self._competing.append(pool.submit(try_lock).result(timeout=10))
-        # fixture-write: Delegate synthetic scripts unchanged so real transaction behavior remains observable.
+        # Delegate synthetic scripts unchanged so real transaction behavior remains observable.
         return self._connection.executescript(sql_script)
 
 

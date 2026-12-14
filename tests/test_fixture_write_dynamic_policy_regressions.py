@@ -112,4 +112,4 @@ def test_setattr_exact_exception_does_not_cover_a_neighbor():
         setattr(bench.workspace.connection, 'row_factory', callback)  # fixture-write: Deliberately install raw configuration in an isolated negative regression.
         setattr(bench.workspace.connection, 'row_factory', callback)
     """)
-    assert [item.line for item in check_fixture_writes(source)] == [2]
+    assert [item.line for item in check_fixture_writes(source)] == [1, 2]

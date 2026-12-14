@@ -73,7 +73,7 @@ def hygiene(report, args):
     measure(report, 'static', lambda: static(report, args))
     if args.install != 'success':
         return
-    lint = measure(report, 'ruff', lambda: {row['code']: row['count'] for row in json.loads(command(['ruff', 'check', '--no-cache', *map(str, args.sources), str(args.scripts), '--select', 'F401,F841,B023,B905', '--statistics', '--output-format', 'json']))})
+    lint = measure(report, 'ruff', lambda: {row['code']: row['count'] for row in json.loads(command(['ruff', 'check', '--no-cache', *map(str, args.sources), str(args.scripts), '--select', 'F401,F821,F841,B023,B905', '--statistics', '--output-format', 'json']))})
     dead = measure(report, 'vulture', lambda: {'unused': len(command(['vulture', *[str(p) for p in args.sources if p != args.tests], '--min-confidence', '80'], (0, 3)).splitlines())})
     def dependencies():
         command(['deptry', str(args.root), '--json-output', str(args.deptry_output)])

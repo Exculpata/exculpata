@@ -165,7 +165,7 @@ def project_production_item(definition: Definition, item: Item, projection: Mapp
     produced = dict(item.load_file)
     raw_fields = tuple(projection.get('raw_fields', ()))
     labels = load_files.unique_headers(tuple(str(pair[0]) for pair in raw_fields))
-    for label, pair in zip(labels, raw_fields):
+    for label, pair in zip(labels, raw_fields, strict=True):
         produced[label] = str(pair[1])
     return replace(item, values=values, load_file=produced,
                    family=dict(projection.get('family') or {}), production_state=state,

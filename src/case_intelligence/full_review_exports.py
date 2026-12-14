@@ -1,21 +1,159 @@
-"""Every-source exports retain a conservative model label without revision attestation."""
+"""Validate and export every-source review decisions, preserving the original support."""
 from __future__ import annotations
 
+from case_intelligence.legacy_names import LEGACY_PRODUCT, LEGACY_STEM
 import csv
 import io
 import json
-from typing import Mapping, Sequence, TYPE_CHECKING
-
-from .answer_presentation import review_rejection_notice
+import re
+from typing import Mapping, Sequence
 from .branding import PRODUCT_NAME
-from .legacy_names import LEGACY_PRODUCT, LEGACY_STEM, name_value
+from .export_contracts import (
+    CSV_MEDIA_TYPE, ExportArtifact, ExportBlock, ExportProblem, JSON_MEDIA_TYPE,
+    MAX_READABLE_REVIEW_DECISIONS, MAX_WORKFLOW_EXPORT_BYTES,
+)
 from .store_records import (
-    MatterRecord, ReviewCriterionRecord, ReviewCriterionVersionRecord,
-    ReviewDecisionRecord, ReviewRunRecord, SourceCatalogRecord,
+    MatterRecord, ReviewCriterionRecord, ReviewCriterionVersionRecord, ReviewDecisionRecord,
+    ReviewRunRecord, SourceCatalogRecord,
+)
+from .export_rendering import (
+    _now, safe_file_stem, _plain, _staff_label, _source_excerpt, _csv_safe, _artifact,
+)
+from .saved_notices import review_rejection_notice
+from .legacy_names import name_value
+from .evidence_contracts import UNVALIDATED_MODEL_LABEL
+
+
+_PORTABLE_REVIEW_METRICS = (
+    "sample_total",
+    "reviewed_total",
+    "adjudicated_total",
+    "uncertain_total",
+    "unscored_total",
+    "true_positive",
+    "false_positive",
+    "false_negative",
+    "true_negative",
+    "precision",
+    "recall",
+    "elusion",
+    "richness",
+    "error_rate",
 )
 
-if TYPE_CHECKING:
-    from .work_product_exports import ExportArtifact
+
+def _portable_review_citation(value: object) -> dict[str, str] | None:
+    """Whitelist the fields needed to resolve exported every-source support."""
+
+    if not isinstance(value, Mapping):
+        return None
+    citation = {
+        "source_name": _plain(value.get("source_name")),
+        "location": _plain(value.get("location")),
+        "excerpt": _source_excerpt(value.get("excerpt")),
+    }
+    if not citation["source_name"] or not citation["location"]:
+        return None
+    return citation
+
+
+def _portable_review_citations(values: object) -> tuple[dict[str, str], ...]:
+    if not isinstance(values, Sequence) or isinstance(values, (str, bytes)):
+        return ()
+    return tuple(
+        citation
+        for value in values
+        if (citation := _portable_review_citation(value)) is not None
+    )
+
+
+def _review_citation_text(citation: Mapping[str, str]) -> str:
+    return " — ".join(
+        part
+        for part in (
+            citation.get("source_name", ""),
+            citation.get("location", ""),
+            _plain(citation.get("excerpt", "")),
+        )
+        if part
+    )
+
+
+def _validate_review_export_scope(
+    matter: MatterRecord,
+    criterion: ReviewCriterionRecord,
+    version: ReviewCriterionVersionRecord,
+    run: ReviewRunRecord,
+    decisions: Sequence[ReviewDecisionRecord],
+    *, frozen_text_sources: Sequence[SourceCatalogRecord] | None = None,
+) -> None:
+    if (
+        criterion.matter_id != matter.matter_id
+        or version.matter_id != matter.matter_id
+        or run.matter_id != matter.matter_id
+        or version.criterion_id != criterion.criterion_id
+        or run.criterion_id != criterion.criterion_id
+        or run.criterion_version_id != version.criterion_version_id
+    ):
+        raise ExportProblem("The source check crossed a matter boundary.")
+    frozen = {}
+    for source in frozen_text_sources or ():
+        if source.matter_id != matter.matter_id or source.document_id in frozen:
+            raise ExportProblem("The frozen text-review source catalog could not be resolved.")
+        frozen[source.document_id] = source
+    for item in decisions:
+        if item.matter_id != matter.matter_id or item.run_id != run.run_id:
+            raise ExportProblem("The source check crossed a matter boundary.")
+        if item.machine_decision == "included" and not item.citations:
+            raise ExportProblem(
+                "An included source-check decision has no exact source support."
+            )
+        for citation in item.citations:
+            if not isinstance(citation, Mapping):
+                raise ExportProblem("A source-check citation is invalid.")
+            source_name = _plain(citation.get("source_name"))
+            location = _plain(citation.get("location"))
+            excerpt = _plain(citation.get("excerpt"))
+            support_token = _plain(citation.get("support_token"))
+            excerpt_digest = _plain(citation.get("excerpt_digest"))
+            chunk_id = _plain(citation.get("chunk_id"))
+            unit_number = citation.get("unit_number")
+            evidence_kind = _plain(citation.get("evidence_kind"))
+            if (
+                not source_name
+                or not location
+                or (not excerpt and frozen_text_sources is None)
+                or not re.fullmatch(r"[0-9a-f]{40}", support_token)
+                or not re.fullmatch(r"[0-9a-f]{64}", excerpt_digest)
+                or not chunk_id
+                or isinstance(unit_number, bool)
+                or not isinstance(unit_number, int)
+                or unit_number < 1
+                or evidence_kind not in {"document", "transcript"}
+            ):
+                raise ExportProblem(
+                    "A source-check citation does not have an exact location."
+                )
+            if frozen_text_sources is not None:
+                source = frozen.get(item.document_id)
+                if (source is None or source.source_state != "ready"
+                        or source.version_id != item.source_version_id
+                        or source.display_name != item.source_name
+                        or source.content_basis_digest != item.source_basis_digest
+                        or citation.get("locator_kind") != "text_unit"
+                        or type(citation.get("unit_ordinal")) is not int
+                        or citation["unit_ordinal"] < 1
+                        or not re.fullmatch(r"[0-9a-f]{64}", _plain(citation.get("unit_digest")))
+                        or excerpt or not item.error_message):
+                    raise ExportProblem("A saved text-review location does not match the frozen source catalog.")
+            if (
+                _plain(citation.get("matter_id")) != matter.matter_id
+                or _plain(citation.get("document_id")) != item.document_id
+                or _plain(citation.get("source_version_id"))
+                != item.source_version_id
+                or source_name != item.source_name
+            ):
+                raise ExportProblem("A source-check citation did not match its source.")
 
 
 def export_full_review(
@@ -31,14 +169,6 @@ def export_full_review(
     frozen_text_sources: Sequence[SourceCatalogRecord] | None = None,
 ) -> ExportArtifact:
     """Export a frozen every-source check without portable internal identifiers."""
-
-    from .work_product_exports import (
-        CSV_MEDIA_TYPE, ExportArtifact, ExportBlock, ExportProblem, JSON_MEDIA_TYPE,
-        MAX_READABLE_REVIEW_DECISIONS, MAX_WORKFLOW_EXPORT_BYTES, _PORTABLE_REVIEW_METRICS,
-        _artifact, _csv_safe, _now, _portable_review_citation, _portable_review_citations,
-        _review_citation_text, _staff_label, _validate_review_export_scope, safe_file_stem,
-    )
-    from .model_qualification import UNVALIDATED_MODEL_LABEL
 
     model_notice = UNVALIDATED_MODEL_LABEL
     created = exported_at or _now()
@@ -206,4 +336,3 @@ def export_full_review(
         )
     )
     return _artifact(tuple(blocks), stem=stem, format_name=format_name, created_at=created)
-

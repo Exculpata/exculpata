@@ -76,14 +76,14 @@ def test_expired_handle_cannot_touch_a_worker_transaction(tmp_path, operation):
             assert began.wait(5)
             with pytest.raises(RuntimeError, match='fixture_write'):
                 if operation == 'context':
-                    with connection:  # fixture-write: Deliberately attempt expired context entry against the worker transaction.
+                    with connection:  # Deliberately attempt expired context entry against the worker transaction.
                         pass
                 elif operation == 'commit':
-                    connection.commit()  # fixture-write: Deliberately attempt an expired commit against the worker transaction.
+                    connection.commit()  # Deliberately attempt an expired commit against the worker transaction.
                 elif operation == 'cursor':
-                    cursor.execute("INSERT INTO synthetic_fixture VALUES ('expired')")  # fixture-write: Deliberately attempt an expired cursor write against the worker transaction.
+                    cursor.execute("INSERT INTO synthetic_fixture VALUES ('expired')")  # Deliberately attempt an expired cursor write against the worker transaction.
                 else:
-                    saved_method(None)  # fixture-write: Deliberately invoke an expired callback setter against the worker transaction and require rejection.
+                    saved_method(None)  # Deliberately invoke an expired callback setter against the worker transaction and require rejection.
         finally:
             release.set()
             thread.join(5)
@@ -203,7 +203,7 @@ def test_cursor_factories_remain_real_attributes_and_expire(tmp_path):
             with pytest.raises(AttributeError, match='read-only'):
                 cursor.connection = connection
         def change_expired_factory():
-            setattr(connection, 'row_factory', None)  # fixture-write: Deliberately invoke an expired handle setter and require rejection before SQLite is touched.
+            setattr(connection, 'row_factory', None)  # Deliberately invoke an expired handle setter and require rejection before SQLite is touched.
         for operation in (lambda: cursor.fetchone(), saved_fetch, saved_factory, lambda: next(cursor),
                           lambda: setattr(cursor, 'arraysize', 3), change_expired_factory):
             with pytest.raises(RuntimeError, match='fixture_write'):
@@ -231,7 +231,7 @@ def test_active_handle_is_not_transferable_to_another_thread(tmp_path):
         store.close()
 
 
-@pytest.mark.parametrize('factory', [lambda cursor, row: dict(zip([c[0] for c in cursor.description], row)), None])
+@pytest.mark.parametrize('factory', [lambda cursor, row: dict(zip([c[0] for c in cursor.description], row, strict=True)), None])
 def test_nested_schema_checks_ignore_custom_row_and_text_factories(tmp_path, factory):
     store = WorkspaceStore(tmp_path / 'synthetic.sqlite')
     try:

@@ -362,7 +362,7 @@ def test_document_claim_cannot_masquerade_as_machine_transcript_statement() -> N
         class MisleadingTranscriptGenerator:
             available = True
 
-            def generate(self, **kwargs):
+            def generate(self, misleading_text=misleading_text, **kwargs):
                 return {
                     "answerable": True,
                     "claims": [

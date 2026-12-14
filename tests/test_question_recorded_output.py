@@ -185,5 +185,5 @@ def test_replay_keeps_distinct_case_outputs_when_topics_or_entire_inputs_repeat(
     raw.write_text(json.dumps(dict(format=f"{LEGACY_STEM}-question-replay-v1", synthetic_only=True, cases=outputs)))
     result = replay_receipt(raw, source, explain=True)
     assert result['cases'][0]['raw'] is None
-    for case, original in zip(result['cases'][1:], outputs[1:]):
+    for case, original in zip(result['cases'][1:], outputs[1:], strict=True):
         assert case['raw']['questions'] == original['attempts'][0]['questions']

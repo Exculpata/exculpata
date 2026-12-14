@@ -50,7 +50,7 @@ class CorpusExtractiveGenerator:
         terms = _terms(" ".join(quoted) if quoted else question)
         scores = [len(terms & _terms(item.excerpt)) for item in evidence]
         maximum = max(scores, default=0)
-        evidence = tuple(item for item, score in zip(evidence, scores) if score == maximum and score > 0)
+        evidence = tuple(item for item, score in zip(evidence, scores, strict=True) if score == maximum and score > 0)
         citations = tuple(Citation(item.source_name, item.location, item.excerpt, "")
                           for item in evidence)
         selected = ExtractiveAnswerProvider().answer(question, citations).citations

@@ -7,7 +7,7 @@ CONNECT relay as containers. Operators do not need a separate host ClamAV
 installation for this stack.
 
 Prepare the host using [the installation playbook](INSTALL.md): service account,
-storage, Docker Engine (`>= 26.0.0`) and Compose v2 (`>= 2.20.2`). Backups also
+storage, Docker Engine (`>= 28.0.0`) and Compose v2 (`>= 2.20.2`). Backups also
 require `restic`. The installer checks prerequisites; it does not silently
 reconfigure the Docker daemon, replace drivers, open firewall ports or change
 other applications. Review TLS and exposure before remote use.

@@ -46,14 +46,14 @@ Destination checks re-find the route reason within the existing 30-second wait
 if answer completion replaces the document during a visibility or text read.
 The same route, completed-load, visibility and classifier-text checks still apply;
 unexpected driver errors and assertion failures are not retried.
-With `CASE_INTELLIGENCE_DEEPER_INVESTIGATION` enabled, the same journey also
+The same journey
 checks that a supported answer shows no additional offer, while a deterministic
 `answerable=false` result offers **Investigate this more deeply** without
 starting work. One native click at 430 pixels posts the same question through
 the existing CSRF-protected Ask flow and creates exactly one queued research
 job in the same conversation. Refreshing before or after the click creates no
 extra work. The research worker is stopped only to keep this queue-state check
-deterministic; the journey does not assess investigation quality.
+deterministic. The journey does not assess investigation quality.
 The discovery briefing journey enables `CASE_INTELLIGENCE_BRIEFING`, holds a
 synthetic indexing job to check the existing processing presentation, then
 waits for real extraction, indexing and automatic discovery to finish. It
@@ -140,7 +140,7 @@ full-text-synthesis and workflow-handoff journeys retain their original 45-secon
 readiness budgets.
 
 The Ask-heading journey uses the offline Harbor Street demo with one box,
-briefing, deeper investigation and automatic discovery enabled. At 1440 and
+briefing and automatic discovery enabled. At 1440 and
 390 CSS pixels it measures the rendered heading against its composited background
 in all six Dark/Light and Cyan/Green/Amber combinations, requiring at least 4.5:1 contrast. It preserves the
 Light token foreground through a theme round trip, checks heading visibility

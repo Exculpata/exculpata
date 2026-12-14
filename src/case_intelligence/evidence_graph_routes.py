@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .evidence_graph import EvidenceGraphService
 from .review_navigation import matter_return_path
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def install_evidence_graph_routes(app, *, assertions_for, authorized_matter,

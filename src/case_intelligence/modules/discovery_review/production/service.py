@@ -22,7 +22,7 @@ from .repository import (
     ProductionStale, ProductionUnavailable, SourceIdentity,
 )
 from case_intelligence.source_load_files import RecordEvent
-from case_intelligence.pilot_uploads import UploadProblem
+from case_intelligence.upload_contracts import UploadProblem
 from case_intelligence.source_load_file_qc import (
     family_record, family_diagnostics, family_pair_diagnostics, family_order_key,
 )
@@ -980,7 +980,8 @@ class ProductionService:
                             revision = binding["store"].revision
                             with self.repository.step(matter_id, selected["attempt_id"], target=selected["target"],
                                     expected_cursor=selected["cursor"],
-                                    validate=lambda: self.valid(matter_id, source, selected["target"], revision)):
+                                    validate=lambda revision=revision, target=selected["target"], source=source:
+                                        self.valid(matter_id, source, target, revision)):
                                 phase = selected["phase"]
                                 if phase == "match":
                                     self.match_step(matter_id, selected, binding["definition"])

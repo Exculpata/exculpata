@@ -6,7 +6,7 @@ import hashlib
 from .case_assistant_calculations import AssistantAccessError
 from .discovery_triage import TriageSpan
 from .extended_extract import extract_email_attachments
-from .pilot_uploads import EMAIL_MEDIA_TYPES
+from .upload_contracts import EMAIL_MEDIA_TYPES
 from .workbench_assistant_search import _attachment_candidate
 
 

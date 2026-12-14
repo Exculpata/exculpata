@@ -610,7 +610,7 @@ def test_complete_role_capacity_bursts_are_admitted(monkeypatch):
     results = []
     for attempt in range(20):
         held, clients = threading.Event(), []
-        monkeypatch.setattr(proxy, "relay", lambda *a: held.wait(5))
+        monkeypatch.setattr(proxy, "relay", lambda *a, held=held: held.wait(5))
         with proxy.Server(("127.0.0.1", 0), allowed) as server:
             server.daemon_threads = False
             roles = [role for role in ROLES for _ in range(proxy.RELAY_LIMITS[role].connections)]
@@ -622,7 +622,7 @@ def test_complete_role_capacity_bursts_are_admitted(monkeypatch):
                 # All complete requests are queued before the real accept loop runs.
                 for _ in clients:
                     server.handle_request()
-                results.extend((attempt, role, read_status(client)) for role, client in zip(roles, clients))
+                results.extend((attempt, role, read_status(client)) for role, client in zip(roles, clients, strict=True))
             finally:
                 held.set()
                 for client in clients:

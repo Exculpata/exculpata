@@ -22,7 +22,7 @@ from tests.test_report_review_basis import ACTOR, workspace  # noqa: F401 - pyte
 def seed_clip(bench, matter, actor, monkeypatch):
     # Codec execution is outside these HTTP-boundary tests. Use synthetic bytes
     # and the normal source store; the saved clip is an existing valid interval.
-    monkeypatch.setattr("case_intelligence.pilot_uploads._probe_media",
+    monkeypatch.setattr("case_intelligence.upload_admission._probe_media",
                         lambda *args: _MediaProbe(2000, False, True))
     store = bench.source_store(matter)
     document, _ = store.store_stream("synthetic.wav", "audio/wav",

@@ -8,7 +8,7 @@ from .stream import DecodedLines
 def document_facts(record):
     """Use the shared tag meanings, preserving omission and exact literals."""
     tags = DII_GRAMMAR["scalar_tags"]
-    return {tags[tag]: value for tag, value in zip(record.headers, record.cells or ()) if tag in tags}
+    return {tags[tag]: value for tag, value in zip(record.headers, record.cells or (), strict=False) if tag in tags}
 
 
 def parse_dii(path, *, findings=None, on_event=None, cursor=None, on_image_name=None):

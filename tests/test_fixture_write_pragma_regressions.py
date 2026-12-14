@@ -1,5 +1,4 @@
 """Synthetic PRAGMA configuration and transactional metadata boundaries."""
-from contextlib import nullcontext
 import sqlite3
 from threading import RLock
 from types import SimpleNamespace
@@ -44,19 +43,27 @@ def workspace():
 @pytest.mark.parametrize('cursor', [False, True])
 @pytest.mark.parametrize('nested', [False, True])
 def test_unsafe_pragmas_fail_before_changing_transaction_or_settings(workspace, sql, cursor, nested):
+    def assert_unchanged(connection, active):
+        assert connection.in_transaction is active
+        assert connection.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+        assert connection.execute('PRAGMA writable_schema').fetchone()[0] == 0
+        assert connection.execute('PRAGMA busy_timeout').fetchone()[0] == 5000
+
     with fixture_write(workspace) as outer:
         if nested:
             outer.execute("INSERT INTO synthetic_fixture VALUES ('caller')")
-        with fixture_write(workspace) if nested else nullcontext(outer) as connection:
-            active = connection.in_transaction
-            handle = connection.cursor() if cursor else connection
+            with fixture_write(workspace) as inner:
+                active = inner.in_transaction
+                handle = inner.cursor() if cursor else inner
+                with pytest.raises(RuntimeError, match='fixture_write.*PRAGMA'):
+                    handle.execute(sql)
+                assert_unchanged(inner, active)
+        else:
+            active = outer.in_transaction
+            handle = outer.cursor() if cursor else outer
             with pytest.raises(RuntimeError, match='fixture_write.*PRAGMA'):
-                # fixture-write: Deliberately exercise rejected PRAGMAs through the selected live fixture handle.
                 handle.execute(sql)
-            assert connection.in_transaction is active
-            assert connection.execute('PRAGMA foreign_keys').fetchone()[0] == 1
-            assert connection.execute('PRAGMA writable_schema').fetchone()[0] == 0
-            assert connection.execute('PRAGMA busy_timeout').fetchone()[0] == 5000
+            assert_unchanged(outer, active)
         assert [row[0] for row in outer.execute('SELECT * FROM synthetic_fixture')] == (['caller'] if nested else [])
 
 

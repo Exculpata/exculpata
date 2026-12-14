@@ -8,9 +8,8 @@ from pathlib import Path
 from typing import Mapping
 
 from .legacy_names import name_value
+from .retrieval_models import DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_REVISION
 
-DEFAULT_EMBEDDING_MODEL = "ibm-granite/granite-embedding-english-r2"
-DEFAULT_EMBEDDING_REVISION = "47ea694b257b703fee9253d75c2b1f2985180498"
 PROJECTION_FORMAT = "learned-or-null/v1"
 TRANSFER_FORMAT = "verified-bundled-transfer/v1"
 MISSING_EMBEDDINGS = "Some passages have no embeddings. Rebuild the embedding index to enable meaning search."

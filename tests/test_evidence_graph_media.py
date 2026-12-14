@@ -29,11 +29,11 @@ def test_graph_opens_written_original_and_cited_audio_moment_without_generator(t
                 assert binary, 'Media graph acceptance requires ffprobe and ffmpeg.'
                 command = [binary, *command[1:]]
         return command
-    from case_intelligence import media_preflight, pilot_uploads
+    from case_intelligence import media_preflight, source_playback
     shim = SimpleNamespace(**{**vars(subprocess),
         'run': lambda command, *args, **kwargs: subprocess.run(portable_command(command), *args, **kwargs),
         'Popen': lambda command, *args, **kwargs: subprocess.Popen(portable_command(command), *args, **kwargs)})
-    monkeypatch.setattr(pilot_uploads, 'subprocess', shim)
+    monkeypatch.setattr(source_playback, 'subprocess', shim)
     monkeypatch.setattr(media_preflight, 'subprocess', shim)
     app = create_workbench_app(tmp_path / 'runtime', generator=UnavailableGenerator(),
         auth_mode='test', media_processor=ImmediateMediaProcessor(), media_poll_seconds=0.01)

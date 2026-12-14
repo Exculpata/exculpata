@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 import zipfile
 
 from .portable_proof import PROOF_MEMBER, binder_commitment, canonical, disclosure_zip, merkle_evidence
-from .work_product_exports import ExportArtifact, ExportProblem
+from .export_contracts import ExportArtifact, ExportProblem
 
 
 def _identifier(kind, value):
@@ -20,7 +20,7 @@ def gap_records(delta):
     labels = {row["label"]: row for row in delta["occurrences"]}
     for first, last in delta["remaining"]:
         prefix = first.rstrip("0123456789")
-        def edge(value, step):
+        def edge(value, step, prefix=prefix):
             digits = value[len(prefix):]
             item = labels[prefix + str(int(digits) + step).zfill(len(digits))]
             return dict(source=item["document_id"], label=item["label"],

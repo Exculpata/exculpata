@@ -100,9 +100,9 @@ def test_unpinned_private_install_stops_before_mutation(tmp_path, ready_host, mo
     secret = tmp_path / 'synthetic-secret'
     secret.write_text('synthetic-oidc-secret-value')
     secret.chmod(0o600)
-    monkeypatch.setattr(installer, '_prepare_directories', lambda *a, **k: pytest.fail('prepared node before rejecting issuer'))
+    monkeypatch.setattr(installer.node_paths, '_prepare_directories', lambda *a, **k: pytest.fail('prepared node before rejecting issuer'))
     monkeypatch.setattr(installer, '_stage_release', lambda *a, **k: pytest.fail('staged release before rejecting issuer'))
-    monkeypatch.setattr(installer, '_run', lambda *a, **k: pytest.fail('ran external command before rejecting issuer'))
+    monkeypatch.setattr(installer.commands, '_run', lambda *a, **k: pytest.fail('ran external command before rejecting issuer'))
     monkeypatch.setattr(sys, 'argv', ['install', '--root', str(root), '--models', 'none', '--auth', 'oidc',
         '--oidc-issuer', ISSUER, '--oidc-client-secret-file', str(secret), '--non-interactive', '--plain'])
     assert installer.main() == 1

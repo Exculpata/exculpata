@@ -246,7 +246,7 @@ def register_answer_question_routes(
             if len(question) != len(passages) or len(question) > 8:
                 raise WorkspaceProblem("The drafted questions are incomplete. Draft them again.")
             parsed = []
-            for text, cited in zip(question, passages):
+            for text, cited in zip(question, passages, strict=True):
                 numbers = [part.strip() for part in cited.split(",") if part.strip()]
                 if len(text) > 400 or not 1 <= len(numbers) <= 4 or not all(re.fullmatch(r"[1-9]|1[0-2]", n) for n in numbers):
                     raise WorkspaceProblem("The drafted questions are incomplete. Draft them again.")

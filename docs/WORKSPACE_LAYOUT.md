@@ -115,21 +115,21 @@ saved original-source support, notebook context and the long-question boundaries
 
 ## Offer to investigate a thin answer
 
-Set `CASE_INTELLIGENCE_DEEPER_INVESTIGATION=1` before starting the application
-to offer **Investigate this more deeply** under a saved answer when the generator
-explicitly returned `answerable: false`. The flag defaults off and uses the same
-`1`, `true`, `yes`, `on` values as the one box. Main conversation and Ask dock
+Ask offers **Investigate this more deeply** under a saved answer only when
+the generator explicitly returned `answerable: false` and the verifier
+retained that provenance. The retired environment switch has no effect.
+The main conversation and Ask dock
 use the same offer. Supported answers, verification rejections, no-evidence
 responses, research results, and older answers without recorded provenance get
 no extra action.
 
 The verifier records an optional `generator_answerable: false` payload marker;
-no schema changes are needed. The offer resolves the original question through
+the existing payload schema supports that marker. The offer resolves the original question through
 its completed answer job and retains that job's source set. It never infers
 answerability from response wording or citation counts, substitutes another
 team member's identity, or broadens an unavailable source scope.
 `WorkspaceStore.answer_investigation_basis` owns the member-scoped, read-only
-question binding and availability checks; the shared template helper uses that
+question binding and availability checks. The shared template helper uses that
 public result without accessing the database connection or its lock.
 
 Nothing starts until the reviewer clicks. The native form posts the original
@@ -137,7 +137,7 @@ question and conversation with `review_task=research` to the existing
 CSRF-protected Ask handler. Stable per-answer, per-reviewer request keys reuse
 the same saved investigation on retries. Existing membership, readiness, local
 answering availability, source scope and concurrent-work checks still apply.
-Saved context and case notes are not reused by research; the offer states this
+Research does not reuse saved context or case notes. The offer states this
 when they were supplied to the original answer.
 
 `tests/test_deeper_investigation.py` covers provenance, both presentations,

@@ -25,7 +25,7 @@ def test_ready_assistant_requests_source_review(workspace):
 
 def test_served_readiness_script_uses_the_same_review_caution(workspace):
     client, _, _ = workspace
-    script = client.get("/static/case-intelligence.js")
+    script = client.get("/static/assistant-dock.js")
     assert script.status_code == 200
     assert READY_HINT in script.text
     assert "Answers stay grounded" not in script.text

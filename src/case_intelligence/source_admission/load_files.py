@@ -281,7 +281,7 @@ def _lfp_record(line, ordinal):
     elif len(fields) not in {len(grammar["fields"]), len(names)}:
         codes.append("lfp_field_count")
     else:
-        values = dict(zip(names, fields))
+        values = dict(zip(headers, fields, strict=True))
         if values["command"] != grammar["command"]:
             codes.append("unsupported_command")
         if (not values["image_key"].strip() or len(values["image_key"]) > grammar["max_key_chars"]
@@ -298,7 +298,7 @@ def _lfp_record(line, ordinal):
         if form is None or '"' in values["location"]:
             codes.append("lfp_location")
         else:
-            parts = dict(zip(form, location))
+            parts = dict(zip(form, location, strict=True))
             optional.extend(("location_" + key, value) for key, value in parts.items())
             if parts["image_type"] not in grammar["types"]:
                 codes.append("lfp_type")

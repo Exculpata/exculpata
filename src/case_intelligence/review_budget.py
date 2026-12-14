@@ -19,7 +19,7 @@ class ReviewBudget:
 
     def __post_init__(self):
         ceilings = (15, 2700, 20, 12, 12, 72, 12, 6_000, 48_000, 1_200)
-        for (name, value), ceiling in zip(asdict(self).items(), ceilings):
+        for (name, value), ceiling in zip(asdict(self).items(), ceilings, strict=True):
             if type(value) is not int or not 1 <= value <= ceiling:
                 raise ValueError(f"Review budget {name} must be between 1 and {ceiling}.")
 

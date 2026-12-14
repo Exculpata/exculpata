@@ -9,7 +9,7 @@ from .timeline_coverage import collect_timeline_units
 from .timeline_exports import export_timeline
 from .timeline_jobs import TimelineJobs
 from .timeline_promotion import promote_entry
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def install_timeline_routes(app, *, bench, authorized_matter, auth_context, require_csrf,

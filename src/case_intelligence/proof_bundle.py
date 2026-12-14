@@ -206,7 +206,7 @@ def _check_ledger(queries, spans, receipts):
             _require((item["operation"], item["result"], item["precision"]) ==
                      (expected.operation, expected.result, expected.precision))
             _require(len(item["inputs"]) == len(expected.inputs))
-            for stored, leaf in zip(item["inputs"], expected.inputs):
+            for stored, leaf in zip(item["inputs"], expected.inputs, strict=True):
                 _require(stored["value"] == leaf.value and stored["receipt_id"] == leaf.receipt_id)
                 _require([(spans[i]["document_id"], spans[i]["excerpt_digest"]) for i in stored["spans"]] ==
                          [(ref.document_id, ref.excerpt_digest) for ref in leaf.source_refs])
@@ -241,7 +241,7 @@ def _verify_claim(claim, spans, receipts):
     if claim.get("visual_image_digests"):
         _require("machine-derived" in claim["text"].casefold() and not claim["calculation_ids"])
         _require(len(cited) == len(claim["visual_image_digests"]))
-        for span, digest in zip(cited, claim["visual_image_digests"]):
+        for span, digest in zip(cited, claim["visual_image_digests"], strict=True):
             _require(span["chunk_id"].startswith("img-p") and _DIGEST.fullmatch(digest))
     else:
         _require(text_numbers_grounded(claim["text"], allowed, texts, extra_date_texts=dates))

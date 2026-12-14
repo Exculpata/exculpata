@@ -13,6 +13,72 @@
   let underlyingUrl = null;
   let urlReplaced = false;
 
+  function seekSeconds(media, value) {
+    if (!Number.isFinite(value) || value < 0 || (Number.isFinite(media.duration) && value >= media.duration)) {
+      return false;
+    }
+    try {
+      media.currentTime = value;
+      return true;
+    } catch {
+      // A decoder can reject a seek before metadata arrives. Keep the controls usable.
+      return false;
+    }
+  }
+
+  function playMedia(media) {
+    const result = media.play?.();
+    result?.catch?.(() => {});
+  }
+
+  function initTranscriptCues() {
+    const media = document.querySelector("#review-media");
+    const cues = Array.from(document.querySelectorAll(".cue[data-seek]"));
+    if (!media || cues.length === 0) return;
+    function activateCue(target) {
+      cues.forEach((cue) => cue.classList.toggle("active", cue === target));
+    }
+    function seekTo(seconds, targetId) {
+      const value = Number(seconds);
+      if (!Number.isFinite(value) || value < 0) return false;
+      if (!seekSeconds(media, value)) return false;
+      const target = targetId ? document.getElementById(targetId) :
+        cues.find((cue) => Number(cue.dataset.seek) === value);
+      if (target) {
+        activateCue(target);
+        target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+      playMedia(media);
+      return true;
+    }
+    cues.forEach((cue) => {
+      cue.addEventListener("click", () => seekTo(cue.dataset.seek, cue.id));
+    });
+    document.querySelectorAll(".seek-link[data-seek]").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        seekTo(link.dataset.seek, link.dataset.target);
+        if (link.hash) history.replaceState(null, "", link.hash);
+      });
+    });
+    const following = cues.slice(1);
+    media.addEventListener("timeupdate", () => {
+      const current = cues.find((cue, index) => {
+        const start = Number(cue.dataset.seek);
+        const next = following[index] ? Number(following[index].dataset.seek) : Infinity;
+        return media.currentTime >= start && media.currentTime < next;
+      });
+      if (current) activateCue(current);
+    });
+    const initial = Number(document.body.dataset.initialSeek);
+    if (document.body.dataset.initialSeek !== "" && Number.isFinite(initial)) {
+      seekSeconds(media, initial);
+      const target = cues.find((cue) => Number(cue.dataset.seek) === initial);
+      if (target) activateCue(target);
+    }
+    window.caseReviewBench = Object.freeze({ seekTo });
+  }
+
   function initSupportMedia(container) {
     if (!container) return;
     container.querySelectorAll("[data-support-media]").forEach((section) => {
@@ -23,20 +89,9 @@
       const startSeconds = Number.isFinite(startMs) && startMs > 0 ? startMs / 1000 : 0;
       const seekAndPlay = (shouldPlay) => {
         const apply = () => {
-          if (drawer && !drawer.classList.contains("is-open")) return;
-          try {
-            if (startSeconds > 0 && (!Number.isFinite(player.duration) || startSeconds < player.duration)) {
-              player.currentTime = startSeconds;
-            }
-          } catch (_err) {
-            // Browser rejected seek before metadata was ready; user controls remain usable.
-          }
-          if (shouldPlay && typeof player.play === "function") {
-            const result = player.play();
-            if (result && typeof result.catch === "function") {
-              result.catch(() => {});
-            }
-          }
+          if (!player.isConnected || (drawer?.contains(player) && !drawer.classList.contains("is-open"))) return;
+          if (startSeconds > 0) seekSeconds(player, startSeconds);
+          if (shouldPlay) playMedia(player);
         };
         if (player.readyState >= 1) {
           apply();
@@ -367,12 +422,12 @@
     if (!match) return null;
     // Preserve full-page navigation for cross-page return links and entity/chronology forms.
     if (anchor.classList.contains("open-support-link")) return null;
-    if (url.searchParams.has("entity_return_to") && !anchor.closest("[data-assistant-dock]")) return null;
+    const inDrawer = Boolean(anchor.closest("[data-assistant-dock], [data-evidence-drawer-link]"));
+    if (url.searchParams.has("entity_return_to") && !inDrawer) return null;
     const slug = match[1];
     const activeSlug = document.body?.dataset?.activeMatterSlug || "";
     const samePathname = url.pathname === window.location.pathname;
-    const inAssistantDock = Boolean(anchor.closest("[data-assistant-dock], [data-evidence-drawer-link]"));
-    if (!samePathname && (!inAssistantDock || !activeSlug || decodeURIComponent(slug) !== activeSlug)) {
+    if (!samePathname && (!inDrawer || !activeSlug || decodeURIComponent(slug) !== activeSlug)) {
       return null;
     }
     const mattersRoot = new URL("/matters/", window.location.origin);
@@ -459,6 +514,8 @@
     }
   }
 
+  initTranscriptCues();
+  initSupportMedia(document);
   initVisualPanes(document);
   initComparedMedia();
   initCards();

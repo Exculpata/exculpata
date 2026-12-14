@@ -1,6 +1,6 @@
 """Security regressions at public retry/export and durable-job boundaries."""
 
-from tests.fixture_write import fixture_write
+from tests.fixture_write import fail_fast_on_contention, fixture_write
 
 from tests.case_lifecycle_helpers import lifecycle_session
 from copy import deepcopy
@@ -392,8 +392,7 @@ def test_cancellation_cannot_overwrite_another_connections_charged_checkpoint(
     other = WorkspaceStore(bench.workspace.path)
     # An independent writer must either commit before cancellation's read or
     # wait until cancellation commits. Never wait for our own controlled hook.
-    with other._lock:
-        other.connection.execute("PRAGMA busy_timeout=0")  # fixture-write: Configure the independent contention writer to fail immediately instead of waiting on this test's other connection.
+    fail_fast_on_contention(other)
     repository = FullTextSynthesisRepository(connection=other.connection,
         lock=other._lock, authorize=other.membership)
     original_read = bench.workspace.research_job
@@ -453,8 +452,7 @@ def test_restart_recovery_preserves_a_concurrent_charged_checkpoint(
     next_result = deepcopy(before.result)
     next_result["hierarchical_synthesis"]["requests_spent"] += 1
     other = WorkspaceStore(bench.workspace.path)
-    with other._lock:
-        other.connection.execute("PRAGMA busy_timeout=0")  # fixture-write: Configure the independent contention writer to fail immediately instead of waiting on this test's other connection.
+    fail_fast_on_contention(other)
     repository = FullTextSynthesisRepository(connection=other.connection,
         lock=other._lock, authorize=other.membership)
     committed = []
@@ -469,51 +467,35 @@ def test_restart_recovery_preserves_a_concurrent_charged_checkpoint(
         else:
             committed.append(True)
 
-    class InterleavedCursor:
-        def __init__(self, cursor):
-            self.cursor = cursor
+    original_rows = bench.workspace._rows
+    snapshots = []
 
-        def fetchall(self):
-            rows = self.cursor.fetchall()
+    def observe_snapshot(statement, *args, **kwargs):
+        rows = original_rows(statement, *args, **kwargs)
+        if "FROM workbench_research_job WHERE state='running'" in statement:
+            assert bench.workspace.connection.in_transaction
+            snapshots.append([row["job_id"] for row in rows])
             concurrent_checkpoint()
-            return rows
-
-    class InterleavedConnection:
-        def __init__(self, connection):
-            self.connection = connection
-
-        def __getattr__(self, name):
-            return getattr(self.connection, name)
-
-        def __enter__(self):
-            # fixture-write: Forward the instrumented product connection context unchanged so caller transaction behavior remains observable.
-            self.connection.__enter__()
-            return self
-
-        def __exit__(self, *args):
-            # fixture-write: Forward the instrumented product connection context unchanged so caller transaction behavior remains observable.
-            return self.connection.__exit__(*args)
-
-        def execute(self, sql, *args):
-            # fixture-write: This proxy observes product-owned transactions without changing their lifetime.
-            cursor = self.connection.execute(sql, *args)
-            if "FROM workbench_research_job WHERE state='running' ORDER BY" in sql:
-                return InterleavedCursor(cursor)
-            return cursor
+        return rows
 
     try:
-        if checkpoint_timing == "before_recovery":
-            concurrent_checkpoint()
-            assert committed
-        with monkeypatch.context() as patcher:
-            if checkpoint_timing == "after_snapshot":
-                patcher.setattr(bench.workspace, "connection", InterleavedConnection(bench.workspace.connection))
+        # No incidental coordinator may compete as a third writer while we
+        # schedule the two independent database connections.
+        with bench.workspace._lock, monkeypatch.context() as patcher:
+            if checkpoint_timing == "before_recovery":
+                concurrent_checkpoint()
+                assert committed == [True]
+            else:
+                patcher.setattr(bench.workspace, "_rows", observe_snapshot)
             assert bench.workspace.recover_running_research_jobs() == 1
+            if checkpoint_timing == "after_snapshot":
+                assert snapshots == [[job.job_id]]
+                assert not committed
+            assert not bench.workspace.connection.in_transaction
         recovered = bench.workspace.research_job(matter.matter_id, ACTOR, job.job_id)
         assert recovered.state == "queued" and recovered.worker_id is None
         assert recovered.result == (next_result if committed else before.result)
         assert recovered.attempts == before.attempts
-        assert not bench.workspace.connection.in_transaction
         with pytest.raises(WorkspaceProblem, match="no longer active"):
             other.checkpoint_research_job(job.job_id, next_result, expected_job=job,
                 validate_locked=lambda: repository.validate_locked(
@@ -766,7 +748,7 @@ def test_maximum_unsealed_population_uses_one_aggregate_streaming_budget(
 
 @pytest.mark.parametrize("limit", ["text", "serialized", "record", "deadline"])
 def test_preparation_refuses_at_bounded_actual_original_reader(workspace, monkeypatch, limit):
-    import case_intelligence.workbench as module
+    import case_intelligence.workbench_synthesis as module
     from case_intelligence.pilot_uploads import PilotDocument
 
     _, bench, matter, model = workspace

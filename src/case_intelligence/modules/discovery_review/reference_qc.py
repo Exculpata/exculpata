@@ -4,7 +4,8 @@ from pathlib import PurePosixPath
 import re
 import unicodedata
 
-from case_intelligence.pilot_uploads import MAX_UPLOAD_INTAKE_ITEMS, PilotStore, UploadProblem
+from case_intelligence.upload_contracts import MAX_UPLOAD_INTAKE_ITEMS, UploadProblem
+from case_intelligence.pilot_uploads import PilotStore
 from case_intelligence.source_load_files import DAT_INTAKE_ROLES
 
 from .fields import MAX_HEADER_CHARS

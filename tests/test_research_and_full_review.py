@@ -31,20 +31,7 @@ from case_intelligence.workspace_store import WorkspaceProblem, WorkspaceStore
 ACTOR = "development-workflow-user"
 
 
-class EvidenceEchoGenerator:
-    available = True
-
-    def generate(self, **kwargs):
-        evidence = kwargs["evidence"]
-        return {
-            "answerable": bool(evidence),
-            "claims": [
-                {"text": item.excerpt[:600], "evidence_ids": [item.evidence_id]}
-                for item in evidence[:1]
-            ],
-            "limitation": None,
-            "missing_information": "",
-        }
+from tests.source_echo import ReviewEcho as EvidenceEchoGenerator
 
 
 def _store(tmp_path: Path, count: int = 4):
@@ -128,14 +115,14 @@ def test_source_check_basis_survives_online_backup_and_clean_restore(tmp_path):
 
     restored_path = tmp_path / "restored" / "workbench.sqlite"
     restored_path.parent.mkdir(parents=True)
-    # fixture-write: Open a new isolated backup destination before its first WorkspaceStore.
+    # Open a new isolated backup destination before its first WorkspaceStore.
     destination = sqlite3.connect(restored_path)
     try:
         with store._lock:
-            # fixture-write: Copy under the source lock to a new isolated backup destination before its first WorkspaceStore.
+            # Copy under the source lock to a new isolated backup destination before its first WorkspaceStore.
             store.connection.backup(destination)
     finally:
-        destination.close()  # fixture-write: Close the isolated backup destination before its first WorkspaceStore is opened.
+        destination.close()  # Close the isolated backup destination before its first WorkspaceStore is opened.
         store.close()
 
     restored = WorkspaceStore(restored_path)
@@ -172,25 +159,25 @@ def test_pre_basis_active_source_check_fails_closed_after_backup_restore(tmp_pat
     legacy_path = tmp_path / "legacy" / "workbench.sqlite"
     restored_path = tmp_path / "legacy-restored" / "workbench.sqlite"
     restored_path.parent.mkdir(parents=True)
-    # fixture-write: Open the legacy fixture only after closing its original WorkspaceStore.
+    # Open the legacy fixture only after closing its original WorkspaceStore.
     legacy = sqlite3.connect(legacy_path)
-    # fixture-write: Open a new isolated restore destination before its first WorkspaceStore.
+    # Open a new isolated restore destination before its first WorkspaceStore.
     destination = sqlite3.connect(restored_path)
     try:
-        # fixture-write: Remove review basis from the closed legacy database before restoring it.
+        # Remove review basis from the closed legacy database before restoring it.
         legacy.execute(
             "ALTER TABLE workbench_review_decision DROP COLUMN source_basis_digest"
         )
-        # fixture-write: Remove source basis from the closed legacy database before restoring it.
+        # Remove source basis from the closed legacy database before restoring it.
         legacy.execute(
             "ALTER TABLE workbench_source_catalog DROP COLUMN content_basis_digest"
         )
-        legacy.commit()  # fixture-write: Commit the offline legacy schema before copying the closed database.
-        # fixture-write: Copy the offline legacy fixture after its store closed to a new isolated destination before its first WorkspaceStore.
+        legacy.commit()  # Commit the offline legacy schema before copying the closed database.
+        # Copy the offline legacy fixture after its store closed to a new isolated destination before its first WorkspaceStore.
         legacy.backup(destination)
     finally:
-        destination.close()  # fixture-write: Close the isolated backup destination before its first WorkspaceStore is opened.
-        legacy.close()  # fixture-write: Close the offline legacy migration connection after its backup completes.
+        destination.close()  # Close the isolated backup destination before its first WorkspaceStore is opened.
+        legacy.close()  # Close the offline legacy migration connection after its backup completes.
 
     restored = WorkspaceStore(restored_path)
     try:

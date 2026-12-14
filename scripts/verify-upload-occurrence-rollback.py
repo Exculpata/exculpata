@@ -61,7 +61,7 @@ print('Previous source reader preserves both occurrences and their source identi
         subprocess.run([sys.executable, '-c', code, str(previous), str(root)], check=True)
         current = PilotStore(root / 'sources')
         try:
-            for item, saved in zip(items, expected):
+            for item, saved in zip(items, expected, strict=True):
                 document = current.finalize_resumable_upload(item, display_name='report.txt',
                     relative_path='Records/report.txt', content_type='text/plain', expected_size=len(body))
                 assert [document.document_id, document.version_id, document.name_key, document.relative_path] == saved

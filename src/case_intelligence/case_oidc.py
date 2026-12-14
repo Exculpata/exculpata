@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
 from .store_records import WorkspaceProblem
+from .oidc_records import OidcAuthenticationError, OidcLoginStart
 
 AUTHORIZATION_SECONDS = 600
 
@@ -41,7 +42,6 @@ def required(identity, context, matter):
 
 
 def _error():
-    from .identity import OidcAuthenticationError
     return OidcAuthenticationError('Fresh organization sign-in could not authorize this closure. Start again with the same administrator account.')
 
 
@@ -60,7 +60,6 @@ def _target(workspace, matter_id, exit_id, mode, action):
 
 async def start(identity, context, matter, *, action, mode):
     """Called by a CSRF-protected owner/admin action, never a GET callback."""
-    from .identity import OidcLoginStart
     workspace = identity.store
     if not required(identity, context, matter) or context.session is None:
         raise _error()

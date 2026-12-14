@@ -6,7 +6,8 @@ import threading
 from dataclasses import dataclass
 from typing import Callable, Mapping, Sequence
 
-from .workspace_store import AnswerJobRecord, WorkspaceProblem, WorkspaceStore
+from .store_records import AnswerJobRecord, WorkspaceProblem
+from .workspace_store import WorkspaceStore
 from .generation import VerifiedAnswer
 
 LOGGER = logging.getLogger(__name__)

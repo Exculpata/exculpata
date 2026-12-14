@@ -14,7 +14,8 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 import pytest
 
-from case_intelligence.deeper_investigation import install_deeper_investigation
+from functools import partial
+from case_intelligence.answer_routes import answer_followup
 from case_intelligence.generation import EvidenceItem, GroundedGenerationService
 from case_intelligence.workbench import CaseIntelligenceWorkbench, create_workbench_app
 from case_intelligence.workspace_store import WorkspaceStore
@@ -53,7 +54,6 @@ class Offers(HTMLParser):
 
 @pytest.fixture
 def app_client(tmp_path, monkeypatch):
-    monkeypatch.setenv('CASE_INTELLIGENCE_DEEPER_INVESTIGATION', '1')
     monkeypatch.setenv('CASE_INTELLIGENCE_STORAGE_RESERVE_GIB', '0')
     app = create_workbench_app(tmp_path / 'runtime', generator=FakeGenerator(RAW_FALSE), auth_mode='test', background_ingestion=False)
     bench = app.state.workbench
@@ -82,10 +82,9 @@ def save_answer(bench, matter, *, answer=None, scope=None, payload=None, suffix=
     return conversation, job, message
 
 
-def template_helper(bench, actor=WEB_ACTOR):
-    templates = SimpleNamespace(env=SimpleNamespace(globals={}))
-    install_deeper_investigation(templates, bench=bench, auth_context=lambda _: SimpleNamespace(principal_id=actor))
-    return templates.env.globals
+def followup(bench, actor=WEB_ACTOR):
+    return partial(answer_followup, auth_context=lambda _: SimpleNamespace(principal_id=actor),
+                   lookup=bench.workspace.answer_investigation_basis, available=lambda: bench.generator.available)
 
 
 def test_raw_false_provenance_excludes_verification_and_no_evidence_abstention():
@@ -106,20 +105,28 @@ def test_raw_false_provenance_excludes_verification_and_no_evidence_abstention()
 
 
 @pytest.mark.parametrize('flag', [None, '', '0', 'false', 'enabled'])
-def test_flag_off_skips_reads_and_returns_no_offer(monkeypatch, flag):
+def test_missing_decline_skips_reads_and_returns_no_offer(monkeypatch, flag):
     if flag is None:
         monkeypatch.delenv('CASE_INTELLIGENCE_DEEPER_INVESTIGATION', raising=False)
     else:
         monkeypatch.setenv('CASE_INTELLIGENCE_DEEPER_INVESTIGATION', flag)
-    globals_ = template_helper(None)
-    assert globals_['deeper_investigation_enabled'] is False
-    assert globals_['deeper_investigation_offer'](None, None, None) is None
+    def unexpected(*_):
+        raise AssertionError("Absence of a saved decline must never read the workspace or model")
+
+    assert answer_followup(None, None, None, auth_context=unexpected, lookup=unexpected, available=unexpected) is None
 
 
 @pytest.mark.parametrize('flag', ['1', ' True ', 'yes', 'ON'])
-def test_flag_uses_existing_factory_truthies(monkeypatch, flag):
+def test_old_affirmative_values_cannot_start_a_parallel_workflow(monkeypatch, flag, app_client):
+    client, bench, matter, _ = app_client
     monkeypatch.setenv('CASE_INTELLIGENCE_DEEPER_INVESTIGATION', flag)
-    assert template_helper(None)['deeper_investigation_enabled'] is True
+    conversation, _, message = save_answer(bench, matter)
+    action = followup(bench)(None, matter, message)
+    assert action["question"] == QUESTION and not action["disabled"]
+    [form] = Offers(client.get(f"/matters/{matter.slug}?conversation={conversation.conversation_id}").text).forms
+    assert form["action"] == f"/matters/{matter.slug}/ask"
+    assert form["data"]["request_key"] == action["request_key"]
+    assert not bench.workspace.research_jobs(matter.matter_id, WEB_ACTOR)
 
 
 @pytest.mark.parametrize('payload', [
@@ -163,16 +170,16 @@ def test_both_presentations_reuse_original_question_scope_and_stable_explicit_su
     [job] = bench.workspace.research_jobs(matter.matter_id, WEB_ACTOR)
     assert job.question == QUESTION and job.conversation_id == conversation.conversation_id
     assert job.source_set_id == scope.source_set_id
-    assert template_helper(bench)['deeper_investigation_offer'](None, matter, message)['disabled']
+    assert followup(bench)(None, matter, message)['disabled']
 
 
 def test_job_binding_membership_and_missing_source_scope_cannot_broaden_request(app_client):
     _client, bench, matter, document = app_client
     scope = bench.workspace.create_source_set(matter.matter_id, 'Synthetic scope', [document.document_id], WEB_ACTOR)
     _conversation, job, message = save_answer(bench, matter, scope=scope.source_set_id)
-    helper = template_helper(bench)['deeper_investigation_offer']
+    helper = followup(bench)
     assert helper(None, replace(matter, matter_id='other-matter'), message) is None
-    assert template_helper(bench, 'synthetic-nonmember')['deeper_investigation_offer'](None, matter, message) is None
+    assert followup(bench, 'synthetic-nonmember')(None, matter, message) is None
     with fixture_write(bench.workspace):
         bench.workspace.connection.execute('DELETE FROM workbench_source_set_item WHERE source_set_id=?', (scope.source_set_id,))
     result = helper(None, matter, message)
@@ -189,7 +196,7 @@ def test_recorded_scope_without_binding_does_not_fall_back_to_all_sources(app_cl
     _conversation, job, message = save_answer(bench, matter, scope=scope.source_set_id, payload=payload)
     with fixture_write(bench.workspace):
         bench.workspace.connection.execute('DELETE FROM workbench_answer_source_scope WHERE job_id=?', (job.job_id,))
-    assert template_helper(bench)['deeper_investigation_offer'](None, matter, message) is None
+    assert followup(bench)(None, matter, message) is None
 
 
 def test_store_basis_enforces_member_matter_and_conversation_boundaries(app_client):
@@ -241,7 +248,7 @@ def test_template_offer_uses_only_public_store_basis(app_client):
     _client, bench, matter, _document = app_client
     _conversation, _job, message = save_answer(bench, matter)
     facade = SimpleNamespace(answer_investigation_basis=bench.workspace.answer_investigation_basis)
-    result = template_helper(SimpleNamespace(workspace=facade, generator=bench.generator))['deeper_investigation_offer'](
+    result = followup(SimpleNamespace(workspace=facade, generator=bench.generator))(
         None, matter, message)
     assert result['question'] == QUESTION and not result['disabled']
 
@@ -258,7 +265,7 @@ def test_store_basis_does_not_create_a_conversation_when_none_is_active(app_clie
         bench.workspace.answer_investigation_basis(matter.matter_id, WEB_ACTOR, conversation.conversation_id, message.message_id)
     assert bench.workspace.connection.total_changes == before
     assert bench.workspace.conversations(matter.matter_id, include_archived=False) == ()
-    assert template_helper(bench)['deeper_investigation_offer'](None, matter, message) is None
+    assert followup(bench)(None, matter, message) is None
 
 
 def test_authorized_teammate_gets_own_retry_identity_and_no_optional_context_is_forwarded(app_client):
@@ -268,13 +275,13 @@ def test_authorized_teammate_gets_own_retry_identity_and_no_optional_context_is_
     actor = 'synthetic-other-member'
     bench.workspace.upsert_principal('test', actor, 'Other Example', actor, preferred_principal_id=actor)
     bench.workspace.add_member(matter.matter_id, actor, WEB_ACTOR)
-    owner = template_helper(bench)['deeper_investigation_offer'](None, matter, message)
-    member = template_helper(bench, actor)['deeper_investigation_offer'](None, matter, message)
+    owner = followup(bench)(None, matter, message)
+    member = followup(bench, actor)(None, matter, message)
     assert owner['request_key'] != member['request_key'] and member['question'] == QUESTION
     assert member['has_context'] and 'use_saved_context' not in member and 'notebook_mode' not in member
 
 
-def test_default_off_real_page_has_no_offer_or_asset(tmp_path, monkeypatch):
+def test_empty_real_page_has_no_offer_or_parallel_asset(tmp_path, monkeypatch):
     monkeypatch.delenv('CASE_INTELLIGENCE_DEEPER_INVESTIGATION', raising=False)
     app = create_workbench_app(tmp_path / 'runtime', auth_mode='test', background_ingestion=False)
     with TestClient(app) as client:
@@ -300,7 +307,7 @@ def test_sqlite_backup_clean_reopen_preserves_optional_provenance_and_question_b
         assert messages[message.message_id].payload['generator_answerable'] is False
         assert 'generator_answerable' not in messages[legacy.message_id].payload
         restored_bench = SimpleNamespace(workspace=restored, generator=SimpleNamespace(available=True))
-        offer = template_helper(restored_bench)['deeper_investigation_offer']
+        offer = followup(restored_bench)
         assert offer(None, matter, messages[message.message_id])['question'] == QUESTION
         assert offer(None, matter, messages[legacy.message_id]) is None
         assert restored.get_answer_job(matter.matter_id, WEB_ACTOR, legacy_job.job_id).result_message_id == legacy.message_id
@@ -311,7 +318,6 @@ def test_sqlite_backup_clean_reopen_preserves_optional_provenance_and_question_b
 def test_offer_submission_preserves_real_csrf_membership_and_admin_boundaries(tmp_path, monkeypatch):
     from tests.test_matter_management import ADMIN, OWNER, OTHER, _app, _csrf, _headers, _principal_id
     from tests.test_matter_management import _create_matter as create_authorized
-    monkeypatch.setenv('CASE_INTELLIGENCE_DEEPER_INVESTIGATION', '1')
     app = _app(tmp_path)
     bench = app.state.workbench
     bench.answers.close()

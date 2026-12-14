@@ -20,7 +20,8 @@ DIAGNOSTIC_MESSAGES = frozenset({OK, DISABLED, FAILED})
 
 def doctor() -> str:
     from .exact_search_results import search_documents
-    from .pilot_uploads import PilotStore, pdf_ocr_mode
+    from .pilot_uploads import PilotStore
+    from .source_ocr import pdf_ocr_mode
 
     if pdf_ocr_mode() == "off":
         return DISABLED

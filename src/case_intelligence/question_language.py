@@ -11,7 +11,7 @@ import re
 
 def without_source_references(text, cited):
     """Set aside exact metadata only in an explicit source-reference position."""
-    from .question_context import transcript_record_references, without_locator_references
+    from .question_locators import transcript_record_references, without_locator_references
     if transcript_record_references(text, cited):
         return "Are there any other versions of the cited transcript?"
     text = without_locator_references(text, cited)
@@ -50,7 +50,7 @@ _WORD_FORMS = {"saw": "see", "seen": "see", "seeing": "see", "emailed": "email",
 
 
 def _content(text):
-    from .generation import _STOP_WORDS, _tokens
+    from .evidence_contracts import _STOP_WORDS, _tokens
     generic = {"speaker", "recording", "transcript", "appears", "appear", "says", "said", "say",
                "please", "provide", "request", "records", "record", "clarify", "unidentified",
                "machine", "synthetic", "about", "what", "which", "whether", "never", "not",
@@ -66,9 +66,9 @@ def _content(text):
 
 def transcript_drop_reason(text, cited, *, details=None):
     """Keep a labelled speaker's words, negation and conditions with that speaker."""
-    from .generation import TRANSCRIPT_EVIDENCE_KIND
-    from .question_drafting import unsupported_quotes
-    from .question_context import transcript_record_references
+    from .evidence_contracts import TRANSCRIPT_EVIDENCE_KIND
+    from .question_validation import unsupported_quotes
+    from .question_locators import transcript_record_references
 
     # A whole, source-bound record-existence question makes no speaker claim,
     # even when its source descriptor happens to overlap a speaker's words.
@@ -123,3 +123,8 @@ def transcript_drop_reason(text, cited, *, details=None):
             if _CONDITION.search(clause) and not _CONDITION.search(text):
                 return "transcript_condition_lost"
     return None
+
+
+_SAFE_CAPITALS = {"what", "when", "where", "why", "who", "which", "how", "please", "request",
+                  "provide", "could", "can", "did", "does", "do", "is", "are", "was", "were",
+                  "the", "a", "an", "according", "speaker", "recording", "transcript"}

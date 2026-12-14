@@ -38,7 +38,11 @@ demo:
 test: application-shard-check
 	"$(PYTHON)" -m pytest -q
 
-application-shard-check:
+.PHONY: fixture-check
+fixture-check:
+	"$(PYTHON)" -m tests.fixture_inventory
+
+application-shard-check: fixture-check
 	"$(PYTHON)" scripts/application-test-shard.py --check
 
 test-fast: application-shard-check

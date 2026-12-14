@@ -50,7 +50,7 @@ def test_plain_cli_has_no_escapes_redraws_or_sleep(tmp_path, monkeypatch, tty, m
         monkeypatch.setenv(mode, env_value)
     monkeypatch.setattr(terminal.time, "sleep", lambda _: pytest.fail("plain output slept"))
     monkeypatch.setattr(terminal.threading, "Thread", lambda **_: pytest.fail("plain output animated"))
-    monkeypatch.setattr(installer, "_legacy_account", lambda: False)
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: False)
     def doctor(console, *_):
         console.phase(1, "HOST HANDSHAKE", "Synthetic checks")
         console.ok("Synthetic check")
@@ -58,8 +58,8 @@ def test_plain_cli_has_no_escapes_redraws_or_sleep(tmp_path, monkeypatch, tty, m
         console.status("BLOCK", "Synthetic block")
         with console.progress("Synthetic work"):
             pass
-    monkeypatch.setattr(installer, "_doctor", doctor)
-    monkeypatch.setattr(installer, "_handoff", lambda *a, **k: None)
+    monkeypatch.setattr(installer.diagnostics, "_doctor", doctor)
+    monkeypatch.setattr(installer.health, "_handoff", lambda *a, **k: None)
     monkeypatch.setattr(sys, "argv", ["install", "doctor", "--root", str(tmp_path / "node"), *flags])
     assert installer.main() == 0
     output = tty.getvalue()
@@ -183,8 +183,8 @@ def test_nonchecking_failure_and_success_preserve_return_codes(synthetic_docker,
 @pytest.mark.parametrize("quiet", [False, True])
 def test_failed_build_main_still_exits_one(synthetic_docker, monkeypatch, capsys, quiet):
     root, command = synthetic_docker
-    monkeypatch.setattr(installer, "_legacy_account", lambda: False)
-    monkeypatch.setattr(installer, "_doctor", lambda console, *_: installer._run(console, command))
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: False)
+    monkeypatch.setattr(installer.diagnostics, "_doctor", lambda console, *_: installer._run(console, command))
     monkeypatch.setattr(sys, "argv", ["install", "doctor", "--root", str(root), "--plain", *(["--quiet"] if quiet else [])])
     assert installer.main() == 1
     output = capsys.readouterr().out
@@ -231,7 +231,7 @@ def test_unsafe_log_creation_remains_refused(synthetic_docker, monkeypatch, unsa
     elif unsafe == "permissions":
         (root / "state").chmod(0o755)
     else:
-        monkeypatch.setattr(installer, "PROJECT", root)
+        monkeypatch.setattr(installer.commands, "PROJECT", root)
     monkeypatch.setattr(installer.subprocess, "run", lambda *a, **k: pytest.fail("unsafe logger ran child"))
     with pytest.raises((RuntimeError, OSError)):
         with installer._build_log(Path(command[3]).parent, "build"):
@@ -244,7 +244,7 @@ def test_unsafe_log_creation_remains_refused(synthetic_docker, monkeypatch, unsa
     (f"{LEGACY_STEM}", f"{LEGACY_STEM}.admin", f"{LEGACY_PRODUCT} Administrator"),
 ])
 def test_admin_defaults_follow_detected_generation(tmp_path, monkeypatch, generation, username, display):
-    monkeypatch.setattr(installer, "_legacy_account", lambda: False)
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: False)
     root = tmp_path / "node"
     if generation == f"{LEGACY_STEM}":
         (root / "config").mkdir(parents=True)
@@ -260,8 +260,8 @@ def test_admin_defaults_follow_detected_generation(tmp_path, monkeypatch, genera
 
 def test_json_remains_one_unstyled_document(tmp_path, monkeypatch, tty):
     monkeypatch.setattr(sys, "stdout", tty)
-    monkeypatch.setattr(installer, "_legacy_account", lambda: False)
-    monkeypatch.setattr(installer, "_collect_preflight", lambda *a, **k: installer.PreflightResult(()))
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: False)
+    monkeypatch.setattr(installer.preflight, "_collect_preflight", lambda *a, **k: installer.PreflightResult(()))
     monkeypatch.setattr(terminal.time, "sleep", lambda _: pytest.fail("JSON slept"))
     monkeypatch.setattr(sys, "argv", ["install", "preflight", "--root", str(tmp_path / "node"), "--json"])
     assert installer.main() == 0
@@ -276,10 +276,10 @@ def test_plain_mode_controls_uncaptured_compose_output(synthetic_docker, monkeyp
     monkeypatch.setenv("COMPOSE_PROGRESS", "tty")
     monkeypatch.setenv("BUILDKIT_PROGRESS", "tty")
     monkeypatch.setenv("SYNTHETIC_EXIT", "0")
-    monkeypatch.setattr(installer, "_legacy_account", lambda: False)
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: False)
     # Use the real Console/main flag boundary and actual inherited child FDs.
-    monkeypatch.setattr(installer, "_doctor", lambda console, *_: installer._run(console, command))
-    monkeypatch.setattr(installer, "_handoff", lambda *a, **k: None)
+    monkeypatch.setattr(installer.diagnostics, "_doctor", lambda console, *_: installer._run(console, command))
+    monkeypatch.setattr(installer.health, "_handoff", lambda *a, **k: None)
     monkeypatch.setattr(sys, "argv", ["install", "doctor", "--root", str(root), *options])
     assert installer.main() == 0
     captured = capfd.readouterr()
@@ -367,7 +367,7 @@ def test_unsafe_log_falls_back_without_changing_filesystem(synthetic_docker, mon
         alias.symlink_to(root, target_is_directory=True)
         command[3] = str(alias / "compose.env")
     else:
-        monkeypatch.setattr(installer, "PROJECT", root)
+        monkeypatch.setattr(installer.commands, "PROJECT", root)
     before = state.lstat()
     with pytest.raises(subprocess.CalledProcessError) as error:
         installer._run(installer.Console(color=False, quiet=True), command)
@@ -404,7 +404,7 @@ def test_log_read_failure_keeps_original_child_exit(synthetic_docker, monkeypatc
                 raise OSError(errno.EIO, "synthetic read failure")
 
             yield path, SimpleNamespace(fileno=stream.fileno, seek=fail_read)
-    monkeypatch.setattr(installer, "_build_log", unreadable)
+    monkeypatch.setattr(installer.commands, "_build_log", unreadable)
     with pytest.raises(subprocess.CalledProcessError) as error:
         installer._run(installer.Console(color=False, quiet=True), command)
     assert error.value.returncode == 17
@@ -452,7 +452,7 @@ def test_spinner_frames_fit_cells_and_clear_without_blank_line(monkeypatch, tty,
         pass
     frames = tty.getvalue().split("\r")[1:]
     assert len(frames) == 4
-    for frame, width in zip(frames[:-1], widths):
+    for frame, width in zip(frames[:-1], widths, strict=True):
         assert "\n" not in frame
         visible = terminal.terminal_text(frame)
         cells = sum(0 if terminal.unicodedata.combining(c) else 2 if terminal.unicodedata.east_asian_width(c) in {"W", "F"} else 1 for c in visible)

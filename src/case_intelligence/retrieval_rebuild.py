@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from .postgres_settings import postgres_dsn_from_environment
 from .embedding_fingerprint import MISMATCH
 from .embedding_index import (
     PROJECTION_FORMAT, TRANSFER_FORMAT, configured_embedding, embedding_change_warning, embedding_index_path,
@@ -16,7 +17,7 @@ from .oidc_network_policy import issuer_authority
 from .retrieval_endpoints import (
     configured_endpoint, endpoint_batch, endpoint_fingerprint, require_listed_model, verify_fingerprint, worker_fingerprint,
 )
-from .review_bench_v2 import RemoteEmbeddingAdapter, _local_model_request
+from .retrieval_adapters import RemoteEmbeddingAdapter, _local_model_request
 
 
 MAX_PLAN_BYTES = 4 * 1024 * 1024
@@ -133,7 +134,7 @@ def rebuild(connection, *, approved_plan=None):
                         raise RuntimeError("The index requires a 768-dimensional embedding for every chunk.")
                     writer.executemany(
                         "UPDATE review_chunk SET embedding=%s::vector WHERE matter_id=%s AND document_id=%s AND chunk_id=%s",
-                        [(json.dumps(vector), *row[:3]) for row, vector in zip(batch, vectors)],
+                        [(json.dumps(vector), *row[:3]) for row, vector in zip(batch, vectors, strict=True)],
                     )
                     count += len(batch)
         path.unlink(missing_ok=True)
@@ -198,11 +199,10 @@ def main():
         parser.error("--verify-migration requires --confirm-stopped and takes no approval file")
     if args.plan and args.approved_plan is not None:
         parser.error("--approved-plan is used with --confirm-stopped")
-    from .workbench import CaseIntelligenceWorkbench
     import psycopg
     try:
         approval = load_approved_plan(args.approved_plan) if args.approved_plan is not None else None
-        with psycopg.connect(CaseIntelligenceWorkbench._postgres_dsn_from_environment(), autocommit=True) as connection:
+        with psycopg.connect(postgres_dsn_from_environment(), autocommit=True) as connection:
             if args.plan:
                 print(json.dumps(rebuild_plan(connection)))
                 return

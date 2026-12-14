@@ -47,7 +47,7 @@ def test_repository_cannot_commit_the_callers_write_or_split_the_transaction(tmp
         scope = authorize_matter(workspace, matter.matter_id, matter.owner_id)
         with matter_unit_of_work(scope, workspace, matter.matter_id, matter.owner_id) as db:
             with pytest.raises(sqlite3.DatabaseError):
-                # fixture-write: Deliberately ask SQLite to commit inside the protected unit to exercise its authorizer.
+                # Deliberately ask SQLite to commit inside the protected unit to exercise its authorizer.
                 db.commit()
             assert db.in_transaction
             with pytest.raises(RuntimeError, match="transaction"):

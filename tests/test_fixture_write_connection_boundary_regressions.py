@@ -14,7 +14,11 @@ def test_outer_fixture_cannot_close_shared_connection(tmp_path, saved):
         with fixture_write(store) as connection:
             close = connection.close
             with pytest.raises(RuntimeError, match='fixture_write'):
-                close() if saved else connection.close()  # fixture-write: Deliberately attempt shared-handle closure and require rejection before SQLite is touched.
+                # Neither saved nor direct close may touch SQLite.
+                if saved:
+                    close()
+                else:
+                    connection.close()
             assert connection.execute('SELECT 1').fetchone()[0] == 1
         assert store.connection.execute('SELECT 1').fetchone()[0] == 1
     finally:
@@ -29,7 +33,7 @@ def test_raw_row_factory_replacement_is_restored_before_unlock(tmp_path, failure
     try:
         try:
             with fixture_write(store):
-                store.connection.row_factory = replacement  # fixture-write: Deliberately replace raw configuration in an isolated negative restoration regression.
+                store.connection.row_factory = replacement  # Deliberately replace raw configuration in an isolated negative restoration regression.
                 if failure:
                     raise ValueError('synthetic rollback')
         except ValueError:

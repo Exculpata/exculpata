@@ -6,6 +6,7 @@ Deterministic scores stay separate from the optional raw LLM judge.
 """
 from __future__ import annotations
 
+from itertools import pairwise
 import argparse
 import hashlib
 import importlib.util
@@ -381,10 +382,10 @@ def rank_passages(passages: Sequence[Passage], query: str, top_k: int) -> tuple[
     ranked: list[tuple[float, Passage]] = []
     for passage, seen, passage_tokens in prepared:
         score = sum(weight(token) for token in query_terms if token in seen)
-        pairs = set(zip(passage_tokens, passage_tokens[1:]))
+        pairs = set(pairwise(passage_tokens))
         score += 0.35 * sum(
             weight(left) + weight(right)
-            for left, right in zip(query_tokens, query_tokens[1:])
+            for left, right in pairwise(query_tokens)
             if (left, right) in pairs
         )
         ranked.append((score, passage))

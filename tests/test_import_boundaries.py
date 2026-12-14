@@ -1,4 +1,4 @@
-"""Ratchet the package toward the import boundaries in ADR 0001."""
+"""Enforce ADR 0001 for all package imports at every scope."""
 
 from __future__ import annotations
 
@@ -23,7 +23,9 @@ def _modules(package: Path) -> dict[str, Path]:
         parts = list(path.relative_to(package.parent).with_suffix("").parts)
         if parts[-1] == "__init__":
             parts.pop()
-        modules[".".join(parts)] = path
+        name = ".".join(parts)
+        assert name not in modules, f"Duplicate package module {name}"
+        modules[name] = path
     return modules
 
 
@@ -35,6 +37,13 @@ def _resolve_imports(module: str, path: Path, known: set[str]) -> set[str]:
         package_parts = module.split(".")
     for node in ast.walk(tree):
         candidates: list[str] = []
+        # A computed module name would elude the same graph that counts
+        # function-local and type-only imports. Keep entry points explicit.
+        if ((isinstance(node, ast.ImportFrom) and node.module in {"importlib", "builtins"}
+             and any(a.name in {"import_module", "__import__", "*"} for a in node.names))
+            or (isinstance(node, ast.Attribute) and node.attr in {"import_module", "__import__"})
+            or (isinstance(node, ast.Name) and node.id == "__import__")):
+            raise AssertionError(f"{module}:{node.lineno} must use an explicit import")
         if isinstance(node, ast.Import):
             candidates.extend(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -43,12 +52,9 @@ def _resolve_imports(module: str, path: Path, known: set[str]) -> set[str]:
                 base = ".".join([*prefix, node.module] if node.module else prefix)
             else:
                 base = node.module or ""
-            imported_modules = [
-                f"{base}.{alias.name}"
-                for alias in node.names
-                if alias.name != "*" and f"{base}.{alias.name}" in known
-            ]
-            candidates.extend(imported_modules or [base])
+            for alias in node.names:
+                child = f"{base}.{alias.name}"
+                candidates.append(child if child in known else base)
         for candidate in candidates:
             parts = candidate.split(".")
             while parts:
@@ -136,8 +142,7 @@ def _check(
 
     current = _violations(graph, layers)
     allowed = set(baseline["forbidden_edges"])
-    added = sorted(current - allowed)
-    assert not added, "New forbidden import edges:\n" + "\n".join(added)
+    assert not current, "New forbidden import edges:\n" + "\n".join(sorted(current))
     removed = sorted(allowed - current)
     if removed:
         warnings.warn(
@@ -146,20 +151,9 @@ def _check(
             stacklevel=2,
         )
 
-    previous_cycles = [set(component) for component in baseline["cycles"]]
-    current_components = _components(graph)
-    previous_largest = max(baseline["component_sizes"], default=0)
-    current_largest = max(map(len, current_components), default=0)
-    assert current_largest <= previous_largest, (
-        f"Largest import cycle grew from {previous_largest} to {current_largest}"
-    )
-    new_cycles = [
-        component
-        for component in current_components
-        if len(component) > 1
-        and not any(set(component).issubset(old) for old in previous_cycles)
-    ]
-    assert not new_cycles, f"New import cycles: {new_cycles}"
+    cycles = [component for component in _components(graph)
+              if len(component) > 1 or component[0] in graph[component[0]]]
+    assert not cycles, f"New import cycles: {cycles}"
 
 
 def _write_module(package: Path, name: str, source: str = "") -> None:
@@ -218,3 +212,6 @@ def test_application_import_boundaries() -> None:
     layers = json.loads(LAYER_SNAPSHOT.read_text(encoding="utf-8"))
     baseline = json.loads(GRAPH_SNAPSHOT.read_text(encoding="utf-8"))
     _check(PACKAGE, layers, baseline)
+    assert baseline == {"forbidden_edges": [], "cycles": [], "component_sizes": [1] * len(layers)}, (
+        "The DAG snapshot must have one singleton per module and no import debt"
+    )

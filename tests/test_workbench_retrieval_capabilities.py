@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from case_intelligence import embedding_index, retrieval_endpoints, review_bench_v2
+from case_intelligence import embedding_index, retrieval_endpoints, retrieval_adapters
 from case_intelligence.external_model_grants import configured_model_destination
 from case_intelligence.generation import UnavailableGenerator
 from case_intelligence.workbench import CaseIntelligenceWorkbench, create_workbench_app
@@ -91,7 +91,7 @@ def test_verified_embedding_and_index_are_reported_independently(endpoint, monke
 def test_failed_configured_endpoint_stays_unavailable_with_a_healthy_worker(endpoint, monkeypatch, tmp_path):
     monkeypatch.setenv("CASE_INTELLIGENCE_RETRIEVAL_WORKER_URL", "http://retrieval:8787")
     monkeypatch.setattr(CaseIntelligenceWorkbench, "_retrieval_worker_ready", staticmethod(lambda _: True))
-    monkeypatch.setattr(review_bench_v2, "_local_model_request",
+    monkeypatch.setattr(retrieval_adapters, "_local_model_request",
                         lambda *args: pytest.fail("Failed endpoint fell back to bundled model"))
     endpoint["status"] = 401
     connection = MagicMock(autocommit=True)

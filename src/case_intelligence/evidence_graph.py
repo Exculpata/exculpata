@@ -3,10 +3,11 @@
 An edge is a reviewer's recorded role or attributed source account. Names,
 co-mentions and similarity never create an edge or identify another entity.
 """
+from .sqlite_store import read_rows
 import json
 
-from .entity_service import REFERENCE_FIELDS
-from .workspace_store import WorkspaceProblem
+from .store_records import REFERENCE_FIELDS
+from .store_records import WorkspaceProblem
 
 
 RECORDS_PER_PAGE = 8
@@ -38,18 +39,18 @@ class EvidenceGraphRepository:
             'SELECT COUNT(DISTINCT assertion_id) FROM workbench_assertion_role '
             'WHERE matter_id=? AND entity_id=?', (matter_id, entity_id),
         ).fetchone()[0]
-        rows = self.connection.execute(
+        rows = read_rows(self.connection,
             'SELECT a.* FROM workbench_assertion a WHERE a.matter_id=? '
             'AND a.assertion_id IN (SELECT r.assertion_id FROM workbench_assertion_role r '
             'WHERE r.matter_id=? AND r.entity_id=?) '
             "ORDER BY (a.sort_date=''),a.sort_date,a.created_at,a.assertion_id LIMIT ? OFFSET ?",
             (matter_id, matter_id, entity_id, RECORDS_PER_PAGE, (page - 1) * RECORDS_PER_PAGE),
-        ).fetchall()
+        )
         return [dict(row) for row in rows], total
 
     def roles(self, matter_id, entity_id, assertion_ids):
         placeholders = ','.join('?' for _ in assertion_ids)
-        rows = self.connection.execute(
+        rows = read_rows(self.connection,
             'WITH ranked AS (SELECT r.*,e.revision AS current_revision,'
             'e.display_name AS current_display_name,e.entity_type AS current_entity_type,'
             'COUNT(*) OVER (PARTITION BY r.assertion_id) AS graph_total,'
@@ -60,7 +61,7 @@ class EvidenceGraphRepository:
             'WHERE r.matter_id=? AND r.assertion_id IN (' + placeholders + ')) '
             'SELECT * FROM ranked WHERE graph_rank<=? ORDER BY assertion_id,graph_rank',
             (entity_id, matter_id, *assertion_ids, ROLES_PER_RECORD),
-        ).fetchall()
+        )
         return [dict(row) for row in rows]
 
     def accounts(self, matter_id, assertion_ids):
@@ -71,7 +72,7 @@ class EvidenceGraphRepository:
             f'substr(a.excerpt,1,{MAX_EXCERPT_CHARS + 1}) AS excerpt' if name == 'excerpt'
             else 'a.' + name for name in REFERENCE_FIELDS
         )
-        rows = self.connection.execute(
+        rows = read_rows(self.connection,
             'WITH ranked AS (SELECT a.account_id,a.matter_id,a.assertion_id,a.stance,'
             'a.attributed_to,a.created_by,a.created_at,' + columns + ','
             'COUNT(*) OVER (PARTITION BY a.assertion_id,a.stance) AS graph_total,'
@@ -81,7 +82,7 @@ class EvidenceGraphRepository:
             'AND a.assertion_id IN (' + placeholders + ')) '
             'SELECT * FROM ranked WHERE graph_rank<=? ORDER BY assertion_id,stance DESC,graph_rank',
             (matter_id, *assertion_ids, ACCOUNTS_PER_STANCE),
-        ).fetchall()
+        )
         return [dict(row) for row in rows]
 
 

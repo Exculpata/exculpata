@@ -4,10 +4,17 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from .pilot_records import PilotDocument
+
+_SOURCE_REGISTRY_MARKER = {
+    "version": 5,
+    "storage": "source-registry.sqlite3",
+    "schema_version": 1,
+}
+
 
 def load_readonly_registry(store):
     """Read persisted metadata without repair, migration, cleanup or projection."""
-    from .pilot_uploads import _SOURCE_REGISTRY_MARKER
 
     for directory in (store.root, store.files, store.staging, store.incoming,
                       store.derived, store.quarantine_root):
@@ -48,7 +55,6 @@ def load_readonly_registry(store):
 
 
 def load_source_registry(self) -> None:
-    from .pilot_uploads import _SOURCE_REGISTRY_MARKER
     legacy = False
     loaded: list[PilotDocument]
     manifest_payload: object | None = None

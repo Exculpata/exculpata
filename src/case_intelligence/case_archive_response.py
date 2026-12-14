@@ -12,7 +12,7 @@ from starlette.responses import StreamingResponse
 
 from .case_archive_delivery import ArchiveDeliveryProof
 from .case_lifecycle_support import archive_path
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def _identity(value):

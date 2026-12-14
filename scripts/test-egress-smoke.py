@@ -13,6 +13,7 @@ import json
 import re
 from pathlib import Path
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+from installer import bridges
+
 GENERATOR_KEYS = ('networks', 'dns', 'dns_search', 'user', 'read_only', 'cap_drop', 'security_opt', 'tmpfs')
 
 
@@ -74,7 +79,11 @@ def production_graph(project, proxy_context):
     # Nothing overrides production proxy environment, network membership or DNS.
     for key in ('environment', 'networks', 'dns', 'dns_search', 'user', 'read_only', 'cap_drop', 'security_opt'):
         assert app[key] == source['services']['app'][key]
-    assert all(source['networks'][name]['internal'] for name in app['networks'])
+    assert set(app['networks']) == bridges.MEMBERSHIP["app"]
+    for name in app['networks']:
+        bridge = source['networks'][name]
+        assert bridge['internal'] is True and bridge['enable_ipv6'] is False
+        assert bridge['driver'] == 'bridge' and bridge['driver_opts'] == {bridges.ISOLATED: 'isolated'}
     generator = source['services']['generator']
     services['generator-standin'] = generator_standin(generator, project)
     for key in GENERATOR_KEYS:
@@ -82,10 +91,23 @@ def production_graph(project, proxy_context):
     return graph
 
 
+def build_trust(graph, source, destination):
+    """Pass only public CA certificates to the builder for hash-locked downloads."""
+    trust = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    trust.load_verify_locations(cafile=source)
+    certificates = trust.get_ca_certs(binary_form=True)
+    if not certificates:
+        raise ValueError("empty build trust bundle")
+    destination.write_text("".join(ssl.DER_cert_to_PEM_cert(item) for item in certificates))
+    graph["secrets"] = {"build_ca": {"file": str(destination)}}
+    graph["services"]["app"]["build"]["secrets"] = ["build_ca"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--docker-context', required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--build-ca', type=Path, help="optional public CA bundle for build-time pip only")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     project = 'issue319-smoke-' + uuid.uuid4().hex[:10]
@@ -120,6 +142,8 @@ def main():
         for path in proxy_context.rglob('*'):
             path.chmod(0o700 if path.is_dir() else 0o600)
         data=production_graph(project,proxy_context)
+        if args.build_ca:
+            build_trust(data, args.build_ca, root / "build_ca")
         original_dns=copy.deepcopy(data['services']['app']['dns'])
         limits={'cpus':.5,'mem_limit':'128m','pids_limit':64,'read_only':True,
                 'cap_drop':['ALL'],'security_opt':['no-new-privileges:true'],'user':'65532:65532',
@@ -135,7 +159,15 @@ def main():
                 'app-egress':{'aliases':['x.postgres','evil.generator','x.retrieval']},
                 'services':{'aliases':['postgres','clamav','transcription-api']},
                 'models':{'aliases':['retrieval','generator']}}}})
-        (fixture/'Dockerfile').write_text('FROM '+project+'-app\nCOPY --chown=65532:65532 endpoint.py dns_trap.py dns_boundary_probe.py generator_lockdown_probe.py issuer.pem issuer-key.pem /fixture/\nUSER 65532:65532\nHEALTHCHECK NONE\nCMD ["python","/fixture/endpoint.py"]\n')
+        # The generator retains its production UID. Only this public probe
+        # needs to be readable by it, even for an owner-only checkout.
+        (fixture / 'Dockerfile').write_text(f"""FROM {project}-app
+COPY --chown=65532:65532 endpoint.py dns_trap.py dns_boundary_probe.py issuer.pem issuer-key.pem /fixture/
+COPY --chmod=0444 generator_lockdown_probe.py /fixture/
+USER 65532:65532
+HEALTHCHECK NONE
+CMD ["python","/fixture/endpoint.py"]
+""")
         compose_file=root/'compose.json'
         def save(): compose_file.write_text(json.dumps(data))
         save()
@@ -181,6 +213,9 @@ def main():
             run([*compose,'build','app','egress-proxy'],timeout=1200,filename='build.log')
             run([*docker,'build','-t',project+'-endpoint',str(fixture)],filename='fixture-build.log')
             run([*compose,'up','-d','--no-deps','--wait','--wait-timeout','90'],filename='up.log')
+            run([*compose, 'exec', '-T', 'app', 'python', '-I', '-c',
+                 "import os; assert not os.path.lexists('/run/secrets/build_ca') and 'PIP_CERT' not in os.environ"])
+            results['build_ca_absent_at_runtime'] = True
             results['generator_lockdown'] = json.loads(run([
                 *compose, 'exec', '-T', 'generator-standin', 'python',
                 '/fixture/generator_lockdown_probe.py', '--peer', 'retrieval', '--port', '8080'],
@@ -228,10 +263,21 @@ print(json.dumps({'app_writable_package_control_rejected':True}))
             # A live foreign TLS port is required before accepting app denials.
             relay_id = run([*compose,'ps','-q','egress-proxy']).strip()
             front_gateway = run([*docker,'inspect','--format','{{(index .NetworkSettings.Networks "'+project+'_front").Gateway}}',relay_id]).strip()
+            app_id = run([*compose, "ps", "-q", "app"]).strip()
+            endpoints = json.loads(run([*docker, "inspect", "--format",
+                                        "{{json .NetworkSettings.Networks}}", app_id]))
+            bridges.verify_membership("app", endpoints, lambda network: run([
+                *docker, "network", "inspect", "--format", bridges.INSPECT, network]))
+            results["addressless_bridges"] = len(endpoints)
+            results.update(json.loads(run([*compose, "exec", "-T", "app", "python", "-I", "-",
+                                           recorder_address, front_gateway],
+                input_value=(ROOT/"tests/network_smoke/host_gateway.py").read_text(),
+                filename="host_gateway_route")))
             results.update(json.loads(run([*compose,'exec','-T','egress-proxy','python','-I','-',foreign_address,front_gateway],
                 input_value=(ROOT/'tests/network_smoke/front_control.py').read_text(),filename='foreign-tls-control.log')))
             results.update(json.loads(run([*command,'/tmp/issue319-fixture/probe.py'],filename='probe.log')))
-            generator_probe('configured_tunnel','generator.example.test:8443','tunnel')
+            generator_authority = 'generator.example.test:8443'
+            generator_probe('configured_tunnel',generator_authority,'tunnel')
             generator_probe('other_host_denied','foreign.example.test:8443','deny')
             generator_probe('wrong_port_denied','generator.example.test:443','deny')
             for mode in ('controls','production'):
@@ -248,11 +294,11 @@ print(json.dumps({'app_writable_package_control_rejected':True}))
                 {'issuer':generator,'addresses':[foreign_address]})
             save()
             run([*compose,'up','-d','--no-deps','--wait','--wait-timeout','90','egress-proxy'],filename='generator-pin-mismatch-up.log')
-            generator_probe('pin_mismatch_denied','generator.example.test:8443','deny')
+            generator_probe('pin_mismatch_denied',generator_authority,'deny')
             data['services']['egress-proxy']['environment']={'OIDC_ISSUER':'','OIDC_ISSUER_PINS':''};save()
             run([*compose,'up','-d','--no-deps','--wait','--wait-timeout','90','egress-proxy'],filename='deny-all-up.log')
             results.update(json.loads(run([*command,'/tmp/issue319-fixture/probe.py','deny-all'],filename='deny-all.log')))
-            generator_probe('unconfigured_denied','generator.example.test:8443','deny')
+            generator_probe('unconfigured_denied',generator_authority,'deny')
             results.update(production_compose_derived=True,production_app_image_built=True,
                 production_proxy_environment_preserved=True,app_no_external_membership=True,
                 no_mounts_or_published_ports=True,owner_only_proxy_source_readable=True,passed=True)

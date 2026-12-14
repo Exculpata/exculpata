@@ -16,7 +16,7 @@ from .intake_receipts import MAX_METADATA_BATCH_BYTES
 from .malware_scan import scanner_status
 from .modules.discovery_review.inspection import inspect_load_file
 from .modules.discovery_review.reference_qc import InvalidInventory, SelectionInventory
-from .pilot_uploads import UploadProblem
+from .upload_contracts import UploadProblem
 from .source_admission import LOAD_FILE_SUFFIXES
 from .source_load_files import LoadFileError
 

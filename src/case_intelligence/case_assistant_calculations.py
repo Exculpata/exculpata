@@ -222,7 +222,7 @@ def run_calculation(
                 unit = unit or ("%" if operation == "percent" else "")
             else:
                 running, steps = Decimal(0), []
-                for item, value in zip(parsed, numbers):
+                for item, value in zip(parsed, numbers, strict=True):
                     running += value
                     steps.append(f"{item.label}({item.value})->{_format_decimal(running, precision)}")
                 result, expr = running, "; ".join(steps)

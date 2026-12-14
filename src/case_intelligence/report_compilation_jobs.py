@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .sqlite_store import read_rows
 from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
@@ -105,9 +106,9 @@ class ReportCompilationJobs:
 
     def counts(self) -> dict[str, int]:
         with self.workspace._lock:
-            rows = self.workspace.connection.execute(
+            rows = self.workspace._rows(
                 "SELECT state,COUNT(*) AS count FROM workbench_report_compilation_job GROUP BY state"
-            ).fetchall()
+            )
         counts = {state: 0 for state in ("queued", "running", "succeeded", "failed", "cancelled")}
         counts.update({row["state"]: int(row["count"]) for row in rows})
         return counts
@@ -131,8 +132,8 @@ class ReportCompilationJobs:
             if not self._authorized(connection, matter_id, actor_id):
                 raise KeyError(matter_id)
             actionable = " AND (state!='succeeded' OR report_id IS NULL)" if actionable_only else ""
-            rows = connection.execute("SELECT * FROM workbench_report_compilation_job WHERE matter_id=? AND actor_id=?" + actionable + " ORDER BY created_at DESC,job_id DESC LIMIT ?",
-                                      (matter_id, actor_id, limit)).fetchall()
+            rows = read_rows(connection, "SELECT * FROM workbench_report_compilation_job WHERE matter_id=? AND actor_id=?" + actionable + " ORDER BY created_at DESC,job_id DESC LIMIT ?",
+                                      (matter_id, actor_id, limit))
         return tuple(_record(row) for row in rows)
 
     def queue(self, matter_id: str, actor_id: str, kind: str, topic: str,
@@ -174,9 +175,9 @@ class ReportCompilationJobs:
 
     def _recover(self, connection, now):
         # Recovery must not mutate frozen snapshots or let one block active work.
-        expired = connection.execute("UPDATE workbench_report_compilation_job SET state=CASE WHEN cancellation_requested=1 THEN 'cancelled' WHEN attempts>=? THEN 'failed' ELSE 'queued' END, message=CASE WHEN cancellation_requested=1 THEN 'Compilation cancelled.' WHEN attempts>=? THEN 'Compilation stopped after repeated worker interruptions. Retry when the service is ready.' ELSE 'Interrupted compilation queued for retry.' END,worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,input_fingerprint='',updated_at=?,finished_at=CASE WHEN cancellation_requested=1 OR attempts>=? THEN ? ELSE NULL END WHERE state='running' AND lease_expires_at<=? AND matter_id IN (SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active') RETURNING job_id,matter_id,actor_id,state",
-                           (self.policy.maximum_attempts, self.policy.maximum_attempts, now, self.policy.maximum_attempts, now, now)).fetchall()
-        revoked = connection.execute("UPDATE workbench_report_compilation_job SET state='failed',message='Matter access is no longer active.',lease_token=NULL,worker_id=NULL,lease_expires_at=NULL,updated_at=?,finished_at=? WHERE state IN ('queued','running') AND matter_id IN (SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active') AND NOT EXISTS (SELECT 1 FROM workbench_effective_membership m JOIN workbench_principal p ON p.principal_id=m.principal_id JOIN workbench_matter_lifecycle l ON l.matter_id=m.matter_id WHERE m.matter_id=workbench_report_compilation_job.matter_id AND m.principal_id=workbench_report_compilation_job.actor_id AND m.state='active' AND p.active=1 AND l.state='active') RETURNING job_id,matter_id,actor_id,state", (now, now)).fetchall()
+        expired = read_rows(connection, "UPDATE workbench_report_compilation_job SET state=CASE WHEN cancellation_requested=1 THEN 'cancelled' WHEN attempts>=? THEN 'failed' ELSE 'queued' END, message=CASE WHEN cancellation_requested=1 THEN 'Compilation cancelled.' WHEN attempts>=? THEN 'Compilation stopped after repeated worker interruptions. Retry when the service is ready.' ELSE 'Interrupted compilation queued for retry.' END,worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,input_fingerprint='',updated_at=?,finished_at=CASE WHEN cancellation_requested=1 OR attempts>=? THEN ? ELSE NULL END WHERE state='running' AND lease_expires_at<=? AND matter_id IN (SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active') RETURNING job_id,matter_id,actor_id,state",
+                           (self.policy.maximum_attempts, self.policy.maximum_attempts, now, self.policy.maximum_attempts, now, now))
+        revoked = read_rows(connection, "UPDATE workbench_report_compilation_job SET state='failed',message='Matter access is no longer active.',lease_token=NULL,worker_id=NULL,lease_expires_at=NULL,updated_at=?,finished_at=? WHERE state IN ('queued','running') AND matter_id IN (SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active') AND NOT EXISTS (SELECT 1 FROM workbench_effective_membership m JOIN workbench_principal p ON p.principal_id=m.principal_id JOIN workbench_matter_lifecycle l ON l.matter_id=m.matter_id WHERE m.matter_id=workbench_report_compilation_job.matter_id AND m.principal_id=workbench_report_compilation_job.actor_id AND m.state='active' AND p.active=1 AND l.state='active') RETURNING job_id,matter_id,actor_id,state", (now, now))
         # RETURNING captures only transitions made by this recovery transaction.
         # Terminal rows cannot be selected again on a later scan. A job that was
         # requeued and then lost access contributes only its terminal transition.
@@ -194,8 +195,17 @@ class ReportCompilationJobs:
             self._recover(connection, self.clock())
 
     def claim(self, worker_id: str) -> CompilationJobRecord | None:
-        now = self.clock()
+        # A negative poll is a read. Both authorization and recovery are
+        # repeated under the writer reservation for every possible claim.
+        with self.workspace._lock:
+            pending = self.workspace.connection.execute(
+                "SELECT 1 FROM workbench_report_compilation_job "
+                "WHERE state IN ('queued','running') LIMIT 1"
+            ).fetchone()
+        if pending is None:
+            return None
         with self._transaction() as connection:
+            now = self.clock()
             self._recover(connection, now)
             row = connection.execute("SELECT * FROM workbench_report_compilation_job WHERE state='queued' AND matter_id IN (SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active') ORDER BY created_at,job_id LIMIT 1").fetchone()
             if row is None:

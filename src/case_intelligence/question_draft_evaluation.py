@@ -29,6 +29,7 @@ from .generation import (
 )
 from .evaluation_generation import _reviewed_endpoint_scope
 from .claim_evaluation import validate_runtime
+from .question_grounding import QuestionDraftReceipt, audit_attempts
 from .question_drafting import PURPOSES, draft_questions, unsupported_quotes
 from .question_output_policy import (
     ACCEPTANCE_POLICY, EVALUATION_FORMAT, MIN_QUESTIONS_PER_USABLE_CASE, TARGET_QUESTIONS,
@@ -42,6 +43,12 @@ MODEL_MANIFEST = ROOT / "config" / "models.json"
 # and this scorer and its command.
 IMPLEMENTATION_PATHS = (
     "src/case_intelligence/question_drafting.py",
+    "src/case_intelligence/question_validation.py",
+    "src/case_intelligence/question_locators.py",
+    "src/case_intelligence/evidence_contracts.py",
+    "src/case_intelligence/saved_notices.py",
+    "src/case_intelligence/generator_completion.py",
+    "src/case_intelligence/review_ranking.py",
     "src/case_intelligence/question_draft_evaluation.py",
     "src/case_intelligence/generation.py",
     "scripts/evaluate-question-drafts.py",
@@ -56,6 +63,50 @@ IMPLEMENTATION_PATHS = (
 # The set is fixed: changing it needs a new file and a new recorded fingerprint.
 QUESTION_SET_FINGERPRINT = "7674d1da108db0dffe5392a7ca841c483e09e9ec220838a1afac5b5f99a5ea95"
 RELEVANT_RATE_BAR = 0.90
+
+
+def explain_candidates(raw, evidence, relevant):
+    """Use the production audit, including internal judge vetoes, for explanations."""
+    from .question_drafting import inspect_question
+    from .question_language import transcript_drop_reason
+
+    by_id = {item.evidence_id: item for item in evidence}
+    envelope = isinstance(raw, QuestionDraftReceipt)
+    attempts = raw.attempts if envelope else (raw,)
+    audit = audit_attempts(attempts, evidence, raw.judge_drops if envelope else None)
+    drops = {drop['candidate_id']: drop for drop in audit.drops if drop['candidate_id']}
+    rows = []
+    for number, attempt in enumerate(attempts, 1):
+        values = attempt.get('questions') if isinstance(attempt, dict) else None
+        valid = isinstance(attempt, dict) and set(attempt) == {'questions'} and isinstance(values, list) and len(values) <= 8
+        if not valid or not values:
+            rows.append(dict(attempt=number, candidate_id=None,
+                             category='no_candidate' if valid else 'other',
+                             check='empty_batch' if valid else 'invalid_attempt_shape'))
+            continue
+        for index, value in enumerate(values, 1):
+            key = f'a{number}q{index}'
+            drop = drops.get(key)
+            if drop:
+                reason = drop['reason']
+                question, diagnostic = (inspect_question(value.get('text'), value.get('evidence_ids'), by_id)
+                                        if isinstance(value, dict) and set(value) == {'text', 'evidence_ids'}
+                                        else (None, {'check': 'invalid_question_shape'}))
+                diagnostic = diagnostic or {'check': reason}
+                if question is not None and reason.startswith(('cross_speaker', 'transcript_', 'wrong_transcript')):
+                    transcript_drop_reason(question.text, [by_id[key] for key in question.evidence_ids], details=diagnostic)
+                category = ('duplicate' if reason == 'near_duplicate' else
+                            'quote_not_found' if reason == 'unsupported_quotation' else
+                            'span_mismatch' if reason in {'uncited_digit_bearing_detail', 'cross_locator_detail',
+                                                         'cross_speaker_detail', 'wrong_transcript_speaker_quotation'}
+                            else 'other')
+                rows.append(dict(attempt=number, candidate_id=key, category=category,
+                                 reason=reason, **diagnostic))
+            else:
+                rows.append(dict(attempt=number, candidate_id=key,
+                                 category='retained' if set(value['evidence_ids']) <= set(relevant) else 'relevance',
+                                 check='retained', evidence_ids=value['evidence_ids']))
+    return rows
 
 
 def json_safe(value):
@@ -187,7 +238,6 @@ def evaluate(service, data: dict, *, explain=False) -> dict:
                     failed.append(case["id"])
             result.update(questions=questions, raw=recording.raw, outcome=outcome)
             if explain:
-                from .question_explanations import explain_candidates
                 result['explanation'] = explain_candidates(recording.raw, evidence, case['relevant'])
             cases.append(result)
     finally:

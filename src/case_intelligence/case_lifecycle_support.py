@@ -4,29 +4,12 @@ from __future__ import annotations
 import os
 import re
 import threading
-from contextlib import contextmanager
 from datetime import timedelta
 
-from .pilot_uploads import PilotStore, UploadProblem, securely_delete_owned_tree
-from .workspace_store import WorkspaceProblem
+from .pilot_uploads import PilotStore, securely_delete_owned_tree
+from .upload_contracts import UploadProblem
+from .store_records import WorkspaceProblem
 from .source_cache import source_cache_guard
-
-
-@contextmanager
-def archive_stage_reservation(bench, key, amount):
-    """Share protected disk capacity with upload and playback admission."""
-    amount = max(int(amount), 1)
-    with bench._storage_reservation_lock:
-        if key in bench._preservation_reservations:
-            raise WorkspaceProblem('An archive staging reservation already exists.')
-        bench.storage.ensure_capacity(bench.workspace.pending_upload_bytes()
-            + bench._playback_reserved_bytes() + amount)
-        bench._preservation_reservations[key] = amount
-    try:
-        yield
-    finally:
-        with bench._storage_reservation_lock:
-            bench._preservation_reservations.pop(key, None)
 
 
 def source_lock(bench, matter_id):

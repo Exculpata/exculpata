@@ -5,7 +5,7 @@ from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from .matter_purpose import MatterPurposeConflict
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def install_matter_purpose(app, *, workspace, authorized_matter, auth_context,

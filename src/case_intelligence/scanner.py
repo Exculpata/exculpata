@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from .contracts import validate_relative_path
-from .fixture_builder import _FILE_READ_FLAGS, _open_directory_path, _openat2_beneath
+from .confined_files import _FILE_READ_FLAGS, _open_directory_path, _openat2_beneath
 
 
 @dataclass(frozen=True)

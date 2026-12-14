@@ -268,7 +268,7 @@ def test_old_connection_cannot_write_lifecycle(setup):
     store, matter, _ = setup
     old = sqlite3.connect(store.path)
     with pytest.raises(sqlite3.OperationalError, match=f"{LEGACY_STEM}_case_lifecycle_writer"):
-        # fixture-write: An independent old writer must exercise the lifecycle SQL fence.
+        # An independent old writer must exercise the lifecycle SQL fence.
         old.execute("UPDATE workbench_matter_lifecycle SET state='purging' WHERE matter_id=?", (matter.matter_id,))
     old.close()
     assert store.matter_lifecycle(matter.matter_id).state == 'active'

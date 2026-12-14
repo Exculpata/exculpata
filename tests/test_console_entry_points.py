@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from types import SimpleNamespace
+from importlib import import_module
 
 import pytest
 
@@ -74,10 +74,8 @@ def test_shim_preserves_arguments_return_and_failure(monkeypatch, capsys, comman
     def main():
         calls.append(list(sys.argv))
         return 17
-    def load(name):
-        assert name == 'case_intelligence.' + module
-        return SimpleNamespace(main=main)
-    monkeypatch.setattr(cli, 'import_module', load)
+    entry = import_module('case_intelligence.' + module)
+    monkeypatch.setattr(entry, 'main', main)
     assert wrapper() == 17
     assert calls == [arguments]
     output = capsys.readouterr()
@@ -85,7 +83,7 @@ def test_shim_preserves_arguments_return_and_failure(monkeypatch, capsys, comman
     assert len(output.err.splitlines()) == (1 if command in ALIASES else 0)
     def fail():
         raise SystemExit(23)
-    main = fail
+    monkeypatch.setattr(entry, 'main', fail)
     with pytest.raises(SystemExit) as error:
         wrapper()
     assert error.value.code == 23

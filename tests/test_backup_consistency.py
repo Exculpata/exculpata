@@ -117,6 +117,12 @@ class SyntheticNode:
         for connection in self.connections:
             connection.close()
 
+    @staticmethod
+    def finish_writer(connection, version):
+        # Each simulated writer publishes on an independent database during shutdown or restart.
+        connection.execute("UPDATE synthetic_state SET version=?", (version,))
+        connection.commit()
+
     def run(self, command, **kwargs):
         if command[0] == "cp":
             return self.original_run(command, **kwargs)
@@ -124,10 +130,7 @@ class SyntheticNode:
             self.events.append("stop")
             # A request admitted after the initial health probe finishes at stop.
             for connection in self.connections:
-                # fixture-write: Independent synthetic databases model the admitted writer finishing during shutdown.
-                connection.execute("UPDATE synthetic_state SET version='frozen'")
-                # fixture-write: Commit the independent simulated writer before taking the stopped snapshot.
-                connection.commit()
+                self.finish_writer(connection, "frozen")
             self.projected_version = "frozen"
             if self.corrupt_at_stop:
                 self.connections[1].close()
@@ -137,10 +140,7 @@ class SyntheticNode:
             for index, connection in enumerate(self.connections):
                 if self.corrupt_at_stop and index == 1:
                     continue
-                # fixture-write: Independent synthetic databases model fresh writes after the simulated restart.
-                connection.execute("UPDATE synthetic_state SET version='live'")
-                # fixture-write: Commit only the independent simulated writer after restart.
-                connection.commit()
+                self.finish_writer(connection, "live")
         elif "pg_dump" in command:
             self.events.append("dump")
             if self.fail_dump:
@@ -528,7 +528,7 @@ def test_upload_occurrences_and_pending_identity_survive_normal_backup_restore(n
     reopened = WorkspaceStore(restored / 'payload/runtime/workbench.sqlite')
     try:
         assert len(current.documents) == 2
-        for item, expected in zip(items, saved):
+        for item, expected in zip(items, saved, strict=True):
             document = current.finalize_resumable_upload(item.upload_item_id, display_name='report.txt',
                 relative_path='Records/report.txt', content_type='text/plain', expected_size=len(body))
             assert (document.document_id, document.version_id, document.name_key) == expected

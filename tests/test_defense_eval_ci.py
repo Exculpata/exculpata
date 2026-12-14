@@ -514,6 +514,10 @@ def test_json_literals_are_reviewed_without_suffix_hiding(tmp_path):
                         ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
     for path in ROOT.glob("compose*.yaml"):
         shutil.copy(path, tmp_path / path.name)
+    (tmp_path / "tests").mkdir()
+    for pattern in ("*_scenarios.py", "cedar_sources.py", "source_echo.py"):
+        for path in (ROOT / "tests").rglob(pattern):
+            shutil.copy(path, tmp_path / "tests" / path.name)
     command = [sys.executable, str(tmp_path / "scripts/network-contract.py"), "--root", str(tmp_path)]
     pinned = subprocess.run(command, capture_output=True, text=True, timeout=60)
     assert pinned.returncode == 0, pinned.stderr

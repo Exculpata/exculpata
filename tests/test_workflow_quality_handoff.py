@@ -17,28 +17,7 @@ from case_intelligence.workflow_quality_gold import (CRITERION, FOLLOW_UP, UNSUP
     classification_metrics, fingerprint, sources)
 
 
-def pdf_bytes(pages):
-    """Create a fresh searchable synthetic PDF with no inherited metadata."""
-    import textwrap
-    from pypdf import PdfWriter
-    from pypdf.generic import (DecodedStreamObject, DictionaryObject, NameObject)
-    writer = PdfWriter()
-    font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
-        NameObject("/Subtype"): NameObject("/Type1"), NameObject("/BaseFont"): NameObject("/Helvetica"),
-        NameObject("/Encoding"): NameObject("/WinAnsiEncoding")})
-    for text in pages:
-        page = writer.add_blank_page(width=612, height=792)
-        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"):
-            DictionaryObject({NameObject("/F1"): writer._add_object(font)})})
-        content = DecodedStreamObject()
-        lines = [line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-                 for line in textwrap.wrap(text, 82)]
-        content.set_data(("BT /F1 11 Tf 40 740 Td 15 TL " +
-            " ".join(f"({line}) Tj T*" for line in lines) + " ET").encode("ascii"))
-        page[NameObject("/Contents")] = writer._add_object(content)
-    output = io.BytesIO()
-    writer.write(output)
-    return output.getvalue()
+from tests.cedar_sources import pdf_bytes
 
 
 def test_gold_rubric_and_uncertainty_accounting_are_independent_of_predictions():
@@ -259,7 +238,7 @@ def cedar_discovery(tmp_path):
         run_kind="full", review_mode="full_text")
     run = store.claim_review_run("synthetic-cedar-discovery")
     decisions = store.review_decisions_for_export(matter.matter_id, ACTOR, run.run_id)
-    originals = {decision.document_id: (decision, text) for decision, text in zip(decisions, texts)}
+    originals = {decision.document_id: (decision, text) for decision, text in zip(decisions, texts, strict=True)}
     for decision, text in originals.values():
         FullTextReviewLedger(store).inventory(run, decision, [PilotUnit(1, text)], current_source=lambda: True)
     def load(unit):

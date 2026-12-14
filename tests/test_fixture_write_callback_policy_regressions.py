@@ -170,10 +170,10 @@ def test_parameter_rule_preserves_proven_independent_and_non_sql_contexts(source
     assert check_fixture_writes(source) == []
 
 
-def test_exact_exception_allows_deliberate_close_negative_without_covering_next_call():
+def test_comment_cannot_authorize_either_close():
     source = dedent("""\
         connection = bench.workspace.connection
         connection.close()  # fixture-write: Deliberately exercise the shared connection close rejection.
         connection.close()
     """)
-    assert [violation.line for violation in check_fixture_writes(source)] == [3]
+    assert [violation.line for violation in check_fixture_writes(source)] == [2, 3]

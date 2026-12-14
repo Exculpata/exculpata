@@ -101,7 +101,7 @@ def test_failed_dns_and_rejected_destinations_degrade_availability(monkeypatch):
     monkeypatch.setenv("CASE_INTELLIGENCE_GENERATOR_ALLOWED_HOSTS", "synthetic.example.test")
     client = OpenAICompatibleGenerator("https://synthetic.example.test", "synthetic")
     for addresses in ((), (endpoints._METADATA,)):
-        monkeypatch.setattr(endpoints, "_resolve_addresses", lambda host: addresses)
+        monkeypatch.setattr(endpoints, "_resolve_addresses", lambda host, addresses=addresses: addresses)
         assert client.available is False
         assert _bounded_json_get(client.endpoint + "/v1/models", timeout=0.1) == {}
 

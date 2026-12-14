@@ -149,7 +149,19 @@ data-excerpt-digest="{{ ref.citation.excerpt_digest }}"{% if ref.window %} data-
 {% endif %}
 
 {% if payload.workflow == 'research' %}<a href="{{ entity_context_href('/matters/' ~ matter.slug ~ '/research?job=' ~ payload.research_job_id, review_return) }}">Investigation ready · Open coverage and search details</a>{% endif %}
-{% include "workbench_deeper_investigation.html" %}
+{% set followup = answer_followup(request, matter, message) %}
+{% if followup %}
+<form class="deeper-investigation" data-deeper-investigation method="post" action="{{ entity_context_href('/matters/' ~ matter.slug ~ '/ask', source_review_return_href(matter.slug, request.query_params.get('entity_return_to', ''))) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="question" value="{{ followup.question }}">
+  <input type="hidden" name="conversation" value="{{ followup.conversation }}">
+  <input type="hidden" name="source_set" value="{{ followup.source_set }}">
+  <input type="hidden" name="request_key" value="{{ followup.request_key }}">
+  <input type="hidden" name="review_task" value="research">
+  <button class="button button-secondary" type="submit"{% if followup.disabled %} disabled{% endif %}>Investigate this more deeply</button>
+  <small>Runs a broader investigation of the same question{% if followup.source_set %} within the original source set{% endif %}.{% if followup.has_context %} Saved context and case notes are not carried into this investigation.{% endif %}{% if followup.reason %} {{ followup.reason }}{% endif %}</small>
+</form>
+{% endif %}
 <details class="answer-actions">
   <summary>Answer actions</summary>
   {% if generated and passages.claims and not administrator_view %}

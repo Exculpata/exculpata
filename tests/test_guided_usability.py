@@ -62,7 +62,7 @@ def test_workflow_pages_default_to_quick_question_without_overriding_user_choice
             assert 'data-assistant-default="collapsed"' in page.text
             assert 'data-assistant-presentation="quick"' in page.text
             assert "Quick question" in page.text
-        script = client.get("/static/case-intelligence.js").text
+        script = client.get("/static/assistant-dock.js").text
         assert 'const assistantPreferenceKey = "exculpata:assistant:display:v2"' in script
         assert f'key.replace(/^exculpata:/, "{LEGACY_STEM}:")' in script
 
@@ -169,7 +169,7 @@ def test_media_and_workspace_copy_uses_staff_language():
             root / "workbench_admin.html",
             root / "workbench_delete_conversation.html",
             root / "workbench_media_review.html",
-            root.parent / "static/case-intelligence.js",
+            *(root.parent / "static").rglob("*.js"),
         )
     )
     for implementation_phrase in (

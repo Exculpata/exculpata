@@ -2,27 +2,12 @@
 from __future__ import annotations
 
 import multiprocessing
-from pathlib import Path
 
 import pytest
 
 from case_intelligence.identity import LocalAuthenticationError
-from case_intelligence.local_accounts import LocalAccountRepository
+from tests.account_writers import _change_accounts, run_writers
 from tests.test_local_account_lifecycle import ACTOR, PASSWORD, identity, repository
-
-
-def _change_accounts(path, operation):
-    writer = LocalAccountRepository(Path(path))
-    # Do not sleep between replacements or refresh any reader between removal
-    # and restoration. The final file has the original size in every case.
-    if operation == "password":
-        writer.change_password("alice.admin", "synthetic-updated-password", actor=ACTOR)
-    elif operation == "disable-enable":
-        writer.set_enabled("alice.admin", False, actor=ACTOR)
-        writer.set_enabled("alice.admin", True, actor=ACTOR)
-    else:
-        writer.set_administrator("alice.admin", False, actor=ACTOR)
-        writer.set_administrator("alice.admin", True, actor=ACTOR)
 
 
 @pytest.mark.parametrize("operation", ["password", "disable-enable", "demote-promote"])
@@ -43,9 +28,7 @@ def test_same_size_actual_writer_replacement_denies_each_cached_session(
     if independent_process:
         context = multiprocessing.get_context("spawn")
         worker = context.Process(target=_change_accounts, args=(str(writer.path), operation))
-        worker.start()
-        worker.join(timeout=20)
-        assert worker.exitcode == 0
+        run_writers([worker])
     else:
         _change_accounts(writer.path, operation)
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-import case_intelligence.fixture_builder as fixture_builder
+from case_intelligence import confined_files
 from case_intelligence.contracts import SourceVersion
 from case_intelligence.fixture_builder import build_fixture
 from tests.fixture_loader import ROOT, load_synthetic_fixture
@@ -279,7 +279,7 @@ def test_builder_fails_closed_without_linux_openat2(
     (source_root / "representation.txt").write_bytes(b"representation")
     destination = tmp_path / "destination"
     destination.mkdir()
-    monkeypatch.setattr(fixture_builder.sys, "platform", "not-linux")
+    monkeypatch.setattr(confined_files.sys, "platform", "not-linux")
 
     with pytest.raises(RuntimeError, match="requires Linux openat2"):
         build_fixture(

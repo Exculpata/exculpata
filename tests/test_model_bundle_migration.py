@@ -25,12 +25,12 @@ def test_update_an_existing_bundle(tmp_path, monkeypatch, bundle, profiles, roll
     phase_files = [root / "state" / name for name in ("provisioned.json", "install-progress.json")]
     original = {path: path.read_bytes() for path in (app, root / "compose.env", root / "installation.json", *phase_files)}
     commands = []
-    monkeypatch.setattr(installer, "_preflight", lambda console, **options: (
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda console, **options: (
         None if options["models"] == "none" else pytest.fail("retirement selected a GPU")))
     monkeypatch.setattr(installer, "_stage_release", lambda *a, **kw: (initial["release_id"] if same_capsule else "replacement", ROOT))
-    monkeypatch.setattr(installer, "_verify_installed_package", lambda root: None)
-    monkeypatch.setattr(installer, "_wait_health", lambda *a, **kw: None)
-    monkeypatch.setattr(installer, "_handoff", lambda *a, **kw: None)
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_package", lambda root: None)
+    monkeypatch.setattr(installer.health, "_wait_health", lambda *a, **kw: None)
+    monkeypatch.setattr(installer.health, "_handoff", lambda *a, **kw: None)
 
     def run(console, command, **kwargs):
         commands.append(command)
@@ -42,9 +42,9 @@ def test_update_an_existing_bundle(tmp_path, monkeypatch, bundle, profiles, roll
         def reject_after_seal(root, updated):
             installer._install_phase(root, "models", "not-selected")
             raise RuntimeError("synthetic failure after replacement health and seal")
-        monkeypatch.setattr(installer, "_record_prepared_phases", reject_after_seal)
+        monkeypatch.setattr(installer.bootstrap, "_record_prepared_phases", reject_after_seal)
 
-    monkeypatch.setattr(installer, "_run", run)
+    monkeypatch.setattr(installer.commands, "_run", run)
     monkeypatch.setattr(sys, "argv", ["install", "update", "--root", str(root),
                                       "--retire-bundled-models", "--no-backup"])
     assert installer.main() == int(rollback)
@@ -88,8 +88,8 @@ def test_interrupted_cutover_restores_saved_config_before_reading_state(tmp_path
     def stop_after_recovery(*args, **kwargs):
         raise RuntimeError("stop after recovery")
 
-    monkeypatch.setattr(installer, "_preflight", stop_after_recovery)
-    monkeypatch.setattr(installer, "_handoff", lambda *a, **kw: None)
+    monkeypatch.setattr(installer.preflight, "_preflight", stop_after_recovery)
+    monkeypatch.setattr(installer.health, "_handoff", lambda *a, **kw: None)
     monkeypatch.setattr(sys, "argv", ["install", "update", "--root", str(root), "--retire-bundled-models", "--no-backup"])
     assert installer.main() == 1
     assert {p: p.read_bytes() for p in paths} == before

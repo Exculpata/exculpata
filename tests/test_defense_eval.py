@@ -442,7 +442,7 @@ def test_malformed_model_content_has_specific_unavailable_type():
 def test_lane_miss_reasons_and_pass_through(case, reason, lane, monkeypatch):
     from dataclasses import asdict, replace
     from case_intelligence.defense_eval_lanes import RecordingBackend, RecordingReranker
-    from case_intelligence import review_bench_v2 as product
+    from case_intelligence import hybrid_retrieval as product
 
     candidates = tuple(product.Candidate(
         "matter", name, name, name + ".txt", i + 1, text, score,

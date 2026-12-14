@@ -86,13 +86,13 @@ def test_management_flag_rejects_ambiguous_or_existing_node_before_writes(tmp_pa
 
 def test_interrupted_provisioning_resume_retains_canonical_account_profile(tmp_path, monkeypatch):
     # Provisioning is stubbed in this coordinate/input test; supply its one-use bootstrap credential.
-    monkeypatch.setattr(installer, '_password', lambda args: 'synthetic-bootstrap-password')
+    monkeypatch.setattr(installer.bootstrap, '_password', lambda args: 'synthetic-bootstrap-password')
     from tests.test_first_run_handoff import configured_node
     root, _, _ = configured_node(tmp_path)
-    monkeypatch.setattr(installer, "_preflight", lambda *args, **kwargs: ())
-    monkeypatch.setattr(installer, "_run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda *args, **kwargs: ())
+    monkeypatch.setattr(installer.commands, "_run", lambda *args, **kwargs: None)
     calls = []
-    monkeypatch.setattr(installer, "_provision", lambda console, args, *rest, **kwargs: calls.append(args.enable_account_management))
+    monkeypatch.setattr(installer.provision, "_provision", lambda console, args, *rest, **kwargs: calls.append(args.enable_account_management))
     args = installer._parser().parse_args(["install", "--resume"])
     assert not args.enable_account_management
     installer._resume_node(installer.Console(color=False, quiet=True), args, root)
@@ -569,7 +569,11 @@ def test_existing_secret_must_remain_owner_only(tmp_path) -> None:
 
 def test_update_uses_versioned_images_backup_and_rollback_contracts() -> None:
     compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
-    source = (ROOT / "scripts/exculpata_install.py").read_text(encoding="utf-8")
+    scripts = ROOT / "scripts"
+    source = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in [scripts / "exculpata_install.py", *sorted((scripts / "installer").rglob("*.py"))]
+    )
     assert f"{LEGACY_ENV_PREFIX}RELEASE_ID" in compose
     assert "SNAPSHOT BEFORE MUTATION" in source
     assert "--no-backup" in source
@@ -652,7 +656,7 @@ def test_partial_local_resume_requires_explicit_bootstrap_identity(tmp_path, mon
         ),
         encoding="utf-8",
     )
-    monkeypatch.setattr(installer, "_run", lambda *args, **kwargs: subprocess.CompletedProcess([], 0))
+    monkeypatch.setattr(installer.commands, "_run", lambda *args, **kwargs: subprocess.CompletedProcess([], 0))
     args = installer._parser().parse_args(
         ["install", "--root", str(root), "--resume", "--non-interactive"]
     )
@@ -706,11 +710,11 @@ def ready_host(monkeypatch, tmp_path):
     monkeypatch.setattr(installer.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(installer.os, "geteuid", lambda: 1000)
     monkeypatch.setattr(installer.os, "getegid", lambda: 1000)
-    monkeypatch.setattr(installer, "_docker_engine_meets_floor", lambda: True)
-    monkeypatch.setattr(installer, "_compose_meets_floor", lambda: True)
+    monkeypatch.setattr(installer.host_probes, "_docker_engine_meets_floor", lambda: True)
+    monkeypatch.setattr(installer.host_probes, "_compose_meets_floor", lambda: True)
     monkeypatch.setattr(installer.shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(installer.shutil, "disk_usage", lambda path: type("Disk", (), {"free": 400 * 1024**3})())
-    monkeypatch.setattr(installer, "_probe", lambda command: subprocess.CompletedProcess(command, 0, '{"nvidia": {}}' if "{{json .Runtimes}}" in command else "2.29.0", ""))
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda command: subprocess.CompletedProcess(command, 0, '{"nvidia": {}}' if "{{json .Runtimes}}" in command else "2.29.0", ""))
 
 
 def preflight_args(tmp_path, *extra):
@@ -736,7 +740,7 @@ def test_preflight_cpu_has_optional_gpu_and_never_writes(tmp_path, ready_host, m
 def test_preflight_unsupported_host_stops_before_other_probes(tmp_path, ready_host, monkeypatch, system, machine):
     monkeypatch.setattr(installer.platform, "system", lambda: system)
     monkeypatch.setattr(installer.platform, "machine", lambda: machine)
-    monkeypatch.setattr(installer, "_probe", lambda command: pytest.fail("unsupported host reached runtime"))
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda command: pytest.fail("unsupported host reached runtime"))
     result = installer._collect_preflight("none", preflight_args(tmp_path))
     assert not result.ready
     assert [check.name for check in result.checks] == ["host"]
@@ -755,7 +759,7 @@ def test_preflight_runtime_failure_never_echoes_output(tmp_path, ready_host, mon
     def probe(command):
         failure = ("compose" in command) == (failed == "compose")
         return subprocess.CompletedProcess(command, int(failure), "synthetic-private-output", "synthetic-private-output")
-    monkeypatch.setattr(installer, "_probe", probe)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
     result = installer._collect_preflight("none", preflight_args(tmp_path))
     assert checks_by_name(result)[failed].state == "fail"
     assert "synthetic-private-output" not in json.dumps(result.payload())
@@ -801,7 +805,7 @@ def test_preflight_selected_gpu_profile_checks_real_plan(tmp_path, ready_host, m
     def probe(command):
         output = '{"nvidia": {}}' if "{{json .Runtimes}}" in command else "0, Synthetic GPU, 24576, 24000, 8.0" if command[0] == "nvidia-smi" else "2.29.0"
         return subprocess.CompletedProcess(command, 0, output, "")
-    monkeypatch.setattr(installer, "_probe", probe)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
     args = preflight_args(tmp_path, "--models", "review")
     assert installer._collect_preflight("review", args).ready
     args.generator_gpus = "9"
@@ -818,7 +822,7 @@ def test_gpu_inventory_with_unreadable_row_fails_preflight(tmp_path, ready_host,
                   '{"nvidia": {}}' if "{{json .Runtimes}}" in command else "2.29.0")
         return subprocess.CompletedProcess(command, 0, output, "")
 
-    monkeypatch.setattr(installer, "_probe", probe)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
     result = installer._collect_preflight("review", preflight_args(tmp_path, "--models", "review"))
     check = checks_by_name(result)["gpu"]
     assert check.state == "fail"
@@ -851,7 +855,7 @@ def test_preflight_gpu_runtime_requires_successful_registered_engine(tmp_path, r
         if "{{json .Runtimes}}" in command:
             return subprocess.CompletedProcess(command, returncode, output, "")
         return subprocess.CompletedProcess(command, 0, "0, Synthetic GPU, 24576, 24000, 8.0", "")
-    monkeypatch.setattr(installer, "_probe", probe)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
     result = installer._collect_preflight("review", preflight_args(tmp_path))
     assert checks_by_name(result)["gpu"].state == "pass"
     assert checks_by_name(result)["gpu-runtime"].state == "fail"
@@ -860,7 +864,7 @@ def test_preflight_gpu_runtime_requires_successful_registered_engine(tmp_path, r
 def test_preflight_runtime_timeout_is_actionable(tmp_path, ready_host, monkeypatch):
     def probe(command):
         raise subprocess.TimeoutExpired(command, 20)
-    monkeypatch.setattr(installer, "_probe", probe)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
     result = installer._collect_preflight("review", preflight_args(tmp_path))
     assert not result.ready
     assert checks_by_name(result)["docker-access"].remedy
@@ -1129,7 +1133,7 @@ def test_prepare_revalidates_directory_created_during_the_walk(tmp_path, monkeyp
             return os.stat_result(fields)
         return result
 
-    monkeypatch.setattr(installer, "_mkdir_private", concurrent_creation)
+    monkeypatch.setattr(installer.node_paths, "_mkdir_private", concurrent_creation)
     monkeypatch.setattr(os, "fstat", foreign_owner)
     with pytest.raises(RuntimeError, match="storage"):
         installer._create_private_directory(target)
@@ -1217,9 +1221,9 @@ def test_interactive_invalid_hostname_blocks_before_storage_and_release(tmp_path
         prompts.append(prompt)
         return "bad_name" if prompt == f"{CURRENT_PRODUCT} hostname" else default
 
-    monkeypatch.setattr(installer, "_ask", ask)
-    monkeypatch.setattr(installer, "_choose", lambda prompt, choices, default, **kwargs: default)
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **kw: pytest.fail("invalid interactive hostname reached storage creation"))
+    monkeypatch.setattr(installer.choices, "_ask", ask)
+    monkeypatch.setattr(installer.choices, "_choose", lambda prompt, choices, default, **kwargs: default)
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **kw: pytest.fail("invalid interactive hostname reached storage creation"))
     monkeypatch.setattr(installer, "_stage_release", lambda *a, **kw: pytest.fail("invalid interactive hostname reached release staging"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--models", "none", "--auth", "local"])
     assert installer.main() == 1
@@ -1278,8 +1282,8 @@ def test_fresh_noninteractive_install_defaults_to_current_hostname(tmp_path, rea
         return ("local", "none", args.server_name, args.admin_username, args.admin_display_name)
 
     monkeypatch.setattr(installer, "_configure", configure)
-    monkeypatch.setattr(installer, "_provision", lambda *a, **k: None)
-    monkeypatch.setattr(installer, "_handoff", lambda *a, **k: None)
+    monkeypatch.setattr(installer.provision, "_provision", lambda *a, **k: None)
+    monkeypatch.setattr(installer.health, "_handoff", lambda *a, **k: None)
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--models", "none", "--auth", "local",
                                       "--non-interactive", "--dry-run"])
     assert installer.main() == 0
@@ -1295,8 +1299,8 @@ def test_legacy_interactive_hostname_prompt_keeps_previous_product(tmp_path, rea
         prompts.append(prompt)
         return "bad_name" if prompt == f"{LEGACY_PRODUCT} hostname" else default
 
-    monkeypatch.setattr(installer, "_ask", ask)
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **kw: pytest.fail("invalid interactive hostname reached storage creation"))
+    monkeypatch.setattr(installer.choices, "_ask", ask)
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **kw: pytest.fail("invalid interactive hostname reached storage creation"))
     monkeypatch.setattr(installer, "_stage_release", lambda *a, **kw: pytest.fail("invalid interactive hostname reached release staging"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--names", f"{LEGACY_STEM}", "--models", "none", "--auth", "local"])
     assert installer.main() == 1
@@ -1317,8 +1321,8 @@ def test_interactive_hostname_is_collected_once_and_used_by_configuration(tmp_pa
         assert args.server_name == "synthetic-node.example.test"
         return original_configure(console, args, *positional, **kwargs)
 
-    monkeypatch.setattr(installer, "_ask", ask)
-    monkeypatch.setattr(installer, "_choose", lambda prompt, choices, default, **kwargs: default)
+    monkeypatch.setattr(installer.choices, "_ask", ask)
+    monkeypatch.setattr(installer.choices, "_choose", lambda prompt, choices, default, **kwargs: default)
     monkeypatch.setattr(installer, "_configure", configure)
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--models", "none", "--auth", "local", "--dry-run"])
     assert installer.main() == 0
@@ -1334,9 +1338,9 @@ def test_interactive_hostname_is_collected_once_and_used_by_configuration(tmp_pa
 ])
 def test_interactive_identity_is_validated_before_any_writes(tmp_path, ready_host, monkeypatch, prompt, value):
     node = tmp_path.resolve() / "uncreated-node"
-    monkeypatch.setattr(installer, "_ask", lambda label, default, **k: value if label == prompt else default)
-    monkeypatch.setattr(installer, "_choose", lambda *a, **k: "local")
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("interactive identity reached writes"))
+    monkeypatch.setattr(installer.choices, "_ask", lambda label, default, **k: value if label == prompt else default)
+    monkeypatch.setattr(installer.choices, "_choose", lambda *a, **k: "local")
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("interactive identity reached writes"))
     monkeypatch.setattr(installer.getpass, "getpass", lambda *a: pytest.fail("identity preflight read a secret"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--models", "none"])
     assert installer.main() == 1
@@ -1346,9 +1350,9 @@ def test_interactive_identity_is_validated_before_any_writes(tmp_path, ready_hos
 @pytest.mark.parametrize("auth,prompt", [("oidc", "OIDC client ID"), ("kerberos", "Kerberos realm")])
 def test_interactive_provider_text_is_checked_before_writes(tmp_path, ready_host, monkeypatch, auth, prompt):
     node = tmp_path.resolve() / "uncreated-node"
-    monkeypatch.setattr(installer, "_ask", lambda label, default, **k: "bad\nvalue" if label == prompt else default)
-    monkeypatch.setattr(installer, "_choose", lambda *a, **k: auth)
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("invalid provider text reached writes"))
+    monkeypatch.setattr(installer.choices, "_ask", lambda label, default, **k: "bad\nvalue" if label == prompt else default)
+    monkeypatch.setattr(installer.choices, "_choose", lambda *a, **k: auth)
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("invalid provider text reached writes"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--models", "none", "--dry-run"])
     assert installer.main() == 1
     assert not node.exists()
@@ -1367,9 +1371,9 @@ def test_interactive_kerberos_checks_actual_choice_before_any_writes(tmp_path, r
     original_is_dir, original_is_file = Path.is_dir, Path.is_file
     monkeypatch.setattr(Path, "is_dir", lambda path: missing != "host" if path == Path("/var/lib/sss/pipes") else original_is_dir(path))
     monkeypatch.setattr(Path, "is_file", lambda path: True if path == Path("/etc/krb5.conf") else original_is_file(path))
-    monkeypatch.setattr(installer, "_ask", ask)
-    monkeypatch.setattr(installer, "_choose", lambda *a, **k: "kerberos")
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("interactive Kerberos choice reached writes"))
+    monkeypatch.setattr(installer.choices, "_ask", ask)
+    monkeypatch.setattr(installer.choices, "_choose", lambda *a, **k: "kerberos")
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("interactive Kerberos choice reached writes"))
     monkeypatch.setattr(installer.getpass, "getpass", lambda *a: pytest.fail("identity preflight read a secret"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--models", "none"])
     assert installer.main() == 1
@@ -1387,11 +1391,11 @@ def test_configuration_reuses_all_preflight_identity_answers(tmp_path, ready_hos
     original_configure = installer._configure
     def configure(console, args, *positional, **kwargs):
         assert args.auth == auth
-        monkeypatch.setattr(installer, "_ask", lambda *a, **k: pytest.fail("configuration asked an unchecked identity question"))
-        monkeypatch.setattr(installer, "_choose", lambda *a, **k: pytest.fail("configuration changed the checked identity mode"))
+        monkeypatch.setattr(installer.choices, "_ask", lambda *a, **k: pytest.fail("configuration asked an unchecked identity question"))
+        monkeypatch.setattr(installer.choices, "_choose", lambda *a, **k: pytest.fail("configuration changed the checked identity mode"))
         return original_configure(console, args, *positional, **kwargs)
-    monkeypatch.setattr(installer, "_ask", ask)
-    monkeypatch.setattr(installer, "_choose", lambda *a, **k: auth)
+    monkeypatch.setattr(installer.choices, "_ask", ask)
+    monkeypatch.setattr(installer.choices, "_choose", lambda *a, **k: auth)
     monkeypatch.setattr(installer, "_configure", configure)
     monkeypatch.setattr(installer.getpass, "getpass", lambda *a: pytest.fail("dry-run read a secret"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--models", "none", "--dry-run"])
@@ -1414,9 +1418,9 @@ def test_unattended_diarization_blocks_missing_staging_options_before_writes(
         output = ("0, Synthetic GPU, 49152, 47000, 8.9" if command[0] == "nvidia-smi"
                   else '{"nvidia": {}}' if "{{json .Runtimes}}" in command else "2.29.0")
         return subprocess.CompletedProcess(command, 0, output, "")
-    monkeypatch.setattr(installer, "_probe", probe)
-    monkeypatch.setattr(installer, "_hf_token", lambda *a: pytest.fail("preflight read a token"))
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("missing staging choices reached writes"))
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
+    monkeypatch.setattr(installer.bootstrap, "_hf_token", lambda *a: pytest.fail("preflight read a token"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("missing staging choices reached writes"))
     args = installer._parser().parse_args(["install", "--root", str(node), "--models", models,
                                           "--enable-diarization", "--diarization-backend", "community-1", "--non-interactive", "--password-stdin", *flags])
     result = installer._collect_preflight(models, args)
@@ -1432,7 +1436,7 @@ def test_diarization_preflight_checks_flags_without_consuming_standard_input(tmp
         def readline(self, *args):
             pytest.fail("preflight must not consume the staging token")
     monkeypatch.setattr(sys, "stdin", UnreadInput())
-    monkeypatch.setattr(installer, "_probe", lambda command: subprocess.CompletedProcess(command, 0,
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda command: subprocess.CompletedProcess(command, 0,
         "0, Synthetic GPU, 49152, 47000, 8.9" if command[0] == "nvidia-smi" else '{"nvidia": {}}', ""))
     args = preflight_args(tmp_path, "--models", "transcription", "--enable-diarization", "--diarization-backend", "community-1", "--non-interactive",
                           "--accept-model-terms", "--hf-token-stdin", "--password-stdin")
@@ -1477,8 +1481,8 @@ def test_fresh_local_unattended_password_choice_blocks_before_writes(
 ):
     node = tmp_path.resolve() / "uncreated-node"
     flags = ["--root", str(node), "--models", "none", "--non-interactive", *auth, *resume]
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("password choice reached writes"))
-    monkeypatch.setattr(installer, "_password", lambda *a: pytest.fail("preflight read a password"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("password choice reached writes"))
+    monkeypatch.setattr(installer.bootstrap, "_password", lambda *a: pytest.fail("preflight read a password"))
     monkeypatch.setattr(sys, "argv", ["install", "preflight", "--json", *flags])
     assert installer.main() == 1
     payload = json.loads(capsys.readouterr().out)
@@ -1518,7 +1522,7 @@ def test_invalid_identity_inputs_block_fresh_install_before_writes(
 ):
     args = preflight_args(tmp_path, "--non-interactive", "--password-stdin", *flags)
     assert checks_by_name(installer._collect_preflight("none", args))[check].state == "fail"
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("invalid identity reached writes"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("invalid identity reached writes"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(args.root), "--models", "none",
                                      "--non-interactive", "--password-stdin", *flags])
     assert installer.main() == 1
@@ -1562,10 +1566,10 @@ def test_supported_saved_generator_precision_is_preserved(tmp_path, dtype, compu
 
 def test_fresh_diarization_dry_run_never_consumes_credentials(tmp_path, ready_host, monkeypatch):
     node = tmp_path.resolve() / "uncreated-node"
-    monkeypatch.setattr(installer, "_probe", lambda cmd: subprocess.CompletedProcess(cmd, 0,
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda cmd: subprocess.CompletedProcess(cmd, 0,
         "0, Synthetic GPU, 49152, 47000, 8.9" if cmd[0] == "nvidia-smi" else '{"nvidia": {}}', ""))
-    monkeypatch.setattr(installer, "_hf_token", lambda *a: pytest.fail("dry-run consumed a token"))
-    monkeypatch.setattr(installer, "_password", lambda *a: pytest.fail("dry-run consumed a password"))
+    monkeypatch.setattr(installer.bootstrap, "_hf_token", lambda *a: pytest.fail("dry-run consumed a token"))
+    monkeypatch.setattr(installer.bootstrap, "_password", lambda *a: pytest.fail("dry-run consumed a password"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--models", "transcription", "--enable-diarization",
                                      "--non-interactive", "--accept-model-terms", "--hf-token-stdin", "--dry-run"])
     assert installer.main() == 1
@@ -1577,7 +1581,7 @@ def test_relative_node_root_has_same_blocking_result_in_preflight_and_install(
 ):
     monkeypatch.chdir(tmp_path.resolve())
     flags = ["--root", "relative-node", "--models", "none", "--non-interactive", "--dry-run"]
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("relative root reached writes"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("relative root reached writes"))
     monkeypatch.setattr(sys, "argv", ["install", "preflight", "--json", *flags])
     assert installer.main() == 1
     payload = json.loads(capsys.readouterr().out)
@@ -1600,10 +1604,10 @@ def test_saved_bfloat16_blocks_older_replacement_gpu_before_commands(
         environment["EXCULPATA_GENERATOR_DTYPE"] = environment[f"{LEGACY_ENV_PREFIX}GENERATOR_DTYPE"] = dtype
     (root / "compose.env").write_text(installer._env_text(environment, "synthetic saved precision"))
     before = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
-    monkeypatch.setattr(installer, "_probe", lambda cmd: subprocess.CompletedProcess(cmd, 0,
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda cmd: subprocess.CompletedProcess(cmd, 0,
         "0, Synthetic Replacement GPU, 49152, 47000, 7.5" if cmd[0] == "nvidia-smi" else '{"nvidia": {}}', ""))
     assert installer._collect_preflight("review").ready
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("unsupported saved precision reached a command"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("unsupported saved precision reached a command"))
     monkeypatch.setattr(installer, "_stage_release", lambda *a, **k: pytest.fail("unsupported saved precision staged a release"))
     args = installer._parser().parse_args(["install" if command == "resume" else "update", "--root", str(root),
                                           "--non-interactive", "--no-backup"])
@@ -1634,12 +1638,12 @@ def test_saved_gpu_preflight_blocks_resume_update_before_commands(
         environment["EXCULPATA_GENERATOR_GPU_UTILIZATION"] = environment[f"{LEGACY_ENV_PREFIX}GENERATOR_GPU_UTILIZATION"] = "0.90"
         (root / "compose.env").write_text(installer._env_text(environment, "synthetic saved reservation"))
     before = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
-    monkeypatch.setattr(installer, "_probe", lambda cmd: subprocess.CompletedProcess(cmd, 0,
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda cmd: subprocess.CompletedProcess(cmd, 0,
         inventories[shortage] if cmd[0] == "nvidia-smi" else '{"nvidia": {}}', ""))
     # Demonstrate why checking an automatic plan is insufficient: it can pass by
     # selecting a different GPU, smaller model, or smaller reservation.
     assert installer._collect_preflight(models).ready
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("blocked saved plan reached a command"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("blocked saved plan reached a command"))
     monkeypatch.setattr(installer, "_stage_release", lambda *a, **k: pytest.fail("blocked saved plan staged a release"))
     args = installer._parser().parse_args(["install" if command == "resume" else "update", "--root", str(root),
                                           "--non-interactive", "--no-backup", "--generator-gpus", "1",
@@ -1669,15 +1673,15 @@ def test_completed_diarization_resume_uses_saved_plan_without_new_token(tmp_path
         frozenset({"transcription-asr", "transcription-alignment-en", "transcription-alignment-es", "transcription-diarization"}),
         "portable", [artifact])
     request.getfixturevalue("ready_host")
-    monkeypatch.setattr(installer, "_probe", lambda cmd: subprocess.CompletedProcess(cmd, 0,
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda cmd: subprocess.CompletedProcess(cmd, 0,
         "0, Synthetic Busy, 24576, 1000, 8.0\n1, Synthetic Selected, 24576, 24000, 8.0"
         if cmd[0] == "nvidia-smi" else '{"nvidia": {}}', ""))
     commands = []
     def command(console, cmd, **kw):
         commands.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, "", "")
-    monkeypatch.setattr(installer, "_run", command)
-    monkeypatch.setattr(installer, "_hf_token", lambda *a: pytest.fail("completed resume must remain offline"))
+    monkeypatch.setattr(installer.commands, "_run", command)
+    monkeypatch.setattr(installer.bootstrap, "_hf_token", lambda *a: pytest.fail("completed resume must remain offline"))
     before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
     args = installer._parser().parse_args(["install", "--root", str(root), "--resume", "--non-interactive", "--dry-run"])
     installer._resume_node(installer.Console(color=False, quiet=True), args, root)
@@ -1699,9 +1703,9 @@ def test_resumed_local_initialization_requires_input_before_commands(tmp_path, r
     before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
     request.getfixturevalue("ready_host")
     commands = []
-    monkeypatch.setattr(installer, "_run", lambda *a, **kw: commands.append(a[1]))
-    monkeypatch.setattr(installer, "_provision", lambda *a, **kw: commands.append("provision"))
-    monkeypatch.setattr(installer, "_password", lambda *a: pytest.fail("preflight consumed a password"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **kw: commands.append(a[1]))
+    monkeypatch.setattr(installer.provision, "_provision", lambda *a, **kw: commands.append("provision"))
+    monkeypatch.setattr(installer.bootstrap, "_password", lambda *a: pytest.fail("preflight consumed a password"))
     args = installer._parser().parse_args(["install", "--root", str(root), "--resume", "--non-interactive"])
     if account_present:
         installer._resume_node(installer.Console(color=False, quiet=True), args, root)
@@ -1736,8 +1740,8 @@ def test_resume_unrelated_root_stops_before_writes(tmp_path, ready_host, monkeyp
     before = {path.name: path.read_bytes() for path in node.iterdir()}
     args = preflight_args(tmp_path, "--root", str(node), "--resume")
     assert not installer._collect_preflight("none", args).ready
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("prepared storage"))
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("ran install command"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("prepared storage"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("ran install command"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--resume", "--models", "none", "--non-interactive", "--password-stdin"])
     assert installer.main() == 1
     assert {path.name: path.read_bytes() for path in node.iterdir()} == before
@@ -1759,7 +1763,7 @@ def test_preflight_reserved_storage_collision_stops_install(tmp_path, ready_host
     result = installer._collect_preflight("none", args)
     assert not result.ready
     assert checks_by_name(result)["matter-storage-layout"].state == "fail"
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("prepared storage"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("prepared storage"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(args.root), "--storage-root", str(storage), "--models", "none", "--non-interactive", "--password-stdin"])
     assert installer.main() == 1
     assert not args.root.exists()
@@ -1775,7 +1779,7 @@ def test_provider_semantics_stop_install_before_writes(tmp_path, ready_host, mon
     result = installer._collect_preflight("none", args)
     assert not result.ready
     assert checks_by_name(result)["identity-options"].state == "fail"
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("prepared storage"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("prepared storage"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(args.root), "--models", "none", "--auth", auth, option, value, "--non-interactive", "--dry-run"])
     assert installer.main() == 1
     assert not args.root.exists()
@@ -1791,7 +1795,7 @@ def test_bind_literal_with_tls_stops_before_writes(tmp_path, ready_host, monkeyp
     result = installer._collect_preflight("none", args)
     assert not result.ready
     assert checks_by_name(result)["bind-address"].state == "fail"
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("prepared storage"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("prepared storage"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(args.root), "--models", "none", "--non-interactive", "--password-stdin", *options])
     assert installer.main() == 1
     assert not args.root.exists()
@@ -1916,7 +1920,7 @@ def test_matter_storage_control_path_overlap_stops_before_writes(tmp_path, ready
     flags = ["--root", str(node), "--storage-root", str(node / relative), "--models", "none", "--non-interactive", "--password-stdin"]
     args = installer._parser().parse_args(["preflight", *flags])
     assert not installer._collect_preflight("none", args).ready
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("overlap reached writes"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("overlap reached writes"))
     monkeypatch.setattr(sys, "argv", ["install", *flags])
     assert installer.main() == 1
     assert not node.exists()
@@ -1930,7 +1934,7 @@ def test_storage_control_characters_stop_before_writes(tmp_path, ready_host, mon
     flags = ["--root", str(node), field, malformed, "--models", "none", "--non-interactive", "--password-stdin"]
     args = installer._parser().parse_args(["preflight", *flags])
     assert not installer._collect_preflight("none", args).ready
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("invalid path reached writes"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("invalid path reached writes"))
     monkeypatch.setattr(sys, "argv", ["install", *flags])
     assert installer.main() == 1
     assert not node.exists() and not Path(malformed).exists()
@@ -1941,7 +1945,7 @@ def test_oversized_oidc_secret_stops_before_writes(tmp_path, ready_host, monkeyp
     source.write_text("x" * 4097)
     args = preflight_args(tmp_path, "--auth", "oidc", "--non-interactive", "--oidc-client-secret-file", str(source))
     assert not installer._collect_preflight("none", args).ready
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("oversized secret reached writes"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("oversized secret reached writes"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(args.root), "--models", "none", "--auth", "oidc", "--oidc-client-secret-file", str(source), "--non-interactive"])
     assert installer.main() == 1
     assert not args.root.exists()
@@ -1990,12 +1994,16 @@ def synthetic_live_update(tmp_path, monkeypatch, request, *, after_free=47000, f
     def stage(*a, **k):
         events.append("stage")
         return "synthetic-new", new_release
-    monkeypatch.setattr(installer, "_probe", probe)
-    monkeypatch.setattr(installer, "_run", run)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
+    def refuse_launch(*args, **kwargs):
+        raise AssertionError("unmocked process in simulated upgrade")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse_launch)
+    monkeypatch.setattr(installer.commands, "_run", run)
     monkeypatch.setattr(installer, "_stage_release", stage)
-    monkeypatch.setattr(installer, "_verify_installed_package", lambda *a: None)
-    monkeypatch.setattr(installer, "_wait_health", lambda *a, **k: events.append("health"))
-    monkeypatch.setattr(installer, "_seal_provisioning", lambda *a, **k: events.append("seal"))
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_package", lambda *a: None)
+    monkeypatch.setattr(installer.health, "_wait_health", lambda *a, **k: events.append("health"))
+    monkeypatch.setattr(installer.bootstrap, "_seal_provisioning", lambda *a, **k: events.append("seal"))
     args = installer._parser().parse_args(["update", "--root", str(root), "--non-interactive", "--no-backup", *(["--dry-run"] if dry_run else [])])
     return root, args, events, before
 
@@ -2069,7 +2077,7 @@ def test_source_storage_cannot_equal_or_contain_node(tmp_path, ready_host, monke
     args = preflight_args(tmp_path, "--root", str(node), "--storage-root", str(storage))
     result = installer._collect_preflight("none", args)
     assert not result.ready and checks_by_name(result)["storage-separation"].state == "fail"
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("overlap reached writes"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("overlap reached writes"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(node), "--storage-root", str(storage), "--models", "none", "--non-interactive", "--password-stdin"])
     assert installer.main() == 1
     assert not node.exists()
@@ -2114,7 +2122,7 @@ def test_undersized_oidc_secret_blocks_before_writes(tmp_path, ready_host, monke
     args = preflight_args(tmp_path, *flags)
     result = installer._collect_preflight("none", args)
     assert not result.ready and checks_by_name(result)["oidc-secret-input"].state == "fail"
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("small secret reached writes"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("small secret reached writes"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(args.root), "--models", "none", *flags])
     assert installer.main() == 1
     assert not args.root.exists() and source.stat().st_size == size
@@ -2132,7 +2140,7 @@ def test_existing_tls_control_path_blocks_before_writes(tmp_path, ready_host, mo
     args = preflight_args(tmp_path, *flags)
     result = installer._collect_preflight("none", args)
     assert not result.ready and checks_by_name(result)["tls"].state == "fail"
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("invalid TLS path reached writes"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("invalid TLS path reached writes"))
     monkeypatch.setattr(sys, "argv", ["install", "--root", str(args.root), "--models", "none", *flags])
     assert installer.main() == 1
     assert not args.root.exists()
@@ -2156,8 +2164,8 @@ def test_tls_nul_path_rejected_before_file_metadata(tmp_path, ready_host, monkey
 
 def test_cli_preflight_accepts_new_local_account_management(tmp_path, ready_host, monkeypatch, capsys):
     root = tmp_path.resolve() / "new-managed-node"
-    monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("preflight prepared directories"))
-    monkeypatch.setattr(installer, "_password", lambda *a: pytest.fail("preflight consumed a password"))
+    monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("preflight prepared directories"))
+    monkeypatch.setattr(installer.bootstrap, "_password", lambda *a: pytest.fail("preflight consumed a password"))
     monkeypatch.setattr(sys, "argv", ["install", "preflight", "--root", str(root), "--auth", "local", "--enable-account-management", "--models", "none", "--non-interactive", "--password-stdin", "--json"])
     assert installer.main() == 0
     result = json.loads(capsys.readouterr().out)
@@ -2181,8 +2189,8 @@ def test_cli_preflight_resume_uses_canonical_managed_account_storage(tmp_path, r
     before = {p.relative_to(tmp_path): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     request.getfixturevalue("ready_host")
     capsys.readouterr()
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("preflight issued a runtime command"))
-    monkeypatch.setattr(installer, "_password", lambda *a: pytest.fail("preflight consumed a password"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("preflight issued a runtime command"))
+    monkeypatch.setattr(installer.bootstrap, "_password", lambda *a: pytest.fail("preflight consumed a password"))
     monkeypatch.setattr(sys, "argv", ["install", "preflight", "--root", str(root), "--resume", "--non-interactive", "--json", *explicit_flags])
     assert installer.main() == (0 if account_present else 1)
     result = json.loads(capsys.readouterr().out)
@@ -2201,7 +2209,7 @@ def test_cli_preflight_invalid_saved_state_is_blocking_json(tmp_path, request, m
     before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
     request.getfixturevalue("ready_host")
     capsys.readouterr()
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("preflight issued a runtime command"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("preflight issued a runtime command"))
     monkeypatch.setattr(sys, "argv", ["install", "preflight", "--root", str(root), "--resume", "--json"])
     assert installer.main() == 1
     payload = json.loads(capsys.readouterr().out)
@@ -2288,11 +2296,11 @@ def synthetic_late_gpu_resume(tmp_path, monkeypatch, request, *, after_free=4700
         events.append("health")
         if state["initial"] or failure == "health":
             raise RuntimeError("synthetic health timeout after model startup")
-    monkeypatch.setattr(installer, "_probe", probe)
-    monkeypatch.setattr(installer, "_run", run)
-    monkeypatch.setattr(installer, "_verify_installed_package", lambda *a: None)
-    monkeypatch.setattr(installer, "_wait_health", health)
-    monkeypatch.setattr(installer, "_saved_models_verified", lambda *a, **k: True)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
+    monkeypatch.setattr(installer.commands, "_run", run)
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_package", lambda *a: None)
+    monkeypatch.setattr(installer.health, "_wait_health", health)
+    monkeypatch.setattr(installer.provision, "_saved_models_verified", lambda *a, **k: True)
     # Reproduce an actual interruption boundary: provisioning seals its receipt,
     # starts the runtime, then fails to observe health consensus.
     args.dry_run = False
@@ -2427,8 +2435,8 @@ def test_oidc_preflight_matches_runtime_decoded_stripped_secret_semantics(tmp_pa
     assert str(source) not in json.dumps(result.payload())
     assert not args.root.exists()
     if not expected:
-        monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("invalid secret reached writes"))
-        monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("invalid secret issued a runtime command"))
+        monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("invalid secret reached writes"))
+        monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("invalid secret issued a runtime command"))
         monkeypatch.setattr(sys, "argv", ["install", "--root", str(args.root), "--auth", "oidc", "--non-interactive", "--models", "none", "--oidc-client-secret-file", str(source)])
         assert installer.main() == 1
         assert not args.root.exists()
@@ -2529,8 +2537,8 @@ def test_root_style_host_preserves_capture_and_new_descriptors(capfd, tmp_path, 
 @pytest.mark.parametrize("mutation", ["symlink", "mode", "owner", "malformed", "empty", "oversized", "invalid-utf8", "v3", "hash", "no-admin", "directory", "fifo"])
 def test_saved_account_preflight_rejects_unsafe_or_invalid_store_before_commands(tmp_path, request, monkeypatch, managed, mutation):
     root, args, account_file = synthetic_saved_account_preflight(tmp_path, request, monkeypatch, managed=managed, mutation=mutation)
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("invalid saved account reached a runtime command"))
-    monkeypatch.setattr(installer, "_provision", lambda *a, **k: pytest.fail("invalid saved account reached provisioning"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("invalid saved account reached a runtime command"))
+    monkeypatch.setattr(installer.provision, "_provision", lambda *a, **k: pytest.fail("invalid saved account reached provisioning"))
     result = installer._collect_preflight("none", args, needs_model_staging=False)
     assert not result.ready
     assert checks_by_name(result)["saved-node"].state == "fail"
@@ -2548,7 +2556,7 @@ def test_saved_account_preflight_requires_v2_only_for_browser_management(tmp_pat
     assert result.ready is expected
     assert checks_by_name(result)["saved-node"].state == ("pass" if expected else "fail")
     capsys.readouterr()
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("standalone preflight issued a runtime command"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("standalone preflight issued a runtime command"))
     monkeypatch.setattr(sys, "argv", ["install", "preflight", "--root", str(root), "--resume", "--non-interactive", "--json"])
     assert installer.main() == (0 if expected else 1)
     assert json.loads(capsys.readouterr().out)["ready"] is expected
@@ -2563,7 +2571,7 @@ def test_initial_administrator_preflight_uses_shared_unicode_display_rules(tmp_p
     assert result.ready is expected
     assert checks_by_name(result)["admin-identity"].state == ("pass" if expected else "fail")
     if not expected:
-        monkeypatch.setattr(installer, "_prepare_directories", lambda *a, **k: pytest.fail("invalid display name reached writes"))
+        monkeypatch.setattr(installer.node_paths, "_prepare_directories", lambda *a, **k: pytest.fail("invalid display name reached writes"))
         monkeypatch.setattr(sys, "argv", ["install", "--root", str(args.root), "--models", "none", "--auth", "local", "--non-interactive", "--password-stdin", "--admin-display-name", display])
         assert installer.main() == 1
         assert not args.root.exists()
@@ -2588,8 +2596,8 @@ def test_saved_account_preflight_allows_missing_leaf_with_initial_password_input
     root, args, account_file = synthetic_saved_account_preflight(tmp_path, request, monkeypatch)
     account_file.unlink()
     capsys.readouterr()
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("standalone preflight issued a runtime command"))
-    monkeypatch.setattr(installer, "_password", lambda *a, **k: pytest.fail("preflight read a password"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("standalone preflight issued a runtime command"))
+    monkeypatch.setattr(installer.bootstrap, "_password", lambda *a, **k: pytest.fail("preflight read a password"))
     monkeypatch.setattr(sys, "argv", ["install", "preflight", "--root", str(root), "--resume", "--non-interactive", "--password-stdin", "--json"])
     assert installer.main() == 0
     result = json.loads(capsys.readouterr().out)
@@ -2604,7 +2612,7 @@ def test_saved_account_preflight_allows_missing_leaf_with_initial_password_input
 @pytest.mark.parametrize("auth", ["local", "oidc", "kerberos"])
 @pytest.mark.parametrize("product_name", ["Exculpata", f"{LEGACY_PRODUCT}"])
 def test_gateway_acceptance_uses_configured_bind_for_health_and_login(tmp_path, monkeypatch, bind, target, auth, product_name):
-    monkeypatch.setattr(installer, "_verify_installed_dns", lambda root: None)  # Separate DNS tests exercise this gate.
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_dns", lambda root: None)  # Separate DNS tests exercise this gate.
     import io
     from tests.test_first_run_handoff import configured_node
     root, _, _ = configured_node(tmp_path.resolve())
@@ -2645,10 +2653,10 @@ def test_gateway_acceptance_uses_configured_bind_for_health_and_login(tmp_path, 
         assert auth == "kerberos" and "exec" in command and "app" in command
         requests.append("internal-kerberos-health")
         return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
-    monkeypatch.setattr(installer.http.client, "HTTPSConnection", Connection)
-    monkeypatch.setattr(installer.urllib.request, "urlopen", health_request)
-    monkeypatch.setattr(installer, "_run", internal_probe)
-    monkeypatch.setattr(installer, "_probe", lambda command: subprocess.CompletedProcess(command, 0, json.dumps({"auth_mode": auth}), ""))
+    monkeypatch.setattr(installer.health.http.client, "HTTPSConnection", Connection)
+    monkeypatch.setattr(installer.health.urllib.request, "urlopen", health_request)
+    monkeypatch.setattr(installer.commands, "_run", internal_probe)
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda command: subprocess.CompletedProcess(command, 0, json.dumps({"auth_mode": auth}), ""))
     monkeypatch.setattr(installer.time, "sleep", lambda *a: pytest.fail("valid configured bind was not accepted"))
     assert installer._login_reachable(root)
     installer._wait_health(installer.Console(color=False, quiet=True), root)
@@ -2669,9 +2677,9 @@ def test_installed_auth_drift_is_rejected_before_runtime_probe(tmp_path, monkeyp
     else:
         values["CASE_INTELLIGENCE_AUTH_MODE"] = saved
     env_path.write_text(installer._env_text(values, "synthetic saved environment"))
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("auth drift reached Compose"))
-    monkeypatch.setattr(installer, "_probe", lambda *a, **k: pytest.fail("auth drift reached runtime"))
-    monkeypatch.setattr(installer.urllib.request, "urlopen", lambda *a, **k: pytest.fail("auth drift reached HTTP"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("auth drift reached Compose"))
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda *a, **k: pytest.fail("auth drift reached runtime"))
+    monkeypatch.setattr(installer.health.urllib.request, "urlopen", lambda *a, **k: pytest.fail("auth drift reached HTTP"))
     with pytest.raises(RuntimeError, match="authentication mode") as error:
         if operation == "doctor":
             installer._doctor(installer.Console(color=False), args, root)
@@ -2683,7 +2691,7 @@ def test_installed_auth_drift_is_rejected_before_runtime_probe(tmp_path, monkeyp
 @pytest.mark.parametrize("expected", ["local", "oidc", "kerberos"])
 @pytest.mark.parametrize("effective", ["preview", "test", "local", "oidc", "kerberos"])
 def test_health_checks_running_auth_mode_before_accepting_healthy_node(tmp_path, monkeypatch, expected, effective):
-    monkeypatch.setattr(installer, "_verify_installed_dns", lambda root: None)  # Separate DNS tests exercise this gate.
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_dns", lambda root: None)  # Separate DNS tests exercise this gate.
     import io
     from tests.test_first_run_handoff import configured_node
     root, _, _ = configured_node(tmp_path.resolve())
@@ -2693,16 +2701,16 @@ def test_health_checks_running_auth_mode_before_accepting_healthy_node(tmp_path,
     installer._replace_env(root / f"config/{LEGACY_STEM}.env", "CASE_INTELLIGENCE_AUTH_MODE", expected)
     payload = {"product": f"{LEGACY_PRODUCT}", "status": "ok", "storage": {"status": "ready"},
         "capabilities": {"source_review": "ready", "malware_scan": "ready"}}
-    monkeypatch.setattr(installer.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(payload).encode()))
-    monkeypatch.setattr(installer, "_run", lambda command, *a, **k: subprocess.CompletedProcess(command, 0, json.dumps(payload), ""))
+    monkeypatch.setattr(installer.health.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(payload).encode()))
+    monkeypatch.setattr(installer.commands, "_run", lambda command, *a, **k: subprocess.CompletedProcess(command, 0, json.dumps(payload), ""))
     probes = []
     def diagnostic(command):
         assert command[-6:-2] == ["exec", "-T", "app", "python"]
         assert "/internal/auth-mode" in command[-1]
         probes.append(command)
         return subprocess.CompletedProcess(command, 0, json.dumps({"auth_mode": effective}), "")
-    monkeypatch.setattr(installer, "_probe", diagnostic)
-    monkeypatch.setattr(installer, "_login_reachable", lambda root: True)
+    monkeypatch.setattr(installer.host_probes, "_probe", diagnostic)
+    monkeypatch.setattr(installer.health, "_login_reachable", lambda root: True)
     monkeypatch.setattr(installer.time, "sleep", lambda *a: pytest.fail("live mode mismatch did not fail promptly"))
     if expected == effective:
         installer._wait_health(installer.Console(color=False, quiet=True), root)
@@ -2726,7 +2734,7 @@ def test_health_never_accepts_unavailable_live_auth_or_reports_probe_output(tmp_
     root, _, _ = configured_node(tmp_path.resolve())
     payload = {"product": f"{LEGACY_PRODUCT}", "status": "ok", "storage": {"status": "ready"},
         "capabilities": {"source_review": "ready", "malware_scan": "ready"}}
-    monkeypatch.setattr(installer.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(payload).encode()))
+    monkeypatch.setattr(installer.health.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(payload).encode()))
     def diagnostic(command):
         if result == "timeout":
             raise subprocess.TimeoutExpired(command, 20, output="synthetic-private-value")
@@ -2734,8 +2742,8 @@ def test_health_never_accepts_unavailable_live_auth_or_reports_probe_output(tmp_
             raise OSError("synthetic-private-value")
         return subprocess.CompletedProcess(command, 1 if result == "command-error" else 0,
                                            result, "synthetic-private-value")
-    monkeypatch.setattr(installer, "_probe", diagnostic)
-    monkeypatch.setattr(installer, "_login_reachable", lambda root: True)
+    monkeypatch.setattr(installer.host_probes, "_probe", diagnostic)
+    monkeypatch.setattr(installer.health, "_login_reachable", lambda root: True)
     clock = [0]
     monkeypatch.setattr(installer.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(installer.time, "sleep", lambda _: clock.__setitem__(0, 901))
@@ -2783,7 +2791,7 @@ def test_auth_probe_derives_proof_inside_container_and_only_emits_allowlisted_mo
         def close(self):
             calls.append("close")
     monkeypatch.setattr(builtins, "open", key_file)
-    monkeypatch.setattr(installer.http.client, "HTTPConnection", Connection)
+    monkeypatch.setattr(installer.health.http.client, "HTTPConnection", Connection)
     if accepted:
         run_auth_mode_probe()
     else:
@@ -2799,24 +2807,24 @@ def test_auth_probe_derives_proof_inside_container_and_only_emits_allowlisted_mo
 
 @pytest.mark.parametrize("rollback_auth", ["local", "preview", None])
 def test_update_auth_drift_rolls_back_and_rechecks_previous_live_mode(tmp_path, request, monkeypatch, capsys, rollback_auth):
-    monkeypatch.setattr(installer, "_verify_installed_dns", lambda root: None)  # Separate DNS tests exercise this gate.
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_dns", lambda root: None)  # Separate DNS tests exercise this gate.
     import io
     wait_health = installer._wait_health
     root, args, events, before = synthetic_live_update(tmp_path, monkeypatch, request)
-    monkeypatch.setattr(installer, "_wait_health", wait_health)
-    monkeypatch.setattr(installer, "_preflight", lambda *a, **k: ())
+    monkeypatch.setattr(installer.health, "_wait_health", wait_health)
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda *a, **k: ())
     payload = {"product": f"{LEGACY_PRODUCT}", "status": "ok", "storage": {"status": "ready"},
         "capabilities": {"source_review": "ready", "malware_scan": "ready",
                          "answering": "ready", "search": "word + meaning"}}
-    monkeypatch.setattr(installer.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(payload).encode()))
-    monkeypatch.setattr(installer, "_login_reachable", lambda root: True)
+    monkeypatch.setattr(installer.health.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(payload).encode()))
+    monkeypatch.setattr(installer.health, "_login_reachable", lambda root: True)
     modes = []
     def diagnostic(command):
         installed, _ = installer._installed_release(root)
         mode = "preview" if installed["release_id"] == "synthetic-new" else rollback_auth
         modes.append(mode)
         return subprocess.CompletedProcess(command, 0, json.dumps({"auth_mode": mode}), "")
-    monkeypatch.setattr(installer, "_probe", diagnostic)
+    monkeypatch.setattr(installer.host_probes, "_probe", diagnostic)
     clock = [0]
     monkeypatch.setattr(installer.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(installer.time, "sleep", lambda _: clock.__setitem__(0, clock[0] + 901))
@@ -2845,20 +2853,20 @@ def test_failed_egress_update_rechecks_restored_release_contract(tmp_path, reque
     root, args, events, before = synthetic_live_update(tmp_path, monkeypatch, request, old_release_path=old)
     new = tmp_path.resolve() / "new-release"
     (new / "RELEASE_MANIFEST.json").write_text(json.dumps({"network_contract_version": 1}))
-    monkeypatch.setattr(installer, "_wait_health", wait_health)
-    monkeypatch.setattr(installer, "_preflight", lambda *a, **k: ())
-    monkeypatch.setattr(installer, "_running_auth_mode", lambda *a: "local")
-    monkeypatch.setattr(installer, "_login_reachable", lambda *a: True)
+    monkeypatch.setattr(installer.health, "_wait_health", wait_health)
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda *a, **k: ())
+    monkeypatch.setattr(installer.health, "_running_auth_mode", lambda *a: "local")
+    monkeypatch.setattr(installer.health, "_login_reachable", lambda *a: True)
     payload = {"product": LEGACY_PRODUCT, "status": "ok", "storage": {"status": "ready"},
                "capabilities": {"source_review": "ready", "malware_scan": "ready",
                                 "answering": "ready", "search": "word + meaning"}}
-    monkeypatch.setattr(installer.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(payload).encode()))
+    monkeypatch.setattr(installer.health.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(payload).encode()))
     dns_releases = []
     def reject_dns(root):
         _settings, release = installer._installed_release(root)
         dns_releases.append(release)
         raise RuntimeError("synthetic DNS acceptance failure")
-    monkeypatch.setattr(installer, "_verify_installed_dns", reject_dns)
+    monkeypatch.setattr(installer.host_probes, "_verify_installed_dns", reject_dns)
     message = "update failed and rollback was attempted" if old_contract == "legacy" else "rollback also failed"
     with pytest.raises(RuntimeError, match=message):
         installer._update(installer.Console(color=False), args, root)
@@ -2967,8 +2975,8 @@ def test_resume_rejects_invalid_saved_provider_before_provisioning(tmp_path, req
     # New CLI values cannot replace or conceal invalid retained configuration.
     args.oidc_issuer = "https://replacement.example.test"
     args.kerberos_realm = "REPLACEMENT.TEST"
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("invalid saved provider reached an external command"))
-    monkeypatch.setattr(installer, "_provision", lambda *a, **k: pytest.fail("invalid saved provider reached provisioning"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("invalid saved provider reached an external command"))
+    monkeypatch.setattr(installer.provision, "_provision", lambda *a, **k: pytest.fail("invalid saved provider reached provisioning"))
     result = installer._collect_preflight("none", args, needs_model_staging=False)
     assert not result.ready
     with pytest.raises(RuntimeError, match="prerequisites"):
@@ -2982,7 +2990,7 @@ def test_saved_provider_preflight_accepts_valid_canonical_material_without_chang
     root, args = synthetic_saved_provider(tmp_path, request, monkeypatch, auth)
     before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
     capsys.readouterr()
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("standalone preflight issued a runtime command"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("standalone preflight issued a runtime command"))
     monkeypatch.setattr(sys, "argv", ["install", "preflight", "--root", str(root), "--resume", "--non-interactive", "--json"])
     assert installer.main() == 0
     assert json.loads(capsys.readouterr().out)["ready"]
@@ -3004,7 +3012,7 @@ def test_saved_provider_malformed_environment_is_a_blocking_json_check(tmp_path,
     root, _args = synthetic_saved_provider(tmp_path, request, monkeypatch, auth)
     (root / f"config/{LEGACY_STEM}.env").write_text('INVALID="unterminated\n')
     capsys.readouterr()
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("malformed saved provider reached a runtime command"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("malformed saved provider reached a runtime command"))
     monkeypatch.setattr(sys, "argv", ["install", "preflight", "--root", str(root), "--resume", "--non-interactive", "--json"])
     assert installer.main() == 1
     payload = json.loads(capsys.readouterr().out)
@@ -3050,8 +3058,8 @@ def test_invalid_bootstrap_password_bytes_stop_before_writes(tmp_path, ready_hos
     before = {p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()} if root.exists() else {}
     capsys.readouterr()
     monkeypatch.setattr(sys, 'stdin', io.StringIO(value))
-    monkeypatch.setattr(installer, '_prepare_directories', lambda *a, **k: pytest.fail('invalid password reached a write'))
-    monkeypatch.setattr(installer, '_run', lambda *a, **k: pytest.fail('invalid password reached provisioning'))
+    monkeypatch.setattr(installer.node_paths, '_prepare_directories', lambda *a, **k: pytest.fail('invalid password reached a write'))
+    monkeypatch.setattr(installer.commands, '_run', lambda *a, **k: pytest.fail('invalid password reached provisioning'))
     monkeypatch.setattr(sys, 'argv', ['install', 'install', '--root', str(root), *flags])
     assert installer.main() == 1
     assert 'administrator password' in capsys.readouterr().out
@@ -3072,7 +3080,7 @@ def test_retained_oidc_ca_is_required_before_resume(tmp_path, request, monkeypat
              f"/run/{LEGACY_STEM}-secrets/../organization-ca.pem" if mutation == 'traversal' else
              f"/run/{LEGACY_STEM}-secrets/organization-ca.pem")
     installer._replace_env(root / f"config/{LEGACY_STEM}.env", 'CASE_INTELLIGENCE_OIDC_CA_FILE', value)
-    monkeypatch.setattr(installer, '_run', lambda *a, **k: pytest.fail('invalid CA reached provisioning'))
+    monkeypatch.setattr(installer.commands, '_run', lambda *a, **k: pytest.fail('invalid CA reached provisioning'))
     with pytest.raises(RuntimeError, match='prerequisites'):
         installer._resume_node(installer.Console(color=False, quiet=True), args, root)
 
@@ -3106,8 +3114,8 @@ def test_resume_refuses_missing_prepared_account_store_before_password_or_comman
         marker.write_text('synthetic damaged provisioning seal')
     before = {p.relative_to(root):p.read_bytes() for p in root.rglob('*') if p.is_file()}
     request.getfixturevalue('ready_host')
-    monkeypatch.setattr(installer, '_password', lambda *a: pytest.fail('missing prepared account store consumed a password'))
-    monkeypatch.setattr(installer, '_run', lambda *a, **k: pytest.fail('missing prepared account store issued a command'))
+    monkeypatch.setattr(installer.bootstrap, '_password', lambda *a: pytest.fail('missing prepared account store consumed a password'))
+    monkeypatch.setattr(installer.commands, '_run', lambda *a, **k: pytest.fail('missing prepared account store issued a command'))
     args = installer._parser().parse_args(['install', '--root', str(root), '--resume', '--non-interactive', '--password-stdin', '--admin-username', 'alice.admin', '--admin-display-name', 'Alice Administrator'])
     with pytest.raises(RuntimeError, match='account store.*missing.*restore'):
         installer._resume_node(installer.Console(color=False, quiet=True), args, root)
@@ -3131,8 +3139,8 @@ def test_resume_refuses_inconsistent_application_account_paths_before_commands(t
     installer._replace_env(app, field, '/synthetic-wrong-account-path')
     before = {p.relative_to(root):p.read_bytes() for p in root.rglob('*') if p.is_file()}
     request.getfixturevalue('ready_host')
-    monkeypatch.setattr(installer, '_password', lambda *a: pytest.fail('retained account mismatch consumed a password'))
-    monkeypatch.setattr(installer, '_run', lambda *a, **k: pytest.fail('retained account mismatch issued a command'))
+    monkeypatch.setattr(installer.bootstrap, '_password', lambda *a: pytest.fail('retained account mismatch consumed a password'))
+    monkeypatch.setattr(installer.commands, '_run', lambda *a, **k: pytest.fail('retained account mismatch issued a command'))
     args = installer._parser().parse_args(['install', '--root', str(root), '--resume', '--non-interactive'])
     with pytest.raises(RuntimeError, match='saved local.account.*configuration'):
         installer._resume_node(installer.Console(color=False, quiet=True), args, root)
@@ -3209,7 +3217,7 @@ def test_preflight_accepts_owner_only_home_without_creating_client_state(tmp_pat
 @pytest.mark.parametrize("driver,exit_code,state", [("vfs", 0, "fail"), ("fuse-overlayfs", 0, "pass"), ("overlay2", 0, "pass"), ("", 1, "fail")])
 def test_preflight_storage_driver_note_does_not_block_cpu(tmp_path, ready_host, monkeypatch, driver, exit_code, state):
     original = installer._probe
-    monkeypatch.setattr(installer, "_probe", lambda command: subprocess.CompletedProcess(command, exit_code, driver, "") if "{{.Driver}}" in command else original(command))
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda command: subprocess.CompletedProcess(command, exit_code, driver, "") if "{{.Driver}}" in command else original(command))
     result = installer._collect_preflight("none", preflight_args(tmp_path))
     check = next(row for row in result.checks if row.name == "docker-storage-driver")
     assert check.state == state and not check.blocking
@@ -3235,9 +3243,9 @@ def test_health_timeout_has_actionable_host_remedy(tmp_path, monkeypatch, cause)
     clock = [0]
     monkeypatch.setattr(installer.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(installer.time, "sleep", lambda seconds: clock.__setitem__(0, 901))
-    monkeypatch.setattr(installer.urllib.request, "urlopen", probe)
-    monkeypatch.setattr(installer, "_login_reachable", lambda root: True)
-    monkeypatch.setattr(installer, "_probe", lambda command: subprocess.CompletedProcess(command, 0, '{"auth_mode": "local"}', ""))
+    monkeypatch.setattr(installer.health.urllib.request, "urlopen", probe)
+    monkeypatch.setattr(installer.health, "_login_reachable", lambda root: True)
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda command: subprocess.CompletedProcess(command, 0, '{"auth_mode": "local"}', ""))
     with pytest.raises(RuntimeError) as error:
         installer._wait_health(installer.Console(color=False, quiet=True), root)
     message = str(error.value)
@@ -3260,8 +3268,8 @@ def test_compose_startup_failure_reports_remedy_before_http_health(tmp_path, mon
         if "up" in command:
             raise subprocess.CalledProcessError(1, command)
         return subprocess.CompletedProcess(command, 0, "", "")
-    monkeypatch.setattr(installer, "_run", run)
-    monkeypatch.setattr(installer, "_wait_health", lambda *a: pytest.fail("startup failure reached HTTP health"))
+    monkeypatch.setattr(installer.commands, "_run", run)
+    monkeypatch.setattr(installer.health, "_wait_health", lambda *a: pytest.fail("startup failure reached HTTP health"))
     with pytest.raises(RuntimeError, match="Service startup failed.*clamav-updater.*startup-troubleshooting"):
         installer._provision(installer.Console(color=False, quiet=True), args, root, "local", "none", None, None, password_input=[])
     assert installer._install_progress(root)["phases"]["running"] == "checking"
@@ -3325,7 +3333,7 @@ def test_initial_build_includes_managed_companion_security_images(tmp_path, monk
         commands.append(command)
         if "build" in command:
             raise RuntimeError("synthetic stop before image build")
-    monkeypatch.setattr(installer, "_run", capture)
+    monkeypatch.setattr(installer.commands, "_run", capture)
     with pytest.raises(RuntimeError, match="synthetic stop"):
         installer._provision(installer.Console(color=False, quiet=True), args, root,
             "local", models, "alice.admin", "Alice Administrator",
@@ -3340,13 +3348,13 @@ def test_initial_build_includes_managed_companion_security_images(tmp_path, monk
 
 def test_update_builds_companion_images_before_node_swap(tmp_path, monkeypatch, request):
     root, args, events, _ = synthetic_live_update(tmp_path, monkeypatch, request)
-    original_run = installer._run
+    original_run = installer.commands._run
     builds = []
     def capture(console, command, **kwargs):
         if "build" in command:
             builds.append(command[command.index("build") + 1:])
         return original_run(console, command, **kwargs)
-    monkeypatch.setattr(installer, "_run", capture)
+    monkeypatch.setattr(installer.commands, "_run", capture)
     installer._update(installer.Console(color=False, quiet=True), args, root)
     assert len(builds) == 1
     assert {"gateway", "clamav", "postgres"} <= set(builds[0])
@@ -3403,7 +3411,7 @@ def test_update_preserves_old_only_compose_settings(tmp_path, monkeypatch, reque
         installation = json.loads((root / "installation.json").read_text())
         monkeypatch.setattr(installer, "_stage_release", lambda *a, **k:
                             (installation["release_id"], Path(installation["release_path"])))
-        monkeypatch.setattr(installer, "_doctor", lambda *a, **k: events.append("doctor"))
+        monkeypatch.setattr(installer.diagnostics, "_doctor", lambda *a, **k: events.append("doctor"))
     installer._update(installer.Console(color=False, quiet=True), args, root)
     if same_release:
         assert path.read_bytes() == original
@@ -3691,10 +3699,10 @@ def test_one_off_evaluation_environment_leaves_a_production_node_unchanged_on_re
             "Admit sources above the configured 100 GiB"
         )
     monkeypatch.setattr(
-        installer, "_run", lambda *args, **kwargs: subprocess.CompletedProcess(args[1], 0, "", "")
+        installer.commands, "_run", lambda *args, **kwargs: subprocess.CompletedProcess(args[1], 0, "", "")
     )
-    monkeypatch.setattr(installer, "_provision", lambda *args, **kwargs: None)
-    monkeypatch.setattr(installer, "_doctor", lambda *args, **kwargs: None)
+    monkeypatch.setattr(installer.provision, "_provision", lambda *args, **kwargs: None)
+    monkeypatch.setattr(installer.diagnostics, "_doctor", lambda *args, **kwargs: None)
     monkeypatch.setattr(
         installer,
         "_stage_release",
@@ -3733,7 +3741,7 @@ def test_saved_evaluation_reserve_is_not_lowered_by_the_environment(tmp_path, re
 
 
 def test_preflight_blocks_unknown_dns_engine(tmp_path, ready_host, monkeypatch):
-    monkeypatch.setattr(installer, "_docker_engine_meets_floor", lambda: False)
+    monkeypatch.setattr(installer.host_probes, "_docker_engine_meets_floor", lambda: False)
     result = installer._collect_preflight("none", preflight_args(tmp_path))
     check = checks_by_name(result)["docker-dns-version"]
     assert not result.ready and check.blocking and check.state == "fail"
@@ -3754,9 +3762,9 @@ def test_retained_oidc_pins_fail_before_resume_or_update_writes(tmp_path, reques
     installer._replace_env(installer._app_env(root), "CASE_INTELLIGENCE_OIDC_EGRESS_PINS", pins)
     before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
     args.command = "install" if mode == "resume" else "update"
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("invalid pins reached an external command"))
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("invalid pins reached an external command"))
     monkeypatch.setattr(installer, "_stage_release", lambda *a, **k: pytest.fail("invalid pins reached release staging"))
-    monkeypatch.setattr(installer, "_provision", lambda *a, **k: pytest.fail("invalid pins reached provisioning"))
+    monkeypatch.setattr(installer.provision, "_provision", lambda *a, **k: pytest.fail("invalid pins reached provisioning"))
     result = installer._collect_preflight("none", args, needs_model_staging=False)
     assert checks_by_name(result)["saved-provider-options"].state == "fail"
     operation = installer._resume_node if mode == "resume" else installer._update
@@ -3804,11 +3812,11 @@ _REAL_COMPOSE_MEETS_FLOOR = installer._compose_meets_floor
     ("5.8.0", "pass"),
 ])
 def test_preflight_enforces_compose_version_floor(tmp_path, ready_host, monkeypatch, version, expected):
-    monkeypatch.setattr(installer, "_compose_meets_floor", _REAL_COMPOSE_MEETS_FLOOR)
+    monkeypatch.setattr(installer.host_probes, "_compose_meets_floor", _REAL_COMPOSE_MEETS_FLOOR)
     monkeypatch.setattr(
-        installer,
+        installer.host_probes,
         "_probe",
-        lambda command: subprocess.CompletedProcess(command, 0, version if "compose" in command else "26.0.0", ""),
+        lambda command: subprocess.CompletedProcess(command, 0, version if "compose" in command else "28.0.0", ""),
     )
     result = installer._collect_preflight("none", preflight_args(tmp_path))
     assert checks_by_name(result)["compose-version"].state == expected

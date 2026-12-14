@@ -136,7 +136,7 @@ def record_semantics(record) -> dict:
             cells = supplied("cells")
             if (isinstance(cells, (tuple, list)) and len(cells) == 7
                     and all(isinstance(value, str) for value in cells)):
-                values = dict(zip(names, (cells[index] for index in definition.page_positions)))
+                values = dict(zip(names, (cells[index] for index in definition.page_positions), strict=True))
                 shape_valid = True
         else:
             # Later formats preserve their complete raw cells and supply these
@@ -235,9 +235,9 @@ def rejected(document_id: str, name: str, reason: str) -> LoadFile:
 def _recognition(headers, definition):
     normalized = [normalize_header(header) for header in headers]
     occurrences = Counter(normalized)
-    ambiguous = set(header for header, key in zip(headers, normalized) if occurrences[key] > 1)
+    ambiguous = set(header for header, key in zip(headers, normalized, strict=True) if occurrences[key] > 1)
     def select(aliases):
-        selected = [header for header, key in zip(headers, normalized) if key in aliases]
+        selected = [header for header, key in zip(headers, normalized, strict=True) if key in aliases]
         if len(selected) != 1:
             ambiguous.update(selected if len(selected) > 1 else ())
             return ""
@@ -275,7 +275,7 @@ def dii_review_event(event):
     if "declared_count" in supplied:
         headers.append("PGCOUNT")
         cells.append(supplied["declared_count"])
-    original = tuple(zip(event.headers, event.cells))
+    original = tuple(zip(event.headers, event.cells, strict=True))
     headers.extend("DII source tag " + header for header, _ in original)
     cells.extend(value for _, value in original)
     headers.append("DII observed image entries")
@@ -323,7 +323,7 @@ def _parse_dat_table(path, *, document_id, name, definition, on_event, cursor):
     ordinal = cursor.get("ordinal", 1) if cursor is not None else 1
     last_ordinal = ordinal - 1
     def adapt(row):
-        return Row(row.line, dict(zip(table.headers, row.values)),
+        return Row(row.line, dict(zip(table.headers, row.values, strict=True)),
                    tuple(row.headers), tuple(row.values), last_ordinal)
     def rows():
         nonlocal last_ordinal
@@ -385,7 +385,7 @@ def parse(raw=None, *, document_id: str, name: str, definition: Definition,
                 problem = f"Only the first {MAX_LOAD_FILE_ROWS} rows were read."
                 break
             rows.append(Row(reader.line_num, {
-                header: value for header, value in zip(headers, values)}))
+                header: value for header, value in zip(headers, values, strict=True)}))
     except csv.Error:
         problem = f"Line {reader.line_num} could not be parsed; later rows were not read."
     return LoadFile(document_id, name, headers, tuple(rows), path_header, bates_header, problem,
@@ -497,4 +497,4 @@ def resume_record(text, name, definition, state=None):
         state.update(eof=True, problem=f'Only the first {MAX_LOAD_FILE_ROWS} rows were read.')
         return state, None, 1
     state['count'] += 1
-    return state, Row(state['line'], dict(zip(state['headers'], values))), 1
+    return state, Row(state['line'], dict(zip(state['headers'], values, strict=True))), 1

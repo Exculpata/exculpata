@@ -30,7 +30,7 @@ def test_explain_pragma_really_changes_sqlite_configuration_at_prepare_time(pref
         assert raw.execute('PRAGMA foreign_keys').fetchone()[0] == 1
         statement = f'{prefix} PRAGMA foreign_keys=OFF'
         # Preparing the EXPLAIN changes this connection, without stepping rows.
-        # fixture-write: Independent in-memory connection demonstrates SQLite prepare-time configuration mutation.
+        # Independent in-memory connection demonstrates SQLite prepare-time configuration mutation.
         prepared = raw.execute(statement)
         assert raw.execute('PRAGMA foreign_keys').fetchone()[0] == 0
         prepared.close()

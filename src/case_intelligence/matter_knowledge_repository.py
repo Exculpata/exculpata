@@ -1,7 +1,8 @@
 """Bounded projections on the existing authorized control-store connection."""
+from .sqlite_store import read_rows
 import json
 
-from .entity_service import REFERENCE_FIELDS
+from .store_records import REFERENCE_FIELDS
 
 
 ENTITIES_PER_PAGE = 8
@@ -21,10 +22,10 @@ class MatterKnowledgeRepository:
         ).fetchone()[0]
         pages = max(1, (total + limit - 1) // limit)
         page = min(page, pages)
-        rows = self.connection.execute(
+        rows = read_rows(self.connection,
             f'SELECT {columns} FROM {table} WHERE matter_id=? ORDER BY {ordering} LIMIT ? OFFSET ?',
             (matter_id, limit, (page - 1) * limit),
-        ).fetchall()
+        )
         return dict(items=[dict(row) for row in rows], total=total, page=page,
                     pages=pages, omitted=total - len(rows), limit=limit)
 
@@ -54,12 +55,12 @@ class MatterKnowledgeRepository:
             else name for name in REFERENCE_FIELDS
         )
         placeholders = ','.join('?' for _ in identifiers)
-        rows = self.connection.execute(
+        rows = read_rows(self.connection,
             f'WITH ranked AS (SELECT {parent},{identifier},{extras},{columns},'
             f'COUNT(*) OVER (PARTITION BY {group}) AS reference_total,'
             f'ROW_NUMBER() OVER (PARTITION BY {group} ORDER BY created_at,{identifier}) AS reference_rank '
             f'FROM {table} WHERE matter_id=? AND {parent} IN ({placeholders})) '
             f'SELECT * FROM ranked WHERE reference_rank<=? ORDER BY {group},reference_rank',
             (matter_id, *identifiers, REFERENCES_PER_GROUP),
-        ).fetchall()
+        )
         return [dict(row) for row in rows]

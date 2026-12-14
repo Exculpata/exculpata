@@ -152,7 +152,7 @@ def test_selective_ocr_attempts_at_most_25_blank_pages(tmp_path, monkeypatch):
     attempts = []
     monkeypatch.setenv("CASE_REVIEW_OCR_MODE", "selective")
     monkeypatch.setattr(
-        "case_intelligence.review_bench_v2.extract_pdf_pages",
+        "case_intelligence.native_pdf.extract_pdf_pages",
         lambda source: tuple(SimpleNamespace(page_number=n, text="") for n in range(1, 31)),
     )
     monkeypatch.setattr(
@@ -250,7 +250,7 @@ def test_changed_bytes_have_no_retry_action_and_retry_route_returns_409(tmp_path
 def test_mixed_pdf_viewer_preserves_original_page_total(tmp_path, monkeypatch):
     with TestClient(create_app(tmp_path / "runtime")) as client:
         monkeypatch.setattr(
-            "case_intelligence.review_bench_v2.extract_pdf_pages",
+            "case_intelligence.native_pdf.extract_pdf_pages",
             lambda source: (
                 SimpleNamespace(page_number=1, text="First searchable page."),
                 SimpleNamespace(page_number=2, text=""),
@@ -427,7 +427,7 @@ def test_encrypted_and_malformed_pdf_fail_plainly_without_residue(tmp_path):
 
 
 def test_pdf_timeout_is_plain_and_cleans_staging(tmp_path, monkeypatch):
-    import case_intelligence.review_bench_v2 as module
+    import case_intelligence.native_pdf as module
 
     def timeout(*args, **kwargs):
         raise module.subprocess.TimeoutExpired(args[0], 15)

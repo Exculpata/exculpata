@@ -10,20 +10,10 @@ from collections import Counter
 import hashlib
 import json
 
-from .full_text_review import read_locator
-from .hierarchical_synthesis import POLICY, digest
-from .workspace_store import WorkspaceProblem
-
-
-VERSION = 1
-ADMISSION = {"version": VERSION, "findings": POLICY["max_groups"] * 4,
-             "original_characters": POLICY["characters_per_source"],
-             "input_bytes": 1_000_000, "receipt_bytes": 400_000,
-             "sources": 1_000, "ranges": 20_000}
-
-
-def encoded_bytes(value):
-    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+from .text_review_repository import read_locator
+from .synthesis_receipts import digest
+from .synthesis_input import VERSION, ADMISSION, encoded_bytes
+from .store_records import WorkspaceProblem
 
 
 def criterion_question(criterion):

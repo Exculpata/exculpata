@@ -17,9 +17,9 @@ from .answer_presentation import answer_failure_notice
 from .case_assistant_tools import SourceRef
 from .evidence_clocks import compare_clocks
 from .discovery_triage import build_discovery_triage_briefing
-from .media_evidence import format_timestamp
+from .evidence_contracts import format_timestamp
 from .media_segments import transcript_speaker_labels
-from .pilot_uploads import UploadProblem, is_media_type
+from .upload_contracts import UploadProblem, is_media_type
 from .review_navigation import matter_return_path
 from .source_find import MAX_FIND_CHARS, find_pattern, highlight_find
 from .visual_evidence import (
@@ -27,7 +27,7 @@ from .visual_evidence import (
 )
 from .workbench_assistant import WorkbenchToolBackend, _verify_original_integrity
 from .workbench_assistant_search import _build_attachment_citation, secondary_note_candidate
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 _ANSWER_STAGE_LABELS = {
     "queued": "Waiting in the answer queue",

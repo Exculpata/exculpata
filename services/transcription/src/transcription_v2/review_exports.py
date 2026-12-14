@@ -115,7 +115,7 @@ def _refresh_review_exports_locked(
     if not isinstance(machine_segments, list) or len(machine_segments) != len(reviewed):
         raise ReviewExportError("review state no longer matches machine output")
 
-    for machine, segment in zip(machine_segments, reviewed):
+    for machine, segment in zip(machine_segments, reviewed, strict=True):
         if not isinstance(machine, dict):
             raise ReviewExportError("machine segment is invalid")
         machine["model_text"] = segment.model_text

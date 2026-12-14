@@ -61,11 +61,11 @@ def test_legacy_dusk_migration_backup_clean_restore_and_rollback(tmp_path):
     store.close()
     # Recreate the exact shipped preference schema, including its old CHECK.
     with sqlite3.connect(path) as conn:
-        # fixture-write: Remove the preference table only after closing the original WorkspaceStore.
+        # Remove the preference table only after closing the original WorkspaceStore.
         conn.execute("DROP TABLE workbench_principal_preference")
-        # fixture-write: Recreate the shipped legacy schema after closing the original WorkspaceStore.
+        # Recreate the shipped legacy schema after closing the original WorkspaceStore.
         conn.executescript((ROOT / "migrations/sqlite/0017_matter_retention_and_preferences.sql").read_text())
-        # fixture-write: Seed legacy preference values in the closed database before restoration.
+        # Seed legacy preference values in the closed database before restoration.
         conn.executemany("INSERT INTO workbench_principal_preference VALUES (?,?,?)",
                          [(actor, "dusk", "2026-01-01T00:00:00Z"), (light, "light", "2026-01-01T00:00:00Z")])
     snapshot = tmp_path / "before-backup.sqlite"

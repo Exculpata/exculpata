@@ -178,7 +178,7 @@ def oom_delta(before, after):
     if not before or not after or len(before) != len(after):
         return None
     deltas = []
-    for old, new in zip(before, after):
+    for old, new in zip(before, after, strict=True):
         if old['events'] is None or new['events'] is None:
             deltas.append(None)
         else:

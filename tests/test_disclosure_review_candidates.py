@@ -93,7 +93,8 @@ def test_no_disclosure_flag_without_citation_and_prohibited_wording_rejected():
 def test_ui_templates_exports_and_docs_use_candidate_language_and_avoid_prohibited_conclusions():
     files_to_scan = [
         *sorted((ROOT / "src/case_intelligence/templates").glob("*.html")),
-        ROOT / "src/case_intelligence/work_product_exports.py",
+        *sorted((ROOT / "src/case_intelligence").rglob("*_exports.py")),
+        ROOT / "src/case_intelligence/export_rendering.py",
         ROOT / "src/case_intelligence/case_assistant_proposals.py",
         ROOT / "docs/CASE_ASSISTANT.md",
     ]
@@ -345,7 +346,7 @@ def test_pr609_round2_proposal_grounding_deterministic_detection_and_revision_tr
         assert inv.inspected_texts
 
     # 3. Proposal form JS submits event.submitter so Mark reviewed / Dismiss send their decision value.
-    js_path = Path(__file__).resolve().parent.parent / "src" / "case_intelligence" / "static" / "case-intelligence.js"
+    js_path = Path(__file__).resolve().parent.parent / "src" / "case_intelligence" / "static" / "assistant-actions.js"
     js_src = js_path.read_text(encoding="utf-8")
     assert "new FormData(form, submitter)" in js_src
     assert "data-assistant-proposal-revision" in js_src

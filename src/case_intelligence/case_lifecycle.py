@@ -7,6 +7,7 @@ archive service, never from form inputs. A date alone never authorizes deletion.
 """
 from __future__ import annotations
 
+from .sqlite_store import read_rows
 import hashlib
 import json
 import re
@@ -201,10 +202,10 @@ class CaseLifecycleRepository:
     def closing_matters(self, actor_id, *, administrator_override=False):
         with self.workspace._lock:
             self._actor(actor_id)
-            rows = self.connection.execute(
+            rows = read_rows(self.connection,
                 "SELECT m.slug FROM workbench_matter m JOIN workbench_matter_lifecycle l "
                 "ON l.matter_id=m.matter_id WHERE l.state='closing' ORDER BY m.updated_at DESC"
-            ).fetchall()
+            )
             found = []
             for row in rows:
                 try:

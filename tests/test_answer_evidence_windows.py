@@ -103,7 +103,7 @@ def test_packet_caps_preserve_late_matches_in_every_admitted_slot(count):
     packet, metadata = packet_for(texts)
     assert len(packet) == count
     assert sum(len(item.excerpt) for item in packet) <= 48_000
-    for item, row, original in zip(packet, metadata["passages"], texts):
+    for item, row, original in zip(packet, metadata["passages"], texts, strict=True):
         assert FACT in item.excerpt and len(item.excerpt) <= 6_000
         assert item.excerpt == original[row["start"]:row["end"]]
     assert metadata["omitted_chars"] == sum(len(t) for t in texts) - sum(len(i.excerpt) for i in packet)

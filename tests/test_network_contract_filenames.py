@@ -132,23 +132,15 @@ def test_network_target_still_reported(tmp_path, source, expected):
     [
         pytest.param(
             '"example.com:8443"', "example.com",
-            marks=pytest.mark.xfail(
-                strict=True, reason=("Known gap: bare host:port literals are not inventoried; "
-                                     "https://github.com/Exculpata/exculpata/issues/487; remove when host:port is inventoried")
-            ),
             id="host-port",
         ),
         pytest.param(
             'x = "api"\nf"{x}.example.com"', "api.example.com",
-            marks=pytest.mark.xfail(
-                strict=True, reason=("Known gap: f-string hosts are not reconstructed; "
-                                     "https://github.com/Exculpata/exculpata/issues/487; remove when f-string hosts are inventoried")
-            ),
             id="f-string",
         ),
     ],
 )
-def test_known_host_gap(tmp_path, source, expected):
+def test_direct_port_and_formatted_hosts_are_inventoried(tmp_path, source, expected):
     assert reported_hosts(tmp_path, source) == [expected]
 
 
@@ -492,49 +484,21 @@ def test_measured_deleted_occurrences_have_no_remaining_findings(monkeypatch):
             assert extension in contract.FILE_EXTENSIONS
             assert context in {"call", "division", "identifier"}
             rows.append((path, "host", digest, detail))
-    assert rows
+    assert len(rows) == 46  # 40 original file expressions and 6 later additions
     deleted = Counter(rows)
     receiver_deletions = [
-        ('scripts/browser-accept-account-controls.py', 'receipt.json', 1),
-        ('scripts/browser-accept-activity.py', 'receipt.json', 1),
-        ('scripts/browser-accept-ask-heading.py', 'receipt.json', 1),
-        ('scripts/browser-accept-assertions.py', 'receipt.json', 2),
-        ('scripts/browser-accept-assistant-collapse-focus.py', 'receipt.json', 1),
-        ('scripts/browser-accept-assistant-dock.py', 'receipt.json', 2),
         ('scripts/browser-accept-briefing.py', 'receipt.json', 2),
-        ('scripts/browser-accept-cited-context.py', 'receipt.json', 2),
-        ('scripts/browser-accept-compiled-reports.py', 'receipt.json', 1),
-        ('scripts/browser-accept-dusk.py', 'receipt.json', 1),
-        ('scripts/browser-accept-email-coverage.py', 'result.json', 1),
-        ('scripts/browser-accept-entities.py', 'receipt.json', 2),
-        ('scripts/browser-accept-entity-discovery.py', 'receipt.json', 2),
-        ('scripts/browser-accept-evidence-graph.py', 'receipt.json', 2),
-        ('scripts/browser-accept-exact-search.py', 'receipt.json', 1),
         ('scripts/browser-accept-full-text-review.py', 'text-ledger-contrast.json', 1),
-        ('scripts/browser-accept-full-text-review.py', 'receipt.json', 1),
-        ('scripts/browser-accept-full-text-synthesis.py', 'receipt.json', 1),
         ('scripts/browser-accept-intake-receipts.py', 'receipt-browser-result.json', 1),
-        ('scripts/browser-accept-intake-receipts.py', 'browser-errors.json', 1),
         ('scripts/browser-accept-loose-file-preflight.py', 'result.json', 1),
-        ('scripts/browser-accept-matter-context.py', 'receipt.json', 2),
-        ('scripts/browser-accept-matter-knowledge.py', 'receipt.json', 2),
-        ('scripts/browser-accept-matter-purpose.py', 'receipt.json', 1),
-        ('scripts/browser-accept-matter-rename.py', 'result.json', 1),
         ('scripts/browser-accept-media-preflight.py', 'result.json', 1),
-        ('scripts/browser-accept-notebook-conflicts.py', 'result.json', 1),
-        ('scripts/browser-accept-one-box.py', 'receipt.json', 2),
-        ('scripts/browser-accept-report-conflicts.py', 'result.json', 1),
-        ('scripts/browser-accept-reports-bundle.py', 'receipt.json', 1),
-        ('scripts/browser-accept-review-decision-conflicts.py', 'result.json', 1),
-        ('scripts/browser-accept-review-report.py', 'receipt.json', 1),
-        ('scripts/browser-accept-source-folders.py', 'result.json', 1),
-        ('scripts/browser-accept-source-roles.py', 'receipt.json', 1),
         ('scripts/browser-accept-timeline-draft.py', 'receipt.json', 1),
-        ('scripts/browser-accept-upload-occurrences.py', 'result.json', 1),
-        ('scripts/browser-accept-workflow-handoff.py', 'receipt.json', 1),
         ('scripts/browser-accept-workflow-handoff.py', 'fixture.json', 1),
-        ('scripts/browser-accept-workspace-layout.py', 'receipt.json', 2),
-        ('scripts/browser-accept-zoom.py', 'receipt.json', 1),
+        ('scripts/browser-accept-workflow-handoff.py', 'receipt.json', 1),
+        ('scripts/browser_acceptance/conflicts.py', 'result.json', 1),
+        ('scripts/browser_acceptance/production.py', 'result.json', 1),
+        ('scripts/browser_acceptance/runtime.py', 'browser-errors.json', 1),
+        ('scripts/browser_acceptance/runtime.py', 'receipt.json', 2),
         ('scripts/doc_identifier_check.py', 'BRANDING.md', 2),
         ('scripts/evaluate-workflow-quality.py', 'manifest.json', 1),
         ('scripts/exculpata_backup.py', 'backup.json', 1),
@@ -543,9 +507,11 @@ def test_measured_deleted_occurrences_have_no_remaining_findings(monkeypatch):
         ('scripts/exculpata_install.py', 'installation.json', 4),
         ('scripts/model_bundle_migration.py', 'installation.json', 1),
         ('scripts/exculpata_install.py', 'backup.json', 1),
-        ('scripts/exculpata_install.py', 'local-accounts.json', 5),
+        ('scripts/installer/bootstrap.py', 'local-accounts.json', 1),
+        ('scripts/installer/provision.py', 'local-accounts.json', 4),
         ('scripts/exculpata_install.py', 'backup-unit.json', 1),
-        ('scripts/exculpata_install.py', 'compose.yaml', 2),
+        ('scripts/installer/health.py', 'compose.yaml', 1),
+        ('scripts/installer/node_paths.py', 'compose.yaml', 1),
         ('scripts/run-browser-acceptance.py', 'journeys.json', 1),
         ('scripts/run-browser-acceptance.py', 'journey.log', 1),
         ('scripts/run-browser-acceptance.py', 'summary.json', 1),
@@ -559,7 +525,7 @@ def test_measured_deleted_occurrences_have_no_remaining_findings(monkeypatch):
         ('src/case_intelligence/synthetic_corpus_gold.py', 'suite.json', 1),
         ('src/case_intelligence/synthetic_corpus_gold.py', 'manifest.json', 1),
     ]
-    assert sum(count for _, _, count in receiver_deletions) == 83
+    assert sum(count for _, _, count in receiver_deletions) == 46
     deleted.update({(path, "host", contract.fingerprint(literal), literal.lower()): count
                     for path, literal, count in receiver_deletions})
     observed = Counter((p, k, d, h) for p, _, k, d, h in contract.source_inventory(ROOT))

@@ -3,7 +3,7 @@ from dataclasses import asdict
 import hashlib
 
 from .matter_context_repository import ContextLimit, MatterContextRepository, MAX_BYTES, MAX_ITEMS, serialized
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 KINDS = ('notebook_item', 'entity', 'assertion')
 
