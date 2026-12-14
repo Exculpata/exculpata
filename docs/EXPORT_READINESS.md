@@ -110,7 +110,9 @@ excludes originals.
    folder** and select the extracted folder. This authorizes local reads of
    sibling files. Nothing is uploaded. Check that all files pass and that
    the displayed manifest hash matches the separately retained value.
-4. Click **Present deck** on the private screen after verification. Use the arrow keys to step,
+4. Verification leaves the preview empty. Choose an exhibit to inspect
+   privately or click **Present deck** to open the verified deck on the
+   private screen. Use the arrow keys to step,
    **Show page** to widen a crop and **Exit** to return. A missing or
    altered file disables the deck. Re-extract a trusted archive or regenerate
    it from the authorized workspace. Never repair a mismatch by replacing
@@ -277,6 +279,60 @@ transcription, geodesic assumptions or the meaning of an extracted assertion.
 Native extraction, production and reference audits still require the live
 application verifier. Private notes and other matter files are covered by
 the full snapshot commitment and omitted from public openings.
+
+### Comparing a supplement before trial
+
+Keep both complete private exports, their independent Merkle roots and
+manifest hashes. Verify each ZIP with a trusted matching copy of the
+standalone verifier. Both exports must cover the same matter and scope.
+Use two distinct download roots. A selective opening lacks the information
+needed to check for removals.
+
+```sh
+python3 -I -S tools/verify_exculpata_proof.py later.zip --root "$LATER_ROOT" \
+  --previous earlier.zip --previous-root "$EARLIER_ROOT" --diff changes.json
+```
+
+The first run writes a new private receipt outside both folders. Run
+the same command again to verify the exact bytes of an existing receipt.
+The verifier refuses replacement. It also accepts clean extracted folders.
+Do not put a saved receipt inside a binder.
+
+In the later verified viewer, choose **Compare a supplement**. Supply
+the earlier independent root and extracted folder. Select a saved receipt
+to check, or leave that field empty to calculate a new one. Click
+**Compare verified folders**. Inspect each added, removed and changed
+record. **Save private comparison receipt** downloads the same canonical
+JSON the Python command produces. Changing a root invalidates the result.
+The browser reads the earlier viewer as data and never runs it.
+
+The receipt compares the following records.
+
+| Section | Identity and scope |
+| --- | --- |
+| Exhibits | Document ID, committing to the complete original file entry including digest, version, labels, location and source role |
+| Calculations | Portable solver record IDs, saved answer receipt IDs within each proof slot, and comparison clocks within each slide |
+| Chapters | Chapter ID, including saved edits, questions, order within the chapter, branch targets and anchors |
+| Gaps | Label gaps, solver and answer gap occurrences, omitted-proof count when nonzero, unresolved slide clocks and panel fallback notices |
+
+A replacement with the same Bates label and a new document ID appears
+as a removal and an addition. A content-addressed record can change IDs
+on edit. Renumbering answer files or reordering slides can also cause
+changes. Check both versions. An answer receipt and its separately
+disclosable calculation can both appear. Retain the complete private
+binders to interpret the identifiers. The receipt contains identifiers
+and digests and can reveal relationships between exports. Keep it private.
+
+The receipt schema uses `v1-to-v2` for the two snapshots in the order
+supplied by the reviewer. It checks current v4 full binders with the
+same verifier and blinded v2 commitments. It cannot establish chronology,
+explain why something changed, authenticate who supplied a root, apply
+a patch or reapprove a changed finding. It does not compare every line
+of work product, every preview or the contents of generic notes. The
+full roots still authenticate those files. Each expanded binder must
+fit the 250 MiB limit, and comparison needs additional memory for file
+contents and decoded records. Use the verifier matching an older release
+for a historical export.
 
 ### Discovery in the private binder
 

@@ -98,7 +98,10 @@
     ev.preventDefault();
     const card = trigger.closest("[data-exhibit-card]");
     document.querySelectorAll("[data-exhibit-card]").forEach((c) => c.classList.remove("is-active"));
-    if (card) card.classList.add("is-active");
+    if (card) {
+      currentIdx = cards.indexOf(card);
+      card.classList.add("is-active");
+    }
     CourtroomConsole.select(trigger.getAttribute("data-stage-src"));
     openOnStage(
       trigger.getAttribute("data-stage-src"),
@@ -107,7 +110,7 @@
     );
   });
   const cards = Array.from(document.querySelectorAll("[data-exhibit-card]"));
-  let currentIdx = -1;
+  let currentIdx = -1, generation = 0;
   function selectExhibit(idx) {
     if (!cards.length) return;
     currentIdx = idx % cards.length;
@@ -257,6 +260,12 @@
   pick.disabled = true;
   pick.addEventListener("click", () => { picker.value = ""; picker.click(); });
   function clearFiles() {
+    generation++;
+    Supplement.clear();
+    currentIdx = -1;
+    activeImg = null;
+    stageTitle.textContent = "Select an exhibit, clip, or report to preview offline";
+    for (const card of cards) card.classList.remove("is-active");
     present.disabled = true;
     if (deck.open) deck.close();
     for (const url of verifiedURLs.values()) URL.revokeObjectURL(url);
@@ -271,6 +280,7 @@
       el.load();
     });
     stageBody.replaceChildren();
+    content.replaceChildren();
     rawLink.removeAttribute("href");
     rawLink.hidden = true;
     byId("root-hash").textContent = "";
@@ -285,13 +295,17 @@
     if (pick.disabled || !picker.files.length) return;
     CourtroomConsole.reset("Checking authenticated snapshot");
     clearFiles();
+    const ticket = generation;
     pick.disabled = true;
     status(folderState, ["Checking folder…"], "pending");
     try {
       const {files, digest, manifest} = await BinderIntegrity.folder(picker.files, payload.evidence, root, (path, ok) => {
-        if (badges.has(path)) status(badges.get(path), [ok ? "Pass" : "Fail"], ok ? "pass" : "fail");
+        if (ticket === generation && badges.has(path)) status(badges.get(path), [ok ? "Pass" : "Fail"], ok ? "pass" : "fail");
       });
-      await CourtroomConsole.verify(files, manifest, payload.evidence, openOnStage);
+      if (ticket !== generation) return;
+      const verified = await CourtroomConsole.verify(files, manifest, payload.evidence, openOnStage);
+      if (ticket !== generation) return;
+      Supplement.current({...verified,files,manifest});
       for (const [path, file] of files) {
         if (members.has(path)) verifiedURLs.set(path, URL.createObjectURL(file));
       }
@@ -305,10 +319,11 @@
       status(folderState, ["Pass · ", files.size - 1, " files match the manifest"], "pass");
       byId("root-hash").replaceChildren("Manifest SHA-256 ", digest);
       loadPlayers();
-      if (cards.length) selectExhibit(Math.max(0, currentIdx));
+      stageBody.textContent = "Choose a verified exhibit, clip or report to preview it.";
       present.disabled = !slides.length;
       if (slides.length) present.title = "Open the verified comparison and timeline deck.";
     } catch (error) {
+      if (ticket !== generation) return;
       clearFiles();
       CourtroomConsole.reset(error.message, true);
       status(folderState, ["Failed · ", error.message], "fail");

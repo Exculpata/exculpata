@@ -1667,3 +1667,84 @@ python -m pytest -q tests/test_matter_memory_projection.py \
  tests/test_defense_harness_phase2.py::test_phase2_tools_and_issue_633_coverage_regressions \
  tests/test_defense_harness_phase2.py::test_cross_reference_entity_encodes_punctuated_and_operator_aliases_as_literals
 ```
+
+### Two verified exports and a directed comparison
+
+The first scope follow-up passed all 420 Assistant, compilation, trial
+review and projection tests in 530.00 s with
+`PYTEST_ADDOPTS="-o tmp_path_retention_policy=failed" TMPDIR=/tmp nice -n 8 python "$O/reap.py" python -m pytest -q tests/test_{assistant*,case_assistant*,defense_harness*,workbench_assistant*,report_compil*,trial_review*,matter_memory_projection}.py`.
+The scratch subreaper only collects orphaned test descendants.
+
+`python -m pytest -q tests/test_binder_supplement.py tests/test_omega_gauntlet_transport.py -k 'supplement or delta_replay'`
+passed 23 tests, 18 deselected, 21.17 s after the first 15 red cases.
+`node tests/binder_supplement.cjs` first failed with the missing browser
+operation. `python -m pytest -q tests/test_binder_calculation_replay.py`
+first failed in 6.70 s before independent replay. Together the two files
+with `-k 'replay or webcrypto'` passed 3 tests, 14 deselected, 16.61 s.
+The direct challenge compares one valid set and 25 corrupt sets of
+typed records with the independent browser arithmetic. The first
+combined folder/CLI/transport run passed 84 in 139.49 s.
+
+Fresh follow-up at `a7f2faa` with the initial comparison implementation
+in the worktree, `python -m pytest -q tests/test_binder_supplement.py -k 'deck_only or authenticated_metadata or standalone_diff'`:
+six failures in 12.72 s. Re-signed metadata admitted inconsistent
+evidence or answer counts, a missing answer chain and boolean byte
+lengths. A genuine added comparison with undated accounts and a separate
+clock-only receipt were invisible to the change inventory. The standalone
+reader now checks evidence-list and answer chain hashes, source bindings
+and exact byte types. Comparisons include clocks, unresolved clock gaps,
+panel fallback notices and omitted answer counts.
+
+```sh
+CHROMIUM="$O/runtime/usr/lib/chromium/chromium" python "$O/reap.py" python -m pytest -s -q tests/omega_binder_drill.py
+```
+
+* Navigation to `file:` was blocked by managed browser policy, 19.37 s.
+  Used the existing offline drill design with one in-memory HTML response
+  at a synthetic localhost origin, offline networking, service workers
+  blocked and every other request rejected and counted. No browser policy
+  change. Counted each of the 14 comparisons explicitly.
+* The first loopback simulation failed on Playwright worker setup in a
+  sandboxed automatic preview, 41.16 s. Verification now keeps the
+  preview empty until the reviewer chooses an exhibit. Sandbox remains
+  enabled. Changing the root expires in-progress verification and removes
+  previous previews and comparisons. Browser passed 14/14 with zero
+  network requests in 36.80 s, then again after the clock changes in
+  **38.08 s**. Last pair, earlier root
+  `bbb7c15d43039d8e0aa5f4412e66e5918710964ef3621df4464db6aecb8a82af`,
+  later root `c0a134d6ac00ffed1fedd6c84a4d4a852cc146b19edda207d664f22ee0e407d5`,
+  receipt `3bd073f6a972a97d322181d8ddd8966d44c6f5e13dd45cc24450d0cf3b2a49c8`.
+  Random blinding and download timestamps change these values on each run.
+  The drill compares exact downloaded bytes with a trusted
+  `python3 -I -S tools/verify_exculpata_proof.py` process and challenges
+  both roots, earlier original, manifest, sidecar, verifier, damaged,
+  shortened and reordered receipt, later proof truncation and recovery.
+* Ran `python -m pytest -q -s tests/test_trial_prep_loopback.py --basetemp="$d/run"`,
+  1 passed in 23.74 s. Real loopback HTTP, 30 files, three originals,
+  40 frames, proof `dea7c70273d993ba205bf3616e84016fc5dae2bbee2066e8b4aeeb49652fd8ac`,
+  manifest `a0d981319c8eae2803c26ded95ce11e16f47886745845db268074466805e7880`.
+  After application shutdown, `python3 -I -S tools/verify_exculpata_proof.py "$directory" --root "$root"`
+  and `node scripts/courtroom-offline-drill.cjs "$directory" "$root"`
+  passed with HTTP root `6f138cd26f284fab3e68652613763c016ed43601ab03af66f92337a4f220e3a7`.
+  Isolated display, verified crop paired with video, private sentinel
+  exclusion, blanking, replay, forgery and every one of 128 sibling
+  bit changes checked.
+
+**Limits.** v1 → v2 denotes earlier and later downloads of matching v4
+private binders with distinct trusted roots, the same verifier, same
+matter and same scope. Order comes from counsel. A selective disclosure
+cannot prove an omission. Stable keys identify changed exhibits and
+chapters. Content-addressed keys can show removals and additions. Answer
+and deck slots can move. The receipt commits to these four inventories,
+without copying the underlying passages. It exposes private identifiers,
+does not revalidate the truth of an account and is not a work-product
+merge. The independent v2 verifier replays portable typed arithmetic.
+Use the application verifier for full v1 production and reference audits.
+Local file permissions, external custody and physical screens require
+separate rehearsal.
+
+Final combined command for this step,
+`python -m pytest -q tests/test_{binder_calculation_replay,binder_supplement,courtroom_binder,courtroom_disclosure,courtroom_integrity,singularity_gauntlet_courtroom,proof_review_regressions,omega_gauntlet_transport}.py`,
+passed **89** in 185.06 s. `make fixture-check` passed 755 sources.
+Both verifier copies SHA-256
+`3ec949d3aa20850745eff96f43297abe9760e20c717e2dd9ef024a999c5dac51`.

@@ -92,3 +92,9 @@ blockquote { font-size:clamp(1rem,1.7vw,1.8rem); line-height:1.3; margin:0; padd
 .stage-body { min-height:46vh; }
 .stage-body :is(img,video,iframe) { max-height:52vh; }
 @media print { #counsel,#projection { display:none; } }
+
+#supplement label, #supplement input, #comparison-report code { display:block; margin-block:.45rem; max-width:100%; }
+#comparison-report { overflow-wrap:anywhere; }
+#comparison-report summary { text-transform:capitalize; font-weight:600; }
+#supplement input[type=file] { width:100%; padding-block:.35rem; }
+#comparison-save[hidden] { display:none; }
