@@ -6,9 +6,11 @@ from operator import itemgetter
 import re
 
 from .archive_parts import safe_name
+from .discovery_formats import DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE
 
 _BASE = "http://schemas.openxmlformats.org/"
-_W = "{" + _BASE + "wordprocessingml/2006/main}"
+WORD_NS = _BASE + "wordprocessingml/2006/main"
+_W = "{" + WORD_NS + "}"
 _P = "{" + _BASE + "presentationml/2006/main}"
 _A = "{" + _BASE + "drawingml/2006/main}"
 _REL = _BASE + "officeDocument/2006/relationships"
@@ -190,11 +192,11 @@ def _slide_layers(package, presentation, gaps):
 def office_document(package, suffix):
     word = suffix == ".docx"
     name = "word/document.xml" if word else "ppt/presentation.xml"
-    kind = "wordprocessingml.document" if word else "presentationml.presentation"
+    kind = DOCX_MEDIA_TYPE if word else PPTX_MEDIA_TYPE
     types = package.xml("[Content_Types].xml")
     content = [item.get("ContentType") for item in types.findall(_TYPES + "Override")
                if item.get("PartName") == "/" + name]
-    if content != [f"application/vnd.openxmlformats-officedocument.{kind}.main+xml"]:
+    if content != [kind + ".main+xml"]:
         raise ValueError("Office content type mismatch")
     root = package.xml(name)
     if root.tag != (_W + "document" if word else _P + "presentation"):

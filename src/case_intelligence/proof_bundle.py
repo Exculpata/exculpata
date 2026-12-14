@@ -106,7 +106,7 @@ def _refs(indices, spans):
     return [spans[i] for i in indices]
 
 
-def _production_inputs(inputs, inventory, spans, originals):
+def _production_inputs(inputs, inventory, spans, originals, binding, anchored):
     from .production_summary import (
         _resolve_dat_rows, compute_bates_gaps, map_documents, parse_dat_load_file, parse_load_file,
     )
@@ -122,17 +122,25 @@ def _production_inputs(inputs, inventory, spans, originals):
     if load_input:
         docs = [SimpleNamespace(**row, version_id=row["source_version_id"], state=row["status"])
                 for row in inventory]
-        key = spans[load_input["spans"][0]]["document_id"]
-        load = next(d for d in docs if d.document_id == key)
-        original = originals[key]
-        if load.relative_path.lower().endswith(".dat"):
-            _require(isinstance(original, Path))
-            rows = _resolve_dat_rows(docs, parse_dat_load_file(original), load)
+        if binding is not None:
+            from .production_proof import replay_production
+            _require(anchored)
+            key = binding["document_id"]
+            rows = replay_production(binding, inventory, originals)
         else:
-            rows = parse_load_file(original if isinstance(original, bytes) else original.read_bytes())
+            key = spans[load_input["spans"][0]]["document_id"]
+            load = next(d for d in docs if d.document_id == key)
+            original = originals[key]
+            if load.relative_path.lower().endswith(".dat"):
+                _require(isinstance(original, Path))
+                rows = _resolve_dat_rows(docs, parse_dat_load_file(original), load)
+            else:
+                rows = parse_load_file(original if isinstance(original, bytes) else original.read_bytes())
         facts = compute_bates_gaps(map_documents(docs, rows, key))
         known.update({f"bates_{k}": sum(f.kind == k for f in facts) for k in ("missing", "possible")})
         known.update({f"bates_fact:{i}": f.text for i, f in enumerate(facts, 1)})
+    elif binding is not None:
+        raise ValueError("A production binding requires its Bates calculation.")
     labels = {item["label"] for item in inputs}
     _require(len(labels) == len(inputs))
     _require({"total_sources", "recorded_pdf_pages", "unavailable_count"} <= labels)
@@ -185,7 +193,7 @@ def _replay(receipt, prior, spans, inventory, originals, *, anchored, pending_ta
         return run_calculation(op, inputs=[{"value": v, "label": str(i)} for i, v in enumerate(values)],
                                precision=precision).result
     if op == "production_summary":
-        return _production_inputs(inputs, inventory, spans, originals)
+        return _production_inputs(inputs, inventory, spans, originals, receipt.get("production"), anchored)
     raise ValueError("Unsupported receipt.")
 
 
@@ -286,6 +294,8 @@ def verify_proof_bundle(bundle: Mapping, originals: Mapping[str, Original], *,
         for receipt in bundle["receipts"]:
             key = receipt["receipt_id"]
             _require(isinstance(key, str) and key and key not in prior)
+            if "production" in receipt:
+                _require(receipt["operation"] == "production_summary" and type(receipt["production"]) is dict)
             _require(receipt["result"] == _replay(
                 receipt, prior, spans, population, originals, anchored=expected_root is not None,
                 pending_tables=pending_tables,

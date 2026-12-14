@@ -738,9 +738,13 @@ class MatterToolRuntime:
         self._receipts: dict[str, CalculationReceipt] = {}
         self._ledger_queries: list[dict[str, object]] = []
         self._table_queries: dict[str, tuple[dict, tuple[SourceRef, ...]]] = {}
+        self._production_queries: dict[str, dict] = {}
         self._visual_digests: dict[SourceRef, str] = {}
         self._cited: dict[tuple[str, str, str], SourceRef] = {}
         self._inspected: dict[tuple[str, str, str], SourceRef] = {}
+
+    def production_query(self, receipt_id: str) -> dict | None:
+        return deepcopy(self._production_queries.get(receipt_id))
 
     def table_query(self, receipt_id: str) -> tuple[dict, tuple[SourceRef, ...]] | None:
         """Return the full table scope, including headers and unmatched sections."""
@@ -1271,6 +1275,13 @@ class MatterToolRuntime:
             for media, count in (data.get("counts_by_media_type") or {}).items():
                 calc_inputs.append(CalculationInput(f"media:{media}", str(int(count)), ref_tuple))
             gaps_block = data.get("bates_gaps") or {}
+            if "production" in gaps_block:
+                binding = gaps_block.pop("production")
+                if (not gaps_block["computed"] or binding["document_id"] != gaps_block["load_file_document_id"]
+                        or self.allowed_document_ids is not None):
+                    raise AssistantAccessError("Unverified production scope.")
+                self._production_queries[receipt_id] = deepcopy(binding)
+                gaps_block.update(families=binding["families"], family_gaps=binding["gaps"])
             load_file_ref = gaps_block.get("load_file_ref")
             bates_refs = ref_tuple
             if isinstance(load_file_ref, Mapping) and load_file_ref.get("document_id"):

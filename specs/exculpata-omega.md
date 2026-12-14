@@ -1328,3 +1328,125 @@ The expanded family, missing-companion and member-identity suite passed
 30 in 100.33 s. `python -m pytest -q tests/test_import_boundaries.py tests/test_transaction_boundaries.py tests/test_db_access_ratchet.py tests/test_authority_contract.py`
 passed 49 in 226.25 s. The import census measured 417 modules with zero
 forbidden edges and zero cycles. `make fixture-check` checked 746 sources.
+
+### Private discovery and independently replayable records
+
+On `aeb1bb8`, four integrated binder tests failed in 97.00 s. With the
+shared agenda and proof rows, `python -m pytest -q tests/test_compiled_binder.py`
+passed all four in 108.09 s. This traverses authorized intake, the Assistant,
+private ZIP generation, independent `python -I -S` verification, selective
+openings and negative controls with recomputed roots. The compatibility
+run passed 47 tests in 407.33 s. Numeric replay covers signed running
+balances, FIFO, LIFO, LIBR, ownership bounds, and exact affine calibration.
+The private report records the production families, TIFF coverage, ZIP64,
+compressed TAR and MBOX occurrences, Office layer locators, PDF revision
+and cover leads, mobile export events, carrier regions, and transcript to
+recording and narrative timeline. [Export readiness](../docs/EXPORT_READINESS.md)
+distinguishes byte commitments, arithmetic checks and human review.
+
+The first two saved-answer tests failed in 43.57 s on a DAT without a text
+unit. `python -m pytest -q tests/test_assistant_family_proof.py` passed both
+in 49.31 s after binding the collection membership and replaying the
+declared rows from verified originals. Substitutions, missing originals
+and edited links fail, including when the outer proof digest is recomputed.
+`TMPDIR="$SCRATCH" PYTEST_ADDOPTS="-o tmp_path_retention_policy=failed" python -m pytest -q tests/test_omega_gauntlet_{documents,finance,mobile,recordings}.py`
+passed all 115 frozen cases in 155.41 s. The graph now includes 418
+modules, zero cycles, zero forbidden edges.
+
+### Integrated gate follow-up
+
+The earlier Act 1 isolated `make test-fast` finished after 10,429.48 s with
+25,402 passes, 32 passing subtests, 56 skips, 291 failures (269 future
+Omega, 22 others) and 551 setup errors. Of those errors, 549 exposed the
+synthetic upload-ID incompatibility and two involved the gateway image.
+The source fixes and follow-ups below do not constitute a full green run.
+
+* Restored the installer environment helper export. The compatibility,
+  installer and naming suites passed 911 in 639.87 s. Re-derived the
+  BYOM receipt with `python scripts/rename_contract_check.py --regen-source-form 'scripts/exculpata_install.py:_configure:unsupported legacy syntax (mapping unpacking); use immutable contract-based construction'`.
+  Only the starting line of the same hashed 49-line expression moved
+  from 560 to 530. The BYOM receipt guard passed 22 tests in 17.10 s.
+* `CI_PARITY_UPDATE_SNAPSHOT=1 python -m pytest -q tests/test_ci_parity.py::test_golden_plan`
+  updated the three inspected command digests. All 104 cases in the
+  parity suite passed in 56.43 s. `python -m tests.test_api_snapshots --update store`
+  reflected the qualified owner of the unchanged default callable on
+  `_queue_answer_job`. The interface and default behavior stayed intact.
+* Following [development guidance](../docs/DEVELOPMENT.md), reviewed the
+  five changed acceptance fixture inputs. Patches follow the new bundle
+  route and native PDF owners, two suites share the synthetic review
+  processor, and one binds its loop variable. `python scripts/regenerate-acceptance-pins.py && python scripts/regenerate-acceptance-pins.py --check`
+  updated derived digests only. Checked all other fields against the
+  prior pack. Content fingerprint
+  `effc73961d154dee7be8a0369291d4eedd63519296234ca0b064ef49f0c8db57`.
+  The three frozen trial suites remained separate and unchanged.
+* Fixed the generated workbench asset reference in the corpus probe,
+  restored inherited color probing in the browser test, and accepted
+  the historical recollection argument in the synthetic processor. Moved
+  registry operations together, ratcheting the upload facade down to
+  677 lines. The focused retest passed 109 in 125.71 s with one failure
+  in the negative egress inventory copy. It now copies the shared scenario
+  modules that own the original host literals.
+* Reused the existing canonical Office MIME definitions and WordprocessingML
+  namespace. The reviewed digest for that namespace follows its sole owner.
+  Shared the actual index filename with the scale drill and constructed
+  receipt paths centrally. No additional network authority. The negative
+  JSON inventory control passed in 82.16 s and `make network-contract`
+  passed. Both live inventory tests and the focused production tool, saved
+  proof, binder and Office suites passed 24 tests in 170.95 s.
+* Gateway configuration, live header stripping and logging passed in the
+  focused 185-pass, 32-subtest run whose two inventory failures are covered
+  above. Building the complete gateway via
+  `docker build --progress=plain --iidfile "$SCRATCH/gateway-image-id" deploy/gateway`
+  used the pinned Nginx base. Alpine v3.24 main and community returned
+  HTTP 403 on both attempts including approved escalation. Package upgrade
+  exited 99. The two image-entrypoint cases still require a successful build.
+* The existing 499,500-pair witness review exceeded 60 s. The new last-page
+  control reproduced 12,640 clock reads on just 80 accounts in 14.79 s.
+  Extracting features once per validated passage per batch, preserving the
+  exact prior canonical ID and formatting only the requested page keeps
+  counts, linked sources and the final in-transaction recheck intact.
+  `python -m pytest -q tests/test_witness_inconsistency.py tests/test_witness_inconsistency_review.py -s`
+  passed 60 in 47.49 s. The two 1,000-account scans took 2.91 and 2.96 s
+  with 175 and 166 independent writer acquisitions and zero lock failures.
+
+### Scale measurements under contention
+
+First full rehearsal, `python -u scripts/omega-scale-100k.py --work-dir "$SCRATCH/run"`,
+before the latest posting planner, concurrent with the full suite and
+other jobs. It finished in 8,475.34 s with a **failed** latency gate.
+Two real kills. Admission recovered 100,000 originals and 576,320 units.
+Inventory SHA-256 `befbeb04e4c875e5dc617579e317c4b14ed5f918da183c619060700ca1333fe4`.
+After 1,000 additions the audit found 101,000 documents, 100,899
+searchable, 582,082 units, zero corrupt or orphan postings, zero
+lost units and zero scan timeouts. Exact and hybrid recall 50/50 each.
+Peak single-process 303.85 MiB. Exact p50/p95 73.066/1169.241 ms, concurrent
+p95 1294.912 ms (1,411 reads), delta p95 608.827 ms. A separate
+`python scripts/omega-search-oracle.py --postgres --queries 50 --updates 300`
+took 30.757 s, zero differences. Add/replace/remove p95 in ms were
+33.817/36.700/12.673 SQLite and 15.888/64.832/51.036 PostgreSQL.
+These observations include overlay filesystem sync and host contention.
+
+The long-media binder follow-up first caught the expected asynchronous
+pending state at 30 s. The initial drill assumed a completed detector
+and failed in 85.60 s. It now requires the explicit `inspection_pending`
+gap while waiting and repeats the same authorized Assistant step. No
+change to the service timeout. `python -m pytest -s -q -o timeout=1200 tests/omega_inspection_drill.py::test_two_hour_binder`
+passed in 118.84 s. This separately generated recording was 232,118,112
+bytes, SHA-256 `fd58c58ce98d6fe14f8de33c051f83bf276b36eedc56269d9aeae8f962724033`.
+The export and isolated verifier used trusted root
+`e62ec03c75fc643888a72ace4b9197121ad8190c9b56f062d3a799bee934e6ae`.
+All three tracks measured 7,200,000 ms, no detector gaps. The Assistant
+and binder agreed exactly on track 1 silence at 7,193,000–7,196,000 ms.
+Elapsed after generation 79.07 s. Peak 569.84 MiB for the in-process
+HTTP test including original and ZIP materialization, 359.84 MiB largest
+child. The decoder-only measurement above is separate from these peaks.
+The generated container size and digest differed across the two runs.
+No cross-run byte reproducibility claim. The test checks the exact bytes
+of its own intake against the binder. `make fixture-check` passed 748
+sources. All 25 pinned file digests passed `sha256sum -c` and the
+application and standalone verifiers compared byte-identical.
+
+After moving the Office namespace to its shared owner, the same frozen
+command passed **115/115** again in 108.98 s. The focused final
+`python scripts/publication-check.py --skip-history` reported clean.
+History and candidate checks remain separate gates.

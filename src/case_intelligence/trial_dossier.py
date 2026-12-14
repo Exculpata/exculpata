@@ -47,8 +47,13 @@ def _inputs(backend, matter_id, selection=None):
 
 
 def agenda_for(backend, matter_id):
-    from .artifact_inspection import is_calibration_document, structured_candidate
     _, store, docs, _, basis = _inputs(backend, matter_id)
+    return basis, docs, review_plan(store, docs)
+
+
+def review_plan(store, docs):
+    """Share the scheduling hints across the local Assistant, dossier and private binder."""
+    from .artifact_inspection import is_calibration_document, structured_candidate
     tables = sorted(k for k, doc in docs.items() if PurePosixPath(doc.display_name).suffix.lower() in _TABLES)
     table_ids = frozenset(tables)
     calibrations = {k for k in table_ids if is_calibration_document(store, docs[k])}
@@ -66,7 +71,7 @@ def agenda_for(backend, matter_id):
     if financial:
         agenda.append(("reconcile_flows", {"document_ids": financial}))
     agenda.extend(("inspect_artifact", {"document_id": k}) for k in artifacts)
-    return basis, docs, agenda
+    return agenda
 
 
 def _linked_labels(backend, mid, store, docs, order, families):

@@ -16,6 +16,7 @@ from case_intelligence.pilot_uploads import PilotStore
 from case_intelligence.upload_contracts import MAX_UPLOAD_CHUNK_BYTES
 from tests.omega_crucible_media import document
 from tests.test_review_tools import CleanScanner
+from tests.test_trial_review import linked as linked
 
 
 def receipt(result, start, **metrics):
@@ -90,6 +91,45 @@ def media(seconds=7200):
             assert kind == "digital_silence" and track == 1 and result["findings"][0]["video_tracks"] == [2]
             assert abs(left - (seconds - 7) * 1000) <= 10 and abs(right - (seconds - 4) * 1000) <= 10
             assert resource.getrusage(resource.RUSAGE_SELF).ru_maxrss < 192 * 1024
+
+
+def test_two_hour_binder(linked, tmp_path):
+    """Run explicitly with pytest on this module after the bounded decoder drill."""
+    from case_intelligence.case_assistant import CaseAssistant
+    from case_intelligence.case_assistant_tools import MatterToolRuntime
+    from case_intelligence.source_roles import SourceRoleService
+    from tests.test_compiled_binder import export
+
+    _, backend, matter, _ = linked
+    store = backend.bench.source_store(matter)
+    store.malware_scanner = CleanScanner()
+    path = tmp_path / "room.mkv"
+    generate_recording(path, 7200)
+    start = time.monotonic()
+    doc = admit_recording(store, path)
+    backend.bench._ensure_source_organizations(matter, store)
+    SourceRoleService(backend.bench.workspace).update(
+        matter.matter_id, backend.actor_id, store.action_token(doc), source_role="discovery_production",
+        expected_revision=0, request_id="designate-recording",
+    )
+    runtime = MatterToolRuntime(matter.matter_id, backend.actor_id, backend,
+                                allowed_document_ids=frozenset([doc.document_id]))
+    step = CaseAssistant.review_step(runtime, "inspect_artifact", {"document_id": doc.document_id})
+    while step["status"] == "pending" and time.monotonic() - start < 900:
+        assert step["gaps"] == ["inspection_pending"]
+        step = CaseAssistant.review_step(runtime, "inspect_artifact", {"document_id": doc.document_id})
+    assert not step["gaps"] and step["observations"]["tracks"] == 3
+    assert step["source_refs"][-1]["sha256"] == doc.digest
+    review, proof, originals = export(linked, tmp_path)
+    inspected, = [row for row in review["inspections"] if row["document_id"] == doc.document_id]
+    assert inspected["findings"] == step["review"]["findings"]
+    assert inspected["tracks"] == step["review"]["tracks"]
+    assert all(track["inspected_ms"] == 7_200_000 for track in inspected["tracks"])
+    silence, = inspected["findings"]
+    assert (silence["kind"], silence["track"], silence["start_ms"], silence["end_ms"]) == (
+        "digital_silence", 1, 7_193_000, 7_196_000)
+    assert hashlib.sha256(originals[doc.document_id]).hexdigest() == doc.digest
+    receipt(inspected, start, bytes=doc.size, root=proof["root_sha256"])
 
 
 if __name__ == "__main__":

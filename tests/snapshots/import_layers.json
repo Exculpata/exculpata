@@ -247,6 +247,7 @@
   "case_intelligence.production_field_profile_routes": "app_shell",
   "case_intelligence.production_inspection_routes": "app_shell",
   "case_intelligence.production_links": "core.sources",
+  "case_intelligence.production_proof": "app_shell",
   "case_intelligence.production_summary": "modules.insight",
   "case_intelligence.production_summary_routes": "app_shell",
   "case_intelligence.projections": "modules.workflows",

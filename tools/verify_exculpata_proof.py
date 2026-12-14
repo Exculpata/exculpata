@@ -8,6 +8,7 @@ The standalone release in tools/ must remain byte-identical to this file.
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import hashlib
 import io
 import json
@@ -229,8 +230,118 @@ def _label_gap(row, by_id):
     return {before["source"], after["source"]}
 
 
+def _extremum(planes, bound, direction):
+    """Feasible at the claimed bound and infeasible one infinitesimal step beyond it.
+
+    Each a*x + b*y <= c gives a bound on the remaining coordinate y.
+    Ordered pairs compare that bound and its directional derivative exactly.
+    Convexity means an outward step would exist if a better point existed.
+    """
+    lower = upper = None
+    blocked = False
+    for a, b, c in planes:
+        residual = c - a * bound
+        if not b:
+            _require(residual >= 0)
+            blocked |= residual == 0 and direction * a > 0
+        else:
+            item = residual / b, Fraction(-direction * a, b)
+            if b > 0:
+                upper = min(upper, item) if upper is not None else item
+            else:
+                lower = max(lower, item) if lower is not None else item
+    _require(lower is not None and upper is not None and lower[0] <= upper[0])
+    _require(blocked or lower > upper)
+
+
+def _affine(row):
+    limit = row["max_ppm"]
+    _require(type(limit) is int and 0 <= limit < 1_000_000)
+    planes = [(1, 0, limit), (-1, 0, limit)]
+    for item in row["anchors"]:
+        local, radius = item["local_ms"], item["uncertainty_ms"]
+        delta = item["master_ms"] - local
+        for sign in (-1, 1):
+            planes.append((sign * local, sign * 1_000_000, (sign * delta + radius) * 1_000_000))
+    for key in ("exact_ppm", "exact_offset_ms"):
+        values = row[key]
+        _require(type(values) is list and len(values) == 2)
+        for text, direction in zip(values, (-1, 1), strict=True):
+            _require(type(text) is str and len(text) <= 100 and re.fullmatch(r"-?[0-9]+(?:/[1-9][0-9]*)?", text))
+            value = Fraction(text)
+            _require(str(value) == text)
+            _extremum(planes, value, direction)
+        planes = [(b, a, c) for a, b, c in planes]
+    low, high = map(Fraction, row["exact_offset_ms"])
+    _require(row["offsets"] == [math.floor(low), math.ceil(high)])
+
+
+def _position(step, seen):
+    key = step["page"], step["row"]
+    _require(all(type(n) is int and 0 < n < 2**31 for n in key) and key not in seen)
+    seen.add(key)
+
+
+def _trace(row):
+    _require(set(row) == {"id", "kind", "source", "currency", "model", "steps", "remaining", "spent_traced"})
+    _require(row["model"] in ("LIBR", "FIFO", "LIFO") and re.fullmatch("[A-Z]{3}", row["currency"]))
+    _require(type(row["steps"]) is list and 1 <= len(row["steps"]) <= 100_000)
+    balance = marked = deposited = Fraction(0)
+    seen, lots = set(), deque()
+    for step in row["steps"]:
+        _require(set(step) == {"amount", "traced", "balance", "remaining", "page", "row"})
+        _position(step, seen)
+        amount = _number(step["amount"])
+        _require(type(step["traced"]) is bool and (not step["traced"] or amount > 0))
+        balance += amount
+        _require(balance >= 0 and balance == _number(step["balance"]))
+        if step["traced"]:
+            deposited += amount
+            marked += amount
+        if row["model"] == "LIBR":
+            marked = min(marked, balance)
+        elif amount > 0:
+            lots.append([amount, step["traced"]])
+        else:
+            fifo = row["model"] == "FIFO"
+            while amount < 0:
+                lot = lots[0 if fifo else -1]
+                used = min(-amount, lot[0])
+                amount += used
+                lot[0] -= used
+                if lot[1]:
+                    marked -= used
+                if not lot[0]:
+                    lots.popleft() if fifo else lots.pop()
+        _require(marked == _number(step["remaining"]))
+    _require(marked == _number(row["remaining"]) and deposited - marked == _number(row["spent_traced"]))
+
+
+def _interest(row):
+    _require(set(row) == {"id", "kind", "source", "steps", "exact_lower_percent", "exact_upper_percent"})
+    _require(type(row["steps"]) is list and 1 <= len(row["steps"]) <= 64)
+    seen = set()
+    lower = upper = Fraction(100)
+    fields = ("shares", "outstanding", "split", "issued", "options", "convertible", "unknown_pool")
+    for step in row["steps"]:
+        _require(set(step) == {"row", "page", *fields})
+        _position(step, seen)
+        quantities = [_number(step[key]) if key != "shares" or step[key] != "REDACTED"
+                      else Fraction(0) for key in fields]
+        _require(min(quantities) >= 0)
+        owned, total, split, issued, options, convertible, pool = quantities
+        denominator, held, rights = total * split + issued, owned * split, options + convertible
+        _require(split > 0 and total > 0 and owned <= total and held + pool <= denominator)
+        lower *= held / denominator
+        upper *= (held + pool + rights) / (denominator + rights)
+    _require([str(lower), str(upper)] == [row["exact_lower_percent"], row["exact_upper_percent"]])
+
+
 def _calibration(row):
-    _require(set(row) == {"id", "kind", "source", "anchors", "offsets", "stream"})
+    fields = {"id", "kind", "source", "anchors", "offsets", "stream"}
+    if row["kind"] == "affine":
+        fields.update(("max_ppm", "exact_ppm", "exact_offset_ms"))
+    _require(set(row) == fields)
     _require(re.fullmatch(r"[\w .:+-]{1,100}", row["stream"]))
     _require(type(row["anchors"]) is list and 1 <= len(row["anchors"]) <= 10000)
     intervals = []
@@ -242,10 +353,13 @@ def _calibration(row):
         delta, radius = item["master_ms"] - item["local_ms"], item["uncertainty_ms"]
         _require(radius >= 0)
         intervals.append((delta - radius, delta + radius))
+    _require(all(type(n) is int and abs(n) < 2**53 for n in row["offsets"]))
+    if row["kind"] == "affine":
+        _affine(row)
+        return
     low = max(start for start, end in intervals)
     high = min(end for start, end in intervals)
     _require(low <= high and row["offsets"] == [low, high])
-    _require(all(type(n) is int and abs(n) < 2**53 for n in row["offsets"]))
 
 
 def _dependencies(row, by_id):
@@ -266,8 +380,12 @@ def _dependencies(row, by_id):
     if kind == "label_gap":
         return _label_gap(row, by_id)
     _require(by_id[row["source"]]["kind"] == "original")
-    if kind == "calibration":
+    if kind in ("calibration", "affine"):
         _calibration(row)
+    elif kind == "trace":
+        _trace(row)
+    elif kind == "interest":
+        _interest(row)
     elif kind == "locator":
         _require(set(row) == {"id", "kind", "source", "unit", "digest", "token"})
         _require(_HEX.fullmatch(row["digest"]) and re.fullmatch(r"[0-9a-f]{40}", row["token"]))

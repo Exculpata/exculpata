@@ -8,6 +8,7 @@ ARCHIVE_MEDIA_TYPES = MappingProxyType({
 MOBILE_MEDIA_TYPES = MappingProxyType({
     ".xml": "application/xml", ".html": "text/html", ".sqlite": "application/vnd.sqlite3",
 })
+DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PPTX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
 # The original catalog constrains kind to its initial enumeration. Preserve

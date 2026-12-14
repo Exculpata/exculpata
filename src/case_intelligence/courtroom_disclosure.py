@@ -37,7 +37,11 @@ def calibration_records(source, report):
             ("local_ms", "master_ms", "uncertainty_ms", "support")})
     for stream, offsets in alignment.get("offsets", {}).items():
         row = dict(kind="calibration", stream=stream, source=source, offsets=offsets, anchors=groups[stream])
-        yield dict(id=_identifier("calibration", row), **row)
+        if "max_ppm" in alignment:
+            model = alignment["streams"][stream]
+            row.update(kind="affine", max_ppm=alignment["max_ppm"], exact_ppm=model["exact_ppm"],
+                       exact_offset_ms=model["exact_offset_ms"])
+        yield dict(id=_identifier(row["kind"], row), **row)
 
 
 def _public_presentation(evidence, selected):
@@ -111,6 +115,114 @@ def _saved_records(proof, selected):
             yield dict(id=key, **row)
 
 
+def _balance_records(book):
+    """Each link commits an ordered segment of at most 4,999 signed entries."""
+    source = book["document_id"]
+    grouped = defaultdict(list)
+    for item in book["entries"]:
+        grouped[item["page"]].append(item)
+    before, prior = source, book["opening"]
+    for page in book["pages"]:
+        entries = grouped[page["page"]]
+        if page["opening"] != prior:
+            raise ValueError("Unverified carry.")
+        for at in range(0, len(entries) or 1, 4999):
+            part = entries[at:at + 4999]
+            inputs = [dict(id=before, value=prior)]
+            inputs.extend(dict(id=source, value=entry["amount"]) for entry in part)
+            result = part[-1]["balance"] if part else page["closing"]
+            row = dict(kind="calculation", operation="running_balance", precision=-1, inputs=inputs, result=result)
+            before, prior = _identifier("balance", row), result
+            yield dict(id=before, **row)
+        if page["closing"] != prior:
+            raise ValueError("Unverified closing balance.")
+        page["proof_id"] = before
+
+
+def _financial_records(flows):
+    from .flow_ledger import disclosure_calculations
+
+    yield from disclosure_calculations(flows)
+    for book in flows["statements"]:
+        if book["balanced"]:
+            yield from _balance_records(book)
+    for trace in flows["traces"]:
+        keys = ("amount", "traced", "balance", "remaining", "page", "row")
+        steps = [{k: step[k] for k in keys} for step in trace["steps"]]
+        row = dict(kind="trace", source=trace["document_id"], steps=steps, **{
+            k: trace[k] for k in ("currency", "model", "remaining", "spent_traced")})
+        trace["proof_id"] = _identifier("trace", row)
+        yield dict(id=trace["proof_id"], **row)
+    for chain in flows["ownership_bounds"]:
+        fields = ("shares", "outstanding", "split", "issued", "options", "convertible", "unknown_pool")
+        steps = [dict(page=step["source"]["page"], row=step["source"]["row"],
+                      **{k: step[k] for k in fields}) for step in chain["steps"]]
+        row = dict(kind="interest", source=chain["document_id"], steps=steps,
+                   exact_lower_percent=chain["exact_lower_percent"], exact_upper_percent=chain["exact_upper_percent"])
+        chain["proof_id"] = _identifier("interest", row)
+        yield dict(id=chain["proof_id"], **row)
+
+
+def _inspection(report):
+    """Do not duplicate extracted text, historical passages or hidden annotations."""
+    keys = ("document_id", "source_version_id", "sha256", "occurrence", "classification", "status",
+            "findings", "children", "gaps", "revisions", "coverage", "tracks", "alignment")
+    result = {key: report[key] for key in keys if key in report}
+    for key in ("layers", "pages"):
+        if key in report:
+            result[key] = [{k: v for k, v in item.items() if k not in ("text", "ocr")} for item in report[key]]
+    return result
+
+
+def _compile(backend, mid, store, documents, delta, rows, gaps):
+    from .trial_dossier import review_plan
+    from .movement_solver import disclosure_core
+
+    compiled = dict(schema="exculpata.discovery.v1", classification="Private conditional review",
+                    families=delta["families"], inspections=[], movement={}, flows={}, gaps=gaps)
+    for name, args in review_plan(store, documents):
+        if not args:
+            continue
+        ids = [args["document_id"]] if "document_id" in args else args["document_ids"]
+        if name != "inspect_artifact":
+            for key in ids:
+                if documents[key].state != "ready":
+                    gaps.append(f"{key}: unresolved source excluded from {name}. Check the original.")
+            ids = [key for key in ids if documents[key].state == "ready"]
+            if not ids:
+                continue
+        try:
+            result = backend.trial_analysis(mid, name, document_ids=frozenset(ids), theory="", witness="")
+        except ValueError:
+            gaps.extend(f"{key}: {name} could not verify this selection. Review the original." for key in ids)
+            continue
+        if name == "inspect_artifact":
+            compiled["inspections"].append(_inspection(result))
+            gaps.extend(f"{ids[0]}: {gap}" for gap in result["gaps"])
+            for item in calibration_records(ids[0], result):
+                if any(abs(a[key]) >= 2**53 for a in item["anchors"]
+                       for key in ("local_ms", "master_ms", "uncertainty_ms")) or any(
+                           abs(n) >= 2**53 for n in item["offsets"]):
+                    gaps.append(f"{ids[0]}: clock exceeds independent portable replay limits.")
+                else:
+                    rows.append(item)
+            continue
+        result.pop("spans", None)
+        gaps.extend(result["gaps"])
+        if name == "solve_movement":
+            compiled["movement"] = result
+            for proof in result["proofs"]:
+                try:
+                    rows.append(disclosure_core(proof))
+                except ValueError:
+                    gaps.append("A movement proof exceeded portable replay limits. Review the source table.")
+        elif name == "reconcile_flows":
+            compiled["flows"] = result
+            rows.extend(_financial_records(result))
+    gaps[:] = list(dict.fromkeys(gaps))
+    return compiled
+
+
 def review_material(bench, matter, actor, documents):
     from .workbench_assistant import WorkbenchToolBackend
 
@@ -130,37 +242,11 @@ def review_material(bench, matter, actor, documents):
                                        document_ids=discovery, theory="", witness="")
         rows.extend(gap_records(delta))
         gaps.extend(delta["gaps"])
-        tables = [doc.document_id for doc in documents
-                  if roles.get(doc.document_id) == "discovery_production" and doc.state == "ready"
-                  and doc.display_name.lower().endswith((".csv", ".tsv", ".xlsx"))]
-        if tables:
-            from .artifact_inspection import is_calibration_document
-            source_store = bench.source_store(matter)
-            for doc in documents:
-                if doc.document_id in discovery and is_calibration_document(source_store, doc):
-                    report = backend.trial_analysis(matter.matter_id, "inspect_artifact",
-                        document_ids=frozenset((doc.document_id,)), theory="", witness="")
-                    rows.extend(calibration_records(doc.document_id, report))
-                    gaps.extend(report["gaps"])
-            from .case_assistant_ledger import verified_solver_spans
-            from .flow_ledger import disclosure_calculations, reconcile_flows
-            from .movement_solver import disclosure_core, solve_movement
-
-            try:
-                spans = verified_solver_spans(backend, matter.matter_id, actor, tables, scope)
-                motion = solve_movement(spans)
-                flows = reconcile_flows(spans)
-                for proof in motion["proofs"]:
-                    try:
-                        rows.append(disclosure_core(proof))
-                    except ValueError:
-                        gaps.append("A movement proof exceeded portable replay limits. Review the source table.")
-                rows.extend(disclosure_calculations(flows))
-                gaps.extend(motion["gaps"])
-                gaps.extend(flows["gaps"])
-            except ValueError:
-                gaps.append("An incomplete table prevented independent solver replay. Review the original.")
-    return selected, chapters, rows, gaps, roles
+        docs = {doc.document_id: doc for doc in documents if doc.document_id in discovery}
+        compiled = _compile(backend, matter.matter_id, bench.source_store(matter), docs, delta, rows, gaps)
+    else:
+        compiled = None
+    return selected, chapters, rows, gaps, roles, compiled
 
 
 def build_snapshot(metadata, proofs, selected, solver_rows):

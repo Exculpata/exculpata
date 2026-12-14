@@ -178,6 +178,7 @@ def _anchor_groups(backend, mid, calibrations, bindings, refs, gaps, *, wait):
     for doc in calibrations:
         result = get_artifact_report(backend, mid, doc, wait=wait)
         alignment = result.get("alignment")
+        gaps.extend(f"{doc.document_id} · {gap}" for gap in result["gaps"])
         if not alignment:
             gaps.append(f"{doc.document_id} · calibration not readable or pending")
             continue

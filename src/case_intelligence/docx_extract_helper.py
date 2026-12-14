@@ -10,7 +10,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 from .archive_parts import bounded_xml, office_parts
-from .office_layers import hidden_styles, inspect_layers, office_document, visible_text
+from .office_layers import WORD_NS, hidden_styles, inspect_layers, office_document, visible_text
 
 MAX_BLOCKS = 100_000
 MAX_SECTION_CHARS = 50_000
@@ -18,7 +18,6 @@ MAX_TOTAL_CHARS = 5_000_000
 MAX_SECTIONS = 5_000
 BLOCKS_PER_SECTION = 12
 TARGET_SECTION_CHARS = 8_000
-WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 
 def _limit_process() -> None:

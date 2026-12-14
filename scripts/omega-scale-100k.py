@@ -21,7 +21,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from case_intelligence.exact_index import ExactIndex
+from case_intelligence.exact_index import INDEX_FILENAME, ExactIndex
 from case_intelligence.hybrid_retrieval import (
     DeterministicEmbeddingAdapter, DeterministicReranker, HybridRetriever, InMemoryHybridBackend,
 )
@@ -45,9 +45,13 @@ def _timings(samples):
     }}
 
 
+def _receipt_path(folder, label):
+    return folder / f"{label}.json"
+
+
 def _receipt(folder, label, **values):
     data = dict(stage=label, rss_mib=_rss(), **values)
-    with (folder / f"{label}.json").open("x") as output:
+    with _receipt_path(folder, label).open("x") as output:
         json.dump(data, output, sort_keys=True)
         output.flush()
         os.fsync(output.fileno())
@@ -112,7 +116,7 @@ def _admission(folder, count, supplement, *, crash):
                 if crash:
                     _receipt(folder, "admission_before_kill", **prefix)
                 else:
-                    before = json.loads((folder / "admission_before_kill.json").read_text())
+                    before = json.loads(_receipt_path(folder, "admission_before_kill").read_text())
                     if any(before[key] != value for key, value in prefix.items()):
                         raise AssertionError("A previously committed source or unit changed")
                     _receipt(folder, "admission_after_kill", **prefix)
@@ -127,7 +131,7 @@ def _admission(folder, count, supplement, *, crash):
 
 
 def _index(folder):
-    return ExactIndex(folder / "exact.sqlite")
+    return ExactIndex(folder / INDEX_FILENAME)
 
 
 def _build(folder, count, supplement, *, crash):
@@ -296,7 +300,7 @@ def _measure(folder, count, supplement, *, crash):
         keys = tuple(store.documents)
         targets = [(probe, keys[probe.number]) for probe in probes(count)]
         latencies = []
-        initial = json.loads((folder / "admitted.json").read_text())
+        initial = json.loads(_receipt_path(folder, "admitted").read_text())
         stored_only = {d.document_id: "unextracted" for d in store.documents.values()
                        if is_stored_load_file(d.origin, d.media_type, d.display_name)}
         if len(stored_only) != initial["formats"][".dat"]:

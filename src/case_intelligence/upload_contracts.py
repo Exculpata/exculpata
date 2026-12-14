@@ -1,7 +1,7 @@
 """Accepted source types, upload errors and shared resource ceilings."""
 from __future__ import annotations
 
-from .discovery_formats import ARCHIVE_MEDIA_TYPES, MOBILE_MEDIA_TYPES, PPTX_MEDIA_TYPE
+from .discovery_formats import ARCHIVE_MEDIA_TYPES, DOCX_MEDIA_TYPE, MOBILE_MEDIA_TYPES, PPTX_MEDIA_TYPE
 import re
 from .source_admission import LOAD_FILE_MEDIA_TYPE, LOAD_FILE_SUFFIXES, LoadFileAdmissionError
 
@@ -43,7 +43,6 @@ OCR_CONFIDENT_WORD = 80
 OCR_REORIENT_LOW_SHARE = 0.25
 OCR_REORIENT_DEGREES = (180, 90, 270)
 MAX_OCR_TSV_BYTES = 16 * 1024 * 1024
-DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DOCUMENT_MEDIA_TYPES = {
     **MOBILE_MEDIA_TYPES,
     **dict.fromkeys(LOAD_FILE_SUFFIXES, LOAD_FILE_MEDIA_TYPE),

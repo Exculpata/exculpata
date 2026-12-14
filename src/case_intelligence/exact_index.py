@@ -19,6 +19,9 @@ from .exact_search import parse_indexed_query
 from .exact_storage import ProjectionDB
 
 
+INDEX_FILENAME = "verified-exact.sqlite3"
+
+
 class ProjectionChanged(ValueError):
     """No result may be released under this cursor or source generation."""
 
