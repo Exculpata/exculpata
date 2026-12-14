@@ -102,7 +102,7 @@ def get_evidence_graph(
     matter = backend.bench._matter_by_id(matter_id)
     assertion_svc = backend.bench.assertion_service(matter)
     selected, gaps = _resolve_identity(backend, matter, entity_id, name_query, document_ids)
-    if document_ids is not None and selected is None:
+    def _empty_scoped_graph():
         return {
             "found": False,
             "entity_id": "",
@@ -116,6 +116,9 @@ def get_evidence_graph(
                 "shown_records": 0,
             },
         }
+
+    if document_ids is not None and (not document_ids or (selected is None and not entity_id.strip())):
+        return _empty_scoped_graph()
     resolved_id = entity_id.strip() or (selected["entity_id"] if selected else "")
     if not resolved_id:
         return {"found": False, "entity_id": "", "assertions": [], "source_refs": [], "gaps": gaps}
@@ -179,6 +182,8 @@ def get_evidence_graph(
     neighborhood = dict(neighborhood)
     neighborhood["records"] = filtered_records
     if document_ids is not None:
+        if selected is None and not filtered_records:
+            return _empty_scoped_graph()
         neighborhood["center"] = selected or {"entity_id": resolved_id, "evidence": False}
         neighborhood["records_omitted"] = neighborhood["total_records"] - len(filtered_records)
         neighborhood["scoped_to_document_ids"] = True

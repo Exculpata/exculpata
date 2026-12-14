@@ -67,7 +67,7 @@ FAULTS = (
           "private_extension_cannot_ride_in_an_exhibit"),
     proof('entries[key]["kind"] != "private"', "private_record_cannot_itself_be_selected", REPLAY),
     proof("not any(pending.values())", "circular_receipt_dependency_is_rejected_even_if_numerically_consistent"),
-    proof('actual == _number(row["result"])', "ledger_corruption_cannot_hide_in_a_rebalanced_final_amount", REPLAY),
+    proof('actual == _number(result)', "ledger_corruption_cannot_hide_in_a_rebalanced_final_amount", REPLAY),
     proof('not extra and source["result"] == item["value"]',
           "locally_correct_receipt_cannot_change_its_parent_value", REPLAY),
     proof("_infeasible(edges)", "zero_weight_cycle_is_not_impossible"),
