@@ -363,3 +363,49 @@ def test_corrupt_cursor_restarts_instead_of_claiming_completion(production):
     cursor.pop('unknown')
     cursor['eof']['reports'] = False
     assert decode_cursor({**original, 'checkpoint': json.dumps(cursor)}) is None
+
+
+def test_single_document_code_seek_does_not_rescan_prior_assignments(archive_case):
+    from tests.fixture_write import fixture_write
+    bench, matter, _ = archive_case
+    workspace = bench.workspace
+    mid = matter.matter_id
+    repo = CodeRepository(ModuleDatabase(workspace.connection, workspace._lock))
+    with fixture_write(workspace) as connection:
+        for position in range(1, 1001):
+            code = f"tag-{position:05}"
+            connection.execute("INSERT INTO workbench_discovery_code VALUES (?,?,?,?,?,?,?,?)",
+                               (code, mid, code, position, None, 1, OWNER, "2031-01-01T00:00:00Z"))
+            connection.execute("INSERT INTO workbench_discovery_code_event VALUES (?,?,?,?,?,?,?)",
+                               (position, mid, "sample", code, "apply", OWNER, "2031-01-01T00:00:00Z"))
+    repo.record(mid, "sample", "tag-00996", OWNER, "remove")
+    repo.retire(mid, "tag-00999")
+    ticks = []
+    with workspace._lock:
+        workspace.connection.set_progress_handler(lambda: ticks.append(1), 100)
+        try:
+            result = repo.current_page(mid, ["sample"], after=(995, "tag-00995", "sample"), limit=8)
+        finally:
+            workspace.connection.set_progress_handler(None, 0)
+    assert [row[1] for row in result] == ["tag-00997", "tag-00998", "tag-00999", "tag-01000"]
+    assert not result[2][3]
+    assert len(ticks) < 100
+
+
+class _Assignments(tuple):
+    def __contains__(self, value):
+        self.probes.append(value)
+        return super().__contains__(value)
+
+
+def test_controls_build_a_single_membership_index(archive_case, monkeypatch):
+    from unittest.mock import Mock
+
+    bench, matter, _ = archive_case
+    repo = CodeRepository(ModuleDatabase(bench.workspace.connection, bench.workspace._lock))
+    labels = [repo.define(matter.matter_id, OWNER, f"Choice {n}") for n in range(8)]
+    assignments = _Assignments(label.code_id for label in labels[::2])
+    assignments.probes = []
+    monkeypatch.setattr(repo, "applied", Mock(return_value={"sample": assignments}))
+    assert [row["applied"] for row in repo.controls(matter.matter_id, "sample")] == [True, False] * 4
+    assert not assignments.probes

@@ -347,3 +347,53 @@ def test_oracle_times_all_three_delta_kinds_without_touching_other_rows():
     engine = proof["update_ms"]["sqlite"]
     assert set(engine) == {"add", "replace", "remove"}
     assert all(row["n"] == 5 and 0 < row["p50"] <= row["p95"] <= row["max"] for row in engine.values())
+
+
+@pytest.mark.parametrize("change", ["append", "replace", "remove", "rebuild", "scope"])
+def test_retry_reproves_every_match_and_only_replans_after_non_append(tmp_path, monkeypatch, change):
+    from case_intelligence.exact_index import ExactIndex
+    from threading import RLock
+
+    path, lock = tmp_path / "delta.sqlite", RLock()
+    docs = {key: source(key, "violet gate") for key in ("g", "l")}
+    with closing(ExactIndex(path)) as writer, closing(ExactIndex(path)) as reader:
+        writer.put_many("matter", docs.values())
+        visited, plans = [], []
+        select = reader._db.candidates
+
+        def observed(*args, **kwargs):
+            plans.append(True)
+            return select(*args, **kwargs)
+
+        monkeypatch.setattr(reader._db, "candidates", observed)
+
+        def resolve(key):
+            if not visited:
+                with lock:
+                    if change == "replace":
+                        docs["g"] = source("g", "green")
+                        writer.put("matter", docs["g"])
+                    elif change == "remove":
+                        writer.remove("matter", "l")
+                    elif change == "rebuild":
+                        writer.clear("matter")
+                        writer.put("matter", docs["l"])
+                    docs["a"] = source("a", "violet side gate")
+                    docs["z"] = source("z", "closed")
+                    writer.put_many("matter", [docs["a"], docs["z"]])
+                    writer.invalidate("matter", ["todo"])
+            visited.append(key)
+            return docs[key]
+
+        options = dict(allowed={"a", "g", "todo"}) if change == "scope" else {}
+        result = reader.search_stable("matter", "violet NEAR/2 gate", resolve=resolve, authorize=lambda: True,
+                                      mutation_guard=lambda: lock, **options)
+        assert len(plans) == (1 if change in ("append", "scope") else 2)
+        direct = writer.search("matter", "violet NEAR/2 gate", resolve=docs.get, authorize=lambda: True, **options)
+        assert result == direct
+        assert {"document_id": "todo", "reason": "pending"} in result["gaps"]
+        assert result["hits"][0]["document_id"] == "a"
+        if change in ("append", "scope"):
+            assert visited.count("g") == 2
+        if change == "scope":
+            assert {"z", "l"}.isdisjoint(visited)

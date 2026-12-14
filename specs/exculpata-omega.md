@@ -1450,3 +1450,38 @@ After moving the Office namespace to its shared owner, the same frozen
 command passed **115/115** again in 108.98 s. The focused final
 `python scripts/publication-check.py --skip-history` reported clean.
 History and candidate checks remain separate gates.
+
+### Second scale run and two contention corrections
+
+The second full `python -u scripts/omega-scale-100k.py --work-dir …`
+also **failed**, elapsed 9,019.47 s. Both subprocesses really died by
+SIGKILL. Recovery found 100,000 documents / 576,320 units, inventory
+SHA-256 `befbeb04e4c875e5dc617579e317c4b14ed5f918da183c619060700ca1333fe4`.
+Index build died with 50,000 committed and 16 in flight. Restart
+retained 50,000 and built 50,000. Exact recall 50/50, hybrid top-1 50/50,
+exact p50/p95 6.416/20.430 ms. Two readers saw generations 100000–101000,
+2,729 and 3,005 reads, p95 73.944 ms, 1,578 retries. Delta p95 **127.272
+ms** for 1,000 admissions. The publication lock wait alone measured
+113.112 ms p95. Verification and write/commit p95 7.159 and 23.123 ms
+respectively. Final audit 101,000 documents, 100,899 searchable, 582,082
+units, no losses, corrupt postings or orphans. Peak 287.35 MiB.
+
+Two targeted retry regressions failed (3 controls passed, 1.80 s).
+A fenced retry now reuses a bounded window of candidate keys only on
+proven append-only movement, checks every appended key and re-verifies
+the old candidates under current authority. Count, cursor-secret,
+generation, high-water or population ambiguity forces a fresh lookup.
+`python -m pytest -q tests/test_exact_index_contract.py` passed 69 in
+13.75 s. The next drill uses a volatile filesystem with synchronization
+enabled to isolate storage latency. SIGKILL on this filesystem measures
+process recovery only. It gives no power-loss evidence.
+
+A separate discovery review lifecycle test timed out even in isolation
+after 367.12 s. Two new regressions failed in 34.67 s. A four-record
+lookup spent 370 callbacks of 100 SQL instructions each on a thousand
+rows and repeated linear membership tests. Seek by the unique ordered
+key for a single document and build the membership set once.
+`python -m pytest -q tests/test_discovery_review_index.py -k 'single_document_code_seek or controls_build or effective_code_seek'`
+passed all 3 in 31.00 s. The previously timed-out
+`tests/test_discovery_review_index_lifecycle.py::test_single_heavily_coded_item_stays_pending_with_complete_values_on_resume`
+then passed in 67.80 s.

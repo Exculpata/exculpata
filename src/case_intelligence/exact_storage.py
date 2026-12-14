@@ -234,6 +234,23 @@ class ProjectionDB:
         self._advance(matter, int(old is None), int(posting.state == "ready") - int(bool(old and old[2] == "ready")))
         return True
 
+    def highest_id(self):
+        return self.one("SELECT COALESCE(MAX(id), 0) FROM review_exact_doc")[0]
+
+    def appended(self, matter, highest, count, existing):
+        """Replay only when every newly allocated row can be accounted for."""
+        hint = "" if self.postgres else " NOT INDEXED"
+        with self.rows("SELECT document_id FROM review_exact_doc" + hint +
+                       " WHERE matter_id=? AND id>? ORDER BY id LIMIT ?", (matter, highest, count + 1)) as rows:
+            added = [key for key, in rows]
+        if len(added) != count:
+            return None
+        keys = [*existing, *added]
+        marks = ",".join("?" for _ in keys)
+        return self.rows("SELECT document_id,version,digest,address,state,body,positions,seal "
+                         f"FROM review_exact_doc WHERE matter_id=? AND document_id IN ({marks}) "
+                         "AND state='ready' ORDER BY document_id", (matter, *keys), stream=True)
+
     def _probe(self, condition, stop):
         with self.rows(condition.selector + " LIMIT ?", (*condition.args, stop)) as rows:
             return sum(1 for _ in rows)

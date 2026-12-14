@@ -53,6 +53,32 @@ def _start(secret: bytes, context: bytes, after) -> str:
     raise ProjectionChanged("Search scope, query or sources changed. Start a new search.")
 
 
+class _CandidateWindow:
+    """Remember only row IDs for a single optimistic read, never evidence or grants."""
+
+    def __init__(self):
+        self.keys = []
+        self.snapshot = None
+        self.highest = None
+
+    def select(self, db, matter, plan, attributes, snapshot):
+        if self.snapshot is None:
+            self.snapshot = snapshot
+            self.highest = db.highest_id()
+            return db.candidates(matter, plan, attributes)
+
+        generation, population, _, secret = self.snapshot
+        changes = snapshot[0] - generation
+        # Every write advances generation. Only an insertion also adds one
+        # to population. Clear and rebuild use a different lifetime key.
+        if (secret and snapshot[3] == secret and 0 < changes <= 256
+                and changes == snapshot[1] - population and len(self.keys) <= 256):
+            selection = db.appended(matter, self.highest, changes, self.keys)
+            if selection is not None:
+                return selection
+        return db.candidates(matter, plan, attributes)
+
+
 class ExactIndex:
     def __init__(self, path=None, *, connection=None, lock=None):
         self._db = ProjectionDB(path, connection=connection, lock=lock)
@@ -147,15 +173,22 @@ class ExactIndex:
 
     def search_stable(self, matter, query, *, mutation_guard, **options):
         """Retry only a concurrent change. Recheck grants and cursors from scratch."""
+        window = _CandidateWindow()
         try:
-            return self.search(matter, query, **options)
+            return self._search(matter, query, window, **options)
         except ReadConflict:
             with mutation_guard():
-                return self.search(matter, query, **options)
+                return self._search(matter, query, window, **options)
 
     def search(self, matter: str, query: str, *, resolve: Callable, authorize: Callable,
                case_sensitive=False, limit=100, after=None, allowed=None, include_spans=True,
                attributes=None, offset=0, _accumulate=None):
+        return self._search(matter, query, None, resolve=resolve, authorize=authorize, case_sensitive=case_sensitive,
+                            limit=limit, after=after, allowed=allowed, include_spans=include_spans,
+                            attributes=attributes, offset=offset, _accumulate=_accumulate)
+
+    def _search(self, matter, query, window, *, resolve, authorize, case_sensitive=False, limit=100,
+                after=None, allowed=None, include_spans=True, attributes=None, offset=0, _accumulate=None):
         plan = parse_indexed_query(query, case_sensitive=case_sensitive)
         identifier(matter)
         if type(limit) is not int or not 1 <= limit <= 1000:
@@ -177,8 +210,13 @@ class ExactIndex:
             ])).digest()
             start = _start(secret, context, after)
             gaps = self._db.scope(matter, scope)
-            with self._db.candidates(matter, plan, attributes) as candidates:
+            capture = window is not None and window.snapshot is None
+            selection = (window.select(self._db, matter, plan, attributes, snapshot) if window is not None
+                         else self._db.candidates(matter, plan, attributes))
+            with selection as candidates:
                 for key, version, digest, address, *posting in candidates:
+                    if capture and len(window.keys) <= 256:
+                        window.keys.append(key)
                     if scope is not None and key not in scope:
                         continue
                     _require(authorize)
