@@ -53,10 +53,10 @@ def family_links(store, documents, *, collections=None, selected_dat=None, field
     families, gaps = [], []
     remaining = 64 * 1024**2
     for doc in documents:
-        if doc.origin != "upload":
+        if getattr(doc, "origin", "upload") != "upload":
             continue
         path = _path(doc.relative_path or doc.display_name)
-        collection = collections.get(doc.document_id) if collections is not None else None
+        collection = collections.get(getattr(doc, "document_id", None)) if collections is not None else None
         paths[collection][path].append(doc)
         if path.suffix == ".dat" or path.suffix in _INDEX_SUFFIXES:
             sets[collection, path.parent][path.suffix].append(doc)

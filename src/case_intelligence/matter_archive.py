@@ -462,6 +462,8 @@ def matter_snapshot_digest(bench, matter, source_store):
 
 def build_matter_archive(bench, matter, actor_id, *, administrator_override=False, source_store=None):
     """Return a verified private ZIP; the caller owns cleanup and consent binding."""
+    if getattr(bench, 'artifact_inspection', None) is not None:
+        bench.artifact_inspection.cancel_matter(matter.matter_id)
     store = source_store if source_store is not None else bench.archive_source_store(matter)
     try:
         with _temporary(bench, matter.matter_id) as root, store.mutation_guard():

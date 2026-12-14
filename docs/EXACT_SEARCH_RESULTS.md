@@ -208,7 +208,7 @@ normal ingestion/projection adapter. On Linux they use the extraction subprocess
 The synthetic paired oracle runs against SQLite and a fresh PostgreSQL
 schema. Run `python scripts/omega-search-oracle.py --postgres --queries 10000`
 with `CASE_REVIEW_POSTGRES_TEST_DSN` pointing at the test database.
-The [measurement log](../specs/exculpata-omega.md) distinguishes synthetic
+The synthetic oracle distinguishes synthetic
 recall, crash and timing measurements from deployment acceptance.
 
 Concurrent browser searches first check membership in a short synchronous
