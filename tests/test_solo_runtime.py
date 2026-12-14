@@ -288,8 +288,10 @@ def test_assistant_max_turns_defaults_and_clamping(monkeypatch):
     assert assistant_max_turns(SimpleNamespace(schema_server="vllm")) == 24
     monkeypatch.setenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "1")
     assert assistant_max_turns(SimpleNamespace(schema_server="openai")) == 4
-    monkeypatch.setenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "99")
+    monkeypatch.setenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "32")
     assert assistant_max_turns(SimpleNamespace(schema_server="openai")) == 32
+    monkeypatch.setenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "99")
+    assert assistant_max_turns(SimpleNamespace(schema_server="openai")) == 40
 
 
 def test_seed_solo_demo_matter_meridian_ledger_and_idempotency(tmp_path, monkeypatch, capsys):

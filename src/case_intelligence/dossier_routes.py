@@ -1,17 +1,19 @@
 """Deliver local review projections through the established response-lease and CSRF boundary."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import io
 from threading import Lock
 import zipfile
 
+import anyio
 from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 
 from .case_lifecycle_authority import require_current_session_authority
+from .matter_memory import MemoryConflict, SECTIONS, project_memory
 from .portable_matter import MAX_PACKAGE_BYTES
-from .portable_restore import export_matter, restore_matter
+from .portable_restore import export_matter, require_handoff_owner, restore_matter
 from .production_delta import fact_pack
 from .review_sweep import ReviewSweep
 from .store_records import WorkspaceProblem
@@ -21,6 +23,33 @@ from .workbench_assistant import WorkbenchToolBackend
 
 _HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 _HANDOFF_LIMIT = 2
+
+
+class HandoffResponse(StreamingResponse):
+    """Keep the file and admission slot through delivery, including disconnects."""
+
+    def __init__(self, stream, check):
+        self.resources = ExitStack()
+        size = stream.seek(0, 2)
+        stream.seek(0)
+
+        async def chunks():
+            remaining = size
+            while remaining:
+                block = await anyio.to_thread.run_sync(stream.read, min(remaining, 1024**2))
+                if not block:
+                    raise OSError("Encrypted handoff ended during delivery.")
+                await anyio.to_thread.run_sync(check)
+                remaining -= len(block)
+                yield block
+
+        headers = {**_HEADERS, "Content-Length": str(size),
+                   "Content-Disposition": 'attachment; filename="review.exculpata-matter"'}
+        super().__init__(chunks(), media_type="application/octet-stream", headers=headers)
+
+    async def __call__(self, scope, receive, send):
+        with self.resources:
+            await super().__call__(scope, receive, send)
 
 
 def install_dossier(app, *, refresh_authority):
@@ -67,12 +96,32 @@ def install_dossier(app, *, refresh_authority):
     @app.get("/matters/{slug}/dossier", dependencies=[lease])
     def review_dossier(request: Request, slug: str):
         matter, context, check = scope(request, slug)
+        params = request.query_params
+        memory = None
+        if any(k in params for k in ("memory", "memory_revision", "memory_offset")):
+            try:
+                offset = int(params.get("memory_offset", "0"))
+                revision = params.get("memory_revision")
+                if (offset and not revision) or len(params.getlist("memory_revision")) > 1:
+                    raise ValueError("Missing or ambiguous receipt.")
+                memory = project_memory(bench.workspace, matter.matter_id, context.principal_id,
+                                        include=params.getlist("memory"), expected_revision=revision,
+                                        offset=offset, limit=10)
+            except (KeyError, PermissionError):
+                raise HTTPException(404, "Matter unavailable.") from None
+            except (MemoryConflict, WorkspaceProblem):
+                raise HTTPException(409, "Saved work changed or is unavailable. Refresh the dossier.") from None
+            except ValueError:
+                raise HTTPException(400, "Choose available sections and a current page.") from None
         data = review(matter, context.principal_id)
+        if memory is not None:
+            data["memory"] = memory
         if "application/json" in request.headers.get("accept", ""):
             response = JSONResponse(data, headers=_HEADERS)
         else:
             response = ctx.templates.TemplateResponse(request=request, name="workbench_dossier.html",
                 context={**ctx.base_context(request, matter), "matter": matter, "data": data,
+                         "memory_sections": SECTIONS, "memory": memory,
                          "is_owner": context.principal_id == matter.owner_id}, headers=_HEADERS)
         check()
         return ctx.transfer_matter_response_lease(request, response)
@@ -116,16 +165,25 @@ def install_dossier(app, *, refresh_authority):
         matter, context, check = scope(request, slug)
         if context.principal_id != matter.owner_id:
             raise HTTPException(403, "Only the current owner can prepare a handoff.")
+
+        def current_owner():
+            check()
+            require_handoff_owner(bench.workspace, matter.matter_id, context.principal_id)
+
         try:
-            with handoff(context.principal_id):
-                body = export_matter(bench, matter.matter_id, context.principal_id, passphrase)
-                check()
+            with ExitStack() as resources:
+                resources.enter_context(handoff(context.principal_id))
+                body = export_matter(bench, matter.matter_id, context.principal_id, passphrase, True)
+                stream = resources.enter_context(io.BytesIO(body) if isinstance(body, bytes) else body)
+                current_owner()
+                response = HandoffResponse(stream, current_owner)
+                ctx.transfer_matter_response_lease(request, response)
+                response.resources = resources.pop_all()
+                return response
         except (KeyError, PermissionError):
             raise HTTPException(404, "Matter unavailable.") from None
         except (ValueError, OSError, WorkspaceProblem):
             raise HTTPException(409, "Check the passphrase length, package budget, original integrity and active matter status.") from None
-        return ctx.transfer_matter_response_lease(request, Response(body, media_type="application/octet-stream",
-            headers={**_HEADERS, "Content-Disposition": 'attachment; filename="review.exculpata-matter"'}))
 
     @app.post("/matters/restore-package", dependencies=[csrf])
     def reopen_package(request: Request, package: UploadFile = File(...),

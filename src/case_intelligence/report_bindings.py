@@ -74,6 +74,16 @@ def build_report_bindings(
         if bench.workspace.all_notebook_items(matter.matter_id, actor, include_dismissed=False, limit=1):
             choices.append({"value": "notes:active", "title": "Team review notes", "description": "Your saved observations, people, places, events, and open questions"})
             defaults.append("notes:active")
+        with bench.workspace.entity_repository().reading(matter.matter_id, actor) as repo:
+            for key, label, sql in (
+                ("confirmed", "Confirmed people, places and other entities",
+                 "SELECT 1 FROM workbench_entity WHERE matter_id=? AND status='confirmed' LIMIT 1"),
+                ("events", "Confirmed events and attributed accounts",
+                 "SELECT 1 FROM workbench_assertion WHERE matter_id=? AND status='confirmed' AND record_type='event' LIMIT 1"),
+            ):
+                if repo.connection.execute(sql, (matter.matter_id,)).fetchone():
+                    choices.append(dict(value=f"memory:{key}", title=label,
+                                        description="Reviewer annotations with separately checked source references"))
         research = [item for item in bench.workspace.research_jobs(matter.matter_id, actor)
                     if item.state == "succeeded" and not is_full_text_synthesis(item.plan, item.result)]
         for index, item in enumerate(research[:15]):

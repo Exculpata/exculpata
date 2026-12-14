@@ -18,6 +18,7 @@ from typing import Mapping
 from .saved_notices import answer_content, modality_coverage_notice, rejected_answer_notice, review_rejection_notice
 from .evidence_contracts import LEGACY_VERIFICATION_OMISSION_NOTICE, VERIFICATION_OMISSION_NOTICE
 from .report_compilation import CompilationMaterial
+from .matter_memory import assertion_context, entity_context, reviewed_mentions
 from .unit_stream import UnitRecordLimit
 from .export_contracts import MAX_EXPORT_TEXT_CHARS
 from .research_exports import validate_research_basis
@@ -309,6 +310,45 @@ class _References:
         self.decision_sources[item.document_id] = item.source_basis_digest
 
 
+def _memory_materials(workspace, mid, section):
+    """Human annotations and canonical passage references take separate paths."""
+    if section == "confirmed":
+        for row in entity_context(workspace.entity_repository(), mid, confirmed_only=True):
+            aliases = ", ".join(row["aliases"])
+            text = f"{row['display_name']} ({row['entity_type']})"
+            if aliases:
+                text += f"\nAliases recorded by the reviewer · {aliases}"
+            refs = reviewed_mentions(row["mentions"])
+            if len(refs) != len(row["mentions"]):
+                text += f"\n{len(row['mentions']) - len(refs)} unconfirmed or disputed mentions withheld."
+            if not refs:
+                text += "\nNo reviewed source link. Check the identity before relying on it."
+            yield dict(material_id=row["entity_id"], title=row["display_name"], text=text,
+                       citations=refs, category=row["entity_type"], raw_snapshot=row,
+                       revision=str(row["revision"]), author=row["updated_by"])
+    elif section == "events":
+        for row in assertion_context(workspace.assertion_repository(), mid, confirmed_events_only=True):
+            lines = [row["title"], row["statement"]]
+            if row["date_uncertainty"]:
+                lines.append(f"Date uncertainty · {row['date_uncertainty']}")
+            for role in row["roles"]:
+                if role["identity_state"] != "current":
+                    raise WorkspaceProblem("Recheck the event's changed or unconfirmed identity before compiling.")
+                aliases = ", ".join(role["aliases"])
+                suffix = f" (aliases · {aliases})" if aliases else ""
+                lines.append(f"Reviewer role · {role['role']} · {role['display_name']}{suffix}")
+            for account in row["accounts"]:
+                lines.append(f"{account['stance'].capitalize()} account · {account['attributed_to']} · "
+                             f"{account['source_name']} · {account['location']}")
+            if not row["accounts"]:
+                lines.append("No source account is linked. Check the original before relying on this event.")
+            yield dict(material_id=row["assertion_id"], title=row["title"], text="\n".join(lines),
+                       citations=row["accounts"], category="event", raw_snapshot=row,
+                       revision=str(row["revision"]), author=row["updated_by"], date_label=row["raw_date"])
+    else:
+        raise WorkspaceProblem("Choose confirmed entities or events.")
+
+
 def snapshot_report_materials(bench, matter, actor: str, selections: tuple[str, ...], *,
                              full_text_support_resolver=None) -> tuple[CompilationMaterial, ...]:
     """Resolve saved work under both caller-owned source and workspace guards.
@@ -525,6 +565,13 @@ def snapshot_report_materials(bench, matter, actor: str, selections: tuple[str, 
                     revision=job.updated_at, category="gap", author="AI assistance", raw_snapshot=(note, ""))
             coverage_value = job.result.get("coverage", {})
             coverage({"review_scope": coverage_value}, f"{job.job_id}:scope", job.updated_at, "research")
+        elif kind == "memory":
+            found = False
+            for record in _memory_materials(bench.workspace, matter.matter_id, identifier):
+                found = True
+                add(origin="human_review", review_status="confirmed", **record)
+            if not found:
+                raise WorkspaceProblem("There are no current confirmations in the selected group.")
         elif kind == "conversation":
             conversation = bench.workspace.get_conversation_any(matter.matter_id, identifier)
             for message in bench.workspace.messages(matter.matter_id, conversation.conversation_id):

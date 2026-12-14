@@ -216,6 +216,26 @@ def _missing_references(backend, matter_id, store, origins, records):
                                  if not labels.contains(m.group(), m[1].upper() + m[2])})
 
 
+def _confirmed_roles(backend, matter, records, links, gaps):
+    events = {r["event"] for r in records if "event" in r}
+    valid = backend.bench.assertion_service(matter).entities.validate_references
+    for link in links:
+        event = link["assertion_id"]
+        if event not in events:
+            continue
+        for role in link.get("roles", ()):
+            refs = role["references"]
+            if role["identity_state"] != "current" or valid(refs) != frozenset(range(len(refs))):
+                gaps.append(f"Recheck event {event}. A role or its supporting mentions changed or are unavailable.")
+                continue
+            for doc_id in sorted({r["document_id"] for r in refs}):
+                backend.verify_original(matter.matter_id, doc_id)
+            yield dict({k: v for k, v in role.items() if k != "references"},
+                       event_title=link["title"], event_revision=link["revision"],
+                       source_document_ids=sorted({r["document_id"] for r in refs}),
+                       support_tokens=[r["support_token"] for r in refs])
+
+
 def _assemble(backend, matter, store, inputs, *, theory="", witness=""):
     gaps = []
     records = list(_linked_spans(backend, matter, store, *inputs, gaps))
@@ -229,6 +249,7 @@ def _assemble(backend, matter, store, inputs, *, theory="", witness=""):
         gaps.append("No structured, current charging passage is available in this selection.")
     result = dict(label=_LABEL, matrix=matrix, stress=stress_test_theory(matrix, theory),
                   chapters=chapters, source_refs=refs, **drift)
+    result["confirmed_roles"] = list(_confirmed_roles(backend, matter, records, inputs[1], gaps))
     result["gaps"].extend(gaps)
     return result
 

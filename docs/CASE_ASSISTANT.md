@@ -48,6 +48,57 @@ Implementation modules:
 - [`src/case_intelligence/case_assistant_eval.py`](../src/case_intelligence/case_assistant_eval.py) —
   live synthesis evaluation runner against the 405-document synthetic stock-case suite.
 
+## Long investigations
+
+An operator can set `CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS` from 4 to
+40 and `CASE_INTELLIGENCE_ASSISTANT_MAX_CALLS` from 10 to 120. The
+Workbench still defaults to 12 turns and 40 tool calls locally and 18
+turns and 80 calls for configured hosted providers. A turn can contain
+several tool calls. To allow 40 turns with batches, budget enough calls
+too. These are upper bounds. A response can finish earlier. Cancellation,
+grant loss, request and job deadlines and provider limits still apply.
+The direct `CaseAssistant.investigate` interface defaults to 40 turns.
+
+When tool history grows, the server preserves complete recent tool batches
+and summarizes older results. A transient working state travels with the
+last tool result as data. It records each checked window, observed gaps,
+unavailable source IDs, inspected locators and digests, and the arithmetic
+that passed premise checks. Each receipt links to its inputs and prior
+receipts. A digest labelled *observed text* covers exactly the observed
+view. Unit and image digests identify their respective evidence. A view
+digest alone cannot prove an original file or authorize a new read.
+Repeated windows do not establish complete coverage.
+
+Every model call, including formatting repair, rechecks matter access.
+The server recomputes the state independently of a model's final JSON.
+The final proof and its original-byte checks govern the saved answer.
+The working state lives for one investigation and introduces no persistent
+fact table. Compaction has a **soft** character threshold. A large batch
+or many distinct references can exceed the model context. A provider
+failure or an exhausted budget requires review of remaining work.
+
+## Reviewing saved context
+
+Open **Review dossier → Matter memory** and select the sections to
+inspect. The page shows at most ten rows per selected section with
+previous and next controls. Matter purpose stays visible while selected.
+Use **Clear selection and refresh** to read a new revision after edits.
+A changed hidden section also expires the old receipt. Selection here
+controls this view only. It does not change Assistant notebook consent,
+source selection, exports or grants. The view reads active saved work
+directly. Research, source-check and sweep entries use the viewer’s own
+jobs. The active conversation and review notebook belong to the matter.
+
+Treat recorded proposals, calculations, prior gaps and historical links
+as context. Check their original references again for the current task.
+Selecting **Confirmed people, places and other entities** or **Confirmed
+events and attributed accounts** when compiling a Report includes
+reviewer annotations with separately resolved original passages.
+An edited or missing linked identity requires review. An extracted
+mention needs confirmation of that occurrence. Trial review shows
+explicit roles separately from source attributions. A shared alias
+never establishes that two accounts describe the same person.
+
 ## Matter-scoped read-only tools
 
 The assistant selects from fixed, read-only, allowlisted tools (unknown

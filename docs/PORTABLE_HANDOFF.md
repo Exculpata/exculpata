@@ -53,26 +53,62 @@ fresh approval.
 
 ## Verification and operating limits
 
-The envelope uses a random salt and nonce, scrypt and AES-256-GCM. The
-reader authenticates the complete header and ciphertext before writing
-plaintext. It rereads the upload in chunks of at most 1 MiB, authenticates
-again and then checks the staged archive. The reader rejects compressed
-ZIP members before decoding them. It checks inventory, recorded hashes,
-coverage, source paths, matter identity, actor pseudonym format and the
-Merkle commitment to the snapshot and original files. Actor pseudonyms
-carry no permissions. Anyone who knows the passphrase can prepare a new
-authenticated package. Verify the sender independently.
+New packages use envelope v2. Each transfer has a fresh 16-byte salt
+and 8-byte random nonce prefix. Argon2id derives a 256-bit key from
+the passphrase with a 32 MiB memory cost, 24 passes, four lanes and a
+version-specific domain. HMAC-SHA-256 separates the data keys (rotated
+every 1,024 records) from the terminal key. The reader accepts powers of
+two from 64 KiB through 1 MiB. Export uses 1 MiB. Every AES-256-GCM tag
+binds the complete header, record number and byte length. Each nonce
+appends the unsigned 32-bit big-endian record number to the prefix.
 
-The 256 MiB ceiling includes uncompressed originals, history, metadata and
-encryption overhead. Destination upload, storage and free-space limits
-also apply. After multipart parsing, each application instance allows one
-handoff operation per signed-in principal and two total across export
-preparation and restore. A busy instance returns HTTP 429. Retry later.
-The upload can spool to local disk. Export preparation, verification and
-intake still need memory for cryptography, archive records and originals.
-Protect the workspace disk, temporary files and local backups.
-Unsupported snapshot formats and unrecognized record structures can
-prevent handoff. Keep both installations on a compatible version.
+An encrypted, separately authenticated final record commits to the chunk
+count, byte length, SHA-256 and ordered Merkle root. A leaf hashes byte
+0, the chunk number and length (both big-endian 32-bit integers), then
+the exact bytes. A branch hashes byte 1 then its two child digests. Split
+each nontrivial subtree at the greatest power of two below its size.
+Omission, duplication, reordering, splicing, trailing bytes or damage
+invalidate the package. The reader first authenticates a private
+ciphertext snapshot in full. It authenticates that same copy again as
+it writes the private archive, before creating a matter or admitting an
+original. Existing v1 packages remain readable with their original
+scrypt and single-tag AES-GCM parameters and 256 MiB format limit.
+Older installations cannot open v2.
+
+The destination rejects compressed ZIP members before decoding them.
+It checks inventory, recorded hashes, coverage, source paths, matter
+identity, actor pseudonym format and the separate Merkle commitment to
+the snapshot and original files. Actor pseudonyms carry no permissions.
+Anyone who knows the passphrase can prepare a new authenticated package.
+Verify the sender independently.
+
+### Plan space before transferring
+
+The v2 framing ceiling is 16 TiB. The actual limit is lower under normal
+deployment settings. Account for metadata, review history, encryption
+overhead, uncompressed originals, ZIP directory and manifest budgets.
+The archive verifier permits up to 100,000 payload entries. Matter quota,
+destination upload-session limit on **all** originals, request body limits
+at each proxy, scanner policy, free space and timeouts apply independently.
+With the default 100 GiB upload session and 250 GiB matter quota, even
+a package well below 250 GiB may be refused. Check local settings first.
+
+Budget space for the upload spool, a private ciphertext copy, the
+decrypted working archive, readmitted originals and derived data.
+Export also needs private staging and encrypted output space. Keep
+workspace and temporary storage private. In a synthetic single-original
+2 GiB transfer the largest process used 111.758 MiB RSS. This measures
+application export and readmission. Large inventories, metadata,
+concurrent requests, file cache, scanners, legacy scrypt and other
+external processes have separate costs. No universal 128 MiB guarantee
+applies to every installation or mix of records.
+
+After multipart parsing, each application instance allows one handoff
+per signed-in principal and two total across preparation, download and
+restore. HTTP 429 indicates both are busy or another handoff by this
+principal is in progress. Authority is checked throughout download.
+Unsupported record formats or schemas can prevent import, so use
+compatible versions.
 
 An authentication failure creates no matter. The application rechecks
 the signed-in session before creating the copy. A later interruption,

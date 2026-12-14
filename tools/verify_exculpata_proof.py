@@ -491,6 +491,11 @@ def _verify_proof(proof, originals, expected_root):
             _require(node.hex() == root)
     for row in rows:
         if row["kind"] == "original":
+            if isinstance(originals, zipfile.ZipFile):
+                with originals.open(row["path"], "r") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                _require(digest == row["sha256"])
+                continue
             file = originals[row["id"]]
             if isinstance(file, bytes):
                 digest = _hash(file).hex()

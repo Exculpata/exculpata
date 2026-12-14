@@ -1485,3 +1485,103 @@ key for a single document and build the membership set once.
 passed all 3 in 31.00 s. The previously timed-out
 `tests/test_discovery_review_index_lifecycle.py::test_single_heavily_coded_item_stays_pending_with_complete_values_on_resume`
 then passed in 67.80 s.
+
+## Act 4 — continuity of reviewed work and authenticated handoff
+
+The focused frozen baseline at Act 3,
+`python -m pytest -q tests/test_omega_gauntlet_{assistant,transport}.py`,
+failed 49 in 24.50 s. The new streaming frame contracts first failed 16
+in 18.80 s, including a real previous-format fixture. Two HTTP contracts
+failed in 6.66 s. Intermediate transport verification passed 32 (10
+deselected) in 73.39 s. A wider run passed 57 with one failure in
+234.06 s. ASGI wraps a mid-send permission failure in ClientDisconnect.
+The regression now also checks its underlying PermissionError, chunk
+boundary and cleanup. Both response tests passed in 7.46 s.
+
+The original 16 MiB drill left a pending upload, correctly rejected at
+the export boundary. Discharging that handle fixed the drill. The first
+Argon2id profile then missed the memory bound at **143.871 MiB**.
+The v2 profile now uses fixed Argon2id, 32 MiB, 24 passes, 4 lanes.
+This has a smaller memory cost and greater time cost than the experimental
+64 MiB, 6-pass profile. It is a new version and key domain. Legacy v1
+still requires the original scrypt work factor and whole-envelope
+authentication and is outside the streaming memory claim.
+
+- `PYTHONPATH=src:. python -m tests.omega_handoff_drill --mib 384`
+  round-tripped 402,653,228 bytes, SHA-256
+  `f688f827b1df33b22c9b5b62d6f0e28362d2cfbef73ce486e2e1e5592fcb9f17`.
+  402,759,482 sealed bytes. Export 20.98 s, restore 28.80 s, total 72.65 s,
+  peak 111.969 MiB.
+- Same drill `--mib 2048 --source-root /tmp --receiving-root "$O"`
+  with a different installation directory on the workspace filesystem
+  round-tripped **2,147,483,692 bytes**, SHA-256
+  `1516d72d5ee73b083dc52f9a8fb4313e4bd794ab26849c759be407c0d6c66b98`.
+  2,147,630,021 sealed bytes. Export 128.15 s, restore 170.83 s, total
+  436.52 s. Peak RSS **111.758 MiB**, largest child 111.758 MiB.
+  This is per process, excludes system file cache, and measures one
+  large original with a small inventory. The synthetic scanner accepts
+  only the generated digest. Production scanner policy is unchanged.
+  This tests real admission, archive generation, encryption, restoration
+  under fresh local IDs and receipt verification, without a proxy.
+
+The first five additional Matter Memory integration contracts failed in
+49.19 s before introducing the projection.
+
+### Projection, transport and investigation receipts
+
+`python -m pytest -q tests/test_portable_frames.py tests/test_portable_restore.py tests/test_singularity_review_handoff.py tests/test_trial_dossier.py tests/test_singularity_gauntlet_delta_daemon.py tests/test_omega_gauntlet_transport.py -k "not supplement and not delta_replay and not offline_verifier"`
+passed 75, deselected 9 (binder comparisons), 300.24 s. Both new
+same-size archive mutation cases then failed in 25.76 s. A local ZIP
+header change after structural inspection could reach encryption or
+readmission. Pin a private regular file with one link, bind the digest
+and metadata across inspection, unlink that private staging name,
+and use only the open descriptor. Compare the encryption result to
+the measured input digest and the decrypted archive to the authenticated
+receipt. `python -m pytest -q tests/test_portable_frames.py -k "same_size or reads_originals"`
+passed 3 in 20.02 s. This is a narrower rerun. It does not replace the
+large-transfer measurements above, made before this final file check.
+
+The projection is read-only and generated from existing SQLite rows.
+A per-principal receipt covers all eligible records even for an empty
+selection. Each selected section pages independently at a common offset.
+The singleton purpose stays visible while selected. Saved references
+are historical. Report compilation re-resolves them before use. A human
+event role never renames a witness account. Extraction occurrences need
+their own confirmation. Edited aliases or changed roles invalidate the
+previous selection. Questions from active conversations are matter
+work. Job and review-sweep records use the requesting actor's own scope.
+
+`python -m pytest -q tests/test_omega_gauntlet_assistant.py tests/test_matter_memory_projection.py -k 'projection_reads or exclusion or context_receipt or cross_matter or empty_selection' -x`
+passed 11 in 27.58 s. Report and stale-role checks both passed in 27.48 s.
+`python -m pytest -q tests/test_matter_memory_projection.py tests/test_workbench_assistant.py -k 'not pr587 or knowledge'`
+passed 8 in 78.04 s. A separate Act 3 follow-up,
+`TMPDIR="$O" PYTEST_ADDOPTS="-o tmp_path_retention_policy=failed" nice -n 12 python -m pytest -q tests/test_production_summary_{routes,oracle}.py tests/test_production_summary.py tests/test_investigation_candidate_accounting.py`, passed **559** in 4,454.22 s.
+
+`python -m pytest -q tests/test_assistant_working_state.py tests/test_omega_gauntlet_assistant.py -k 'working_state or compaction'`
+failed 10 in 13.41 s. Compaction split a multi-call turn, so a required
+page could disappear even on the third turn. Model calls also had no
+independent revocation fence before planning and repair. Preserve a
+complete recent batch, verify authority before and after every provider
+call, and derive the state again from typed runtime records, observed
+text and grounded receipt dependencies. A first extraction error produced
+two collection failures (5.66 s). After correcting the newline literals
+`python -m pytest -q tests/test_assistant_working_state.py tests/test_omega_gauntlet_assistant.py tests/test_solo_runtime.py -k 'working_state or compaction or max_turns'` passed 11 in 14.51 s, including 25, 31 and 40 turns and
+a model reconstructing its final arithmetic from current state alone.
+Preserve the 12/18 Workbench defaults and the existing 32-turn setting.
+The operator ceiling is now 40 with an explicit 40 and over-limit test.
+
+The same short timing probe as the second drill,
+`python scripts/omega-search-oracle.py --postgres --queries 50 --updates 300`,
+now passed with zero discrepancies, SHA-256
+`be69c2b11252d9de35710d6a494bb7f8746be996b4fe36f5551182b97c9cb77c`.
+On tmpfs for SQLite and disk for PostgreSQL, 5.496 s, SQLite add/replace/remove
+p95 1.451/1.937/0.386 ms, PostgreSQL 5.441/5.328/5.048 ms. Repeated with
+both databases on disk, **8.720 s**, SQLite 5.919/7.859/6.384 ms and
+PostgreSQL 6.339/7.062/5.824 ms. These are 300 single commits per
+operation and engine on the small oracle corpus. The large stress drill
+measures 1,000 supplemental **adds** separately. A chained test command
+looked in the frozen search copy, where the new binder tests did not yet
+exist. Rerun from the current checkout,
+`python -m pytest -q tests/test_binder_supplement.py` failed 15 in 10.82 s
+before adding the receipt API. Import graph 420 modules, zero cycles,
+zero forbidden edges. Scoped Ruff check on changed Python sources passed.

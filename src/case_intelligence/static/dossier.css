@@ -26,3 +26,13 @@
 .review-dossier .dossier-layout li { margin-block:.4rem; }
 @media(max-width:900px) { .review-dossier .dossier-layout { grid-template-columns:minmax(0,1fr); } }
 .review-dossier .dossier-layout a:not(.button) { color:var(--x-accent); }
+
+.matter-memory { padding:1rem; margin-bottom:1.25rem; border:1px solid var(--x-border); border-radius:.75rem; }
+.matter-memory fieldset { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr)); border:0; gap:.6rem; margin:0 0 .75rem; padding:0; }
+.matter-memory legend { font-weight:600; margin-bottom:.6rem; }
+.matter-memory label { display:flex; align-items:baseline; gap:.45rem; }
+.matter-memory label input { width:auto; }
+.matter-memory form, .matter-memory article { margin-block:.8rem; }
+.matter-memory form a, .matter-memory nav a + a { margin-inline-start:1rem; }
+.matter-memory section { border-top:1px solid var(--x-border); padding:1rem 0; }
+.matter-memory pre { max-height:22rem; overflow:auto; white-space:pre-wrap; font-size:.9em; }
