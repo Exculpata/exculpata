@@ -502,15 +502,14 @@ def _verify_proof(proof, originals, expected_root):
             if isinstance(originals, zipfile.ZipFile):
                 with originals.open(row["path"], "r") as stream:
                     digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                _require(digest == row["sha256"])
-                continue
-            file = originals[row["id"]]
-            if isinstance(file, bytes):
-                digest = _hash(file).hex()
             else:
-                _require(isinstance(file, Path) and not file.is_symlink() and file.is_file())
-                with file.open("rb") as stream:
-                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                file = originals[row["id"]]
+                if isinstance(file, bytes):
+                    digest = _hash(file).hex()
+                else:
+                    _require(isinstance(file, Path) and not file.is_symlink() and file.is_file())
+                    with file.open("rb") as stream:
+                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
             _require(digest == row["sha256"])
 
 

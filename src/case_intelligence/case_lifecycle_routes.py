@@ -120,6 +120,8 @@ def register_case_lifecycle_routes(app, *, bench, identity, templates, auth_cont
                 if challenge is not None:
                     return challenge
             def begin_current_exit():
+                if getattr(bench, 'artifact_inspection', None) is not None:
+                    bench.artifact_inspection.cancel_matter(matter.matter_id)
                 with source_lock(bench, matter.matter_id):
                     idle(bench, matter.matter_id)
                     flush_pending_catalog(bench, matter.matter_id)
