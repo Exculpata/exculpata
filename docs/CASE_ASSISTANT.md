@@ -56,7 +56,7 @@ tools, cross-matter reads, unauthorized actors, and dynamic code execution fail 
 | Tool | Purpose |
 | --- | --- |
 | `list_sources` | Enumerate matter sources, produced Bates or Team IDs (including interior Bates numbers and overlapping ranges via `bates` or `query`), status, and unreadable/failed files so record gaps are surfaced honestly. |
-| `search_discovery` | Run matter-scoped discovery search across indexed passages and return traceable references. |
+| `search_discovery` | Search authorized passages. Exact queries use the same [verified grammar](EXACT_SEARCH_RESULTS.md) as Find sources, including wildcard, proximity, field, case and produced Bates controls. |
 | `read_source` | Read exact original source spans by `document_id` or directly by produced Bates label/range or Team ID (`bates`), mapping exact page offsets when a produced Bates span matches the document's page count and disclosing document-level fallback otherwise. |
 | `get_case_knowledge` | Read saved reviewer-confirmed case memory (case theory, entities, assertions, timelines) for the matter. |
 | `calculate` | Execute exact `Decimal` and calendar-date operations (`sum`, `subtract`, `multiply`, `divide`, `percent`, `days_between`, `running_balance`) with zero `eval`/`exec`, returning a source-cited `CalculationReceipt`. Division by zero and `NaN` fail closed. |
@@ -65,6 +65,17 @@ tools, cross-matter reads, unauthorized actors, and dynamic code execution fail 
 | `read_email_thread` | Read chronologically ordered messages across a matter email thread with attachment-coverage notices preserved. |
 | `read_transcript_window` | Read timestamped windows around media transcript segments with speaker labels and provenance preserved. |
 | `inspect_production` | Inspect production counts by media type, failed/unreadable sources, DAT/OPT/LFP/DII load-file coverage, and lossless Bates-gap findings within authorized scope. |
+
+### Following an exact hit
+
+Ask can require the same letter case as the question. It counts each
+passage once across satisfied Boolean branches and returns the requested
+slice. Continuing after a source change requires a fresh search. When
+only metadata or an exclusion matches, the result identifies a document
+to open. A `document_anchor_only` link supplies no positive text witness
+for a finding or calculation. Read the source to inspect its contents.
+Coverage gaps identify unavailable sources within the authorized search
+scope. Restricted searches withhold names and counts from outside it.
 
 ## Checking a financial answer
 

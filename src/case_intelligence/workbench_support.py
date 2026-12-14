@@ -24,6 +24,7 @@ from .review_ranking import (
     broad_summary_queries, classify_question, filter_broad_summary_evidence, prioritize_evidence_kinds,
 )
 from .store_records import MatterReadinessRecord, MatterRecord
+from .workbench_exact import exact_page, scope_ids
 from .workbench_views import WorkbenchCitation, SupportView
 
 
@@ -259,31 +260,22 @@ class SourceSupport:
     def exact_search(
         self, matter: MatterRecord, query: str, *, source_set_id: str = "",
         collection_id: str = "", page: int = 1, page_size: int = 25,
-        expected_fingerprint: str = "",
+        expected_fingerprint: str = "", case_sensitive=False, authorize=None, ephemeral=False,
     ) -> ExactSearchPage:
         """Enumerate an already-authorized matter, independently of retrieval."""
         store = self.source_store(matter)
         # Source changes project into workspace while holding this same lock.
         with store._lock:
             store._ensure_active()
-            # Capture organization membership briefly; text matching must not
-            # hold the global workspace lock or block work in other matters.
-            with self.workspace._lock:
-                allowed = None
-                if source_set_id:
-                    allowed = self.workspace.source_set_document_ids(matter.matter_id, source_set_id)
-                if collection_id:
-                    self.workspace.source_collection(matter.matter_id, collection_id)
-                    members = frozenset(item.document_id for item in
-                        self.workspace.source_organizations(matter.matter_id)
-                        if item.collection_id == collection_id)
-                    allowed = members if allowed is None else allowed & members
-            documents = (item for item in store.documents.values()
-                         if allowed is None or item.document_id in allowed)
-            result = self.exact_search_backend.search(
-                documents, query, scope=(matter.matter_id, source_set_id, collection_id),
-                page=page, page_size=page_size, expected_fingerprint=expected_fingerprint,
+            scope = (matter.matter_id, source_set_id, collection_id)
+            allowed = scope_ids(self.workspace, scope)
+            result = self._exact_page(
+                store, query, scope=scope, allowed=allowed, page=page, page_size=page_size,
+                expected_fingerprint=expected_fingerprint, case_sensitive=case_sensitive, ephemeral=ephemeral,
+                authorize=authorize or (lambda: self._matter_by_id(matter.matter_id).matter_id == matter.matter_id),
             )
+            if allowed != scope_ids(self.workspace, scope):
+                raise ExactSearchChanged("Source membership changed during search.")
             # Bind the drill-down to the same authorized version as the full reader.
             items = []
             for item in result.items:
@@ -296,6 +288,12 @@ class SourceSupport:
                 )
                 items.append(replace(item, previews=previews))
             return replace(result, items=tuple(items))
+
+    def _exact_page(self, store, query, **options):
+        connection = self.postgres_connection if self.postgres_ready else None
+        return exact_page(self.exact_search_backend, self.workspace, store, self.source_registry, query,
+                          connection=connection, lock=self._postgres_lock if connection is not None else None,
+                          **options)
 
     def search(
         self, matter: MatterRecord, query: str, *, limit: int = 12,

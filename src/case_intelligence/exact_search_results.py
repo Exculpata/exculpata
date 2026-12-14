@@ -15,6 +15,7 @@ import time
 from typing import Iterable, Protocol
 
 from .exact_search import And, Literal, Not, Or, ParsedQuery, Proximity, match_positionals, matching_spans, parse_query, tokenize_text
+from .exact_terms import words as indexed_words
 from .evidence_contracts import format_timestamp
 from .upload_contracts import (
     DOCX_MEDIA_TYPE, EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, TEXT_LINES_PER_CHUNK, is_media_type,
@@ -36,16 +37,20 @@ class ExactSearchChanged(ExactSearchUnavailable):
 
 def build_search_query(words: str = "", phrase: str = "", exclude: str = "", *,
                        proximity_first: str = "", proximity_second: str = "",
-                       proximity_gap: str = "5", proximity_order: str = "either") -> str:
+                       proximity_gap: str = "5", proximity_order: str = "either",
+                       case_sensitive: bool = False) -> str:
     """Plain form fields are literal words, never implicit operator syntax."""
-    included = tokenize_text(words)
-    phrase_words = tokenize_text(phrase)
-    excluded = tokenize_text(exclude)
+    def tokens(value):
+        return indexed_words(value, True) if case_sensitive else tokenize_text(value)
+
+    included = tokens(words)
+    phrase_words = tokens(phrase)
+    excluded = tokens(exclude)
     parts = [f'"{word}"' for word in included]
     if phrase_words:
         parts.append('"' + " ".join(phrase_words) + '"')
     if proximity_first.strip() or proximity_second.strip():
-        first, second = tokenize_text(proximity_first), tokenize_text(proximity_second)
+        first, second = tokens(proximity_first), tokens(proximity_second)
         if not first or not second:
             raise ValueError("Enter both details to find them close together.")
         if not str(proximity_gap).isascii() or not str(proximity_gap).isdecimal() or not 0 <= int(proximity_gap) <= 100:
@@ -76,6 +81,13 @@ class ExactDocumentResult:
 
 
 @dataclass(frozen=True)
+class SearchGap:
+    document_id: str
+    source_name: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class ExactSearchPage:
     query: ParsedQuery
     items: tuple[ExactDocumentResult, ...]
@@ -87,6 +99,34 @@ class ExactSearchPage:
     pages: int
     page_size: int
     fingerprint: str
+    gaps: tuple[SearchGap, ...] = ()
+
+
+class ExactPassageWindow:
+    """Count all witnesses in one traversal, retaining only the requested slice."""
+
+    def __init__(self, offset, limit):
+        if type(offset) is not int or offset < 0 or type(limit) is not int or limit < 1:
+            raise ValueError("Invalid passage window")
+        self.offset, self.limit, self.total = offset, limit, 0
+        self.items = []
+        self.documents = 0
+
+    def add(self, document, units, plan, proof):
+        # A metadata or exclusion proof is document-level. Supply one
+        # navigable source anchor without asserting a positive text match.
+        self.documents += 1
+        for ordinal, unit in enumerate(units, 1):
+            if proof:
+                if not any(match_positionals(plan.tokenize(unit.text), proof)):
+                    continue
+            elif not unit.text.strip():
+                continue
+            if self.offset <= self.total < self.offset + self.limit:
+                self.items.append((document, ordinal, unit, bool(proof)))
+            self.total += 1
+            if not proof:
+                break
 
 
 @dataclass(frozen=True)
@@ -184,7 +224,7 @@ def passage_preview(unit: PilotUnit, query: ParsedQuery, limit: int = 600, *, me
             if word_start is None:
                 word_start = index
         elif word_start is not None:
-            for token in tokenize_text(unit.text[word_start:index], budget_check=budget_check):
+            for token in query.tokenize(unit.text[word_start:index], budget_check=budget_check):
                 tokens.append((token, word_start, index))
             word_start = None
     hits = []
@@ -264,12 +304,131 @@ def passage_preview(unit: PilotUnit, query: ParsedQuery, limit: int = 600, *, me
             "start": start, "end": end, "digest": unit.excerpt_digest}
 
 
+def read_exact_units(document: PilotDocument, *, check_budget, charge_read, charge_text,
+                     max_record_chars: int, budget_failure):
+    """Share all locator, coverage and corruption checks with the indexed path."""
+    digest = hashlib.sha256(json.dumps([
+        document.document_id, document.version_id, document.state, document.display_name,
+        document.media_type, document.page_count, document.completed_units, document.total_units,
+    ], ensure_ascii=True).encode())
+    if document.state != "ready":
+        return (), digest.hexdigest(), "Not ready"
+    # A source loader failure invalidates the scan instead of reporting zero.
+    units, has_text = [], False
+    media, timed_media, previous_start = is_media_type(document.media_type), None, -1
+    section_backed = document.media_type in _SECTION_MEDIA_TYPES
+    try:
+        if (document.media_type == 'application/pdf' or section_backed) and (
+                type(document.page_count) is not int or document.page_count < 0):
+            raise ValueError('Invalid derived page count')
+        for ordinal, unit in enumerate(document.iter_parsed_units(budget_check=check_budget,
+                read_check=charge_read, max_record_chars=max_record_chars), 1):
+            _validate_unit(unit)
+            if (section_backed or document.media_type == "text/plain") and unit.number != ordinal:
+                raise ValueError('Invalid derived section numbering')
+            if media:
+                has_timestamps = unit.start_ms is not None or unit.end_ms is not None
+                if timed_media is None:
+                    timed_media = has_timestamps
+                elif timed_media != has_timestamps:
+                    raise ValueError('Mixed timed and untimed transcript locators')
+                if timed_media:
+                    _validate_media_locator(document, unit, ordinal, previous_start)
+                    previous_start = unit.start_ms
+            charge_text(len(unit.text))
+            # Retain only admitted text. A later unit or malformed tail
+            # invalidates the whole scan without exposing partial totals.
+            units.append(unit)
+            digest.update(json.dumps([unit.number, unit.text, unit.location,
+                unit.start_ms, unit.end_ms], ensure_ascii=True).encode())
+            has_text = has_text or bool(tokenize_text(unit.text, budget_check=check_budget))
+        if document.media_type == "application/pdf" and len({unit.number for unit in units}) != len(units):
+            raise ValueError('Duplicate derived PDF page')
+        if section_backed and len(units) != document.page_count:
+            raise ValueError('Incomplete derived section coverage')
+        if document.media_type == "text/plain" and (document.units_file or document.page_count or document.total_units or document.completed_units):
+            if type(document.page_count) is not int or document.page_count < 1:
+                raise ValueError('Invalid TXT line count')
+            previous_line_end = 0
+            for unit in units:
+                start, end = unit.line_start, unit.line_end
+                if (type(start) is not int or type(end) is not int
+                        or start <= previous_line_end or start > document.page_count
+                        or (start - 1) % TEXT_LINES_PER_CHUNK != 0
+                        or end != min(start + TEXT_LINES_PER_CHUNK - 1, document.page_count)):
+                    raise ValueError('Invalid TXT chunk line range')
+                previous_line_end = end
+            maximum_chunks = math.ceil(document.page_count / TEXT_LINES_PER_CHUNK)
+            count = document.total_units
+            if (type(count) is not int or count < 0
+                    or type(document.completed_units) is not int
+                    or document.completed_units != count):
+                raise ValueError('Invalid TXT extraction count')
+            if 0 < count <= maximum_chunks:
+                if len(units) != count:
+                    raise ValueError('Incomplete TXT chunk coverage')
+            elif not units or units[-1].line_end != document.page_count:
+                # Older ready TXT metadata counted lines, not chunks. Its
+                # final range can prove a complete tail; otherwise reprocess
+                # to establish the persisted chunk count (including when
+                # whitespace-only trailing blocks were omitted).
+                raise ValueError('Unverified legacy TXT tail coverage')
+        if media and not units and document.page_count != 0:
+            raise ValueError('Incomplete derived transcript coverage')
+        if timed_media and (type(document.page_count) is not int or len(units) != document.page_count):
+            raise ValueError('Incomplete derived transcript coverage')
+    except ExactSearchUnavailable:
+        raise
+    except UnitRecordLimit as exc:
+        raise budget_failure() from exc
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+        raise ExactSearchUnavailable("A source could not be read. No exact total is available; retry after source preparation.") from exc
+    if not has_text:
+        return (), digest.hexdigest(), "No searchable text"
+    covered_pages = {unit.number for unit in units if unit.text.strip()}
+    if document.media_type == "application/pdf" and (
+        document.page_count <= 0 or len(covered_pages) != document.page_count
+        or any(number < 1 or number > document.page_count for number in covered_pages)
+    ):
+        return (), digest.hexdigest(), "Incomplete page coverage"
+    return tuple(units), digest.hexdigest(), ""
+
+
+def document_result(document, units, parsed, positives, check_budget=None):
+    """Retain diverse witnesses while counting every matching unit."""
+    matching_units = []
+    for position, unit in enumerate(units, 1):
+        supported = tuple(match_positionals(
+            parsed.tokenize(unit.text, budget_check=check_budget), positives, budget_check=check_budget))
+        if supported:
+            matching_units.append((position, unit, supported))
+    # Give each positive part of the selected Boolean proof a chance
+    # to explain the match before filling the three-unit preview cap.
+    selected_units = {}
+    for literal in positives:
+        supporting = next((item for item in matching_units if literal in item[2]), None)
+        if supporting is not None:
+            selected_units[supporting[0]] = supporting[1]
+        if len(selected_units) == 3:
+            break
+    for position, unit, _ in matching_units:
+        if len(selected_units) == 3:
+            break
+        selected_units[position] = unit
+    return ExactDocumentResult(
+        document.document_id, PilotStore.action_token(document), document.display_name, document.version_id,
+        tuple(selected_units.values()), len(matching_units), tuple(selected_units),
+        ParsedQuery("", And(positives), parsed.grammar_version, parsed.case_sensitive),
+        media_type=document.media_type,
+    )
+
+
 def search_documents(
     documents: Iterable[PilotDocument], query: str, *, scope: tuple[str, ...],
     page: int = 1, page_size: int = 25, expected_fingerprint: str = "",
     max_documents: int = 10_000, max_characters: int = 10_000_000,
     max_seconds: float = 5.0, max_serialized_characters: int = 128_000_000,
-    max_record_chars: int = 8_000_000,
+    max_record_chars: int = 8_000_000, parsed: ParsedQuery | None = None, fields_for=None, window=None,
 ) -> ExactSearchPage:
     """Caller holds source mutation lock and applies authorization/scope first.
 
@@ -277,7 +436,7 @@ def search_documents(
     versions, state, names, membership, scope, or grammar changed. This detects
     changes between requests; it is not a stored or frozen search receipt.
     """
-    parsed = parse_query(query)
+    parsed = parsed or parse_query(query)
     if page < 1 or page_size not in {25, 50, 100}:
         raise ValueError("Choose a positive page and a page size of 25, 50, or 100.")
     deadline = time.monotonic() + max_seconds
@@ -302,128 +461,29 @@ def search_documents(
         serialized_characters += count
         check_budget()
 
+    def charge_text(count):
+        nonlocal characters
+        characters += count
+        check_budget()
+
     for document in documents:
         population += 1
         check_budget()
-        digest = hashlib.sha256(json.dumps([
-            document.document_id, document.version_id, document.state, document.display_name,
-            document.media_type, document.page_count, document.completed_units, document.total_units,
-        ], ensure_ascii=True).encode())
-        if document.state != "ready":
-            exclusions["Not ready"] += 1
-            versions.append((document.document_id, digest.hexdigest()))
-            continue
-        # A source loader failure invalidates the scan instead of reporting zero.
-        units, has_text = [], False
-        media, timed_media, previous_start = is_media_type(document.media_type), None, -1
-        section_backed = document.media_type in _SECTION_MEDIA_TYPES
-        try:
-            if (document.media_type == 'application/pdf' or section_backed) and (
-                    type(document.page_count) is not int or document.page_count < 0):
-                raise ValueError('Invalid derived page count')
-            for ordinal, unit in enumerate(document.iter_parsed_units(budget_check=check_budget,
-                    read_check=charge_read, max_record_chars=max_record_chars), 1):
-                _validate_unit(unit)
-                if (section_backed or document.media_type == "text/plain") and unit.number != ordinal:
-                    raise ValueError('Invalid derived section numbering')
-                if media:
-                    has_timestamps = unit.start_ms is not None or unit.end_ms is not None
-                    if timed_media is None:
-                        timed_media = has_timestamps
-                    elif timed_media != has_timestamps:
-                        raise ValueError('Mixed timed and untimed transcript locators')
-                    if timed_media:
-                        _validate_media_locator(document, unit, ordinal, previous_start)
-                        previous_start = unit.start_ms
-                characters += len(unit.text)
-                check_budget()
-                # Retain only admitted text. A later unit or malformed tail
-                # invalidates the whole scan without exposing partial totals.
-                units.append(unit)
-                digest.update(json.dumps([unit.number, unit.text, unit.location,
-                    unit.start_ms, unit.end_ms], ensure_ascii=True).encode())
-                has_text = has_text or bool(tokenize_text(unit.text, budget_check=check_budget))
-            if document.media_type == "application/pdf" and len({unit.number for unit in units}) != len(units):
-                raise ValueError('Duplicate derived PDF page')
-            if section_backed and len(units) != document.page_count:
-                raise ValueError('Incomplete derived section coverage')
-            if document.media_type == "text/plain" and (document.units_file or document.page_count or document.total_units or document.completed_units):
-                if type(document.page_count) is not int or document.page_count < 1:
-                    raise ValueError('Invalid TXT line count')
-                previous_line_end = 0
-                for unit in units:
-                    start, end = unit.line_start, unit.line_end
-                    if (type(start) is not int or type(end) is not int
-                            or start <= previous_line_end or start > document.page_count
-                            or (start - 1) % TEXT_LINES_PER_CHUNK != 0
-                            or end != min(start + TEXT_LINES_PER_CHUNK - 1, document.page_count)):
-                        raise ValueError('Invalid TXT chunk line range')
-                    previous_line_end = end
-                maximum_chunks = math.ceil(document.page_count / TEXT_LINES_PER_CHUNK)
-                count = document.total_units
-                if (type(count) is not int or count < 0
-                        or type(document.completed_units) is not int
-                        or document.completed_units != count):
-                    raise ValueError('Invalid TXT extraction count')
-                if 0 < count <= maximum_chunks:
-                    if len(units) != count:
-                        raise ValueError('Incomplete TXT chunk coverage')
-                elif not units or units[-1].line_end != document.page_count:
-                    # Older ready TXT metadata counted lines, not chunks. Its
-                    # final range can prove a complete tail; otherwise reprocess
-                    # to establish the persisted chunk count (including when
-                    # whitespace-only trailing blocks were omitted).
-                    raise ValueError('Unverified legacy TXT tail coverage')
-            if media and not units and document.page_count != 0:
-                raise ValueError('Incomplete derived transcript coverage')
-            if timed_media and (type(document.page_count) is not int or len(units) != document.page_count):
-                raise ValueError('Incomplete derived transcript coverage')
-        except ExactSearchUnavailable:
-            raise
-        except UnitRecordLimit as exc:
-            raise budget_failure() from exc
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
-            raise ExactSearchUnavailable("A source could not be read. No exact total is available; retry after source preparation.") from exc
-        versions.append((document.document_id, digest.hexdigest()))
-        if not has_text:
-            exclusions["No searchable text"] += 1
-            continue
-        covered_pages = {unit.number for unit in units if unit.text.strip()}
-        if document.media_type == "application/pdf" and (
-            document.page_count <= 0 or len(covered_pages) != document.page_count
-            or any(number < 1 or number > document.page_count for number in covered_pages)
-        ):
-            exclusions["Incomplete page coverage"] += 1
+        units, digest, gap = read_exact_units(document, check_budget=check_budget, charge_read=charge_read,
+            charge_text=charge_text, max_record_chars=max_record_chars, budget_failure=budget_failure)
+        fields = fields_for(document, units) if fields_for is not None and not gap else None
+        if fields is not None:
+            digest = hashlib.sha256(json.dumps([digest, fields], sort_keys=True).encode()).hexdigest()
+        versions.append((document.document_id, digest))
+        if gap:
+            exclusions[gap] += 1
             continue
         eligible += 1
-        positives = parsed.explain_units((unit.text for unit in units), budget_check=check_budget)
+        positives = parsed.explain_units((unit.text for unit in units), fields=fields, budget_check=check_budget)
         if positives is not None:
-            matching_units = []
-            for position, unit in enumerate(units, 1):
-                supported = tuple(match_positionals(
-                    tokenize_text(unit.text, budget_check=check_budget), positives, budget_check=check_budget))
-                if supported:
-                    matching_units.append((position, unit, supported))
-            # Give each positive part of the selected Boolean proof a chance
-            # to explain the match before filling the three-unit preview cap.
-            selected_units = {}
-            for literal in positives:
-                supporting = next((item for item in matching_units if literal in item[2]), None)
-                if supporting is not None:
-                    selected_units[supporting[0]] = supporting[1]
-                if len(selected_units) == 3:
-                    break
-            for position, unit, _ in matching_units:
-                if len(selected_units) == 3:
-                    break
-                selected_units[position] = unit
-            matches.append(ExactDocumentResult(
-                document.document_id, PilotStore.action_token(document), document.display_name, document.version_id,
-                tuple(selected_units.values()), len(matching_units),
-                tuple(selected_units),
-                ParsedQuery("", And(positives), parsed.grammar_version),
-                media_type=document.media_type,
-            ))
+            if window is not None:
+                window.add(document, units, parsed, positives)
+            matches.append(document_result(document, units, parsed, positives, check_budget))
         check_budget()
     fingerprint = hashlib.sha256(json.dumps(
         [parsed.to_dict(), scope, sorted(versions)], ensure_ascii=True, sort_keys=True,

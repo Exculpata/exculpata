@@ -51,6 +51,7 @@ class SourceSummary:
 class SearchHit:
     document_id: str; source_name: str; location: str; excerpt: str
     score: float = 0.0; source_version_id: str = ""; excerpt_digest: str = ""; evidence_kind: str = "document"
+    document_anchor_only: bool = False
 
 @dataclass(frozen=True)
 class SearchResponse:
@@ -59,6 +60,7 @@ class SearchResponse:
     offset: int = 0
     has_more: bool = False
     excluded_unavailable_count: int = 0
+    coverage_gaps: tuple[tuple[str, str], ...] = ()
 
 @dataclass(frozen=True)
 class SourcePage:
@@ -83,7 +85,7 @@ class MatterToolBackend(Protocol):
                      offset: int = 0, limit: int = 50,
                      document_ids: frozenset[str] | None = None) -> tuple[Sequence[SourceSummary], int]: ...
     def search_discovery(self, matter_id: str, query: str, *, mode: str = "hybrid",
-                         limit: int = 20, offset: int = 0,
+                         limit: int = 20, offset: int = 0, case_sensitive: bool = False,
                          document_ids: frozenset[str] | None = None) -> SearchResponse | Sequence[SearchHit]: ...
     def read_source(self, matter_id: str, document_id: str, *, start_page: int = 1,
                     end_page: int | None = None) -> SourceReadResult | None: ...
@@ -124,8 +126,11 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
         "kind": {"type": "string", "maxLength": 64},
         "status": {"type": "string", "maxLength": 32}, "offset": {"type": "integer", "minimum": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT}}),
-    _tool_spec("search_discovery", "Search authorized matter discovery using hybrid or exact Boolean/phrase queries.", {
+    _tool_spec("search_discovery", "Search authorized discovery. Exact queries support phrases, AND/OR/NOT, "
+               "NEAR/n, ONEAR/n, * and ? wildcards and role, kind, collection, bates, date, from, to, speaker "
+               "fields. A document_anchor_only result requires reading the source before citing it.", {
         "query": {"type": "string", "minLength": 1, "maxLength": 512}, "mode": {"type": "string", "enum": ["hybrid", "exact"]},
+        "case_sensitive": {"type": "boolean", "description": "Require matching case for exact queries."},
         "offset": {"type": "integer", "minimum": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": MAX_SEARCH_LIMIT},
         "document_ids": {"type": "array", "items": {"type": "string"}}}, required=("query",)),
@@ -944,20 +949,32 @@ class MatterToolRuntime:
             query, mode = str(args.get("query", "")).strip(), str(args.get("mode", "hybrid")).strip()
             if not query or mode not in {"hybrid", "exact"}:
                 raise AssistantToolError("search_discovery requires non-empty query and mode 'hybrid' or 'exact'.")
+            case_sensitive = args.get("case_sensitive", False)
+            if type(case_sensitive) is not bool or (case_sensitive and mode != "exact"):
+                raise AssistantToolError("case_sensitive must be a Boolean and requires exact search when enabled.")
+            options = {}
+            if case_sensitive:
+                if "case_sensitive" not in inspect.signature(self.backend.search_discovery).parameters:
+                    raise AssistantToolError("This search backend does not support case_sensitive queries.")
+                options["case_sensitive"] = True
             offset = _int_arg(args, "offset", 0, minimum=0)
             limit = _int_arg(args, "limit", 20, minimum=1, maximum=MAX_SEARCH_LIMIT)
             scope = self._parse_document_ids_filter(args)
             if scope is not None and not scope:
                 return ({"query": query, "mode": mode, "offset": offset, "limit": limit, "count": 0,
                          "total_matches": 0, "has_more": False, "next_offset": None, "truncated": False,
+                         "case_sensitive": case_sensitive, "coverage_gaps": [],
                          "excluded_unavailable_count": 0, "hits": []}, (), None)
             raw_search = self.backend.search_discovery(
-                self.matter_id, query, mode=mode, limit=limit, offset=offset, document_ids=scope)
+                self.matter_id, query, mode=mode, limit=limit, offset=offset, document_ids=scope, **options)
+            gaps = []
             if isinstance(raw_search, SearchResponse):
                 hits = tuple(raw_search.hits)
                 total_matches = raw_search.total_matches
                 has_more = raw_search.has_more
                 excluded_unavailable = raw_search.excluded_unavailable_count
+                gaps = [{"document_id": key, "reason": reason} for key, reason in raw_search.coverage_gaps
+                        if scope is None or key in scope]
             else:
                 hits = tuple(raw_search)
                 total_matches = offset + len(hits)
@@ -966,10 +983,12 @@ class MatterToolRuntime:
             if scope is not None:
                 hits = tuple(h for h in hits if h.document_id in scope)
             next_offset = offset + len(hits) if has_more else None
-            refs = [SourceRef(h.document_id, h.source_name, h.location, h.source_version_id, h.excerpt_digest) for h in hits]
+            refs = [SourceRef(h.document_id, h.source_name, h.location, h.source_version_id, h.excerpt_digest)
+                    for h in hits if not h.document_anchor_only]
             return ({"query": query, "mode": mode, "offset": offset, "limit": limit, "count": len(hits),
                      "total_matches": total_matches, "has_more": has_more, "next_offset": next_offset,
                      "truncated": has_more, "excluded_unavailable_count": excluded_unavailable,
+                     "coverage_gaps": gaps, "case_sensitive": case_sensitive,
                      "hits": [{**asdict(h), "excerpt": h.excerpt[:MAX_EXCERPT_CHARS], "truncated": len(h.excerpt) > MAX_EXCERPT_CHARS} for h in hits]},
                     refs, None)
         if tool_name == "read_source":

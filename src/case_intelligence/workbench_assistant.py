@@ -22,8 +22,8 @@ from .case_assistant_verification import (
     WORKBENCH_OMISSION_REASONS, WORKBENCH_RECEIPT_DROP_REASONS,
     build_verification_diagnostics_payload, log_workbench_diagnostics, new_reason_counts, source_ref_dict,
 )
-from .exact_search import match_positionals, tokenize_text
-from .exact_search_results import ExactSearchUnavailable
+from .exact_search_results import ExactPassageWindow
+from .workbench_exact import verify_original
 from .cloud_generators import AnthropicGenerator, GeminiGenerator
 from .generation import OllamaGenerator, OpenAICompatibleGenerator
 from .generation_errors import GenerationUnavailable
@@ -104,6 +104,7 @@ class WorkbenchToolBackend:
         self.allowed_notebook_items = None if allowed_notebook_items is None else tuple(allowed_notebook_items)
         self.citations_by_key: dict[tuple[str, str], object] = {}
         self.citations_by_identity: dict[tuple[str, str, str, str], object] = {}
+        self._exact_fingerprints = {}
 
     def _remember_citation(self, wc) -> None:
         self.citations_by_key[(wc.document_id, wc.location)] = wc
@@ -340,81 +341,56 @@ class WorkbenchToolBackend:
 
     def search_discovery(
         self, matter_id: str, query: str, *, mode: str = "hybrid",
-        limit: int = 20, offset: int = 0, document_ids: frozenset[str] | None = None,
+        limit: int = 20, offset: int = 0, document_ids: frozenset[str] | None = None, case_sensitive: bool = False,
     ) -> SearchResponse:
         matter = self.bench._matter_by_id(matter_id)
         if mode == "exact":
             store = self.bench.source_store(matter)
-            all_hits: list[SearchHit] = []
-            excluded_unavail = 0
-            omitted_preview = 0
+            citations = []
             try:
                 with store._lock:
                     store._ensure_active()
-                    scoped_docs = [d for d in store.documents.values() if document_ids is None or d.document_id in document_ids]
-                    page_num = 1
-                    total_pages = 1
-                    while page_num <= total_pages:
-                        page = self.bench.exact_search_backend.search(
-                            scoped_docs, query, scope=(matter.matter_id, "assistant", str(len(scoped_docs))),
-                            page=page_num, page_size=50,
+                    window = ExactPassageWindow(offset, limit)
+                    context = (matter_id, query, case_sensitive, document_ids)
+                    number = 1
+                    fingerprint = self._exact_fingerprints.get(context, "") if offset else ""
+                    while True:
+                        page = self.bench._exact_page(
+                            store, query, scope=(matter.matter_id, "assistant"), allowed=document_ids,
+                            page=number, page_size=50, expected_fingerprint=fingerprint, window=window,
+                            case_sensitive=case_sensitive,
+                            authorize=lambda: self.authorize(matter_id, self.actor_id),
                         )
-                        if page_num == 1:
-                            excluded_unavail = sum(page.exclusions.values())
-                            total_pages = max(1, page.pages)
-                        for item in page.items:
-                            try:
-                                doc = store.get(item.document_id)
-                            except KeyError:
-                                continue
-                            all_units = list(enumerate(doc.iter_parsed_units(), 1))
-                            unit_ordinals = {
-                                (u.number, u.line_start, u.line_end, u.excerpt_digest): idx
-                                for idx, u in all_units
-                            }
-                            if item.matching_unit_count > len(item.passages):
-                                proof = item.explanation.explain_units(u.text for _, u in all_units)
-                                if proof is not None:
-                                    matched_pairs = [
-                                        (idx, u) for idx, u in all_units
-                                        if (
-                                            any(match_positionals(tokenize_text(u.text), proof))
-                                            if proof
-                                            else bool(tokenize_text(u.text))
-                                        )
-                                    ]
-                                else:
-                                    matched_pairs = []
-                                if not matched_pairs:
-                                    matched_pairs = [
-                                        (unit_ordinals.get((u.number, u.line_start, u.line_end, u.excerpt_digest), 1), u)
-                                        for u in item.passages
-                                    ]
-                            elif item.passages:
-                                matched_pairs = [
-                                    (unit_ordinals.get((u.number, u.line_start, u.line_end, u.excerpt_digest), 1), u)
-                                    for u in item.passages
-                                ]
-                            else:
-                                first_unit = next(((idx, u) for idx, u in all_units if u.text.strip()), None)
-                                matched_pairs = [first_unit] if first_unit is not None else []
-                            omitted_preview += max(0, item.matching_unit_count - len(matched_pairs))
-                            for ordinal, unit in matched_pairs:
-                                wc = self._unit_citation(matter, store, doc, ordinal, unit)
-                                self._remember_citation(wc)
-                                all_hits.append(SearchHit(
-                                    wc.document_id, wc.source_name, wc.location, wc.excerpt, 1.0,
-                                    wc.source_version_id, wc.excerpt_digest, wc.evidence_kind,
-                                ))
-                        page_num += 1
-            except (ValueError, ExactSearchUnavailable) as exc:
+                        # The indexed reader visits every match once. A borrowed
+                        # reference backend may supply just one document page.
+                        if window.documents == page.total:
+                            break
+                        if number >= page.pages or window.documents > page.total:
+                            raise ValueError("Incomplete exact-search window")
+                        number, fingerprint = number + 1, page.fingerprint
+                    for doc, ordinal, unit, positive in window.items:
+                        citations.append((self._unit_citation(matter, store, doc, ordinal, unit), positive))
+            except PermissionError as exc:
+                raise AssistantAccessError("Matter access denied.") from exc
+            except ValueError as exc:
                 raise AssistantToolError(f"Exact search unavailable: {exc}") from exc
-            sliced = tuple(all_hits[offset:offset + limit])
-            total_matches = len(all_hits) + omitted_preview
-            has_more = (offset + len(sliced) < len(all_hits)) or (omitted_preview > 0)
+            if not self.authorize(matter_id, self.actor_id):
+                raise AssistantAccessError("Matter access denied.")
+            self._exact_fingerprints[context] = page.fingerprint
+            hits = []
+            for wc, positive in citations:
+                if positive:
+                    self._remember_citation(wc)
+                hits.append(SearchHit(wc.document_id, wc.source_name, wc.location, wc.excerpt, 1.0,
+                                      wc.source_version_id, wc.excerpt_digest, wc.evidence_kind,
+                                      document_anchor_only=not positive))
+            gaps = tuple((gap.document_id, gap.reason) for gap in page.gaps
+                         if document_ids is None or gap.document_id in document_ids)
             return SearchResponse(
-                hits=sliced, total_matches=total_matches, offset=offset,
-                has_more=has_more, excluded_unavailable_count=excluded_unavail,
+                hits=tuple(hits), total_matches=window.total, offset=offset,
+                has_more=offset + len(hits) < window.total, coverage_gaps=gaps,
+                excluded_unavailable_count=sum(count for reason, count in page.exclusions.items()
+                                               if reason != "Outside search scope"),
             )
         return hybrid_search_discovery(
             self.bench, matter, query, limit=limit, offset=offset, document_ids=document_ids,
@@ -1293,22 +1269,7 @@ def run_workbench_assistant_job(
 
 def _verify_original_integrity(bench, store, doc_id: str) -> None:
     """Verify admitted original bytes for both uploaded and registered discovery sources."""
-    doc = store.get(doc_id)
-    if doc.origin == "registered":
-        from pathlib import Path
-        import tempfile
-        from .source_locations import SourceScanItem
-
-        item = SourceScanItem(
-            doc.relative_path, Path(doc.relative_path).name, doc.media_type,
-            doc.size, doc.stable_device, doc.stable_inode, doc.stable_mtime_ns,
-        )
-        with tempfile.TemporaryDirectory(prefix="ci-verify-") as tmp_dir:
-            staged = bench.source_registry.stage(doc.source_location_id, item, Path(tmp_dir))
-            if doc.digest and staged.sha256 != doc.digest:
-                raise ValueError("Registered original changed on disk.")
-    else:
-        store.source_path(doc_id, verify_digest=True)
+    verify_original(store, getattr(bench, "source_registry", None), doc_id)
 
 
 def _proposal_note_fields(proposal: Mapping[str, object]) -> tuple[str, str, str]:
