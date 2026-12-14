@@ -171,6 +171,7 @@ class CaseIntelligenceWorkbench(
         self.workspace.recover_interrupted_matter_purges()
         self.workspace.recover_running_analysis_runs()
         self._stores: dict[str, PilotStore] = {}
+        self._install_lifecycle_catalog_hooks()
         self._store_lock = SourceCacheLock(lambda: self.workspace._lock)
         self._matter_source_locks: dict[str, threading.RLock] = {}
         self._storage_reservation_lock = threading.RLock()

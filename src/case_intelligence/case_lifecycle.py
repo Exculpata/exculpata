@@ -235,6 +235,16 @@ class CaseLifecycleRepository:
             return self.policy(matter_id)
 
     def begin_exit(self, slug, actor_id, *, mode='export_exit', session_id=None, administrator_override=False) -> CaseExit:
+        flush = getattr(self.workspace, '_flush_pending_catalog', None)
+        if flush is not None:
+            flush_matter_id = None
+            with self.workspace._lock:
+                self._session(actor_id, session_id, administrator_override)
+                candidate = self._by_slug(slug, actor_id, administrator_override)
+                if self.workspace.matter_lifecycle(candidate.matter_id).state == 'active':
+                    flush_matter_id = candidate.matter_id
+            if flush_matter_id is not None:
+                flush(flush_matter_id)
         with self._transaction():
             self._session(actor_id, session_id, administrator_override)
             matter = self._by_slug(slug, actor_id, administrator_override)
@@ -249,6 +259,9 @@ class CaseLifecycleRepository:
             if lifecycle.state != 'active':
                 raise WorkspaceProblem('This matter requires recovery before starting an exit.')
             self._idle(matter.matter_id)
+            pending = getattr(self.workspace, '_has_pending_catalog', None)
+            if pending is not None and pending(matter.matter_id):
+                raise WorkspaceProblem('Source catalog reconciliation could not finish before closing this matter. Retry first.')
             now = self.workspace._now()
             eligible = self.workspace._timestamp(
                 self.workspace.current_time() + timedelta(days=CANCELLATION_DAYS))

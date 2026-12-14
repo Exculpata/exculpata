@@ -751,7 +751,9 @@ def disclosure_zip(full, selected, read):
             if row["kind"] == "original":
                 archive.writestr(row["path"], files[row["id"]])
         _require(sum(info.file_size for info in archive.infolist()) <= _MAX_BYTES)
-    return output.getvalue()
+    package = output.getvalue()
+    verify_zip(package, expected_root=full["root_sha256"], selective=True)
+    return package
 
 
 _SECTIONS = ("exhibits", "calculations", "chapters", "gaps")

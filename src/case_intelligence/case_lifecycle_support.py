@@ -23,19 +23,48 @@ def ensure_writable(bench, matter_id):
         raise UploadProblem('This matter is closing and does not accept changes. Reopen it first.', 409)
 
 
+def flush_pending_catalog(bench, matter_id):
+    with source_lock(bench, matter_id):
+        with source_cache_guard(bench):
+            existing = bench._stores.get(matter_id)
+        if existing is not None:
+            try:
+                existing.retry_catalog()
+            except Exception as exc:
+                raise WorkspaceProblem(
+                    'Source catalog reconciliation could not finish before closing this matter. Retry first.'
+                ) from exc
+
+
+def has_pending_catalog(bench, matter_id) -> bool:
+    existing = bench._stores.get(matter_id)
+    return existing is not None and existing.has_pending_catalog()
+
+
 def source_store(bench, matter, *, archive=False):
     if not re.fullmatch(r'ci-matter-[0-9a-f]{32}', matter.matter_id):
         raise RuntimeError('Stored matter identity is invalid.')
-    with source_lock(bench, matter.matter_id), source_cache_guard(bench):
-        state = bench.workspace.matter_lifecycle(matter.matter_id).state
-        if state not in {'active', 'closing', 'purge_failed'}:
-            raise UploadProblem('This matter cannot open its source storage.', 409)
-        existing = bench._stores.get(matter.matter_id)
-        if existing is not None and not archive:
-            if not existing._read_only or state != 'active':
-                return existing
-            existing.close()
-            bench._stores.pop(matter.matter_id)
+    with source_lock(bench, matter.matter_id):
+        reused = None
+        should_retry = False
+        stale_store = None
+        with source_cache_guard(bench):
+            state = bench.workspace.matter_lifecycle(matter.matter_id).state
+            if state not in {'active', 'closing', 'purge_failed'}:
+                raise UploadProblem('This matter cannot open its source storage.', 409)
+            existing = bench._stores.get(matter.matter_id)
+            if existing is not None and not archive:
+                if not existing._read_only or state != 'active':
+                    reused = existing
+                    should_retry = state == 'active'
+                else:
+                    stale_store = bench._stores.pop(matter.matter_id)
+        if stale_store is not None:
+            stale_store.close()
+        if reused is not None:
+            if should_retry:
+                reused.retry_catalog()
+            return reused
         frozen = archive or state != 'active'
 
         @contextmanager
@@ -47,12 +76,18 @@ def source_store(bench, matter, *, archive=False):
             finally:
                 bench.release_temporary_space(matter.matter_id, operation)
 
+        store_ref: list[PilotStore] = []
+
+        def _on_change(change):
+            retrying = bool(store_ref and store_ref[0]._retrying_catalog)
+            bench._apply_source_store_change(matter, change, reconcile_organizations=retrying)
+
         store = PilotStore(
             bench.storage.matters / matter.matter_id / 'sources',
             document_file_limit=bench.storage_policy.document_file_bytes,
             media_file_limit=bench.storage_policy.media_file_bytes,
             upload_session_limit=bench.storage_policy.upload_session_bytes,
-            on_change=None if frozen else lambda change: bench._apply_source_store_change(matter, change),
+            on_change=None if frozen else _on_change,
             mutation_lock=source_lock(bench, matter.matter_id),
             malware_scanner=bench.malware_scanner,
             malware_scan_mode=bench.malware_scan_mode,
@@ -60,15 +95,21 @@ def source_store(bench, matter, *, archive=False):
             write_check=lambda: ensure_writable(bench, matter.matter_id),
             reserve_space=None if frozen else _reserve_forensics,
         )
+        store_ref.append(store)
         if archive:
             return store
-        bench._stores[matter.matter_id] = store
         if not frozen:
-            if store.documents:
-                bench.workspace.reconcile_source_organizations(matter.matter_id, tuple(
-                    (doc.document_id, doc.origin, doc.relative_path or doc.display_name)
-                    for doc in store.documents.values()))
-            bench._sync_source_catalog(matter, tuple(store.documents.values()))
+            try:
+                if store.documents:
+                    bench.workspace.reconcile_source_organizations(matter.matter_id, tuple(
+                        (doc.document_id, doc.origin, doc.relative_path or doc.display_name)
+                        for doc in store.documents.values()))
+                bench._sync_source_catalog(matter, tuple(store.documents.values()))
+            except BaseException:
+                store.close()
+                raise
+        with source_cache_guard(bench):
+            bench._stores[matter.matter_id] = store
         return store
 
 
