@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import weakref
 
-from .exact_index import ExactIndex, ProjectionChanged
+from .exact_index import INDEX_FILENAME, ExactIndex, ProjectionChanged
 from .exact_postings import Source, encode
 from .exact_search import parse_indexed_query
 from .exact_search_results import (
@@ -151,7 +151,7 @@ class IndexedExactSearchBackend:
         ephemeral = ephemeral or store._read_only
         if ephemeral:
             connection = None
-        path = None if connection is not None else ":memory:" if ephemeral else store.root / "verified-exact.sqlite3"
+        path = None if connection is not None else ":memory:" if ephemeral else store.root / INDEX_FILENAME
         def open_index():
             return ExactIndex(path, connection=connection, lock=lock)
 

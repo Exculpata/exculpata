@@ -11,7 +11,7 @@ from typing import Callable, Mapping, Sequence
 from .answer_queries import MAX_SEARCH_CHARS, query_windows, search_windows
 from .exact_search_results import ExactSearchChanged, ExactSearchPage
 from .source_admission import LOAD_FILE_METADATA_STATUS
-from .upload_contracts import DOCX_MEDIA_TYPE, is_media_type
+from .upload_contracts import DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, is_media_type
 from .pilot_records import PilotDocument, PilotUnit
 from .pilot_uploads import PilotStore
 from .retrieval_input import RetrievalUnavailable
@@ -627,7 +627,7 @@ class SourceSupport:
                 else document.media_type
             )
             player_kind = "video" if document.has_video else "audio"
-        elif unit.line_start is not None:
+        elif unit.line_start is not None or document.media_type == PPTX_MEDIA_TYPE:
             location = unit.location
             position = location
             source_review_href = _query_url(

@@ -29,6 +29,19 @@
   <section id="productions">
     <div class="dossier-line"><h2>Production changes</h2><a href="{{ root }}/dossier">Refresh</a></div>
     <p>{{ delta.notice }}</p>
+    {% if delta.families %}
+    <h3>Attachment families</h3>
+    {% for group in delta.families %}
+    <details>
+      <summary>{{ group.parent }} through {{ group.end_attachment }} · {{ group.members|length }} documents</summary>
+      <p>DAT SHA-256 {{ group.dat_sha256 }} · {{ group.index_format|upper }} SHA-256 {{ group.index_sha256 }}</p>
+      <ol>{% for member in group.members %}
+        <li>{{ member.begin_bates }} through {{ member.end_bates }} · DAT row {{ member.row }} ·
+          {{ group.index_format|upper }} rows {{ member.index_rows|join(', ') }}</li>
+      {% endfor %}</ol>
+    </details>
+    {% endfor %}
+    {% endif %}
     {% if not delta.history %}<p>No comparable labels yet.</p>{% endif %}
     {% for batch in delta.history|reverse %}
       <article>
@@ -59,10 +72,34 @@
     {% for item in data.artifacts %}<article>
       <div class="dossier-line"><a href="{{ root }}/sources/{{ item.token }}/forensics">{{ item.name }}</a><small>{{ item.status }}</small></div>
       <p>{{ item.findings|length }} leads · {{ item.children|length }} nested items</p>
-      {% for f in item.findings %}<p>{{ f.kind|replace('_',' ')|capitalize }}{% if f.start_ms is defined %} · {{ f.start_ms }}–{{ f.end_ms }} ms{% endif %}</p>{% endfor %}
+      {% for f in item.findings %}<p>{{ f.kind|replace('_',' ')|capitalize }}{% if f.track is defined %} · Track {{ f.track }}{% endif %}{% if f.start_ms is defined %} · {{ f.start_ms }}{% if f.end_ms is defined %}–{{ f.end_ms }}{% endif %} ms{% endif %}</p>{% endfor %}
       {% for child in item.children if child.status != 'admitted' %}<p class="caution">Check {{ child.name }} · {{ child.status }}</p>{% endfor %}
     </article>{% else %}<p>No tagged originals eligible for inspection.</p>{% endfor %}
   </section>
+  {% if data.movement.timeline %}
+  {% set timeline = data.movement.timeline %}
+  <section aria-labelledby="shared-time">
+    <h2 id="shared-time">Calibrated timeline</h2>
+    <p>{{ timeline.assumption }}</p>
+    <p>Each range shows the earliest and latest possible value. Overlapping times may occur in either order.</p>
+    {% for row in timeline.events %}
+    <article>
+      <h3>{{ row.kind|replace('_',' ')|capitalize }}{% if row.track is defined %} · Track {{ row.track }}{% endif %}</h3>
+      <p>Shared start {{ row.master_start|join(' to ') }} ms · End {{ row.master_end|join(' to ') }} ms</p>
+      {% if row.text %}<blockquote dir="auto">{{ row.text }}</blockquote>{% endif %}
+      {% if row.asr %}<p class="caution">Check machine text, speaker separation and timing in the original.</p>{% endif %}
+      {% if row.extrapolated %}<p class="caution">Outside the span of the supplied clock observations.</p>{% endif %}
+      <details><summary>Original time {{ row.start_ms }}–{{ row.end_ms }} ms</summary>
+        <p>{{ row.support }} · Version {{ row.source_version_id }} · SHA-256 {{ row.sha256 }}</p>
+        {% for source in row.clock_support %}<p>Clock observation · {{ source }}</p>{% endfor %}
+      </details>
+    </article>
+    {% endfor %}
+    {% if timeline.unresolved %}<details><summary>Unplaced observations ({{ timeline.unresolved|length }})</summary>
+      {% for row in timeline.unresolved %}<p>{{ row.kind|replace('_',' ') }} · {{ row.support }}</p>{% endfor %}
+    </details>{% endif %}
+  </section>
+  {% endif %}
   {% if data.movement or data.flows %}
   <section><h2>Movement and transactions</h2>
     <p>{{ data.movement.events|length }} timed observations · {{ data.movement.unresolved|length }} unresolved</p>

@@ -117,7 +117,7 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
     _tool_spec("compare_productions", "Check for changed labels, missing ranges, partial deliveries and identical bytes in tagged discovery.", {"document_ids": _DOCUMENTS}),
     _tool_spec("inspect_artifact", "Inspect a verified original for document or recording anomalies and inventory nested attachments. Leads only.",
                {"document_id": {"type": "string", "minLength": 1}}, ("document_id",)),
-    _tool_spec("solve_movement", "Check structured movement and communication observations with explicit clock and speed bounds. Never infer identity.",
+    _tool_spec("solve_movement", "Check structured movement and communication observations. Select recordings, calibration tables and reports together for an uncertainty timeline. Never infer identity.",
                {"document_ids": _DOCUMENTS}, ("document_ids",)),
     _tool_spec("reconcile_flows", "Trace linked wire confirmations and ownership through tagged discovery tables, with calculation dependencies.",
                {"document_ids": _DOCUMENTS}, ("document_ids",)),
@@ -742,9 +742,13 @@ class MatterToolRuntime:
         self._receipts: dict[str, CalculationReceipt] = {}
         self._ledger_queries: list[dict[str, object]] = []
         self._table_queries: dict[str, tuple[dict, tuple[SourceRef, ...]]] = {}
+        self._production_queries: dict[str, dict] = {}
         self._visual_digests: dict[SourceRef, str] = {}
         self._cited: dict[tuple[str, str, str], SourceRef] = {}
         self._inspected: dict[tuple[str, str, str], SourceRef] = {}
+
+    def production_query(self, receipt_id: str) -> dict | None:
+        return deepcopy(self._production_queries.get(receipt_id))
 
     def table_query(self, receipt_id: str) -> tuple[dict, tuple[SourceRef, ...]] | None:
         """Return the full table scope, including headers and unmatched sections."""
@@ -1283,6 +1287,13 @@ class MatterToolRuntime:
             for media, count in (data.get("counts_by_media_type") or {}).items():
                 calc_inputs.append(CalculationInput(f"media:{media}", str(int(count)), ref_tuple))
             gaps_block = data.get("bates_gaps") or {}
+            if "production" in gaps_block:
+                binding = gaps_block.pop("production")
+                if (not gaps_block["computed"] or binding["document_id"] != gaps_block["load_file_document_id"]
+                        or self.allowed_document_ids is not None):
+                    raise AssistantAccessError("Unverified production scope.")
+                self._production_queries[receipt_id] = deepcopy(binding)
+                gaps_block.update(families=binding["families"], family_gaps=binding["gaps"])
             load_file_ref = gaps_block.get("load_file_ref")
             bates_refs = ref_tuple
             if isinstance(load_file_ref, Mapping) and load_file_ref.get("document_id"):
@@ -1306,6 +1317,19 @@ class MatterToolRuntime:
                 "inputs": [{"label": i.label, "value": i.value} for i in receipt.inputs],
             }
             return data, refs, receipt
+        def _extract_refs(raw_items, default_location: str, *, filter_scope: bool = True) -> list[SourceRef]:
+            return [
+                SourceRef(
+                    str(r["document_id"]), str(r.get("source_name") or ""),
+                    str(r.get("location") or default_location),
+                    str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""),
+                )
+                for r in (raw_items or ())
+                if isinstance(r, Mapping) and r.get("document_id")
+                and (not filter_scope or self.allowed_document_ids is None
+                     or str(r["document_id"]) in self.allowed_document_ids)
+            ]
+
         if tool_name == "get_evidence_graph":
             entity_id = str(args.get("entity_id") or "").strip()
             name_query = str(args.get("name_query") or "").strip()
@@ -1315,26 +1339,9 @@ class MatterToolRuntime:
             handler = getattr(self.backend, "get_evidence_graph", None)
             if not callable(handler):
                 raise AssistantToolError("Evidence graph traversal is not supported by this backend.")
-            data = dict(
-                handler(
-                    self.matter_id,
-                    entity_id=entity_id,
-                    name_query=name_query,
-                    page=page,
-                    document_ids=self.allowed_document_ids,
-                )
-            )
-            refs = [
-                SourceRef(
-                    str(r["document_id"]), str(r.get("source_name") or ""),
-                    str(r.get("location") or "Evidence graph"),
-                    str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""),
-                )
-                for r in (data.get("source_refs") or ())
-                if isinstance(r, Mapping) and r.get("document_id")
-                and (self.allowed_document_ids is None or str(r["document_id"]) in self.allowed_document_ids)
-            ]
-            return data, refs, None
+            data = dict(handler(self.matter_id, entity_id=entity_id, name_query=name_query,
+                                page=page, document_ids=self.allowed_document_ids))
+            return data, _extract_refs(data.get("source_refs"), "Evidence graph"), None
         if tool_name == "list_witness_inconsistencies":
             limit = _int_arg(args, "limit", 50, minimum=1, maximum=MAX_LIST_LIMIT)
             handler = getattr(self.backend, "list_witness_inconsistencies", None)
@@ -1342,16 +1349,7 @@ class MatterToolRuntime:
                 raise AssistantToolError("Witness inconsistency lookup is not supported by this backend.")
             offset = _int_arg(args, "offset", 0, minimum=0)
             data = dict(handler(self.matter_id, limit=limit, offset=offset, document_ids=self.allowed_document_ids))
-            refs = [
-                SourceRef(
-                    str(r["document_id"]), str(r.get("source_name") or ""),
-                    str(r.get("location") or "Witness inconsistency"),
-                    str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""),
-                )
-                for r in (data.get("source_refs") or ())
-                if isinstance(r, Mapping) and r.get("document_id")
-                and (self.allowed_document_ids is None or str(r["document_id"]) in self.allowed_document_ids)
-            ]
+            refs = _extract_refs(data.get("source_refs"), "Witness inconsistency")
             for item in data.get("inconsistencies") or ():
                 clocks = account_clocks(item)
                 receipt = clocks.receipt if clocks else None
@@ -1365,15 +1363,7 @@ class MatterToolRuntime:
                 raise AssistantToolError("Missing reference auditing is not supported by this backend.")
             offset = _int_arg(args, "offset", 0, minimum=0)
             data = dict(handler(self.matter_id, limit=limit, offset=offset, document_ids=self.allowed_document_ids))
-            refs = [
-                SourceRef(
-                    str(r["document_id"]), str(r.get("source_name") or ""),
-                    str(r.get("location") or "Reference audit"),
-                    str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""),
-                )
-                for r in (data.get("source_refs") or ())
-                if isinstance(r, Mapping) and r.get("document_id")
-            ]
+            refs = _extract_refs(data.get("source_refs"), "Reference audit", filter_scope=False)
             # Triage uses the live support tokens for navigation. Model-visible
             # references have the same narrow shape as every other citation.
             data["source_refs"] = [asdict(ref) for ref in refs]
@@ -1416,14 +1406,7 @@ class MatterToolRuntime:
             if not callable(handler):
                 raise AssistantToolError("Entity cross-referencing is not supported by this backend.")
             data = dict(handler(self.matter_id, entity_id=entity_id, name_query=name_query, limit=limit, offset=offset, document_ids=self.allowed_document_ids))
-            refs = [
-                SourceRef(str(r["document_id"]), str(r.get("source_name") or ""), str(r.get("location") or "Entity cross-reference"),
-                          str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""))
-                for r in (data.get("source_refs") or ())
-                if isinstance(r, Mapping) and r.get("document_id")
-                and (self.allowed_document_ids is None or str(r["document_id"]) in self.allowed_document_ids)
-            ]
-            return data, refs, None
+            return data, _extract_refs(data.get("source_refs"), "Entity cross-reference"), None
         if tool_name == "read_full_text_findings":
             run_id = str(args.get("run_id") or "").strip()
             decision_filter = str(args.get("decision_filter") or "").strip()
@@ -1458,11 +1441,7 @@ class MatterToolRuntime:
             if not callable(handler):
                 raise AssistantToolError("Visual page inspection is not supported by this backend.")
             data = dict(handler(self.matter_id, document_id=doc_id, page=page, focus=focus, document_ids=self.allowed_document_ids))
-            refs = [
-                SourceRef(str(r["document_id"]), str(r.get("source_name") or ""), str(r.get("location") or f"Page {page}"),
-                          str(r.get("source_version_id") or ""), str(r.get("excerpt_digest") or ""))
-                for r in (data.get("source_refs") or ()) if isinstance(r, Mapping) and r.get("document_id")
-            ]
+            refs = _extract_refs(data.get("source_refs"), f"Page {page}", filter_scope=False)
             if any(ref.document_id != doc_id for ref in refs):
                 raise AssistantAccessError("Image inspection returned a different document.")
             image_digest = str(data.get("image_sha256") or "")

@@ -4,7 +4,7 @@ const createUploadPlan = ({
   maximumPreflightRequestBytes, maximumUploadSessionBytes, maximumMediaFileBytes,
   maximumUploadFileBytes, mediaLimitLabel, documentLimitLabel,
 }) => {
-  const securityCheckedSuffixes = new Set(["jpg", "jpeg", "png", "tif", "tiff", "eml", "csv", "tsv", "xlsx", "dat", "opt", "lfp", "dii"]);
+  const securityCheckedSuffixes = new Set(["jpg", "jpeg", "png", "tif", "tiff", "eml", "csv", "tsv", "xlsx", "dat", "opt", "lfp", "dii", "zip", "tar", "gz", "bz2", "mbox", "xml", "html", "sqlite", "pptx"]);
   const requiresSecurityCheck = (name, policy = "extended") => {
     if (policy === "disabled") return false;
     if (policy === "all") return true;
@@ -598,8 +598,8 @@ const createUploadPlan = ({
     files.forEach((file) => {
       const path = file.webkitRelativePath || file.name;
       const suffix = file.name.toLocaleLowerCase().split(".").pop();
-      const mediaSuffixes = ["wav", "mp3", "m4a", "ogg", "opus", "mp4", "mov", "webm"];
-      const reviewSuffixes = ["pdf", "docx", "txt", "jpg", "jpeg", "png", "tif", "tiff", "eml", "csv", "tsv", "xlsx", "dat", "opt", "lfp", "dii"];
+      const mediaSuffixes = ["wav", "mp3", "m4a", "ogg", "opus", "mp4", "mov", "webm", "mkv"];
+      const reviewSuffixes = ["pdf", "docx", "txt", "jpg", "jpeg", "png", "tif", "tiff", "eml", "csv", "tsv", "xlsx", "dat", "opt", "lfp", "dii", "zip", "tar", "gz", "bz2", "mbox", "xml", "html", "sqlite", "pptx"];
       if (![...reviewSuffixes, ...mediaSuffixes].includes(suffix)) throw new Error(`${file.name} is not a supported review source.`);
       if (!file.size) throw new Error(`${file.name} is empty.`);
       const maximum = mediaSuffixes.includes(suffix) ? maximumMediaFileBytes : maximumUploadFileBytes;

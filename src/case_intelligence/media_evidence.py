@@ -334,13 +334,9 @@ class TranscriptionV2Client:
     @staticmethod
     def _safe_suffix(media_type: str) -> str:
         return {
-            "audio/wav": ".wav",
-            "audio/mpeg": ".mp3",
-            "audio/mp4": ".m4a",
-            "audio/ogg": ".ogg",
-            "video/mp4": ".mp4",
-            "video/quicktime": ".mov",
-            "video/webm": ".webm",
+            "audio/wav": ".wav", "audio/mpeg": ".mp3", "audio/mp4": ".m4a",
+            "audio/ogg": ".ogg", "video/mp4": ".mp4",
+            "video/quicktime": ".mov", "video/webm": ".webm", "video/x-matroska": ".mkv",
         }.get(media_type, ".media")
 
     def submit(

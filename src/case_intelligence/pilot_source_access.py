@@ -20,6 +20,10 @@ def load_readonly_registry(store):
                       store.derived, store.quarantine_root):
         if directory.is_symlink() or not directory.is_dir():
             raise RuntimeError("Frozen source storage is unavailable or unsafe.")
+    if store.forensic_staging.is_symlink() or (
+        store.forensic_staging.exists() and not store.forensic_staging.is_dir()
+    ):
+        raise RuntimeError("Frozen source storage is unavailable or unsafe.")
     if store.registry_path.is_symlink() or not store.registry_path.is_file():
         raise RuntimeError("The source registry requires recovery before export.")
     if store.manifest_path.is_symlink() or not store.manifest_path.is_file():

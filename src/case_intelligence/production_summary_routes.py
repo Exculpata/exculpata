@@ -22,7 +22,13 @@ def install_production_summary_routes(app, *, bench, authorized_matter, auth_con
         membership(matter, actor)
         store = bench.source_store(matter)
         try:
-            payload = summary.build_summary(matter.display_name, slug, store, load_file)
+            def collection_membership():
+                return {row.document_id: row.collection_id for row in bench.workspace.source_organizations(matter.matter_id)}
+
+            collections = collection_membership()
+            payload = summary.build_summary(matter.display_name, slug, store, load_file, collections=collections)
+            if collections != collection_membership():
+                raise WorkspaceProblem("The production changed during review")
         except WorkspaceProblem as exc:
             raise HTTPException(409, str(exc)) from exc
         except (ValueError, csv.Error) as exc:

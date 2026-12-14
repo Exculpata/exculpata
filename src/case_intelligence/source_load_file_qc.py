@@ -6,7 +6,7 @@ from collections import Counter, defaultdict, namedtuple
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from .source_load_files import Finding, LoadFileError, parse_dat, parse_opt, resolve_volume_path
+from .source_image_load_files.delimited import Finding, LoadFileError, parse_dat, parse_opt, resolve_volume_path
 
 BatesRange = namedtuple("BatesRange", "begin end file line page_count")
 QCReport = namedtuple("QCReport", "document_count page_count documents pages ranges joined_pages families findings")

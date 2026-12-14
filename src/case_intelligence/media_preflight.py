@@ -12,6 +12,7 @@ from typing import Callable
 
 from .upload_contracts import UploadProblem
 from .source_playback import _probe_media
+from .media_formats import local_options
 
 REVISION = "webrtcvad-2.0.14-mode3-30ms-v1"
 MAX_SECONDS = 600
@@ -62,7 +63,7 @@ def inspect_recording(
 
     command = [
         resolve_binary("ffmpeg") or "/usr/bin/ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
-        "-protocol_whitelist", "file,pipe", "-i", str(source),
+        *local_options(media_type), "-i", str(source),
         "-map", "0:a:0", "-vn", "-t", str(MAX_SECONDS),
         "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "16000",
         "-f", "s16le", "pipe:1",

@@ -4,6 +4,7 @@ from __future__ import annotations
 from io import BytesIO
 from pathlib import PurePosixPath
 
+import anyio
 from fastapi import Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.datastructures import Headers
@@ -13,6 +14,8 @@ from .case_assistant_calculations import AssistantAccessError
 from .discovery_forensics import inspect_document, materialize_child
 from .workbench_assistant import WorkbenchToolBackend
 from .upload_contracts import UploadProblem, canonical_media_type
+
+_MAX_CONCURRENT_FORENSICS = 2
 
 
 def _importable(row):
@@ -27,6 +30,8 @@ def _importable(row):
 def install_forensics_routes(app, *, bench, authorized_matter, auth_context, refresh_authority,
                              templates, audit, require_csrf, upload_sources):
     ctx = app.state.app_context
+    forensics_capacity = anyio.CapacityLimiter(_MAX_CONCURRENT_FORENSICS)
+    app.state.forensics_capacity = forensics_capacity
 
     def resolve(request, slug, token):
         matter = authorized_matter(request, slug)
@@ -39,14 +44,20 @@ def install_forensics_routes(app, *, bench, authorized_matter, auth_context, ref
 
     @app.get("/matters/{slug}/sources/{token}/forensics", response_class=HTMLResponse,
              dependencies=[Depends(ctx.require_matter_response_lease)])
-    def review_original(request: Request, slug: str, token: str):
+    async def review_original(request: Request, slug: str, token: str):
         actor = auth_context(request)
         matter, store, document = resolve(request, slug, token)
         override = getattr(request.state, "administrator_matter_override", None) == matter.matter_id
-        try:
-            report = (inspect_document(store, document) if override else get_artifact_report(
+        if forensics_capacity.borrowed_tokens >= forensics_capacity.total_tokens:
+            raise HTTPException(503, "Original inspection is busy. Try again shortly.", headers={"Retry-After": "3"})
+
+        def _inspect():
+            return (inspect_document(store, document) if override else get_artifact_report(
                 WorkbenchToolBackend(bench, actor.principal_id), matter.matter_id, document,
             ))
+
+        try:
+            report = await anyio.to_thread.run_sync(_inspect, limiter=forensics_capacity)
         except AssistantAccessError as exc:
             raise HTTPException(404, "Source not found") from exc
         fresh = refresh_authority(request, slug, actor, override)

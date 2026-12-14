@@ -17,17 +17,18 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, Iterable
 
+from . import docx_extract
 from .malware_scan import MalwareScanner
-from .source_admission import (
-    LOAD_FILE_COMPLETION_MESSAGE, is_stored_load_file,
-)
+from .mobile_extract import mobile_sections
+from .source_admission import LOAD_FILE_COMPLETION_MESSAGE, is_stored_load_file
 from .upload_contracts import (
     MAX_FILES as MAX_FILES, MAX_FILE_BYTES, MAX_MEDIA_FILE_BYTES, MAX_UPLOAD_SESSION_ITEMS as MAX_UPLOAD_SESSION_ITEMS,
     MAX_UPLOAD_INTAKE_ITEMS as MAX_UPLOAD_INTAKE_ITEMS, MAX_UPLOAD_SESSION_BYTES, MAX_RAW_REQUEST_BYTES, MAX_TEXT_CHARS, MAX_TEXT_UTF8_BYTES,
     MAX_TEXT_LINES, MAX_TEXT_LINE_CHARS, MAX_TEXT_CHUNKS, TEXT_LINES_PER_CHUNK,
     PDF_TIMEOUT_SECONDS as PDF_TIMEOUT_SECONDS, MAX_PDF_PAGES as MAX_PDF_PAGES, MAX_PDF_PAGE_CHARS,
-    MAX_PDF_TOTAL_CHARS, MAX_PDF_CHUNKS, MAX_OCR_PAGES, MAX_EXPANDED_OCR_PAGES, DOCX_MEDIA_TYPE, IMAGE_MEDIA_TYPES,
-    EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, AUDIO_MEDIA_TYPES as AUDIO_MEDIA_TYPES, VIDEO_MEDIA_TYPES as VIDEO_MEDIA_TYPES, UploadProblem,
+    MAX_PDF_TOTAL_CHARS, MAX_PDF_CHUNKS, MAX_OCR_PAGES, MAX_EXPANDED_OCR_PAGES, DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, IMAGE_MEDIA_TYPES,
+    EMAIL_MEDIA_TYPES, MOBILE_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES,
+    AUDIO_MEDIA_TYPES as AUDIO_MEDIA_TYPES, VIDEO_MEDIA_TYPES as VIDEO_MEDIA_TYPES, UploadProblem,
     is_media_type, media_kind as media_kind,
     maximum_file_bytes, canonical_media_type as canonical_media_type,
 )
@@ -145,11 +146,13 @@ class PilotStore(
         malware_scan_mode: str = "extended",
         read_only: bool = False,
         write_check: Callable[[], None] | None = None,
+        reserve_space: Callable[[int, str], object] | None = None,
     ) -> None:
         self._lock = mutation_lock or threading.RLock()
         self._retired = False
         self._read_only = read_only
         self._write_check = write_check
+        self._reserve_space = reserve_space
         self._registry: sqlite3.Connection | None = None
         self.document_file_limit = int(document_file_limit)
         self.media_file_limit = int(media_file_limit)
@@ -177,6 +180,7 @@ class PilotStore(
             raise RuntimeError("pilot storage cannot be a symbolic link")
         self.files = self.root / "files"
         self.staging = self.root / "staging"
+        self.forensic_staging = self.root / "forensic-staging"
         self.incoming = self.root / "incoming"
         self.derived = self.root / "derived"
         self.quarantine_root = self.root / "quarantine"
@@ -192,21 +196,40 @@ class PilotStore(
         self.root.mkdir(parents=True, exist_ok=True)
         self.files.mkdir(exist_ok=True)
         self.staging.mkdir(exist_ok=True)
+        self.forensic_staging.mkdir(mode=0o700, exist_ok=True)
         self.incoming.mkdir(exist_ok=True)
         self.derived.mkdir(exist_ok=True)
         self.quarantine_root.mkdir(exist_ok=True)
         for directory in (
             self.files,
             self.staging,
+            self.forensic_staging,
             self.incoming,
             self.derived,
             self.quarantine_root,
         ):
             if directory.is_symlink() or not directory.is_dir():
                 raise RuntimeError("pilot storage directory is unsafe")
+        self.forensic_staging.chmod(0o700)
         self._reconcile_staging()
+        self._reconcile_forensic_staging()
         self._load()
         self.source_changes = SourceChanges(self)
+
+    def _reconcile_forensic_staging(self) -> None:
+        with os.scandir(self.forensic_staging) as entries:
+            abandoned = tuple(Path(entry.path) for entry in entries)
+        for item in abandoned:
+            securely_delete_owned_tree(item, allowed_parent=self.forensic_staging)
+        self._fsync_directory(self.forensic_staging)
+
+    @contextmanager
+    def reserve_forensic_space(self, size: int, purpose: str = "recording inspection"):
+        if self._reserve_space is None:
+            yield
+            return
+        with self._reserve_space(size, purpose):
+            yield
 
     @contextmanager
     def mutation_guard(self):
@@ -306,6 +329,10 @@ class PilotStore(
                 if sections
                 else f"{frame_count} image frame{'s' if frame_count != 1 else ''} ready; no searchable text was recognized"
             )
+            if document.media_type == "image/tiff" and len(sections) < frame_count:
+                seen = {section.number for section in sections}
+                missing = ", ".join(str(n) for n in range(1, frame_count + 1) if n not in seen)
+                document.message += f". No OCR available for frames {missing}."
             if progress is not None:
                 progress("Recognizing image text", frame_count, frame_count)
             return
@@ -336,11 +363,14 @@ class PilotStore(
             if progress is not None:
                 progress("Reading email", len(sections), len(sections))
             return
-        if document.media_type in SPREADSHEET_MEDIA_TYPES:
+        mobile = document.media_type in MOBILE_MEDIA_TYPES.values()
+        if mobile or document.media_type in SPREADSHEET_MEDIA_TYPES:
             from .extended_extract import extract_delimited, extract_xlsx
 
             try:
-                if document.media_type == "text/csv":
+                if mobile:
+                    sections, gaps = mobile_sections(source, Path(document.display_name).suffix.casefold())
+                elif document.media_type == "text/csv":
                     sections = extract_delimited(source, ",")
                 elif document.media_type == "text/tab-separated-values":
                     sections = extract_delimited(source, "\t")
@@ -362,11 +392,13 @@ class PilotStore(
             document.page_count = len(sections)
             document.state = "ready"
             document.message = (
+                f"Mobile export. {len(sections)} events, {gaps} review gaps. Inspect the original report."
+                if mobile else
                 f"Spreadsheet ready with {len(sections)} review section"
                 f"{'s' if len(sections) != 1 else ''}; formulas were not executed"
             )
             if progress is not None:
-                progress("Reading spreadsheet", len(sections), len(sections))
+                progress("Reading mobile export" if mobile else "Reading spreadsheet", len(sections), len(sections))
             return
         if document.media_type == "application/pdf":
             from .native_pdf import extract_pdf_pages
@@ -459,23 +491,23 @@ class PilotStore(
             notes.append("Complete page reading is not established.")
             document.message = ("Needs OCR. " if not units else "") + "; ".join(notes)
             return
-        if document.media_type == DOCX_MEDIA_TYPE:
-            from .docx_extract import extract_docx_sections
-
+        if document.media_type in (DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE):
+            word = document.media_type == DOCX_MEDIA_TYPE
+            label = "DOCX" if word else "PPTX"
             try:
-                sections = extract_docx_sections(source)
+                extractor = docx_extract.extract_docx_sections if word else docx_extract.extract_pptx_sections
+                sections = extractor(source)
             except ValueError as exc:
                 message = str(exc)
                 if "exceeds" in message or "timed out" in message:
                     raise UploadProblem(message) from exc
-                raise UploadProblem("That DOCX is damaged or malformed. Check the file and try again.") from exc
+                raise UploadProblem(f"That {label} is damaged or malformed. Check the file and try again.") from exc
             if not sections:
-                raise UploadProblem("The DOCX contains no searchable text.")
+                raise UploadProblem(f"The {label} contains no searchable text.")
             units = [
                 PilotUnit(
-                    section.section_number,
-                    section.text,
-                    excerpt_digest=self._digest_text(section.text),
+                    section.section_number, section.text, excerpt_digest=self._digest_text(section.text),
+                    location_label="" if word else f"Slide {section.slide}",
                 )
                 for section in sections
             ]
@@ -670,61 +702,6 @@ class PilotStore(
         with self._lock:
             self._ensure_active()
             return len(self.documents)
-
-    def remove(self, document_id: str) -> None:
-        with self._lock:
-            self._ensure_writable()
-            document = self.get(document_id)
-            if document.stored_name:
-                target = self.files / document.stored_name
-                if target.parent != self.files or target.is_symlink():
-                    raise RuntimeError("pilot removal refused")
-                if target.exists():
-                    mode = target.stat(follow_symlinks=False).st_mode
-                    if not stat.S_ISREG(mode):
-                        raise RuntimeError("pilot removal refused")
-                    target.unlink()
-                    self._fsync_directory(self.files)
-            self._drop_units(document)
-            if document.playback_name and re.fullmatch(
-                r"[0-9a-f]{32}\.playback\.mp4", document.playback_name
-            ):
-                (self.derived / document.playback_name).unlink(missing_ok=True)
-                self._fsync_directory(self.derived)
-            del self.documents[document_id]
-            self._save((), removed_document_ids=(document_id,))
-
-    def _close_registry_locked(self) -> None:
-        if self._registry is not None:
-            self._registry.close()
-            self._registry = None
-
-    def close(self) -> None:
-        """Close the per-matter registry after background users have stopped."""
-
-        with self._lock:
-            self._close_registry_locked()
-            self._retired = True
-
-    def quarantine(self, destination: Path) -> Path:
-        """Atomically retire this owned source root onto the same storage boundary."""
-
-        target = Path(destination)
-        with self._lock:
-            self._ensure_writable()
-            if self.root.is_symlink() or not self.root.is_dir():
-                raise RuntimeError("matter source storage is unsafe")
-            if target.exists() or target.is_symlink():
-                raise RuntimeError("matter purge quarantine already exists")
-            if target.parent.is_symlink() or not target.parent.is_dir():
-                raise RuntimeError("matter purge quarantine is unsafe")
-            self._close_registry_locked()
-            os.replace(self.root, target)
-            self._fsync_directory(target.parent)
-            self._fsync_directory(self.root.parent)
-            self._retired = True
-        return target
-
 
 def securely_delete_owned_tree(path: Path, *, allowed_parent: Path) -> None:
     """Delete one exact owned quarantine tree without following symbolic links."""

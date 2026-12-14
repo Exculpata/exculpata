@@ -10,6 +10,7 @@ from typing import Mapping
 import unicodedata
 from .bates_gaps import BatesDocument, compute_bates_gaps
 from .upload_contracts import UploadProblem
+from .production_links import family_links
 from .source_load_files import parse_dat
 from .export_rendering import md_inline
 from .store_records import WorkspaceProblem
@@ -55,7 +56,14 @@ def _safe_rel_path(value: str) -> str:
     return '/'.join(part for part in parts if part not in {'', '.'}).casefold()
 
 
-def parse_dat_load_file(path: Path, *, field_map: Mapping[str, str] | None = None) -> list[dict[str, str]]:
+def verified_images(families, load_id):
+    return {(m["begin_bates"], m["end_bates"]): m["image_paths"][0]
+            for group in families if group["dat_document_id"] == load_id
+            for m in group["members"] if not (m["native_path"] or m["text_path"]) and m["image_count"] == 1}
+
+
+def parse_dat_load_file(path: Path, *, field_map: Mapping[str, str] | None = None,
+                        images=None) -> list[dict[str, str]]:
     """Parse a Concordance DAT file via the shared bounded parser into summary rows."""
     headers: list[str] = []
     problems: list[str] = []
@@ -85,7 +93,7 @@ def parse_dat_load_file(path: Path, *, field_map: Mapping[str, str] | None = Non
                 raise ValueError('Ambiguous DAT header mapping')
             if len(matches) == 1:
                 role_idx[role] = matches[0]
-    if 'begin_bates' not in role_idx or ('native_path' not in role_idx and 'text_path' not in role_idx):
+    if 'begin_bates' not in role_idx or (not images and 'native_path' not in role_idx and 'text_path' not in role_idx):
         raise ValueError('DAT load file requires a Begin Bates column and a native or text path column')
 
     begin_i = role_idx['begin_bates']
@@ -97,6 +105,8 @@ def parse_dat_load_file(path: Path, *, field_map: Mapping[str, str] | None = Non
         native_val = values[native_i] if native_i is not None else ''
         text_val = values[text_i] if text_i is not None else ''
         chosen = native_val if (native_val.strip() or _has_control(native_val)) else text_val
+        if not chosen and images and end_i is not None:
+            chosen = images.get((values[begin_i], values[end_i]), '')
         rows.append({
             'path': chosen,
             'begin_bates': values[begin_i],
@@ -164,7 +174,7 @@ def visible(text):
     return ''.join(f'[U+{ord(c):04X}]' if unicodedata.category(c) in {'Cc', 'Cf', 'Mn', 'Me'} else c for c in text)
 
 
-def build_summary(name, slug, store, load_file_token='', *, field_map: Mapping[str, str] | None = None):
+def build_summary(name, slug, store, load_file_token='', *, field_map: Mapping[str, str] | None = None, collections=None):
     with store.mutation_guard():
         documents = tuple(replace(d) for d in store.documents.values())
         versions = {d.document_id: (d.version_id, d.digest) for d in documents}
@@ -180,6 +190,7 @@ def build_summary(name, slug, store, load_file_token='', *, field_map: Mapping[s
         overview.append(line(f'Recorded PDF pages: {sum(d.page_count for d in pdfs)}', pdfs))
         failed = [line(f'{d.display_name}: {d.state}', [d]) for d in documents if d.state != 'ready']
         rows, bates, facts, load_file = [], [], (), None
+        families, problems, links = [], [], []
         try:
             if load_file_token:
                 load = replace(store.get_by_action_token(load_file_token))
@@ -192,7 +203,24 @@ def build_summary(name, slug, store, load_file_token='', *, field_map: Mapping[s
                 if digest != load.digest:
                     raise WorkspaceProblem('The load file changed during the build')
                 if suffix == '.dat':
-                    rows = _resolve_dat_rows(documents, parse_dat_load_file(load_path, field_map=field_map), load)
+                    families, problems = family_links(
+                        store, documents, selected_dat=load.document_id, collections=collections, field_map=field_map,
+                    )
+                    images = verified_images(families, load.document_id)
+                    rows = _resolve_dat_rows(documents, parse_dat_load_file(
+                        load_path, field_map=field_map, images=images), load)
+                    by_id = {doc.document_id: doc for doc in documents}
+                    for group in families:
+                        index = by_id[group["index_document_id"]]
+                        for member in group["members"]:
+                            target = by_id[member["document_id"]]
+                            links.append(line(
+                                f"Family {group['parent']} · {member['begin_bates']} to {member['end_bates']} · "
+                                f"DAT row {member['row']} · {group['index_format'].upper()} rows "
+                                + ", ".join(map(str, member["index_rows"])), [load, index, target]
+                            ))
+                    for issue in problems:
+                        links.append(line(f"Row {issue['row']} · {issue['reason']}", [by_id[issue["document_id"]]]))
                 else:
                     rows = parse_load_file(raw)
                 load_file = dict(document_id=load.document_id, version_id=load.version_id, sha256=digest)
@@ -212,6 +240,8 @@ def build_summary(name, slug, store, load_file_token='', *, field_map: Mapping[s
             if versions != {d.document_id: (d.version_id, d.digest) for d in store.documents.values()}:
                 raise WorkspaceProblem('The production changed during the build')
             sections = [('Overview', overview), ('Failed and unreadable files', failed), ('Bates gaps', bates)]
+            if links:
+                sections.append(("Attachment families", links))
             for item in [item for _, items in sections for item in items] + [asdict(f) for f in facts]:
                 for identity in item['cited_ids']:
                     citations[tuple(identity)]
@@ -220,7 +250,8 @@ def build_summary(name, slug, store, load_file_token='', *, field_map: Mapping[s
         except (UploadProblem, OSError) as exc:
             raise WorkspaceProblem('The load file changed or is no longer available') from exc
         return dict(name=name, slug=slug, notice=NOTICE, facts=[asdict(f) for f in facts], load_rows=rows,
-                    load_file=load_file, sections=sections, citations=list(citations.items()),
+                    families=families, family_gaps=problems, load_file=load_file, sections=sections,
+                    citations=list(citations.items()),
                     counts={kind: sum(f.kind == kind for f in facts) for kind in ('missing', 'possible')},
                     choices=[dict(token=store.action_token(d), name=d.display_name) for d in documents
                              if d.relative_path.lower().endswith(SUPPORTED_LOAD_SUFFIXES)])

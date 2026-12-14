@@ -7,7 +7,7 @@ from typing import Protocol, Sequence
 from .evidence_contracts import format_timestamp
 
 
-_MEDIA_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".opus", ".mp4", ".mov", ".webm"}
+_MEDIA_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".opus", ".mp4", ".mov", ".webm", ".mkv"}
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,8 @@ class Candidate:
         if self.line_start is not None:
             end = self.line_end or self.line_start
             return f"Lines {self.line_start}–{end}" if end != self.line_start else f"Line {self.line_start}"
+        if self.source_name.casefold().endswith(".pptx") and self.location_label:
+            return self.location_label
         if self.source_name.casefold().endswith(".docx"):
             return f"Section {self.page_number}"
         return f"Page {self.page_number}"

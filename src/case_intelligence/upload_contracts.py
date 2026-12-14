@@ -1,7 +1,7 @@
 """Accepted source types, upload errors and shared resource ceilings."""
 from __future__ import annotations
 
-from .container_evidence import ARCHIVE_MEDIA_TYPES
+from .discovery_formats import ARCHIVE_MEDIA_TYPES, DOCX_MEDIA_TYPE, MOBILE_MEDIA_TYPES, PPTX_MEDIA_TYPE
 import re
 from .source_admission import LOAD_FILE_MEDIA_TYPE, LOAD_FILE_SUFFIXES, LoadFileAdmissionError
 
@@ -43,11 +43,12 @@ OCR_CONFIDENT_WORD = 80
 OCR_REORIENT_LOW_SHARE = 0.25
 OCR_REORIENT_DEGREES = (180, 90, 270)
 MAX_OCR_TSV_BYTES = 16 * 1024 * 1024
-DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DOCUMENT_MEDIA_TYPES = {
+    **MOBILE_MEDIA_TYPES,
     **dict.fromkeys(LOAD_FILE_SUFFIXES, LOAD_FILE_MEDIA_TYPE),
     ".pdf": "application/pdf",
     ".docx": DOCX_MEDIA_TYPE,
+    ".pptx": PPTX_MEDIA_TYPE,
     ".txt": "text/plain",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -68,16 +69,24 @@ SPREADSHEET_MEDIA_TYPES = {
 }
 EXTENDED_SOURCE_SUFFIXES = {
     *LOAD_FILE_SUFFIXES, *ARCHIVE_MEDIA_TYPES, ".jpg", ".jpeg", ".png", ".tif", ".tiff",
-    ".eml", ".csv", ".tsv", ".xlsx",
+    ".eml", ".csv", ".tsv", ".xlsx", ".pptx", *MOBILE_MEDIA_TYPES,
 }
 AUDIO_MEDIA_TYPES = {
     ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg",
 }
-VIDEO_MEDIA_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
+VIDEO_MEDIA_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+                     ".mkv": "video/x-matroska"}
 MEDIA_TYPES = {**AUDIO_MEDIA_TYPES, **VIDEO_MEDIA_TYPES}
 _ALLOWED = {**DOCUMENT_MEDIA_TYPES, **MEDIA_TYPES, **ARCHIVE_MEDIA_TYPES}
 _MEDIA_TYPE_ALIASES = {
+    ".pptx": {"", PPTX_MEDIA_TYPE, "application/octet-stream"},
+    ".xml": {"", "application/xml", "text/xml", "application/octet-stream"},
+    ".html": {"", "text/html", "application/octet-stream"},
+    ".sqlite": {"", "application/vnd.sqlite3", "application/x-sqlite3", "application/octet-stream"},
     ".zip": {"", "application/zip", "application/x-zip-compressed", "application/octet-stream"},
+    ".gz": {"", "application/gzip", "application/x-gzip", "application/x-tar", "application/octet-stream"},
+    ".bz2": {"", "application/x-bzip2", "application/x-tar", "application/octet-stream"},
+    ".mbox": {"", "application/mbox", "application/octet-stream", "text/plain"},
     ".tar": {"", "application/x-tar", "application/tar", "application/octet-stream"},
     **{suffix: {"", LOAD_FILE_MEDIA_TYPE, "application/octet-stream"} for suffix in LOAD_FILE_SUFFIXES},
     ".wav": {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"},
@@ -88,6 +97,7 @@ _MEDIA_TYPE_ALIASES = {
     ".mp4": {"video/mp4", "audio/mp4"},
     ".mov": {"video/quicktime"},
     ".webm": {"video/webm", "audio/webm"},
+    ".mkv": {"", "video/x-matroska", "audio/x-matroska", "application/octet-stream"},
     ".jpg": {"", "image/jpeg", "image/pjpeg"},
     ".jpeg": {"", "image/jpeg", "image/pjpeg"},
     ".png": {"", "image/png"},

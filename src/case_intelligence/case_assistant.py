@@ -1179,14 +1179,19 @@ class CaseAssistant:
         """Run one local agenda entry. Only the tool runtime can supply evidence."""
         result = runtime.invoke(name, args)
         topics = ("matrix", "changes", "chapters", "mutations", "remaining", "arrived",
-                  "proofs", "leads", "unresolved", "ownership", "cycles", "findings", "children")
+                  "proofs", "leads", "unresolved", "ownership", "cycles", "findings", "children", "families",
+                  "statements", "traces", "ownership_bounds", "events", "ordering", "layers", "revisions", "tracks")
         refs = list(result.get("source_refs", ()))
         if name == "inspect_artifact":
             refs.append({k: result[k] for k in ("document_id", "source_version_id", "sha256")})
         elif name == "compare_productions":
             refs.extend(result["occurrences"])
         review = {k: result[k] for k in ("mutations", "remaining", "arrived", "proofs", "leads", "unresolved",
-                                         "ownership", "cycles", "findings") if result.get(k)}
+                                         "ownership", "cycles", "findings", "families", "statements", "traces",
+                                         "ownership_bounds", "events", "ordering", "timeline", "coverage",
+                                         "revisions", "tracks") if result.get(k)}
+        if result.get("layers"):
+            review["layers"] = [{k: v for k, v in layer.items() if k != "text"} for layer in result["layers"]]
         if name == "stress_test_theory":
             review["issues"] = result["stress"]["leads"]
             review["outlines"] = [dict(chapter_id=c["chapter_id"], witness=c["witness"], topics=c["topics"],

@@ -256,6 +256,12 @@ def _check_source_boundary(store):
             raise ArchiveProblem('Source staging or quarantine storage is unsafe.')
         if any(directory.iterdir()):
             raise ArchiveProblem('Unresolved staged or quarantined material blocks preservation. Resolve it before closing.')
+    if store.forensic_staging.is_symlink() or (
+        store.forensic_staging.exists() and not store.forensic_staging.is_dir()
+    ):
+        raise ArchiveProblem('Source staging or quarantine storage is unsafe.')
+    if store.forensic_staging.exists() and any(store.forensic_staging.iterdir()):
+        raise ArchiveProblem('Unresolved staged or quarantined material blocks preservation. Resolve it before closing.')
     expected_files = {document.stored_name for document in store.documents.values() if document.stored_name}
     expected_derived = {name for document in store.documents.values()
                         for name in (document.units_file, document.playback_name) if name}

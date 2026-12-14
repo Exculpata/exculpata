@@ -6,6 +6,7 @@ their actual line endings and folded headers rather than a re-serialization.
 from __future__ import annotations
 
 import base64
+import bz2
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesHeaderParser
@@ -18,10 +19,11 @@ import stat
 import struct
 import tarfile
 import tempfile
-import unicodedata
-from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
+from zipfile import BadZipFile, ZipFile
 import zlib
 
+from .archive_parts import office_parts, safe_name, validate_zip, zip_bytes, zip_issue
+from .discovery_formats import ARCHIVE_MEDIA_TYPES
 from .document_forensics import email_hops
 from .source_admission import scan_verified_upload
 
@@ -29,10 +31,9 @@ MAX_CHILDREN = 256
 MAX_EXPANDED = 50 * 1024**2
 MAX_DEPTH = 6
 MAX_MEMBER = 25 * 1024**2
-_MAX_RATIO = 100
 _MAX_ENTRIES = 2048
 _MAX_HEADERS = 64 * 1024
-_CONTAINER = (".eml", ".zip", ".tar")
+_CONTAINER = (".eml", *ARCHIVE_MEDIA_TYPES)
 _TRAPS = (ValueError, TypeError, IndexError, KeyError, OSError, RuntimeError, OverflowError, BadZipFile,
           tarfile.TarError, zlib.error, struct.error, RecursionError, NotImplementedError)
 
@@ -50,58 +51,11 @@ def scanned(raw: bytes, digest: str, scanner) -> bool:
         return False
 
 
-def _safe(name: str) -> bool:
-    parts = name.split("/")
-    return bool(len(name.encode("utf-8")) <= 2048 and "\\" not in name and ":" not in name
-                and not any(unicodedata.category(ch) in ("Cc", "Cf", "Cs") for ch in name)
-                and all(part not in ("", ".", "..") and part.rstrip(" .") == part
-                        and len(part.encode("utf-8")) <= 240
-                        and not re.fullmatch(r"(?i)(?:con|aux|prn|nul|com\d|lpt\d)(?:\..*)?", part)
-                        for part in parts))
-
-
-def _validate_zip(raw: bytes) -> None:
-    """Bound central-directory parsing before ZipFile allocates any ZIP records."""
-    end = raw.rfind(b"PK\x05\x06", max(0, len(raw) - 65557))
-    if end < 0 or end + 22 > len(raw):
-        raise ValueError("Missing ZIP directory")
-    disk, start, here, total, size, offset, comment = struct.unpack_from("<4H2IH", raw, end + 4)
-    if (disk or start or here != total or total > _MAX_ENTRIES or size > 2 * 1024**2
-            or offset + size != end or end + 22 + comment != len(raw)
-            or (end >= 20 and raw[end-20:end-16] == b"PK\x06\x07")):
-        raise ValueError("ZIP directory cannot be bounded")
-    for _ in range(total):
-        if raw[offset:offset+4] != b"PK\x01\x02":
-            raise ValueError("Bad directory entry")
-        fields = struct.unpack_from("<3H", raw, offset + 28)
-        offset += 46 + sum(fields)
-    if offset != end:
-        raise ValueError("Directory and count disagree")
-
-
-def _zip_issue(info):
-    mode = stat.S_IFMT(info.external_attr >> 16)
-    if mode not in (0, stat.S_IFREG):
-        return "non_regular"
-    if info.flag_bits & 1:
-        return "encrypted"
-    if info.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
-        return "unsupported_compression"
-    if info.file_size > max(1, info.compress_size) * _MAX_RATIO:
-        return "expansion_ratio"
-    return ""
-
-
 def _office(raw: bytes, suffix: str) -> bool:
-    _validate_zip(raw)
-    with ZipFile(io.BytesIO(raw)) as archive:
-        target = "xl/workbook.xml" if suffix == ".xlsx" else "word/document.xml"
-        members = archive.infolist()
-        names = {item.orig_filename for item in members}
-        return (target in names and "[Content_Types].xml" in names
-                and len(members) == len(names) and sum(i.file_size for i in members) <= MAX_EXPANDED
-                and all(_safe(i.orig_filename.rstrip("/")) and (i.is_dir() or not _zip_issue(i))
-                        for i in members))
+    with office_parts(raw) as package:
+        target = {".xlsx": "xl/workbook.xml", ".docx": "word/document.xml",
+                  ".pptx": "ppt/presentation.xml"}[suffix]
+        return target in package.members and "[Content_Types].xml" in package.members
 
 
 def _signature(suffix: str, raw: bytes) -> bool:
@@ -112,10 +66,20 @@ def _signature(suffix: str, raw: bytes) -> bool:
             return False
         raw.decode("utf-8-sig", errors="strict")
         return True
-    if suffix in (".xlsx", ".docx"):
+    if suffix in (".xlsx", ".docx", ".pptx"):
         return _office(raw, suffix)
+    if suffix in (".xml", ".html"):
+        head = raw[:1024].removeprefix(b"\xef\xbb\xbf").lstrip().lower()
+        return (head.startswith(b"<") if suffix == ".xml"
+                else head.startswith((b"<html", b"<!doctype html", b"<table")))
+    if suffix == ".sqlite":
+        return raw.startswith(b"SQLite format 3\x00")
     if suffix == ".tar":
         return len(raw) >= 512 and raw[257:262] == b"ustar"
+    if suffix == ".mbox":
+        return raw.startswith(b"From ")
+    if suffix in (".gz", ".bz2"):
+        return raw.startswith(b"\x1f\x8b\x08" if suffix == ".gz" else b"BZh")
     if suffix == ".eml":
         return re.match(rb"[!-9;-~]+:", raw) is not None
     if suffix in (".wav", ".mp4", ".mov", ".m4a"):
@@ -140,55 +104,32 @@ class Member:
     issue: str = ""
 
 
-def _zip_bytes(archive, item, raw):
-    # ZipExtFile stops at the declared length. A matching prefix CRC alone
-    # cannot establish that all the compressed bytes describe that prefix.
-    with archive.open(item):
-        flags, method, _, _, crc, size, length, name, extra = struct.unpack_from(
-            "<4H3I2H", raw, item.header_offset + 6
-        )
-        if (flags != item.flag_bits or method != item.compress_type
-                or not flags & 8 and (crc, size, length) != (item.CRC, item.compress_size, item.file_size)):
-            raise ValueError("Inconsistent ZIP member headers")
-        start = item.header_offset + 30 + name + extra
-        payload = memoryview(raw)[start:start + item.compress_size]
-        if len(payload) != item.compress_size:
-            raise ValueError("Incomplete ZIP member")
-        if method == ZIP_STORED and item.compress_size == item.file_size:
-            data = payload.tobytes()
-        elif method == ZIP_DEFLATED:
-            stream = zlib.decompressobj(-zlib.MAX_WBITS)
-            data = stream.decompress(payload, item.file_size + 1)
-            if not stream.eof or stream.unused_data or stream.unconsumed_tail:
-                raise ValueError("Inconsistent ZIP stream")
-        else:
-            raise ValueError("Invalid ZIP member")
-        if len(data) != item.file_size or zlib.crc32(data) != item.CRC:
-            raise ValueError("ZIP member verification failed")
-        return data
-
-
 def _zip(raw):
-    _validate_zip(raw)
+    validate_zip(raw)
     with ZipFile(io.BytesIO(raw)) as archive:
         for item in archive.infolist():
             if item.is_dir() and stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFDIR):
                 continue
 
             def read_member(item=item):
-                return _zip_bytes(archive, item, raw)
-            yield Member(item.orig_filename, item.file_size, read_member, _zip_issue(item))
+                return zip_bytes(archive, item, raw)
+            yield Member(item.orig_filename, item.file_size, read_member, zip_issue(item))
 
 
 def _tar(raw):
     # Read only plain ustar entries. Never follow links, GNU sparse maps or PAX lengths.
-    offset = 0
+    if len(raw) % 512 or not _signature(".tar", raw):
+        raise ValueError("Incomplete tar framing")
+    offset, members = 0, []
     for _ in range(_MAX_ENTRIES):
         header = raw[offset:offset + 512]
         if header == bytes(512):
-            if any(raw[offset:]):
-                raise ValueError("Unexpected data after tar end")
+            if offset + 1024 > len(raw) or any(memoryview(raw)[offset:]):
+                raise ValueError("Missing tar terminator or unexpected trailing data")
+            yield from members
             return
+        if header[257:262] != b"ustar":
+            raise ValueError("Unsupported tar header")
         info = tarfile.TarInfo.frombuf(header, "utf-8", "strict")
         start, end = offset + 512, offset + 512 + info.size
         if info.size < 0 or end > len(raw):
@@ -196,8 +137,64 @@ def _tar(raw):
         offset = (end + 511) // 512 * 512
         if not info.isdir():
             issue = "" if info.type in (tarfile.REGTYPE, tarfile.AREGTYPE) else "non_regular"
-            yield Member(info.name, info.size, lambda a=start, b=end: raw[a:b], issue)
+            members.append(Member(info.name, info.size, lambda a=start, b=end: raw[a:b], issue))
+        elif info.size or not safe_name(info.name.rstrip("/")):
+            raise ValueError("Invalid tar directory")
     raise ValueError("Tar directory limit")
+
+
+class _ExpansionLimit(ValueError):
+    pass
+
+
+def _inflate(kind, raw, remaining):
+    """Decode a single gzip or bzip2 stream with a hard output boundary, including tar framing."""
+    maximum = min(remaining, len(raw) * 100)
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS) if kind == ".gz" else bz2.BZ2Decompressor()
+    data = decoder.decompress(raw, maximum + 1)
+    if len(data) > maximum:
+        raise _ExpansionLimit("Compressed tar expansion budget")
+    if not decoder.eof or decoder.unused_data:
+        raise ValueError("Incomplete or concatenated compressed tar")
+    return data
+
+
+_ENVELOPE = re.compile(
+    rb"From [^ \t\r\n]{1,320} (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) "
+    rb"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) {1,2}(?:[0-2]?[0-9]|3[01]) "
+    rb"(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?: [A-Za-z0-9+-]{1,8})? [0-9]{4}\r?\n"
+)
+
+
+def _mailbox(raw):
+    """Bind messages to byte ranges following strict envelope lines. Preserve escaped From lines."""
+    ranges, start = [], None
+    for boundary in re.finditer(rb"(?m)^From ", raw):
+        envelope = _ENVELOPE.match(raw, boundary.start())
+        if envelope is None or len(ranges) >= _MAX_ENTRIES:
+            raise ValueError("Ambiguous mailbox separator")
+        if start is not None:
+            ranges.append((start, boundary.start()))
+        start = envelope.end()
+    if start is None or not raw.startswith(b"From "):
+        raise ValueError("Missing mailbox separator")
+    ranges.append((start, len(raw)))
+    if len(ranges) > _MAX_ENTRIES:
+        raise ValueError("Mailbox directory budget exceeded")
+    for ordinal, (start, end) in enumerate(ranges, 1):
+        head = raw[start:min(start + _MAX_HEADERS, end)]
+        delimiter = re.search(rb"\r?\n\r?\n", head)
+        if not delimiter or re.search(rb"(?im)^Content-Length:", head[:delimiter.start()]):
+            raise ValueError("Unsupported or incomplete mailbox framing")
+        yield Member(f"message-{ordinal:06d}.eml", end-start, lambda a=start, b=end: raw[a:b])
+
+
+def _members(kind, raw):
+    if kind == ".zip":
+        return _zip(raw)
+    if kind == ".mbox":
+        return _mailbox(raw)
+    return _tar(raw)
 
 
 def _attachment(name: str, body: memoryview, encoding: str) -> Member:
@@ -283,8 +280,20 @@ def inventory(suffix, raw, report, *, scanner, scan_required, max_depth, max_exp
 
     def walk(kind, payload, parent):
         nonlocal remaining
-        members = (_zip(payload) if kind == ".zip" else _tar(payload) if kind == ".tar"
-                   else _parts(payload, report["findings"] if parent is report else parent["findings"], gaps, root=True))
+        if kind in (".gz", ".bz2"):
+            try:
+                payload = _inflate(kind, payload, remaining)
+                remaining -= len(payload)
+            except _ExpansionLimit:
+                remaining = 0
+                refuse(parent, "expanded_bytes")
+                return
+            except _TRAPS:
+                remaining = 0
+                refuse(parent, "malformed_container")
+                return
+        members = (_parts(payload, parent["findings"], gaps, root=True) if kind == ".eml"
+                   else _members(kind, payload))
         try:
             for ordinal, member in enumerate(members, 1):
                 if len(rows) >= max_children:
@@ -296,7 +305,7 @@ def inventory(suffix, raw, report, *, scanner, scan_required, max_depth, max_exp
                            parent_sha256=parent["sha256"], ordinal=ordinal, path=[*parent.get("path", []), name[:2048]],
                            size=member.size, findings=[])
                 rows.append(row)
-                if not _safe(name):
+                if not safe_name(name):
                     refuse(row, "unsafe_path")
                     continue
                 child_type = Path(name).suffix.casefold()
@@ -336,8 +345,7 @@ def inventory(suffix, raw, report, *, scanner, scan_required, max_depth, max_exp
     walk(suffix, raw, report)
 
 
-ARCHIVE_MEDIA_TYPES = {".zip": "application/zip", ".tar": "application/x-tar"}
-ARCHIVE_MINIMUM = {".zip": 22, ".tar": 1024}
+ARCHIVE_MINIMUM = {".zip": 22, ".tar": 1024, ".gz": 18, ".bz2": 14, ".mbox": 32}
 ARCHIVE_NOTICE = "Archive saved without searchable text. Inspect its members and select individual sources for review."
 
 
@@ -346,7 +354,9 @@ def validate_archive(raw: bytes, suffix: str):
     if not _signature(suffix, raw) or len(raw) < ARCHIVE_MINIMUM[suffix]:
         raise ValueError("Archive signature or length invalid")
     try:
-        for entry in (_zip(raw) if suffix == ".zip" else _tar(raw)):
+        if suffix in (".gz", ".bz2"):
+            raw = _inflate(suffix, raw, MAX_EXPANDED)
+        for entry in _members(suffix, raw):
             if entry.size < 0:
                 raise ValueError("Invalid size")
     except _TRAPS as exc:
