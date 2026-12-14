@@ -4,7 +4,7 @@ import os
 
 from .embedding_index import MISSING_EMBEDDINGS, note_populated_index
 from .retrieval_endpoints import INVALID_CONFIGURATION
-from .review_bench_v2 import RemoteEmbeddingAdapter, RemoteRerankerAdapter
+from .retrieval_adapters import RemoteEmbeddingAdapter, RemoteRerankerAdapter
 
 
 class WorkbenchRetrieval:

@@ -138,14 +138,25 @@ one `fixture_write(workspace, media=True)` scope. Keep worker waits, HTTP calls 
 projection outside that scope. The media scope serializes the public methods;
 it does not turn their individual commits into one atomic transaction.
 
-The static fixture inventory checks Python files under the root `tests/`
-directory without executing imports, matching main's scope. Production modules
+Use `device_fixture(devices)`, `inventory_fixture(store)`, or
+`source_fixture(store)` for the corresponding non-workspace store. These
+adapters borrow the owner's transaction and expire the handle on exit.
+Use the PostgreSQL helpers in `tests.fixture_write` for isolated PostgreSQL
+setup. They verify the concrete driver before issuing SQL.
+
+Run `make fixture-check`. The inventory checks Python files under the root
+`tests/` directory and `scripts/corpus_product.py` without importing them.
+Only the implementation of the fixture boundary is outside that scan.
+Comments cannot authorize mutations. Deliberate raw operations need
+individual review under the [fixture review process](docs/DEVELOPMENT.md#synthetic-fixture-writes).
+Production modules
 retain their own write boundaries. A passing inventory is not proof about
 arbitrary Python reflection or imported code. The corpus and application CI jobs
 guard against ordinary writes to `benchmarks/corpus/`. They make the corpus
 read-only before tests with `scripts/corpus-write-guard.sh prepare`, then run
-`check` to reject tracked changes and Git-visible untracked additions even
-after failed tests.
+`check` even after failed tests. It compares both index and working tree to
+the CI commit (locally, HEAD), checks ignored and untracked additions, and
+rejects assume-unchanged and skip-worktree entries.
 Use explicit named
 handles and the supported syntax described in
 [development guidance](docs/DEVELOPMENT.md#synthetic-fixture-writes).

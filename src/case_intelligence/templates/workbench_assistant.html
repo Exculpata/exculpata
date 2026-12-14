@@ -4,7 +4,7 @@
           {% endfor %}<p id="assistant-suggestions-hint{{ suffix }}" class="assistant-suggestions-hint">{{ assistant.suggestions.hint }}</p>
           <p class="assistant-suggestions-hint" data-assistant-suggestion-status role="status"></p>
         </div>{% endmacro %}
-<aside class="matter-assistant" data-assistant-dock data-assistant-presentation="{{ assistant.presentation }}" data-fragment-url="{{ assistant.fragment_url }}" data-matter-id="{{ matter.matter_id }}" data-conversation-id="{{ assistant.conversation.conversation_id }}" data-matter-ready="{{ 'true' if assistant.matter_ready else 'false' }}" aria-label="Ask Exculpata">
+<aside class="matter-assistant" data-assistant-dock data-status-root="/matters/{{ matter.slug }}/answer-jobs/" data-assistant-presentation="{{ assistant.presentation }}" data-fragment-url="{{ assistant.fragment_url }}" data-matter-id="{{ matter.matter_id }}" data-conversation-id="{{ assistant.conversation.conversation_id }}" data-matter-ready="{{ 'true' if assistant.matter_ready else 'false' }}" aria-label="Ask Exculpata">
   <button class="assistant-collapsed-tab" type="button" data-assistant-expand aria-label="Open Ask Exculpata">
     <span class="assistant-brand-mark" aria-hidden="true">{% include "exculpata_mark.html" %}</span>
     <span><strong>{{ assistant.display_label }}</strong><small data-assistant-readiness-copy>{{ assistant.searchable_source_count }} of {{ assistant.readiness.total_count }} searchable{% if assistant.readiness.excluded_count %} · {{ assistant.readiness.excluded_count }} excluded{% endif %}</small></span>
@@ -50,7 +50,8 @@
       <article class="assistant-message assistant-exculpata-message">
         <span class="assistant-message-avatar assistant-brand-mark" aria-hidden="true">{% include "exculpata_mark.html" %}</span>
         <div>
-          <strong>Saved answer · Exculpata</strong>
+          <strong>Historical answer · Exculpata</strong>
+          <small>Changes to the next question’s scope leave this saved answer unchanged.</small>
           {% with dock=true, conversation=assistant.conversation, review_return=source_review_return_href(matter.slug, request.query_params.get('entity_return_to', '')) %}{% include "workbench_answer.html" %}{% endwith %}
         </div>
       </article>

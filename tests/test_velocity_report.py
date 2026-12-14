@@ -1,5 +1,6 @@
 """Offline velocity reporting with wholly synthetic API responses."""
 
+from itertools import pairwise
 import importlib.util
 import json
 from pathlib import Path
@@ -344,7 +345,7 @@ def test_collection_splits_capped_actions_ranges_without_overlap(report, data, m
     assert accepted[0][0] == report.timestamp(old_pr["created_at"])
     assert accepted[-1][1] >= report.timestamp("2026-10-12")
     assert all(right[0] - left[1] == report.timedelta(seconds=1)
-               for left, right in zip(accepted, accepted[1:]))
+               for left, right in pairwise(accepted))
 
 
 def test_actions_cap_within_one_second_fails_instead_of_recursing(report, monkeypatch):

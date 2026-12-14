@@ -20,6 +20,6 @@ def select_appearance(driver, wait, mode, accent):
         picker = driver.find_element(By.CSS_SELECTOR, f"select[data-{field}-picker]")
         Select(picker).select_by_value(value)
         wait_for_replacement(driver, wait, root)
-        wait.until(lambda _: driver.execute_script(
+        wait.until(lambda _, field=field, value=value: driver.execute_script(
             "return document.readyState === 'complete' && document.documentElement.dataset[arguments[0]] === arguments[1]",
             field, value))

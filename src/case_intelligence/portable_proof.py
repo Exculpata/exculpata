@@ -75,7 +75,7 @@ def _tree(records, seed, selected=()):
     _require(len(level) == len(records))
     paths = {k: [] for k in selected}
     for height in range(_DEPTH):
-        def node(pos):
+        def node(pos, height=height, level=level):
             if pos in level:
                 return level[pos]
             return _hash(mask + bytes([height]) + pos.to_bytes(_DEPTH // 8, "big"))

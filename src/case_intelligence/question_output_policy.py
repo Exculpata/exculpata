@@ -11,8 +11,8 @@ from case_intelligence.legacy_names import (
 )
 
 import re
+from .question_validation import TARGET_QUESTIONS
 
-TARGET_QUESTIONS = 3
 MIN_QUESTIONS_PER_USABLE_CASE = 1
 EVALUATION_FORMAT = f"{LEGACY_STEM}-question-draft-evaluation-v2"
 ACCEPTANCE_POLICY = {
@@ -37,7 +37,7 @@ They do not qualify merely because a model could not draft from them.
 
 def _invalid_candidate_schema(value):
     """Check raw protocol fields before normalization; do not relax source checks."""
-    from .question_drafting import QUESTION_SCHEMA
+    from .question_validation import QUESTION_SCHEMA
 
     fields = QUESTION_SCHEMA["properties"]["questions"]["items"]["properties"]
     if not isinstance(value, dict) or set(value) != set(fields):

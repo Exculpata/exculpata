@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from tests.fixture_write import inventory_fixture
 import sqlite3
 
 import pytest
@@ -28,9 +29,9 @@ def test_fresh_migration_foreign_keys_and_reopen(tmp_path):
     )] == [1]
     reopened.register_matter("matter-alpha", "Synthetic Alpha")
     with pytest.raises(sqlite3.IntegrityError):
-        with reopened.transaction():
-            # fixture-write: Isolated SQLiteStore foreign-key injection uses its public explicit transaction in native legacy-autocommit mode.
-            reopened.connection.execute(
+        with inventory_fixture(reopened) as db:
+            # Isolated SQLiteStore foreign-key injection uses its public explicit transaction in native legacy-autocommit mode.
+            db.execute(
                 "INSERT INTO source_location(source_location_id,matter_id,display_name,enabled,catalog_revision) VALUES(?,?,?,?,?)",
                 ("bad-location", "unknown", "bad", 1, 0),
             )

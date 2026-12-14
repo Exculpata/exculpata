@@ -6,7 +6,7 @@ from case_intelligence.legacy_names import (
 import hashlib
 import json
 
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def encode_request(request):

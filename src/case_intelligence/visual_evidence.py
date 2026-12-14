@@ -578,7 +578,7 @@ def highlighted_png(rendered: RenderedPage) -> bytes | None:
         return None
     with Image.open(io.BytesIO(rendered.content)) as original:
         image = original.convert("RGB")
-        edges = tuple(round(n * size) for n, size in zip(rendered.bbox, image.size * 2))
+        edges = tuple(round(n * size) for n, size in zip(rendered.bbox, image.size * 2, strict=True))
         ImageDraw.Draw(image, "RGBA").rectangle(
             edges, fill=(255, 202, 64, 60), outline=(168, 85, 0, 255), width=2,
         )

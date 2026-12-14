@@ -4,6 +4,7 @@ No independent connection, implicit transaction, or name-based identity lookup.
 The service owns the source guard; this repository owns the workspace transaction.
 """
 
+from .sqlite_store import read_rows
 from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
@@ -13,7 +14,7 @@ import json
 import re
 import uuid
 
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 # The first history entry of an identity suggested from an answer's cited passage.
 ANSWER_HISTORY_ACTION = 'suggested from an answer passage'
@@ -70,10 +71,10 @@ class EntityRepository:
         where = "matter_id=? AND (display_name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM json_each(aliases_json) WHERE value LIKE ? ESCAPE '\\'))"
         params = (matter_id, like, like)
         total = self.connection.execute('SELECT COUNT(*) FROM workbench_entity WHERE ' + where, params).fetchone()[0]
-        rows = self.connection.execute(
+        rows = read_rows(self.connection,
             'SELECT * FROM workbench_entity WHERE ' + where + ' ORDER BY display_name,entity_id LIMIT 50 OFFSET ?',
             (*params, (page - 1) * 50),
-        ).fetchall()
+        )
         return [self.record(row) for row in rows], total
 
     def mentions(self, matter_id, entity_id):
@@ -211,11 +212,11 @@ class EntityRepository:
         params = (matter_id, *self.DATE_DRAFT_STATUSES, *self.DATE_DRAFT_STATUSES)
         total, ordered_total = self.connection.execute(
             f'SELECT COUNT(*),COALESCE(SUM({ordered}),0) ' + base, params).fetchone()
-        rows = self.connection.execute(
+        rows = read_rows(self.connection,
             f'SELECT m.*,e.display_name,e.status AS entity_status,{stated} AS stated,{ordered} AS ordered '
             f'{base} ORDER BY ordered DESC,CASE WHEN {ordered} THEN {day} END,m.source_name,m.unit_number,'
             'm.start_offset,m.mention_id LIMIT ? OFFSET ?',
-            (*params, page_size, (page - 1) * page_size)).fetchall()
+            (*params, page_size, (page - 1) * page_size))
         items = []
         for index, row in enumerate(rows):
             mention = self.highlight(dict(row), row['stated'])
@@ -254,7 +255,7 @@ class EntityRepository:
         # One pass over the matter's mentions, each joined to its identity by primary
         # key (CROSS JOIN fixes that order), then grouped; nothing rescans mentions
         # per group. The first passage is chosen in the same pass and read by key.
-        groups = self.connection.execute(
+        groups = read_rows(self.connection,
             'WITH identities AS MATERIALIZED (SELECT e.entity_type,e.display_name,COUNT(*) AS identity_count '
             'FROM workbench_entity e WHERE ' + where + ' GROUP BY e.entity_type,e.display_name), '
             'found AS MATERIALIZED (SELECT e.entity_type,e.display_name,COUNT(*) AS mention_count,'
@@ -266,7 +267,7 @@ class EntityRepository:
             'COALESCE(f.source_count,0) AS source_count,f.first_key FROM identities i LEFT JOIN found f '
             'ON f.entity_type=i.entity_type AND f.display_name=i.display_name '
             'ORDER BY mention_count DESC,i.display_name,i.entity_type LIMIT ? OFFSET ?',
-            (*params, matter_id, *params, page_size, (page - 1) * page_size)).fetchall()
+            (*params, matter_id, *params, page_size, (page - 1) * page_size))
         items = []
         for group in groups:
             members = [dict(row) for row in self.connection.execute(

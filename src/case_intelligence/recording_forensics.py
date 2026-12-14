@@ -1,6 +1,7 @@
 """Bounded local packet and signal review. A gap is not a cause determination."""
 from __future__ import annotations
 
+from itertools import pairwise
 from array import array
 from collections import defaultdict
 import csv
@@ -86,15 +87,15 @@ def _continuity(track: dict, packets: list[dict], findings: list[dict], gaps: li
         gaps.append(f"{kind}_incomplete_pts")
     # Display order can differ from decode order for B-frames.
     ordered = sorted(timestamps)
-    durations = [b[0] - a[0] for a, b in zip(ordered, ordered[1:]) if b[0] > a[0]]
+    durations = [b[0] - a[0] for a, b in pairwise(ordered) if b[0] > a[0]]
     nominal = round(median(durations)) if durations else 0
     dts = [_ms(p["dts_time"]) for p in packets if "dts_time" in p]
     if not dts:
         gaps.append(f"{kind}_missing_dts")
-    for earlier, later in zip(dts, dts[1:]):
+    for earlier, later in pairwise(dts):
         if later < earlier:
             findings.append(dict(kind="dts_reversal", stream=kind, prior_ms=earlier, next_ms=later))
-    for (start, duration), (following, _) in zip(ordered, ordered[1:]):
+    for (start, duration), (following, _) in pairwise(ordered):
         expected = start + (duration or nominal)
         if following - expected > max(100, nominal):
             findings.append(dict(kind="pts_gap", stream=kind, start_ms=expected, end_ms=following,

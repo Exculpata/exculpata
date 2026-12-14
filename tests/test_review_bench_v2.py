@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from tests.fixture_write import postgres_execute
 import asyncio
 import io
 import json
@@ -177,10 +178,10 @@ def test_lane_order_is_total_across_documents(postgres_schema, lane):
                     media_type="text/plain", units=(PilotUnit(1, text, 1, 1),),
                 )
             backend = PostgresHybridBackend(connection)
-            # fixture-write: Exercise tied synthetic rows in physical insertion order.
-            connection.execute("SET LOCAL enable_indexscan = off")
-            # fixture-write: Keep the synthetic lane probe on a sequential scan plan.
-            connection.execute("SET LOCAL enable_bitmapscan = off")
+            # Exercise tied synthetic rows in physical insertion order.
+            postgres_execute(connection, "SET LOCAL enable_indexscan = off")
+            # Keep the synthetic lane probe on a sequential scan plan.
+            postgres_execute(connection, "SET LOCAL enable_bitmapscan = off")
             rows = (backend.lexical(matter, text, 2) if lane == "lexical" else
                     backend.dense(matter, DeterministicEmbeddingAdapter().embed([text])[0], text, 2))
             assert rows[0].score == rows[1].score
@@ -431,9 +432,8 @@ def test_postgres_source_scope_is_applied_inside_both_candidate_queries():
         def execute(self, sql, parameters):
             self.calls.append((sql, parameters))
 
-        @staticmethod
-        def fetchall():
-            return [
+        def __iter__(self):
+            yield from [
                 (
                     "matter-alpha",
                     "allowed-document",
@@ -668,7 +668,7 @@ def test_remote_model_worker_adapters_validate_shapes_and_rerank(monkeypatch):
         assert timeout == 120.0
         return _WorkerResponse(json.dumps(next(payloads)).encode("utf-8"))
 
-    monkeypatch.setattr("case_intelligence.review_bench_v2.open_service_request", fake_open)
+    monkeypatch.setattr("case_intelligence.retrieval_adapters.open_service_request", fake_open)
     vectors = RemoteEmbeddingAdapter("http://127.0.0.1:8767").embed(["a", "b"])
     assert vectors == ((1.0, 0.0), (0.0, 1.0))
 
@@ -687,7 +687,7 @@ def test_remote_embedding_adapter_batches_large_documents_at_worker_limit(monkey
         vectors = [[float(int(text.split("-")[-1])), 0.0] for text in texts]
         return _WorkerResponse(json.dumps({"vectors": vectors}).encode("utf-8"))
 
-    monkeypatch.setattr("case_intelligence.review_bench_v2.open_service_request", fake_open)
+    monkeypatch.setattr("case_intelligence.retrieval_adapters.open_service_request", fake_open)
     texts = [f"page-{index}" for index in range(97)]
     vectors = RemoteEmbeddingAdapter("http://127.0.0.1:8767").embed(texts)
 
@@ -700,7 +700,7 @@ def test_remote_embedding_rejects_wrong_batch_size(monkeypatch):
         return _WorkerResponse(b'{"vectors": [[1.0]]}')
 
     monkeypatch.setattr(
-        "case_intelligence.review_bench_v2.open_service_request",
+        "case_intelligence.retrieval_adapters.open_service_request",
         open_wrong_batch,
     )
     with pytest.raises(RuntimeError, match="invalid embedding batch"):

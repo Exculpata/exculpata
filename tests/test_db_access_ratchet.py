@@ -1,10 +1,4 @@
-"""Keep raw cursor reads from growing while callers move to repository/DB APIs.
-
-Counts include only AST calls to attributes named fetchall. Existing counts may
-shrink without a baseline edit, but must never exceed their recorded count.
-Lowering a baseline after shrinking is optional; never raise one. Files without
-a baseline are allowed zero calls. Remove entries for deleted modules.
-"""
+"""Repository reads must own cursor lifetimes. No raw fetchall allowance remains."""
 
 from __future__ import annotations
 
@@ -49,6 +43,7 @@ def _db_access_failures(current: dict[str, int], baseline: dict[str, int]) -> li
 
 def test_db_access_ratchet():
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    assert baseline == {}, "Do not reintroduce per-file allowances for raw cursor reads"
     current = {}
     for source_root in (ROOT / "src", ROOT / "services/transcription/src"):
         for path in sorted(source_root.rglob("*.py")):
@@ -58,6 +53,36 @@ def test_db_access_ratchet():
 
     failures = _db_access_failures(current, baseline)
     assert not failures, "DB access ratchet failed:\n" + "\n".join(failures)
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_borrowed_sqlite_cursor_is_closed_on_success_and_iteration_failure(fail):
+    from case_intelligence.sqlite_store import read_rows
+
+    class Cursor:
+        closed = False
+
+        def __iter__(self):
+            yield (1,)
+            if fail:
+                raise OSError("synthetic interrupted read")
+
+        def close(self):
+            self.closed = True
+
+    cursor = Cursor()
+
+    class Borrowed:
+        def execute(self, sql, parameters):
+            assert (sql, parameters) == ("SELECT ?", (1,))
+            return cursor
+
+    if fail:
+        with pytest.raises(OSError, match="interrupted"):
+            read_rows(Borrowed(), "SELECT ?", (1,))
+    else:
+        assert read_rows(Borrowed(), "SELECT ?", (1,)) == [(1,)]
+    assert cursor.closed
 
 
 @pytest.mark.parametrize(

@@ -1,190 +1,33 @@
 #!/usr/bin/env python3
 """Check optional Home briefings using disposable synthetic processing and sources."""
-
-from __future__ import annotations
-
-from case_intelligence.legacy_names import (
-    CURRENT_STEM,
-    LEGACY_STEM,
-)
-
+from browser_acceptance.runtime import ACTOR, Browser, By, Keys, arguments, scratch, serve, synthetic_app
+from tests.workspace_scenarios import seed_waiting, work_counts
+from case_intelligence.legacy_names import CURRENT_STEM
 from browser_navigation import navigate_to, refresh_page, wait_for_replacement
-
-import argparse
-from contextlib import contextmanager
-import io
+from functools import partial
 import json
 import os
-from pathlib import Path
-import socket
-import sys
-import tempfile
 import threading
 from urllib.parse import parse_qs, urlsplit
-
-import uvicorn
-from selenium import webdriver
-from selenium.webdriver import ActionChains
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import WebDriverWait
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
 from synthetic_browser_environment import isolate_environment
-from case_intelligence.generation import UnavailableGenerator
-from case_intelligence.intake_receipts import IntakeReceipts
-from case_intelligence.workbench import create_workbench_app
-
-ACTOR = "development-taylor-morgan"
-SOURCES = (
-    ("North/first.txt", "Alex Example met Jordan Sample on 2024-05-06. Amber Cooperative opened.\nAlex Example returned on 2024-05-06."),
-    ("North/nested/second.txt", "Alex Example met Riley Placeholder on 2024-05-07."),
-    ("Root record.txt", "Jordan Sample returned on 2024-05-06."),
-)
-
-
-@contextmanager
-def serve(app, release=None):
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    base = f"http://127.0.0.1:{listener.getsockname()[1]}"
-    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    try:
-        WebDriverWait(server, 20).until(lambda current: current.started)
-        yield base
-    finally:
-        if release is not None:
-            release.set()
-        server.should_exit = True
-        thread.join(15)
-        listener.close()
-
 
 def configured_app(runtime, *, briefing=True):
     isolate_environment()
     os.environ["CASE_INTELLIGENCE_BRIEFING"] = "1" if briefing else "0"
     os.environ["CASE_INTELLIGENCE_AUTOMATIC_DISCOVERY"] = "1"
-    return create_workbench_app(runtime, generator=UnavailableGenerator(), auth_mode="test",
-        learned_retrieval=False, background_ingestion=True, ingestion_workers=1)
-
-
-def seed_waiting(bench, release, entered):
-    matter = bench.create_matter("Synthetic discovery briefing", "Invented source-linked summary", ACTOR)
-    original_index = bench.ingestion.index_document
-
-    def controlled_index(current_matter, document):
-        entered.set()
-        if not release.wait(60):
-            raise RuntimeError("Synthetic processing hold timed out")
-        return original_index(current_matter, document)
-
-    bench.ingestion.index_document = controlled_index
-    store = bench.source_store(matter)
-    for path, text in SOURCES:
-        document, _ = store.store_stream(path.rsplit("/", 1)[-1], "text/plain",
-            io.BytesIO(text.encode()), relative_path=path, defer_processing=True)
-        bench._sync_source_catalog(matter, [document])
-        bench.workspace.queue_upload(matter.matter_id, document.document_id)
-    receipts = IntakeReceipts(bench.workspace)
-    receipt = receipts.create(matter.matter_id, ACTOR, selection_key="a" * 32,
-        selection_fingerprint="b" * 64, selected_count=1, eligible_indexes=[],
-        collection_name="Synthetic unsupported selection")
-    receipts.append(matter.matter_id, ACTOR, receipt["receipt_id"], start=0,
-        files=[dict(name="opaque.bin", relative_path="Unsupported/opaque.bin", size=25,
-                    media_type="application/octet-stream")], reviewed_states=["unsupported"],
-        document_limit=1024, media_limit=2048, malware_scan_mode="off", scanner_ready=True)
-    receipts.seal(matter.matter_id, ACTOR, receipt["receipt_id"])
-    bench.ingestion.notify()
-    return matter
-
-
-def work_counts(bench, matter):
-    with bench.workspace._lock:
-        connection = bench.workspace.connection
-        return (
-            connection.execute(
-                "SELECT COUNT(*) FROM workbench_message m JOIN workbench_conversation c "
-                "ON c.conversation_id=m.conversation_id WHERE c.matter_id=? AND m.role='user'",
-                (matter.matter_id,)).fetchone()[0],
-            connection.execute("SELECT COUNT(*) FROM workbench_answer_job WHERE matter_id=?",
-                               (matter.matter_id,)).fetchone()[0],
-            connection.execute("SELECT COUNT(*) FROM workbench_research_job WHERE matter_id=?",
-                               (matter.matter_id,)).fetchone()[0],
-        )
-
+    return synthetic_app(runtime, learned_retrieval=False, background_ingestion=True, ingestion_workers=1)
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--chrome-binary", type=Path, required=True)
-    parser.add_argument("--chromedriver", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args(argv)
-    if args.output.is_symlink() or (args.output.exists() and (
-            not args.output.is_dir() or any(args.output.iterdir()))):
-        raise ValueError("Choose a fresh or empty output directory; existing results were preserved.")
-    args.output.mkdir(parents=True, exist_ok=True)
-    report = {"synthetic_only": True, "passed": False, "checks": []}
-    checks = report["checks"]
-    options = Options()
-    options.binary_location = str(args.chrome_binary)
-    for flag in ("--headless=new", "--no-sandbox", "--disable-dev-shm-usage",
-                 "--no-proxy-server", "--window-size=1440,1000"):
-        options.add_argument(flag)
+    args, checks = arguments(argv), []
+    report = dict(synthetic_only=True, passed=False, checks=checks)
     driver = None
     release, entered = threading.Event(), threading.Event()
     try:
-        driver = webdriver.Chrome(service=Service(str(args.chromedriver)), options=options)
-        driver.set_page_load_timeout(30)
-        driver.set_script_timeout(30)
-        wait = WebDriverWait(driver, 30)
+        driver = Browser(args, timeout=30)
+        wait, find = driver.wait, driver.css
+        js = driver.execute_script
 
-        def find(selector):
-            return driver.find_element(By.CSS_SELECTOR, selector)
-
-        def js(script, *values):
-            return driver.execute_script(script, *values)
-
-        def native_focus(element):
-            previous = None
-
-            def visible(_):
-                nonlocal previous
-                measurement = js("""const e=arguments[0],r=e.getBoundingClientRect();
-                    const dock=document.querySelector('[data-assistant-expand]');
-                    const d=dock?.getBoundingClientRect();
-                    const bottom=d && dock.getClientRects().length && d.width>innerWidth/2
-                        && d.bottom>=innerHeight-2 ? d.top : innerHeight;
-                    return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,scroll_y:scrollY,
-                        available_top:document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0,
-                        available_bottom:bottom,width:innerWidth,focused:document.activeElement===e,
-                        unobscured:e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};""", element)
-                report["last_focus_geometry"] = measurement
-                geometry = (measurement["top"], measurement["bottom"], measurement["scroll_y"])
-                stable = previous is not None and all(abs(now - old) <= .5 for now, old in zip(geometry, previous))
-                previous = geometry
-                return (stable and measurement["focused"] and measurement["unobscured"]
-                    and measurement["top"] >= measurement["available_top"] - 1
-                    and measurement["bottom"] <= measurement["available_bottom"] + 1
-                    and measurement["left"] >= -1 and measurement["right"] <= measurement["width"] + 1)
-
-            wait.until(visible, "The focused briefing control is clipped or obscured")
-
-        def keyboard_to(element):
-            for _ in range(160):
-                if driver.switch_to.active_element == element:
-                    assert js("return arguments[0].matches(':focus-visible')", element)
-                    native_focus(element)
-                    return
-                ActionChains(driver).send_keys(Keys.TAB).perform()
-            raise AssertionError("Briefing control was absent from native Tab order")
-
-        def no_overflow():
-            wait.until(lambda _: js("return document.documentElement.scrollWidth <= innerWidth"))
+        keyboard_to = partial(driver.keyboard_to, limit=160, report=report)
 
         def choose_question(bench, matter):
             before = work_counts(bench, matter)
@@ -196,22 +39,23 @@ def main(argv=None):
             wait.until(lambda _: find("#one-box-question").get_attribute("value") == text)
             target = find("#one-box-question")
             assert target.is_displayed() and target.is_enabled()
-            native_focus(target)
+            driver.require_focus(target, report)
             assert work_counts(bench, matter) == before == (0, 0, 0)
             assert urlsplit(driver.current_url).path == f"/matters/{matter.slug}/home"
             return text
 
-        with tempfile.TemporaryDirectory(prefix=f"{LEGACY_STEM}-briefing-") as temporary:
-            runtime = Path(temporary).resolve() / "runtime"
+        with scratch() as temporary:
+            runtime = temporary / "runtime"
             app = configured_app(runtime)
             bench = app.state.workbench
             matter = seed_waiting(bench, release, entered)
             prefix = f"/matters/{matter.slug}"
-            with serve(app, release) as base:
+            with serve(app, shutdown_timeout=15, release=release.set) as server:
+                base = server.base
                 wait.until(lambda _: entered.is_set())
                 assert bench.workspace.matter_readiness(matter.matter_id).processing_count > 0
                 navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
-                assert not driver.find_elements(By.CSS_SELECTOR, "[data-discovery-briefing]")
+                assert not driver.all_css("[data-discovery-briefing]")
                 assert "processing" in find("[data-readiness-count]").text
                 assert not find("#one-box-question").is_enabled()
                 page = find("html")
@@ -227,10 +71,10 @@ def main(argv=None):
                 service.update(matter.matter_id, ACTOR, place["entity_id"], expected_revision=place["revision"],
                     display_name="Amber Cooperative", entity_type="place", status="suggested")
                 navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
-                sections = driver.find_elements(By.CSS_SELECTOR, "[data-briefing-section]")
+                sections = driver.all_css("[data-briefing-section]")
                 assert [section.get_attribute("data-briefing-section") for section in sections] == [
                     "arrived", "people_places", "dates", "unread"]
-                assert driver.find_elements(By.CSS_SELECTOR, '[name="question"]') == [find("#one-box-question")]
+                assert driver.all_css('[name="question"]') == [find("#one-box-question")]
                 assert js("return document.querySelector('[data-one-box-form]').compareDocumentPosition(document.querySelector('[data-discovery-briefing]')) & Node.DOCUMENT_POSITION_FOLLOWING")
                 checks.append("The workspace has exactly one question field, ahead of the optional briefing")
                 arrived = sections[0].text
@@ -251,9 +95,9 @@ def main(argv=None):
                 checks.append("The unread section retains the unsupported intake item and its recorded reason provenance")
                 coverage = find("[data-briefing-coverage]")
                 assert not coverage.get_attribute("open")
-                for line in driver.find_elements(By.CSS_SELECTOR, "[data-briefing-line]"):
+                for line in driver.all_css("[data-briefing-line]"):
                     assert line.find_elements(By.CSS_SELECTOR, "a[href]"), line.text
-                questions = driver.find_elements(By.CSS_SELECTOR, "[data-briefing-question]")
+                questions = driver.all_css("[data-briefing-question]")
                 assert len(questions) == 5
                 assert all(question.get_attribute("type") == "button" for question in questions)
                 checks.append("Every briefing line has source links, coverage begins collapsed, and all five questions require an explicit non-submit choice")
@@ -281,7 +125,7 @@ def main(argv=None):
                     # Chrome may acknowledge navigation before the destination's
                     # DOM is observable. Keep the landmark requirement and wait
                     # for the real page, including filtered source-list links.
-                    wait.until(lambda _: driver.find_elements(By.CSS_SELECTOR, "main"), href)
+                    wait.until(lambda _: driver.all_css("main"), href)
                     assert "Internal Server Error" not in find("body").text
                     if "/sources/" in urlsplit(href).path:
                         assert label in find("main").text
@@ -313,7 +157,7 @@ def main(argv=None):
                     keyboard_to(save)
                     save.send_keys(Keys.ENTER)
                     wait_for_replacement(driver, wait, save)
-                    wait.until(lambda _: driver.find_elements(By.CSS_SELECTOR, "[data-discovery-briefing]"))
+                    wait.until(lambda _: driver.all_css("[data-discovery-briefing]"))
 
                 navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
                 original_questions, original_sections = question_snapshot(), unchanged_sections()
@@ -324,7 +168,7 @@ def main(argv=None):
                 assert unchanged_sections() == original_sections
                 assert work_counts(bench, matter) == (0, 0, 0)
                 refresh_page(driver, wait)
-                wait.until(lambda _: driver.find_elements(By.CSS_SELECTOR, "[data-discovery-briefing]"))
+                wait.until(lambda _: driver.all_css("[data-discovery-briefing]"))
                 assert question_snapshot() == expected
                 checks.append("Native Home objective editing and reload stably promote only existing matching questions with identical text, Suggested labels, links, sections and coverage")
                 for objective in ("Unmatched Synthetic", "   ", ""):
@@ -392,29 +236,27 @@ def main(argv=None):
                 js("window.syntheticBriefingRace.restore(); delete window.syntheticBriefingRace")
                 checks.append("An overlapping ready/processing cycle discards the held stale Home response, fetches a fresh briefing and preserves the unsent draft and outside focus")
 
-                driver.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {
-                    "width": 430, "height": 932, "deviceScaleFactor": 1, "mobile": False})
+                driver.viewport(430, 932)
                 navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
-                no_overflow()
+                driver.wait_for_fit()
                 assert js("return innerWidth") == 430
                 chosen = choose_question(bench, matter)
-                no_overflow()
-                driver.save_screenshot(str(args.output / "briefing-question-430.png"))
+                driver.screenshot('briefing-question-430.png', check=driver.wait_for_fit)
                 assert find("#one-box-question").get_attribute("value") == chosen
                 checks.append("At 430 pixels, native Tab and Enter fill and focus the unobscured one box without submitting or creating answer/research work")
                 navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
                 heading = find("[data-discovery-briefing]")
                 js("arguments[0].scrollIntoView({block:'start',behavior:'instant'})", heading)
-                no_overflow()
-                driver.save_screenshot(str(args.output / "briefing-sections-430.png"))
+                driver.screenshot('briefing-sections-430.png', check=driver.wait_for_fit)
                 checks.append("The briefing remains within the 430-pixel viewport without horizontal overflow")
 
             app = configured_app(runtime, briefing=False)
-            with serve(app) as base:
+            with serve(app, shutdown_timeout=15) as server:
+                base = server.base
                 navigate_to(driver, base + prefix + "/home", diagnostics=args.output)
-                assert not driver.find_elements(By.CSS_SELECTOR, "[data-discovery-briefing], [data-briefing-question]")
+                assert not driver.all_css("[data-discovery-briefing], [data-briefing-question]")
                 assert find("#one-box-question").is_displayed()
-                assert not driver.find_elements(By.CSS_SELECTOR, 'script[src*="/briefing.js"], link[href*="/briefing.css"]')
+                assert not driver.all_css('script[src*="/briefing.js"], link[href*="/briefing.css"]')
                 checks.append("Disabling the briefing removes its controls and assets while keeping the workspace question field")
         report["passed"] = True
         (args.output / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -425,7 +267,7 @@ def main(argv=None):
             try:
                 location = urlsplit(driver.current_url)
                 report["failure_location"] = location.path + ("?" + location.query if location.query else "")
-                driver.save_screenshot(str(args.output / "failure.png"))
+                driver.screenshot('failure.png')
                 (args.output / "failure.html").write_text(driver.page_source)
             except Exception as capture_error:
                 report["screenshot_error"] = type(capture_error).__name__
@@ -435,7 +277,6 @@ def main(argv=None):
         release.set()
         if driver is not None:
             driver.quit()
-
 
 if __name__ == "__main__":
     main()

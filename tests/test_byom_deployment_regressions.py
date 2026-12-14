@@ -57,14 +57,14 @@ def test_doctor_checks_server_in_existing_app_namespace(monkeypatch, tmp_path, u
            "CASE_INTELLIGENCE_GENERATOR_ALLOWED_HOSTS": host,
            "CASE_INTELLIGENCE_GENERATOR_API_KEY_FILE": "/run/secrets/generator-api-key",
            "CASE_INTELLIGENCE_GENERATOR_MODEL": "synthetic"}
-    monkeypatch.setattr(installer, "_dotenv", lambda path: {} if path.name == "compose.env" else app)
-    monkeypatch.setattr(installer, "_compose", lambda *args: ["docker", "compose"])
+    monkeypatch.setattr(installer.private_files, "_dotenv", lambda path: {} if path.name == "compose.env" else app)
+    monkeypatch.setattr(installer.commands, "_compose", lambda *args: ["docker", "compose"])
     commands, output = [], []
     def probe(command, **kwargs):
         commands.append(command)
         return SimpleNamespace(returncode=0, stdout=json.dumps({"status": "verified", "attempts": 1,
             "detail": "Synthetic schema check", "fix": ""}))
-    monkeypatch.setattr(installer, "_probe", probe)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
     console = SimpleNamespace(note=output.append, warn=output.append)
     installer._doctor_generator(console, tmp_path, dry_run=True)
     assert commands == []
@@ -82,15 +82,15 @@ def test_doctor_checks_server_in_existing_app_namespace(monkeypatch, tmp_path, u
 def test_speech_doctor_runs_only_in_app_and_displays_known_messages(monkeypatch, tmp_path, saved, dry_run, reply, expected):
     from tests.test_oss_installer import installer
     app = {"CASE_INTELLIGENCE_ASR_URL": "https://speech.example.test"} if saved else {}
-    monkeypatch.setattr(installer, "_dotenv", lambda path: {} if path.name == "compose.env" else app)
-    monkeypatch.setattr(installer, "_compose", lambda *args: ["docker", "compose"])
+    monkeypatch.setattr(installer.private_files, "_dotenv", lambda path: {} if path.name == "compose.env" else app)
+    monkeypatch.setattr(installer.commands, "_compose", lambda *args: ["docker", "compose"])
     commands, output = [], []
 
     def probe(command, **kwargs):
         commands.append(command)
         return SimpleNamespace(returncode=0, stdout=json.dumps(reply))
 
-    monkeypatch.setattr(installer, "_probe", probe)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
     installer._doctor_generator(SimpleNamespace(note=output.append, warn=output.append), tmp_path, dry_run=dry_run)
     expected_commands = [["docker", "compose", "exec", "-T", "app", "python", "-m", "case_intelligence.speech_endpoint"]]
     assert commands == (expected_commands if saved and not dry_run else [])
@@ -104,8 +104,8 @@ def test_doctor_checks_configured_media_contracts_independently(monkeypatch, tmp
     app = {f"CASE_INTELLIGENCE_{role}_URL": f"https://{role.lower()}.example.test"
            for role in ("ALIGNMENT", "TRANSLATION", "DIARIZATION")}
     app.update({f"CASE_INTELLIGENCE_{role}_MODEL": "synthetic-model" for role in ("ALIGNMENT", "TRANSLATION", "DIARIZATION")})
-    monkeypatch.setattr(installer, "_dotenv", lambda path: {} if path.name == "compose.env" else app)
-    monkeypatch.setattr(installer, "_compose", lambda *args: ["docker", "compose"])
+    monkeypatch.setattr(installer.private_files, "_dotenv", lambda path: {} if path.name == "compose.env" else app)
+    monkeypatch.setattr(installer.commands, "_compose", lambda *args: ["docker", "compose"])
     commands, output = [], []
     replies = {"alignment": {"alignment": "ok"}, "translation": {"translation": "unreachable"},
                "speaker_labeling": {"speaker_labeling": "synthetic-private-runtime-output"}}
@@ -114,7 +114,7 @@ def test_doctor_checks_configured_media_contracts_independently(monkeypatch, tmp
         commands.append(command)
         return SimpleNamespace(returncode=0, stdout=json.dumps(replies[command[-1]]))
 
-    monkeypatch.setattr(installer, "_probe", probe)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
     installer._doctor_generator(SimpleNamespace(note=output.append, warn=output.append), tmp_path, dry_run=dry_run)
     command = ["docker", "compose", "exec", "-T", "app", "python", "-m", "case_intelligence.media_endpoint_doctor"]
     assert commands == ([] if dry_run else [[*command, capability] for capability in replies])
@@ -133,8 +133,8 @@ def test_doctor_redacts_invalid_saved_url_before_display(monkeypatch, tmp_path, 
     from tests.test_oss_installer import installer
     app = {"CASE_INTELLIGENCE_GENERATOR_BACKEND": "vllm",
            "CASE_INTELLIGENCE_GENERATOR_URL": "https://synthetic-key@answers.example.test"}
-    monkeypatch.setattr(installer, "_dotenv", lambda path: {} if path.name == "compose.env" else app)
-    monkeypatch.setattr(installer, "_probe", lambda *a, **k: pytest.fail("invalid endpoint was probed"))
+    monkeypatch.setattr(installer.private_files, "_dotenv", lambda path: {} if path.name == "compose.env" else app)
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda *a, **k: pytest.fail("invalid endpoint was probed"))
     output = []
     installer._doctor_generator(SimpleNamespace(note=output.append, warn=output.append), tmp_path, dry_run=dry_run)
     assert all("synthetic-key" not in line for line in output)
@@ -159,15 +159,15 @@ def test_bundled_doctor_timeout_drift_fails_only_for_rc_one(monkeypatch, tmp_pat
     drift = generator_doctor.probe_configured_generator()
     app = {"CASE_INTELLIGENCE_GENERATOR_BACKEND": "vllm",
            "CASE_INTELLIGENCE_GENERATOR_URL": "http://generator:8000"}
-    monkeypatch.setattr(installer, "_dotenv", lambda path: {} if path.name == "compose.env" else app)
-    monkeypatch.setattr(installer, "_compose", lambda *args: ["docker", "compose"])
+    monkeypatch.setattr(installer.private_files, "_dotenv", lambda path: {} if path.name == "compose.env" else app)
+    monkeypatch.setattr(installer.commands, "_compose", lambda *args: ["docker", "compose"])
     commands, output = [], []
 
     def probe(command, **kwargs):
         commands.append(command)
         return SimpleNamespace(returncode=returncode, stdout=json.dumps(asdict(drift)))
 
-    monkeypatch.setattr(installer, "_probe", probe)
+    monkeypatch.setattr(installer.host_probes, "_probe", probe)
     console = SimpleNamespace(note=output.append, warn=output.append)
     if returncode == 1:
         with pytest.raises(RuntimeError, match="CASE_INTELLIGENCE_GENERATOR_TIMEOUT"):
@@ -189,8 +189,8 @@ def test_bundled_doctor_timeout_drift_fails_only_for_rc_one(monkeypatch, tmp_pat
 ])
 def test_bundled_doctor_other_rc_one_results_remain_unavailable(monkeypatch, tmp_path, stdout):
     from tests.test_oss_installer import installer
-    monkeypatch.setattr(installer, "_compose", lambda *args: ["docker", "compose"])
-    monkeypatch.setattr(installer, "_probe", lambda *a, **k: SimpleNamespace(returncode=1, stdout=stdout))
+    monkeypatch.setattr(installer.commands, "_compose", lambda *args: ["docker", "compose"])
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda *a, **k: SimpleNamespace(returncode=1, stdout=stdout))
     output = []
     installer._doctor_generator_in_app(SimpleNamespace(note=output.append, warn=output.append), tmp_path)
     assert output == ["schema enforcement :: not checked; the application network probe is unavailable"]

@@ -44,7 +44,7 @@ def upload_image_production(review, files):
     ordinals = list(range(len(names)))
     receipt = selection(review.client, review.matter.slug, descriptors, ordinals, key=uuid.uuid4().hex)
     session = upload(review.client, review.matter.slug, receipt, descriptors, ordinals)
-    for name, item in zip(names, session["items"]):
+    for name, item in zip(names, session["items"], strict=True):
         body = files[name]
         for offset in range(0, len(body), 1024 * 1024):
             put(review.client, item, body[offset:offset + 1024 * 1024], offset=offset)
@@ -198,7 +198,7 @@ def test_uploaded_formats_share_review_behavior(tmp_path, cross_suffix, first):
                     category="dat", endpoint=endpoint)
                 shown = record_article(response, ordinal)
                 assert documents[ordinal - 1]["source_version_id"] in shown
-                assert dict(zip(documents[ordinal - 1]["headers"], documents[ordinal - 1]["cells"]))
+                assert dict(zip(documents[ordinal - 1]["headers"], documents[ordinal - 1]["cells"], strict=True))
                 if ordinal == 1:
                     assert "0002" in shown and "RAW-DOC-ALPHA" in shown
             for view in ("fields", "text"):

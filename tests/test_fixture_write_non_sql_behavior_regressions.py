@@ -1,6 +1,7 @@
 from tests.fixture_probe import fixture_probe
 """Actual isolated SQLite mutations behind the non-SQL ownership inventory."""
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 import threading
 from types import SimpleNamespace
 
@@ -44,7 +45,7 @@ def test_factory_deletion_changes_raw_state_and_requires_inventory(sqlite_pair, 
         assert getattr(bench.workspace.connection, attribute) is None
         # Do not run SQLite queries with a deleted text factory: some builds crash.
     finally:
-        # fixture-write: Restore the exact factory immediately after isolated deletion evidence, before any query.
+        # Restore the exact factory immediately after isolated deletion evidence, before any query.
         setattr(bench.workspace.connection, attribute, original)
     assert bench.workspace.connection.execute("SELECT 'synthetic restored'").fetchone()[0] == 'synthetic restored'
     assert check_fixture_writes('import sqlite3\n' + operation)
@@ -156,13 +157,13 @@ def test_yielded_proxy_rejects_unsupported_mutation_before_raw_state_changes(sql
     with fixture_write(bench.workspace) as connection:
         with pytest.raises(RuntimeError, match='fixture_write does not support'):
             if operation == 'deserialize':
-                # fixture-write: Deliberately attempt unsupported deserialization through the proxy and require rejection.
+                # Deliberately attempt unsupported deserialization through the proxy and require rejection.
                 connection.deserialize(source.serialize())
             elif operation == 'blobopen':
-                # fixture-write: Deliberately attempt unsupported blob access through the proxy and require rejection.
+                # Deliberately attempt unsupported blob access through the proxy and require rejection.
                 connection.blobopen('synthetic_blob', 'value', 1)
             else:
-                # fixture-write: Deliberately attempt unsupported backup through the proxy and require rejection.
+                # Deliberately attempt unsupported backup through the proxy and require rejection.
                 connection.backup(source)
         assert connection.execute('SELECT value FROM synthetic_fixture').fetchone()[0] == 'original'
         assert connection.execute('SELECT value FROM synthetic_blob').fetchone()[0] == b'old!'
@@ -173,35 +174,27 @@ def test_backup_cannot_accept_scoped_proxy_as_shared_destination(sqlite_pair):
     bench, source = sqlite_pair
     with fixture_write(bench.workspace) as connection:
         with pytest.raises(TypeError):
-            # fixture-write: Deliberately pass a scoped destination to SQLite and verify rejection before mutation.
+            # Deliberately pass a scoped destination to SQLite and verify rejection before mutation.
             source.backup(connection)
         assert connection.execute('SELECT value FROM synthetic_fixture').fetchone()[0] == 'original'
 
 
 def test_scoped_setlimit_rechecks_thread_and_lifetime_before_mutating(sqlite_pair):
     bench, _ = sqlite_pair
-    errors = []
     with fixture_write(bench.workspace) as connection:
         original = connection.getlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH)
         assert connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 4096) == original
         assert connection.getlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH) == 4096
         saved = connection.setlimit
 
-        def another_thread():
-            try:
-                # fixture-write: Deliberately invoke the saved setter from another thread and require ownership rejection.
-                saved(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 8192)
-            except RuntimeError as error:
-                errors.append(str(error))
-
-        thread = threading.Thread(target=another_thread)
-        thread.start()
-        thread.join(5)
-        assert not thread.is_alive()
-        assert len(errors) == 1 and 'owning boundary' in errors[0]
+        with ThreadPoolExecutor(max_workers=1) as other:
+            attempt = other.submit(saved, sqlite3.SQLITE_LIMIT_SQL_LENGTH, 8192)
+            with pytest.raises(RuntimeError, match='owning boundary'):
+                attempt.result(timeout=5)
+            assert attempt.done()
         assert connection.getlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH) == 4096
         connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, original)
     with pytest.raises(RuntimeError, match='owning boundary'):
-        # fixture-write: Deliberately invoke the expired saved setter and require rejection before changing limits.
+        # Deliberately invoke the expired saved setter and require rejection before changing limits.
         saved(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 8192)
     assert bench.workspace.connection.getlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH) == original

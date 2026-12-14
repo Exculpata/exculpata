@@ -9,8 +9,9 @@ from typing import Callable
 
 from .case_assistant_tools import AssistantToolError, SearchHit, SearchResponse, SourcePage, SourceReadResult
 from .extended_extract import extract_email_attachments
-from .pilot_uploads import EMAIL_MEDIA_TYPES, PilotUnit
-from .review_bench_v2 import Candidate
+from .upload_contracts import EMAIL_MEDIA_TYPES
+from .pilot_records import PilotUnit
+from .retrieval_candidates import Candidate
 from .workbench_search import resolve_email_attachment_for_review, run_evidence_search
 
 _ATTACHMENT_CHUNK_RE = re.compile(r"^attachment-(\d+)-(\d+)$")

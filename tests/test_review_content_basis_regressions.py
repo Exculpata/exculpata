@@ -10,6 +10,7 @@ from dataclasses import asdict
 import pytest
 
 import case_intelligence.workbench as workbench_module
+from case_intelligence import workbench_index
 from case_intelligence.generation import UnavailableGenerator, VerifiedReviewDecision
 from case_intelligence.workbench import CaseIntelligenceWorkbench
 from case_intelligence.workspace_store import WorkspaceProblem, WorkspaceStore
@@ -316,7 +317,7 @@ def test_finalization_revalidates_decisions_beyond_one_export_page(
                 rationale="Generated supported inclusion.",
             )
         with fixture_write(bench.workspace):
-            for decision, ordinal in zip(decisions, (99_999, 100_000, 100_001)):
+            for decision, ordinal in zip(decisions, (99_999, 100_000, 100_001), strict=True):
                 bench.workspace.connection.execute(
                     "UPDATE workbench_review_decision SET ordinal=? "
                     "WHERE run_id=? AND document_id=?",
@@ -403,10 +404,10 @@ class _PostgresCursor:
     def execute(self, *_args, **_kwargs) -> None:
         return None
 
-    def fetchall(self):
+    def __iter__(self):
         if self.projection_failure:
             raise RuntimeError("synthetic PostgreSQL projection outage")
-        return []
+        return iter(())
 
 
 class _PostgresConnection:
@@ -452,16 +453,16 @@ def test_postgres_retention_failure_does_not_skip_legacy_basis_repair(
     assert len(expected_basis) == 64
     original.close()
 
-    # fixture-write: Open migration fixture only after closing the original workbench and workers.
+    # Open migration fixture only after closing the original workbench and workers.
     database = sqlite3.connect(runtime / "workbench.sqlite")
     try:
-        # fixture-write: Remove the basis column while the original workbench remains closed.
+        # Remove the basis column while the original workbench remains closed.
         database.execute(
             "ALTER TABLE workbench_source_catalog DROP COLUMN content_basis_digest"
         )
-        database.commit()  # fixture-write: Commit the offline migration fixture while the original workbench is closed.
+        database.commit()  # Commit the offline migration fixture while the original workbench is closed.
     finally:
-        database.close()  # fixture-write: Close the offline migration connection while the original workbench and workers remain stopped.
+        database.close()  # Close the offline migration connection while the original workbench and workers remain stopped.
 
     postgres = _PostgresConnection(rollback_failure=rollback_failure)
     monkeypatch.setattr(
@@ -474,7 +475,7 @@ def test_postgres_retention_failure_does_not_skip_legacy_basis_repair(
         raise RuntimeError("synthetic PostgreSQL retention outage")
 
     monkeypatch.setattr(
-        workbench_module,
+        workbench_index,
         "retain_postgres_workbench_matters",
         retention_unavailable,
     )
@@ -557,16 +558,16 @@ def test_postgres_projection_and_rollback_failure_keeps_repairing_catalogs(
     }
     original.close()
 
-    # fixture-write: Open migration fixture only after closing the original workbench and workers.
+    # Open migration fixture only after closing the original workbench and workers.
     database = sqlite3.connect(runtime / "workbench.sqlite")
     try:
-        # fixture-write: Remove the basis column while the original workbench remains closed.
+        # Remove the basis column while the original workbench remains closed.
         database.execute(
             "ALTER TABLE workbench_source_catalog DROP COLUMN content_basis_digest"
         )
-        database.commit()  # fixture-write: Commit the offline migration fixture while the original workbench is closed.
+        database.commit()  # Commit the offline migration fixture while the original workbench is closed.
     finally:
-        database.close()  # fixture-write: Close the offline migration connection while the original workbench and workers remain stopped.
+        database.close()  # Close the offline migration connection while the original workbench and workers remain stopped.
 
     postgres = _PostgresConnection(
         projection_failure=True,
@@ -578,7 +579,7 @@ def test_postgres_projection_and_rollback_failure_keeps_repairing_catalogs(
         lambda _cursor: None,
     )
     monkeypatch.setattr(
-        workbench_module,
+        workbench_index,
         "retain_postgres_workbench_matters",
         lambda *_args, **_kwargs: None,
     )

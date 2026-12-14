@@ -7,7 +7,7 @@ from fastapi.responses import RedirectResponse
 
 from .matter_context import ContextConflict, MatterContextService
 from .review_navigation import matter_return_path
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def install_context_routes(app, *, assertions_for, authorized_matter, auth_context, refresh_authority,

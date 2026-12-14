@@ -118,7 +118,7 @@ def test_analysis_saves_derived_prose_and_exact_raw_references(source_workflow):
     assert finding.title == "Synthetic Cedar comparison"
     assert finding.summary == DISPLAY
     saved = workspace.review_finding_references(matter.matter_id, finding.finding_id)
-    for record, expected in zip(saved, (reference, other_reference)):
+    for record, expected in zip(saved, (reference, other_reference), strict=True):
         assert record.excerpt == expected["excerpt"]
         assert record.excerpt_digest == expected["excerpt_digest"]
         assert record.support_token == expected["support_token"]

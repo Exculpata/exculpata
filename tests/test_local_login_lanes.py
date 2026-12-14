@@ -1,5 +1,6 @@
 """Synthetic regressions for local password lanes and device lifecycle."""
 
+from tests.fixture_write import device_fixture
 import hashlib
 import hmac
 import json
@@ -971,8 +972,8 @@ def test_successful_device_completion_failure_releases_pending(
     cookie = _sign_in(identity).device_cookie
     devices = identity._local_devices
     original = devices._transaction
-    with original() as db:
-        # fixture-write: Leave one lifetime slot to expose a successful reservation counted as a failure.
+    with device_fixture(devices) as db:
+        # Leave one lifetime slot to expose a successful reservation counted as a failure.
         db.execute("UPDATE devices SET failures = 29")
         chain_id = devices._row(db, cookie)["chain_id"]
     transactions = 0
@@ -1056,8 +1057,8 @@ def test_successful_pending_releases_preserve_other_reservations(registry, monke
     digest = devices.username_digest(USER)
     revision = ("synthetic-revision", "synthetic-binding")
     original = devices._transaction
-    with original() as db:
-        # fixture-write: Reserve three lifetime slots for two successes and one abandoned attempt.
+    with device_fixture(devices) as db:
+        # Reserve three lifetime slots for two successes and one abandoned attempt.
         db.execute("UPDATE devices SET failures = 27")
 
     @contextmanager
@@ -1382,8 +1383,8 @@ def test_successful_password_sign_in_survives_device_issuance_failure(login_hand
 
     def authenticate(username, password):
         if failure == "revoked":
-            with original_transaction() as db:
-                # fixture-write: Revoke the device registry entry during password verification to exercise issuance losing a revocation race.
+            with device_fixture(devices) as db:
+                # Revoke the device registry entry during password verification to exercise issuance losing a revocation race.
                 db.execute("UPDATE devices SET state = 'revoked'")
         elif failure == "busy":
             monkeypatch.setattr(devices, "_prune", Mock(side_effect=RuntimeError("synthetic busy registry")))
@@ -1577,9 +1578,9 @@ def test_device_registry_migrates_existing_table_and_preserves_restore(registry,
     devices, clock = registry
     original = _registry_success(registry)
     current = _registry_success(registry, original)
-    with devices._transaction() as db:
+    with device_fixture(devices) as db:
         for column in columns:
-            # fixture-write: Remove each new column to construct the legacy device schema for migration and restore.
+            # Remove each new column to construct the legacy device schema for migration and restore.
             db.execute(f"ALTER TABLE devices DROP COLUMN {column}")
     backup = tmp_path / "legacy-backup"
     shutil.copytree(devices.path.parent, backup)
@@ -1731,15 +1732,15 @@ def test_grace_lifetime_revocation_survives_pruning_predecessor(registry):
     devices, clock = registry
     original = _registry_success(registry)
     successor = _registry_success(registry, original)
-    with devices._transaction() as db:
-        # fixture-write: Seed the rotated device one failure below its lifetime limit without expiring rotation grace.
+    with device_fixture(devices) as db:
+        # Seed the rotated device one failure below its lifetime limit without expiring rotation grace.
         db.execute("UPDATE devices SET failures = 29 WHERE state = 'rotated'")
     with devices.attempt(original, devices.username_digest(USER),
                          ("synthetic-revision", "synthetic-binding"), clock) as result:
         result.outcome = "failure"
-    with devices._transaction() as db:
+    with device_fixture(devices) as db:
         assert all(row[0] == "revoked" for row in db.execute("SELECT state FROM devices"))
-        # fixture-write: Remove only the exhausted predecessor to verify successor revocation survives pruning while the successor remains stored.
+        # Remove only the exhausted predecessor to verify successor revocation survives pruning while the successor remains stored.
         db.execute("DELETE FROM devices WHERE failures = 30")
     with devices.attempt(successor, devices.username_digest(USER),
                          ("synthetic-revision", "synthetic-binding"), clock) as result:
@@ -1793,9 +1794,9 @@ def test_rotation_checks_enforce_wall_clock_grace(registry, monkeypatch, elapsed
     original = _registry_success(registry)
     successor = _registry_success(registry, original)
     clock.advance(seconds=elapsed)
-    with devices._transaction() as db:
+    with device_fixture(devices) as db:
         if observation == "high-water":
-            # fixture-write: Record a forward observation without closing the predecessor in maintenance.
+            # Record a forward observation without closing the predecessor in maintenance.
             db.execute("UPDATE device_clock SET high_water = ?", (clock().timestamp(),))
             clock.advance(seconds=-elapsed)
         row = devices._row(db, original)
@@ -1865,8 +1866,8 @@ def test_lifetime_failure_cap_holds_across_processes(registry):
     devices, clock = registry
     cookie = _registry_success(registry)
     second = LocalLoginDevices(devices.path.parent)
-    with devices._transaction() as db:
-        # fixture-write: Seed the lifetime budget with five remaining slots for independent registry owners.
+    with device_fixture(devices) as db:
+        # Seed the lifetime budget with five remaining slots for independent registry owners.
         db.execute("UPDATE devices SET failures = 25")
     admitted, refused = [], 0
     with ExitStack() as attempts:
@@ -1910,8 +1911,8 @@ def test_expired_pending_batch_is_counted_once_after_restart(registry):
     cookie = _registry_success(registry)
     digest = devices.username_digest(USER)
     revision = ("synthetic-revision", "synthetic-binding")
-    with devices._transaction() as db:
-        # fixture-write: Leave five lifetime slots to check abandoned reservations and late completion.
+    with device_fixture(devices) as db:
+        # Leave five lifetime slots to check abandoned reservations and late completion.
         db.execute("UPDATE devices SET failures = 25")
     with ExitStack() as pending:
         for _ in range(5):
@@ -1935,11 +1936,11 @@ def test_expired_pending_batch_is_counted_once_after_restart(registry):
 def test_pending_schema_migration_and_clean_restore(registry, tmp_path):
     devices, clock = registry
     cookie = _registry_success(registry)
-    with devices._transaction() as db:
+    with device_fixture(devices) as db:
         for column in ("pending", "pending_until", "pending_generation", "rotation_tick", "rotation_epoch"):
-            # fixture-write: Construct the previous registry schema for migration and backup restoration.
+            # Construct the previous registry schema for migration and backup restoration.
             db.execute(f"ALTER TABLE devices DROP COLUMN {column}")
-        # fixture-write: Construct the previous registry without the persisted clock observation.
+        # Construct the previous registry without the persisted clock observation.
         db.execute("DROP TABLE device_clock")
     backup = tmp_path / "pending-schema-backup"
     shutil.copytree(devices.path.parent, backup)
@@ -1992,15 +1993,15 @@ def test_missing_or_previous_boot_rotation_timing_fails_closed(registry, monkeyp
     monkeypatch.setattr("case_intelligence.local_login_devices._boot_clock", lambda: 100.0)
     original = _registry_success(registry)
     current = _registry_success(registry, original)
-    with devices._transaction() as db:
-        # fixture-write: Represent legacy rotation timing or a restored registry from a previous boot.
+    with device_fixture(devices) as db:
+        # Represent legacy rotation timing or a restored registry from a previous boot.
         if timing in ("missing-epoch", "previous-boot"):
             epoch = None if timing == "missing-epoch" else "synthetic-previous-boot"
-            # fixture-write: Represent legacy rotation timing or a restored registry from a previous boot.
+            # Represent legacy rotation timing or a restored registry from a previous boot.
             db.execute("UPDATE devices SET rotation_epoch = ? WHERE state = 'rotated'", (epoch,))
         else:
             tick = None if timing == "missing-tick" else 101.0
-            # fixture-write: Represent legacy rotation timing or a restored registry from a previous boot.
+            # Represent legacy rotation timing or a restored registry from a previous boot.
             db.execute("UPDATE devices SET rotation_tick = ? WHERE state = 'rotated'", (tick,))
     with devices.attempt(original, devices.username_digest(USER),
                          ("synthetic-revision", "synthetic-binding"), clock) as attempt:

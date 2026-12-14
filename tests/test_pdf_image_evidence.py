@@ -385,7 +385,7 @@ def test_child_image_metadata_is_validated_before_use(tmp_path, monkeypatch, ima
     source.write_bytes(b"%PDF-synthetic-test")
     payload = {"pages": [{"page_number": 1, "text": "native", **image_evidence}]}
     completed = SimpleNamespace(stdout=json.dumps(payload).encode(), returncode=0)
-    monkeypatch.setattr("case_intelligence.review_bench_v2.subprocess.run", lambda *a, **kw: completed)
+    monkeypatch.setattr("case_intelligence.native_pdf.subprocess.run", lambda *a, **kw: completed)
     with pytest.raises(ValueError, match="invalid image evidence"):
         extract_pdf_pages(source)
 

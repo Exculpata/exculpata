@@ -1,6 +1,7 @@
 """Generated DAT/OPT boundary proofs through protected storage and real receipts."""
 from __future__ import annotations
 
+from tests.selection_scenarios import CountingScanner
 from contextlib import contextmanager
 import hashlib
 import html
@@ -21,7 +22,6 @@ from fastapi.testclient import TestClient
 from case_intelligence.generation import UnavailableGenerator
 from case_intelligence.intake_receipts import IntakeReceipts
 from case_intelligence.managed_storage import StoragePolicy
-from case_intelligence.malware_scan import MalwareScanResult, MalwareScannerStatus
 from case_intelligence.pilot_uploads import PilotStore, UploadProblem
 from case_intelligence.source_admission import (
     DIAGNOSTICS, LOAD_FILE_COMPLETION_MESSAGE, LOAD_FILE_COVERAGE_MESSAGE,
@@ -49,22 +49,6 @@ OPT = b"SYN-0001,VOL,images/one.tif,Y,,,1\r\n"
 @pytest.fixture(autouse=True)
 def load_file_upload_storage(monkeypatch):
     monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
-
-
-class CountingScanner:
-    """Supply explicit synthetic scanner outcomes without replacing admission."""
-
-    def __init__(self, outcome="clean", ready=True):
-        self.outcome = outcome
-        self.ready = ready
-        self.calls = []
-
-    def status(self, *, force=False):
-        return MalwareScannerStatus("ready" if self.ready else "unavailable", "synthetic")
-
-    def scan(self, path):
-        self.calls.append(path.read_bytes())
-        return MalwareScanResult(self.outcome, "synthetic", message="Generated scan outcome")
 
 
 @contextmanager
@@ -435,7 +419,8 @@ def test_load_file_http_selection_and_rejection(tmp_path):
 def javascript_declarations(*names):
     from tree_sitter import Language, Parser
     import tree_sitter_javascript
-    source = (ROOT / "src/case_intelligence/static/case-intelligence.js").read_bytes()
+    static = ROOT / "src/case_intelligence/static"
+    source = b"\n".join((static / name).read_bytes() for name in ("upload-plan.js", "upload-session.js"))
     tree = Parser(Language(tree_sitter_javascript.language())).parse(source)
     wanted = set(names)
     found = {}
@@ -772,7 +757,7 @@ def render_upload_status(payload):
     program = "\n".join([
         "const uploadProgress={},uploadStatus={},uploadTitle={},uploadCount={};",
         "const uploadProgressBar=null,uploadBytes=null,uploadCancel=null,uploadReview=null;",
-        "const uploadBatches=[],activeUploadBatchIndex=0,selectedUploadTotalBytes=0;",
+        "const uploadBatches=[],activeUploadBatchIndex=0;",
         "const uploadForm={dataset:{malwareScanMode:'extended'}}; let activeUpload;",
         "const uploadErrors={rows:[],replaceChildren(){this.rows=[];},append(row){this.rows.push(row);}};",
         "const document={createElement(){return {textContent:''};}};",

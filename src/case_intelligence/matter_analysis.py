@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Callable, Sequence
 
-from .review_bench_v2 import Candidate
+from .retrieval_candidates import Candidate
 
 MAX_ANALYSIS_UNITS = 2_500
 MAX_FINDINGS = 150

@@ -3,12 +3,13 @@
 The caller owns the source guard and authorized transaction. No implicit commit.
 """
 
+from .sqlite_store import read_rows
 from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 import json
 
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 MAX_ITEMS = 50
 MAX_REFERENCES = 1000
@@ -43,8 +44,8 @@ class MatterContextRepository:
         # All identifiers come from fixed service calls, never browser input.
         columns = [row['name'] for row in self.connection.execute(f'PRAGMA table_info({table})')]
         size = '+'.join(f'coalesce(length(CAST("{name}" AS BLOB)),0)' for name in columns)
-        rows = self.connection.execute(f'SELECT {size} FROM {table} WHERE matter_id=? AND {column}=? LIMIT ?',
-                                       (matter_id, identifier, limit + 1)).fetchall()
+        rows = read_rows(self.connection, f'SELECT {size} FROM {table} WHERE matter_id=? AND {column}=? LIMIT ?',
+                                       (matter_id, identifier, limit + 1))
         budget['references'] += len(rows)
         budget['bytes'] += sum(row[0] for row in rows)
         if len(rows) > limit or budget['references'] > MAX_REFERENCES or budget['bytes'] > MAX_BYTES:

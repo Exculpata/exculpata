@@ -7,6 +7,7 @@ markup with a stylesheet or script cached from an earlier release.
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
@@ -14,7 +15,13 @@ VERSION_LENGTH = 12
 VERSIONED_CACHE_CONTROL = "public, max-age=31536000, immutable"
 UNVERSIONED_CACHE_CONTROL = "no-cache"
 
-_digests: dict[str, tuple[int, int, str]] = {}
+_Generation = tuple[int, int, int, int, int]
+_digests: dict[str, tuple[_Generation, str]] = {}
+
+
+def _generation(stat: os.stat_result) -> _Generation:
+    """Account for both atomic installation and in-place writes with preserved mtimes."""
+    return stat.st_dev, stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size
 
 
 def _static_file(name: str) -> Path | None:
@@ -32,13 +39,20 @@ def asset_version(name: str) -> str | None:
     path = _static_file(name)
     if path is None:
         return None
-    stat = path.stat()
     key = str(path)
-    cached = _digests.get(key)
-    if cached is not None and cached[:2] == (stat.st_mtime_ns, stat.st_size):
-        return cached[2]
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:VERSION_LENGTH]
-    _digests[key] = (stat.st_mtime_ns, stat.st_size, digest)
+    try:
+        generation = _generation(path.stat())
+        cached = _digests.get(key)
+        if cached is not None and cached[0] == generation:
+            return cached[1]
+        with path.open("rb") as stream:
+            opened = _generation(os.fstat(stream.fileno()))
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()[:VERSION_LENGTH]
+            if opened != _generation(os.fstat(stream.fileno())) or opened != _generation(path.stat()):
+                return None
+    except FileNotFoundError:
+        return None
+    _digests[key] = (opened, digest)
     return digest
 
 

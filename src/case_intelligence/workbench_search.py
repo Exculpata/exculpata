@@ -15,9 +15,9 @@ from .answer_payload_budget import compact_answer_payload, deduplicate_leads
 from .answer_queries import MAX_SEARCH_CHARS
 from .extended_extract import extract_email_attachments
 from .matter_search import SearchBudget
-from .pilot_uploads import EMAIL_MEDIA_TYPES
-from .review_bench_v2 import DeterministicEmbeddingAdapter
-from .workspace_store import MatterRecord, WorkspaceProblem
+from .upload_contracts import EMAIL_MEDIA_TYPES
+from .hybrid_retrieval import DeterministicEmbeddingAdapter
+from .store_records import MatterRecord, WorkspaceProblem
 
 LOGGER = logging.getLogger(__name__)
 

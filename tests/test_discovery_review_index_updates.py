@@ -203,7 +203,7 @@ def test_cursor_resumes_after_step(production, monkeypatch, discard):
         if not rolled_back and cursor['active']:
             before_rows = service.repository.rows('SELECT document_id,payload,cache_payload FROM workbench_discovery_index_item WHERE matter_id=? ORDER BY document_id', (job.matter_id,))
             save = service.repository.save
-            def abort_after_save(*args, **kwargs):
+            def abort_after_save(*args, save=save, **kwargs):
                 save(*args, **kwargs)
                 raise RuntimeError('synthetic interrupted commit')
             with monkeypatch.context() as patch:

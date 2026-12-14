@@ -6,7 +6,7 @@ from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from .source_roles import SOURCE_ROLE_LABELS, SourceRoleConflict, SourceRoleService
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def install_source_roles(app, *, bench, authorized_matter, auth_context, refresh_authority,

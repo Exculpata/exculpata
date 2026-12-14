@@ -4,6 +4,7 @@ from __future__ import annotations
 from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
+from tests.selection_scenarios import UnavailableCountingScanner, loose_selection
 import asyncio
 import re
 import threading
@@ -13,32 +14,13 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from case_intelligence.generation import UnavailableGenerator
-from case_intelligence.malware_scan import MalwareScanResult, MalwareScannerStatus
+from case_intelligence.malware_scan import MalwareScannerStatus
 from case_intelligence.managed_storage import StoragePolicy
 from case_intelligence.workbench import create_workbench_app
 
 
 ACTOR = "development-taylor-morgan"
 PREFLIGHT_REQUEST_BYTES = 6 * 1024 * 1024
-
-
-class UnavailableCountingScanner:
-    def __init__(self) -> None:
-        self.status_calls = 0
-        self.scan_calls = 0
-
-    def status(self, *, force: bool = False) -> MalwareScannerStatus:
-        del force
-        self.status_calls += 1
-        return MalwareScannerStatus(
-            "unavailable",
-            "synthetic",
-            message="Synthetic scanner is unavailable.",
-        )
-
-    def scan(self, _path) -> MalwareScanResult:
-        self.scan_calls += 1
-        return MalwareScanResult("unavailable", "synthetic")
 
 
 class ReadyCountingScanner(UnavailableCountingScanner):
@@ -362,44 +344,23 @@ def test_selection_preflight_accounts_for_every_file_without_durable_writes(tmp_
         before_reserved = bench.workspace.pending_upload_bytes(matter.matter_id)
         before_status_calls = scanner.status_calls
 
-        response = client.post(
-            f"/matters/{slug}/upload-preflight",
-            json={
-                "files": [
-                    {
-                        "name": "incident-notes.txt",
-                        "relative_path": "ready/incident-notes.txt",
-                        "size": 23,
-                        "media_type": "text/plain",
-                    },
-                    {
-                        "name": "damaged.pdf",
-                        "relative_path": "ready/damaged.pdf",
-                        "size": 19,
-                        "media_type": "application/pdf",
-                    },
-                    {
-                        "name": "scan.png",
-                        "relative_path": "attention/scan.png",
-                        "size": 68,
-                        "media_type": "image/png",
-                    },
-                    {
-                        "name": "messages.zip",
-                        "relative_path": "unsupported/messages.zip",
-                        "size": 4,
-                        "media_type": "application/zip",
-                    },
-                    {
-                        "name": "oversize.txt",
-                        "relative_path": "over-limit/oversize.txt",
-                        "size": 129,
-                        "media_type": "text/plain",
-                    },
-                ]
-            },
-        )
-
+        external = tmp_path / "generated-selection"
+        selected = loose_selection(external)
+        entries = [
+            dict(name=path.name, relative_path=path.relative_to(external).as_posix(),
+                 size=path.stat().st_size, media_type=media_type)
+            for path, media_type in zip(selected, (
+                "text/plain", "application/pdf", "image/png", "application/zip", "text/plain"
+            ), strict=True)
+        ]
+        assert [(row["relative_path"], row["size"]) for row in entries] == [
+            ("ready/incident-notes.txt", 23),
+            ("ready/damaged.pdf", 19),
+            ("attention/scan.png", 68),
+            ("unsupported/messages.zip", 4),
+            ("over-limit/oversize.txt", 129),
+        ]
+        response = client.post(f"/matters/{slug}/upload-preflight", json={"files": entries})
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         payload = response.json()

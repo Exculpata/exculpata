@@ -1,6 +1,7 @@
 """Evidence-first local discovery search: structure-preserving indexing, exact/FTS5/hybrid retrieval, and explicit coverage."""
 from __future__ import annotations
 
+from itertools import pairwise
 from collections import Counter
 from dataclasses import dataclass
 import hashlib
@@ -34,7 +35,9 @@ from .matter_search_query import (
     strip_canonical_dates,
     substantive_tokens,
 )
-from .pilot_uploads import EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, PilotDocument, PilotStore, is_media_type
+from .upload_contracts import EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, is_media_type
+from .pilot_records import PilotDocument
+from .pilot_uploads import PilotStore
 
 LOGGER = logging.getLogger(__name__)
 
@@ -392,7 +395,7 @@ class _MatterSearchIndex:
             toks = all_query_tokens(f"{passage.source_name} {passage.location} {passage.text}")
             tset = frozenset(toks)
             self._passage_tokens.append(tset)
-            self._passage_bigrams.append(frozenset(zip(toks, toks[1:])))
+            self._passage_bigrams.append(frozenset(pairwise(toks)))
             for tok in tset:
                 self._doc_freq[tok] += 1
             for amt in passage.exact_amounts:
@@ -833,7 +836,7 @@ class MatterSearchService:
         q_dates = extract_canonical_dates(query)
         q_times = extract_canonical_times(query)
         q_proper = query_proper_nouns(query)
-        q_bigrams = frozenset(zip(q_tokens, q_tokens[1:]))
+        q_bigrams = frozenset(pairwise(q_tokens))
 
         scores: dict[int, float] = {}
         signals: dict[int, set[str]] = {}
@@ -1026,7 +1029,7 @@ class MatterSearchService:
                         r_vals = [float(v) for v in row]
                         r_norm = math.sqrt(sum(v * v for v in r_vals))
                         if r_norm > 1e-12:
-                            sims.append(sum((a / r_norm) * b for a, b in zip(r_vals, q_unit)))
+                            sims.append(sum((a / r_norm) * b for a, b in zip(r_vals, q_unit, strict=True)))
                         else:
                             sims.append(0.0)
                 else:

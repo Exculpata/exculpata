@@ -68,6 +68,10 @@ def _readiness_condition(driver, url):
         previous_document, previous_url, target = driver.execute_script(
             'return [document.documentElement, location.href, '
             'new URL(arguments[0], location.href).href]', url)
+        if previous_document is None:
+            # A newly created tab can report a complete blank page before
+            # Chrome attaches its root. No replacement can be observed yet.
+            return False
         # Fragment navigations may retain the document, including an unchanged
         # fragment. A same-URL navigation without a fragment must still reload.
         if '#' in target and urldefrag(previous_url)[0] == urldefrag(target)[0]:
@@ -122,7 +126,7 @@ def navigate_to(driver, url, *, diagnostics, page_load_timeout=30, readiness_tim
         # replaced the document before the one permitted recovery navigation.
         phase = 'snapshot'
         try:
-            ready = _readiness_condition(driver, url)
+            ready = WebDriverWait(driver, readiness_timeout).until(lambda d: _readiness_condition(d, url))
             phase = 'navigation'
             driver.get(url)
             phase = 'readiness'

@@ -1,5 +1,6 @@
 """Synthetic durable queue, fencing, cancellation, and restore regressions."""
 
+from tests.fixture_write import fixture_script
 from tests.fixture_write import fixture_write
 import json
 import os
@@ -26,8 +27,7 @@ MIGRATION = ROOT / "src/case_intelligence/migrations/sqlite/0027_report_compilat
 
 def setup_store(path):
     store = WorkspaceStore(path)
-    with store._lock:
-        store.connection.executescript(MIGRATION.read_text())  # fixture-write: Replay the existing migration on an isolated store before workers start; its foreign-key settings require raw migration semantics.
+    fixture_script(store, MIGRATION.read_text())  # Replay the existing migration on an isolated store before workers start; its foreign-key settings require raw migration semantics.
     actor = store.upsert_principal("test", ACTOR, "Synthetic reviewer", ACTOR, preferred_principal_id=ACTOR)
     matter = store.create_matter("Generated compilation matter", "Synthetic", actor.principal_id)
     return store, matter
@@ -51,8 +51,7 @@ def test_migration_is_mirrored_idempotent_and_keeps_old_records(tmp_path):
     store, matter = setup_store(tmp_path / "control.sqlite")
     jobs = ReportCompilationJobs(store)
     first = queue(jobs, matter)
-    with store._lock:
-        store.connection.executescript(MIGRATION.read_text())  # fixture-write: Check migration idempotency on an isolated store with no worker; preserve the migration's foreign-key configuration semantics.
+    fixture_script(store, MIGRATION.read_text())  # Check migration idempotency on an isolated store with no worker; preserve the migration's foreign-key configuration semantics.
     assert jobs.get(matter.matter_id, ACTOR, first.job_id).state == "queued"
     assert store.connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     store.close()
@@ -580,7 +579,7 @@ def test_actionable_list_filters_successes_before_limit_and_retains_deleted_resu
         queue(jobs, matter, str(index))
         claimed = jobs.claim("synthetic-worker")
         jobs.record_input_fingerprint(claimed, FINGERPRINT)
-        jobs.complete(claimed, lambda: build_report(store, matter, f"report-synthetic-{index}"), fingerprint=FINGERPRINT)
+        jobs.complete(claimed, lambda index=index: build_report(store, matter, f"report-synthetic-{index}"), fingerprint=FINGERPRINT)
     assert jobs.list(matter.matter_id, ACTOR, limit=1)[0].report_id
     actionable = jobs.list(matter.matter_id, ACTOR, limit=1, actionable_only=True)
     assert len(actionable) == 1 and actionable[0].job_id == deleted.job_id and not actionable[0].report_id
@@ -644,7 +643,7 @@ def test_busy_heartbeat_retries_until_renewal_or_actual_lease_expiry(tmp_path, m
     writer = sqlite3.connect(store.path, timeout=1)
     try:
         assert processing.wait(5)
-        # fixture-write: Independent writer must block real heartbeat renewal to exercise contention.
+        # Independent writer must block real heartbeat renewal to exercise contention.
         writer.execute('BEGIN IMMEDIATE')
         assert busy.wait(3)  # Real independent SQLite writer outlasts busy_timeout.
         # The durable deadline can include renewals before the writer acquired

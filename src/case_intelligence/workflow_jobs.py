@@ -13,13 +13,8 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Callable, Mapping, Sequence
 
-from .workspace_store import (
-    ResearchJobRecord,
-    ReviewDecisionRecord,
-    ReviewRunRecord,
-    WorkspaceStore,
-    is_full_text_synthesis,
-)
+from .store_records import ResearchJobRecord, ReviewDecisionRecord, ReviewRunRecord, is_full_text_synthesis
+from .workspace_store import WorkspaceStore
 
 LOGGER = logging.getLogger(__name__)
 

@@ -100,7 +100,7 @@ def test_multiple_report_repairs_preserve_other_work_and_enable_final_bundle(wor
 def test_preview_uses_final_count_and_byte_limits_and_releases_lease(workspace, monkeypatch, limit):
     client, bench, matter = workspace
     saved_report(bench, matter)
-    monkeypatch.setattr("case_intelligence.workbench." + limit, 0)
+    monkeypatch.setattr("case_intelligence.bundle_routes." + limit, 0)
     response = client.get(f"/matters/{matter.slug}/export-readiness", headers={"Accept": "application/json"})
     assert response.status_code == 200 and not response.json()["ready"]
     final = client.get(f"/matters/{matter.slug}/export")
@@ -115,7 +115,7 @@ def test_preview_exercises_packaging_and_never_caches_final_authority(workspace,
     def refused(*_args, **_kwargs):
         calls.append(True)
         raise ExportProblem("Generated packaging failure")
-    monkeypatch.setattr("case_intelligence.workbench.export_matter_bundle", refused)
+    monkeypatch.setattr("case_intelligence.bundle_routes.export_matter_bundle", refused)
     response = client.get(f"/matters/{matter.slug}/export-readiness", headers={"Accept": "application/json"})
     assert response.status_code == 200 and not response.json()["ready"]
     assert response.json()["problem"] == "Generated packaging failure"
@@ -200,7 +200,7 @@ def test_revocation_during_preview_withholds_result_and_releases_lease(tmp_path,
         matter = bench.workspace.get_matter(slug, owner)
         bench.workspace.add_member(matter.matter_id, member, owner)
         bench.workspace.create_report(matter.matter_id, owner, "Generated revoked-reader Report")
-        import case_intelligence.workbench as module
+        import case_intelligence.bundle_routes as module
         original = module.export_matter_bundle
         def revoke(*args, **kwargs):
             artifact = original(*args, **kwargs)

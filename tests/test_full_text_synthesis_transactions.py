@@ -9,9 +9,20 @@ from tests.test_full_text_synthesis import workspace  # noqa: F401
 
 @pytest.mark.parametrize('boundary', ['fixture_write', 'rollback_assertion'])
 def test_synthesis_fixture_serializes_with_report_claim(workspace, monkeypatch, boundary):
-    _, bench, _, _ = workspace
+    _, bench, matter, _ = workspace
     store = bench.workspace
     lock = store._lock
+    # An empty worker poll is read-only. Hold a real live lease so the competing
+    # claimant must run recovery inside BEGIN IMMEDIATE but cannot steal the job.
+    jobs = bench.report_compilation.jobs
+    with lock:
+        queued, created = jobs.queue(
+            matter.matter_id, synthesis.ACTOR, "timeline", "", ("research:synthetic-selection",),
+            "compile-request-" + "a" * 32,
+        )
+        assert created
+        owned = jobs.claim("synthetic-lease-owner")
+        assert owned is not None and owned.job_id == queued.job_id
     test_thread = threading.current_thread()
     attempted = threading.Event()
     in_transaction = threading.Event()
@@ -41,7 +52,7 @@ def test_synthesis_fixture_serializes_with_report_claim(workspace, monkeypatch, 
     def paused_recover(connection, now):
         if threading.current_thread() is claimant:
             # claim() has acquired the workspace lock and executed its real
-            # BEGIN IMMEDIATE, even though this synthetic report queue is empty.
+            # BEGIN IMMEDIATE before checking the other worker's live lease.
             assert connection.in_transaction
             in_transaction.set()
             assert release.wait(5), 'synthesis fixture did not reach the claim boundary'
@@ -100,3 +111,5 @@ def test_synthesis_fixture_serializes_with_report_claim(workspace, monkeypatch, 
         assert not claimant.is_alive(), 'report claim did not finish'
     assert in_transaction.is_set(), 'report claim transaction was not exercised'
     assert not errors, errors
+    assert jobs.get(matter.matter_id, synthesis.ACTOR, owned.job_id) == owned
+    jobs.fail(owned)

@@ -418,7 +418,7 @@ def test_corrupt_file_backed_media_relationships_are_unavailable(tmp_path, index
     source.media_type, source.duration_ms = 'audio/wav', 5000
     source.page_count = 2
     payload = json.loads(path.read_text())
-    for unit, start in zip(payload['units'], (1000, 2000)):
+    for unit, start in zip(payload['units'], (1000, 2000), strict=True):
         unit.update(start_ms=start, end_ms=start + 1000)
     path.write_text(json.dumps(payload))
     assert scan([source]).total == 1
@@ -934,7 +934,7 @@ def test_legacy_media_result_links_seek_to_offset_and_extracted_position(tmp_pat
         media = document(1, 'opening', 'red bicycle', 'red depot')
         media.version_id = 'a' * 32
         media.media_type, media.duration_ms = 'audio/wav', 60000
-        for number, unit, start in zip((5, 8, 12), media.units, (0, offset, 50000)):
+        for number, unit, start in zip((5, 8, 12), media.units, (0, offset, 50000), strict=True):
             unit.update(number=number, line_start=start, line_end=start + 1000)
         bench.source_store(matter).documents[media.document_id] = media
         bench._sync_source_catalog(matter, [media])
@@ -1000,7 +1000,7 @@ def test_media_search_links_open_matching_page_despite_overlapping_segments(tmp_
         result = client.get(f'/matters/{slug}/exact-search', params={'words': 'red'})
         links = re.findall(r'<a class="find-location" href="([^"]+)">', result.text)
         assert len(links) == 2
-        for ordinal, link in zip((201, 202), links):
+        for ordinal, link in zip((201, 202), links, strict=True):
             opened = client.get(html.unescape(link))
             assert opened.status_code == 200
             assert f'id="segment-{ordinal}"' in opened.text

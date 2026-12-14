@@ -15,32 +15,10 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 from fastapi.testclient import TestClient
 import pytest
-from case_intelligence.generation import UnavailableGenerator
-from case_intelligence.workbench import create_workbench_app
 from tests.test_matter_notebook import WEB_ACTOR, _create_matter
 
 
-ORIGINALS = {
-    'Generated supporting account.txt': 'Morgan Sample says Alex Example delivered the red parcel to Cedar Depot on 03/04/2026.',
-    'Generated competing account.txt': 'Riley Demo says Alex Example did not deliver the red parcel to Cedar Depot on 03/04/2026.',
-    'Generated unrelated identity.txt': 'Alex Example, the unrelated museum volunteer, catalogued postcards.',
-    'Generated visitor list.txt': 'The visitor list contains Jordan Sample and Casey Demo. No interaction or relationship is recorded.',
-}
-EVENT_FIELDS = dict(record_type='event', title='Disputed parcel delivery',
-    statement='Alex Example delivered the red parcel to Cedar Depot.',
-    raw_date='03/04/2026', date_uncertainty='Day/month order and time zone are unresolved.',
-    sort_date='', status='needs_review')
-
-
-def _app(runtime):
-    return create_workbench_app(runtime, generator=UnavailableGenerator(), auth_mode='test')
-
-
-def _upload(client, slug, *, headers=None, csrf=''):
-    response = client.post(f'/matters/{slug}/uploads', headers=headers,
-        data={'csrf_token': csrf}, files=[('files', (name, text.encode(), 'text/plain'))
-            for name, text in ORIGINALS.items()])
-    assert response.status_code == 200
+from tests.assertion_scenarios import EVENT_FIELDS, ORIGINALS, app_at as _app, upload as _upload
 
 
 def _passage(client, slug, term):

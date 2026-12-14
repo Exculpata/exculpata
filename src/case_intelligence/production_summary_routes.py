@@ -4,7 +4,7 @@ from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from . import production_summary as summary
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def install_production_summary_routes(app, *, bench, authorized_matter, auth_context,

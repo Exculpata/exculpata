@@ -44,7 +44,7 @@ def test_portable_question_thinking_is_off_and_answer_extraction_defaults_are_ex
         assert draft['max_tokens'] == 1200
     client.generate(question='Dispatch', evidence=EVIDENCE)
     client.classify_source(criterion='Dispatch', include_guidance='', exclude_guidance='', evidence=EVIDENCE)
-    for (payload, _), thinking in zip(calls[1:], (True, False)):
+    for (payload, _), thinking in zip(calls[1:], (True, False), strict=True):
         if backend == 'ollama':
             assert payload['think'] is thinking
         else:

@@ -18,7 +18,7 @@ def build_case(seed=7):
                      entity_type='person', role=role)
                 for i, role in enumerate(('subject', 'spouse', 'associate'))]
     entities += [dict(entity_id=role, canonical_name=name, entity_type='organization', role=role)
-                 for name, role in zip(COMPANIES, ('issuer', 'controlled_llc'))]
+                 for name, role in zip(COMPANIES, ('issuer', 'controlled_llc'), strict=True)]
     entities[-1]['controller_entity_id'] = 'person-0'
     accounts = [dict(account_id=f'stk-{i}', broker_id=BROKERS[i % 2],
                      owner_entity_ids=owners, authorized_trader='person-0' if i < 4 else 'person-2')

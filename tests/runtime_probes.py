@@ -25,7 +25,7 @@ def _require_reviewed_source(source, expected, label):
 
 def run_auth_mode_probe():
     import exculpata_install as installer
-    source = installer._AUTH_MODE_PROBE
+    source = installer.health._AUTH_MODE_PROBE
     _require_reviewed_source(source, _INSTALLER_SOURCE_SHA256, 'Installer authentication probe')
     exec(source, {})
 

@@ -553,7 +553,9 @@ def test_default_material_and_section_limits_retain_every_human_note():
                   for index in range(1, 201))
     draft = compile_report("entities", materials=notes, generator=EveryRecordService())
     assert len(draft.sections) == 201
-    for note, section in zip(notes, draft.sections):
+    assert draft.sections[-1]["heading"] == "Compilation coverage"
+    assert draft.sections[-1]["material_ids"] == ()
+    for note, section in zip(notes, draft.sections[:-1], strict=True):
         assert section["material_ids"] == (note.material_id,)
         assert section["body"].startswith(note.text)
     assert draft.coverage["omitted_human_material_ids"] == ()

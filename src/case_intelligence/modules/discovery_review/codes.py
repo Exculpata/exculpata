@@ -113,7 +113,7 @@ class CodeRepository:
 
     def controls(self, matter_id: str, document_id: str) -> list[dict]:
         with self.db.lock:
-            applied = self.applied(matter_id).get(document_id, ())
+            applied = frozenset(self.applied(matter_id).get(document_id, ()))
             return [{"id": code.code_id, "label": code.label, "applied": code.code_id in applied,
                      "key": str(code.digit) if code.digit is not None else ""}
                     for code in self.list(matter_id)]
@@ -142,6 +142,23 @@ class CodeRepository:
             raise ValueError("effective code reads accept at most 500 documents and rows")
         if not document_ids:
             return ()
+        if len(document_ids) == 1:
+            # The unique (matter_id,position) index orders labels. Seek the
+            # latest event per label instead of sorting every historical event.
+            from case_intelligence.sqlite_store import read_rows
+            key, = document_ids
+            cursor = tuple(after) if after is not None else (0, "", "")
+            with self.db.lock:
+                return tuple(read_rows(
+                    self.db.connection,
+                    "SELECT e.document_id,e.code_id,c.label,c.active,e.created_by,e.created_at,c.position "
+                    "FROM workbench_discovery_code c JOIN workbench_discovery_code_event e ON e.event_id=("
+                    "SELECT n.event_id FROM workbench_discovery_code_event n "
+                    "WHERE n.matter_id=c.matter_id AND n.document_id=? AND n.code_id=c.code_id "
+                    "ORDER BY n.event_id DESC LIMIT 1) "
+                    "WHERE c.matter_id=? AND c.position>=? AND (c.position,c.code_id,e.document_id)>(?,?,?) "
+                    "AND e.action='apply' ORDER BY c.position LIMIT ?",
+                    (key, matter_id, cursor[0], *cursor, limit)))
         marks = ",".join("?" for _ in document_ids)
         boundary, args = "", [matter_id, *document_ids]
         if after is not None:

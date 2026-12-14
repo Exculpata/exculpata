@@ -16,6 +16,9 @@ ROOT_DOCUMENTS = {
 }
 MAX_DIFF_BYTES = 8 * 1024 * 1024
 BROWSER_DEPENDENCIES = {
+    b"tests/workbench_assets.py",
+    b"tests/cedar_sources.py",
+    b"tests/source_echo.py",
     b".github/workflows/quality-gates.yml",
     b"scripts/classify-quality-change.py",
     b"scripts/run-browser-acceptance.py",
@@ -59,7 +62,7 @@ def documentation_diff(base: str, head: str) -> bool:
     fields = raw.split(b"\0")
     if fields[-1] != b"" or len(fields) % 2 != 1:
         return False
-    for header, name in zip(fields[0:-1:2], fields[1:-1:2]):
+    for header, name in zip(fields[0:-1:2], fields[1:-1:2], strict=True):
         old_mode, new_mode, _old_blob, _new_blob, status = header.split()
         if old_mode not in {b":100644", b":000000"} or new_mode not in {b"100644", b"000000"}:
             return False
@@ -105,6 +108,7 @@ def browser_path(path: bytes) -> bool:
     parts = path.split(b"/")
     return (
         path in BROWSER_DEPENDENCIES
+        or (parts[0] == b"tests" and path.endswith(b"_scenarios.py"))
         or path.startswith(b".github/actions/apt-deps/")
         or (parts[0] == b"scripts" and b"browser" in path)
         or (parts[0] == b"src" and any(

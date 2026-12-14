@@ -82,7 +82,7 @@ def test_auth_runtime_probe_rejects_changed_executed_source_before_effect(tmp_pa
     # fixture-write: Rejected synthetic payload must never create this marker.
     source = (f'from pathlib import Path\nPath({str(marker)!r}).write_text("synthetic")\n'
               if payload_kind == 'effect' else '' if payload_kind == 'empty' else '# synthetic replacement\n')
-    monkeypatch.setattr(installer, '_AUTH_MODE_PROBE', source)
+    monkeypatch.setattr(installer.health, '_AUTH_MODE_PROBE', source)
     wrapper = (root / 'tests/runtime_probes.py').read_text()
     assert check_inventory_source(wrapper, 'tests/runtime_probes.py') == []
     error = None

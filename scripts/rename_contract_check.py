@@ -114,6 +114,20 @@ class ContainerValue(NamedTuple):
     items: tuple
 
 
+def _collect_locals(statement, local_names, declared_names):
+    if isinstance(statement, (ast.Global, ast.Nonlocal)):
+        declared_names.update(statement.names)
+    elif isinstance(statement, ast.Name) and isinstance(statement.ctx, ast.Store):
+        local_names.add(statement.id)
+    elif isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        local_names.add(statement.name)
+    elif isinstance(statement, (ast.Import, ast.ImportFrom)):
+        local_names.update(alias.asname or alias.name.split(".")[0] for alias in statement.names)
+    elif not isinstance(statement, ast.Lambda):
+        for child in ast.iter_child_nodes(statement):
+            _collect_locals(child, local_names, declared_names)
+
+
 def legacy_value(item: str | ContainerValue | None) -> bool:
     if isinstance(item, str):
         return LEGACY_STEM in item.casefold()
@@ -535,7 +549,7 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
                 bindings[target.id] = item
                 return True
             if isinstance(target, (ast.Tuple, ast.List)) and isinstance(item, ContainerValue) and item.kind in {"list", "tuple"} and len(target.elts) == len(item.items):
-                return all(targets(child, part, bindings) for child, part in zip(target.elts, item.items))
+                return all(targets(child, part, bindings) for child, part in zip(target.elts, item.items, strict=True))
             return False
         for item in items:
             bindings = {}
@@ -718,11 +732,11 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
                 return ContainerValue("unknown", ())
             return ContainerValue(type(node).__name__.lower(), tuple(frozen(item) for item in node.elts))
         if isinstance(node, ast.Dict):
-            if any(key is None and contains_stem(item) for key, item in zip(node.keys, node.values)):
+            if any(key is None and contains_stem(item) for key, item in zip(node.keys, node.values, strict=True)):
                 unsupported(node, "mapping unpacking")
                 return ContainerValue("unknown", ())
             return ContainerValue("dict", tuple((index_value(key) if key is not None else None, frozen(item))
-                                                for key, item in zip(node.keys, node.values)))
+                                                for key, item in zip(node.keys, node.values, strict=True)))
         if isinstance(node, ast.Call):
             callee = structure(node.func) if may_carry_callable(node.func) else None
             raw_inputs = [*node.args, *(item.value for item in node.keywords)]
@@ -804,7 +818,7 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
             choices = [value(item) for item in operands]
             legacy = {item for item in choices if item is not None and LEGACY_STEM in item.casefold()}
             if len(legacy) == 1 and not any(
-                item is None and contains_stem(operand) for operand, item in zip(operands, choices)
+                item is None and contains_stem(operand) for operand, item in zip(operands, choices, strict=True)
             ):
                 return legacy.pop()
         if isinstance(node, ast.JoinedStr):
@@ -848,7 +862,7 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
                     return None  # Do not interpret widths or arbitrary formatting.
                 try:
                     values = [value(arg) for arg in args]
-                    if any(resolved is None and contains_stem(arg) for arg, resolved in zip(args, values)):
+                    if any(resolved is None and contains_stem(arg) for arg, resolved in zip(args, values, strict=True)):
                         return None
                     values = [arg if arg is not None else "CONTRACTDYNAMIC" for arg in values]
                     if joined([template, *values]) is None:
@@ -861,7 +875,7 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
             if template is not None:
                 args = [value(arg) for arg in node.args]
                 kwargs = {arg.arg: value(arg.value) for arg in node.keywords if arg.arg}
-                if any(resolved is None and contains_stem(arg) for arg, resolved in zip(node.args, args)):
+                if any(resolved is None and contains_stem(arg) for arg, resolved in zip(node.args, args, strict=True)):
                     return None
                 if any(kwargs.get(arg.arg) is None and contains_stem(arg.value) for arg in node.keywords):
                     return None
@@ -1208,7 +1222,7 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
             module = node.module or ""
             if node.level:
                 parts = Path(location).parent.parts
-                package = list(parts[1:]) if parts and parts[0] == "src" else []
+                package = list(parts[1:]) if parts and parts[0] in {"src", "scripts"} else []
                 if node.level <= len(package):
                     module = ".".join([*package[:len(package) - node.level + 1], *module.split(".")]).rstrip(".")
                 else:
@@ -1462,8 +1476,8 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
                 elif isinstance(pattern, ast.MatchStar):
                     capture(pattern.name, subject)
                 elif isinstance(pattern, ast.MatchMapping):
-                    remaining = list(zip(subject.keys, subject.values)) if isinstance(subject, ast.Dict) else []
-                    for key, child in zip(pattern.keys, pattern.patterns):
+                    remaining = list(zip(subject.keys, subject.values, strict=True)) if isinstance(subject, ast.Dict) else []
+                    for key, child in zip(pattern.keys, pattern.patterns, strict=True):
                         source = ast.Subscript(value=subject, slice=key, ctx=ast.Load())
                         for pair in remaining:
                             if pair[0] is not None and ast.dump(pair[0]) == ast.dump(key):
@@ -1490,7 +1504,7 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
                 elif isinstance(pattern, ast.MatchClass):
                     for child in pattern.patterns:
                         result.extend(captures(child, subject))
-                    for attribute, child in zip(pattern.kwd_attrs, pattern.kwd_patterns):
+                    for attribute, child in zip(pattern.kwd_attrs, pattern.kwd_patterns, strict=True):
                         result.extend(captures(child, ast.Attribute(value=subject, attr=attribute, ctx=ast.Load())))
                 elif isinstance(pattern, ast.MatchOr):
                     by_name = {}
@@ -1590,8 +1604,8 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
             env[node.name] = ContainerValue("local_callable", ())
             scope_env, scope_unresolved, scope_events = self.method_scope or (env, unresolved_stems, binding_events)
             parameters = [*node.args.posonlyargs, *node.args.args]
-            defaults = {arg.arg: frozen(default) for arg, default in zip(parameters[len(parameters) - len(node.args.defaults):], node.args.defaults)}
-            defaults.update({arg.arg: frozen(default) for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults) if default is not None})
+            defaults = {arg.arg: frozen(default) for arg, default in zip(parameters[len(parameters) - len(node.args.defaults):], node.args.defaults, strict=True)}
+            defaults.update({arg.arg: frozen(default) for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True) if default is not None})
             self.deferred.append((node, dict(scope_env), set(scope_unresolved), len(scope_events), defaults))
             if class_scopes:
                 class_scopes[-1][3].add(node.name)
@@ -1604,8 +1618,8 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
                     self.visit(expression)
             scope_env, scope_unresolved, scope_events = self.method_scope or (env, unresolved_stems, binding_events)
             parameters = [*node.args.posonlyargs, *node.args.args]
-            defaults = {arg.arg: frozen(default) for arg, default in zip(parameters[len(parameters) - len(node.args.defaults):], node.args.defaults)}
-            defaults.update({arg.arg: frozen(default) for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults) if default is not None})
+            defaults = {arg.arg: frozen(default) for arg, default in zip(parameters[len(parameters) - len(node.args.defaults):], node.args.defaults, strict=True)}
+            defaults.update({arg.arg: frozen(default) for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True) if default is not None})
             self.deferred.append((node, dict(scope_env), set(scope_unresolved), len(scope_events), defaults))
 
         def finish(self) -> None:
@@ -1642,22 +1656,10 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
                         env[name] = item
                 local_names = set()
                 declared_names = set()
-                def locals_in(statement):
-                    if isinstance(statement, (ast.Global, ast.Nonlocal)):
-                        declared_names.update(statement.names)
-                    elif isinstance(statement, ast.Name) and isinstance(statement.ctx, ast.Store):
-                        local_names.add(statement.id)
-                    elif isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                        local_names.add(statement.name)
-                    elif isinstance(statement, (ast.Import, ast.ImportFrom)):
-                        local_names.update(alias.asname or alias.name.split(".")[0] for alias in statement.names)
-                    elif not isinstance(statement, ast.Lambda):
-                        for child in ast.iter_child_nodes(statement):
-                            locals_in(child)
                 for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
                     local_names.add(arg.arg)
                 for statement in [node.body] if isinstance(node, ast.Lambda) else node.body:
-                    locals_in(statement)
+                    _collect_locals(statement, local_names, declared_names)
                 function_locals.append(local_names - declared_names)
                 function_declarations.append(declared_names)
                 name = getattr(node, "name", "<lambda>")
@@ -1831,7 +1833,12 @@ def scan_python(location: str, text: str, contracts: Mapping[str, NameContract],
                 callee = captured if isinstance(captured, ContainerValue) else None
             if callee == ContainerValue("unknown", ()):
                 unsupported(node, "invocation of legacy-carrying unknown value")
-            if callee is not None and callee.kind == "local_callable" and any(contains_stem(item) for item in call_inputs(node)):
+            # Moving a script helper into its package retains the same review
+            # boundary for direct calls, aliases and relative imports.
+            local_call = (
+                callee is not None and callee.kind == "local_callable"
+            ) or (reference or "").startswith(("installer.", "browser_acceptance."))
+            if local_call and any(contains_stem(item) for item in call_inputs(node)):
                 unsupported(node, "explicit legacy arguments to local callable")
             if callee is not None and callee.kind == "ambiguous_callable" and (legacy_value(callee) or any(contains_stem(item) for item in call_inputs(node))):
                 unsupported(node, "explicit legacy arguments to ambiguous callable")

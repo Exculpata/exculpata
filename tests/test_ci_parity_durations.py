@@ -160,7 +160,7 @@ def test_runner_rejects_real_application_command(tmp_path, monkeypatch, applicat
         ('accepted', 120.41, 0, 'success', 'ACCEPTED EXCEPTION '),
         ('over-ceiling', 125.01, 1, 'failure', 'NEAR TIMEOUT '),
     ]:
-        def exception_shell(command, cwd, env, explicit_bash, timeout, log, cancelled=None):
+        def exception_shell(command, cwd, env, explicit_bash, timeout, log, cancelled=None, seconds=seconds):
             log.write_text(f'{HEADER}\n{seconds}s call {RESUME_ID}\n')
             return 0, False
 

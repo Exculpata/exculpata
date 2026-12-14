@@ -42,7 +42,7 @@ def add_files(client, bench, matter, files, key="a"):
     ordinals = list(range(len(paths)))
     receipt = selection(client, matter.slug, described, ordinals, key=key * 32)
     session = upload(client, matter.slug, receipt, described, ordinals)
-    for item, path in zip(session["items"], paths):
+    for item, path in zip(session["items"], paths, strict=True):
         put(client, item, files[path])
         assert client.post(item["finalize_url"]).status_code == 200
     _settled(bench, matter)
@@ -567,10 +567,10 @@ def test_bates_range_collision_check_preserves_original_strings(production):
     assert produced_collisions(index, definition, ['sYn11'])
     assert not produced_collisions(index, definition, ['SYN13'])
     huge = '0' * 5000
-    item = replace(index.items[0], values=dict(zip(definition.heading_range, ['Big' + huge + '1', 'bIG' + huge + '3'])))
+    item = replace(index.items[0], values=dict(zip(definition.heading_range, ['Big' + huge + '1', 'bIG' + huge + '3'], strict=True)))
     changed = replace(index, items=(item,), reads={})
     assert produced_collisions(changed, definition, ['BIG2'])
-    invalid = replace(item, values=dict(zip(definition.heading_range, ['SYN010', 'Other012'])))
+    invalid = replace(item, values=dict(zip(definition.heading_range, ['SYN010', 'Other012'], strict=True)))
     with pytest.raises(RangeUnavailable):
         produced_collisions(replace(changed, items=(invalid,)), definition, ['SAFE001'])
     assert before == [dict(item.values) for item in index.items]

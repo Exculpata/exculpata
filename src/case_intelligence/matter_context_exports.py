@@ -1,8 +1,8 @@
 """Complete context work product, called inside the existing export lease."""
 import json
 
-from .work_product_exports import ExportArtifact
-from .workspace_store import WorkspaceProblem
+from .export_contracts import ExportArtifact
+from .store_records import WorkspaceProblem
 from .matter_purpose_repository import MatterPurposeRepository
 
 
@@ -24,11 +24,11 @@ def add_context_exports(workspace, matter_id, actor_id, administrator_override, 
         add_work_product(kind="context_selection", path="context/selections.json",
             artifact=ExportArtifact(body=json.dumps(manifest, indent=2).encode("utf-8"),
                 media_type="application/json", filename="selections.json"))
-    from .answer_context import AnswerContextRepository
+    from .answer_context_repository import AnswerContextRepository
     with repository.transaction(matter_id, actor_id):
-        context_jobs = workspace.connection.execute(
+        context_jobs = workspace._rows(
             'SELECT job_id FROM workbench_answer_context WHERE matter_id=? ORDER BY job_id LIMIT 1001',
-            (matter_id,)).fetchall()
+            (matter_id,))
         if len(context_jobs) > 1000:
             raise WorkspaceProblem('Too many context receipts for a complete export.')
         context_bytes = workspace.connection.execute(

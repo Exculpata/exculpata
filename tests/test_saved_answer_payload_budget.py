@@ -44,7 +44,7 @@ def test_repeated_large_source_support_fits_saved_answer_and_report(tmp_path, mo
         assert len(json.dumps(saved.payload, ensure_ascii=False, separators=(",", ":"))) < 100_000
         for claim in saved.payload["claims"]:
             assert len(claim["citations"]) == 4
-            for original, reference in zip(citations, claim["citations"]):
+            for original, reference in zip(citations, claim["citations"], strict=True):
                 expected = bench._workflow_citation_payload(original)
                 for key, value in expected.items():
                     if key != "excerpt":

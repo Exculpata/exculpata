@@ -13,7 +13,8 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Mapping
 
-UNVALIDATED_MODEL_LABEL = "unvalidated model"
+from .evidence_contracts import UNVALIDATED_MODEL_LABEL, unattested_model_notice
+
 _REGISTRY = files("case_intelligence").joinpath("config", "model_qualifications.json")
 _SCHEMA = files("case_intelligence").joinpath("config", "model_qualifications.schema.json")
 
@@ -47,7 +48,7 @@ def qualification_label(model_id: str, *, revision: str = "", registry: Mapping[
     # Only a runtime-attested immutable digest can inherit a qualification.
     # Current BYOM adapters do not attest revisions, so they retain the warning.
     if re.fullmatch(r"sha256:[0-9a-f]{64}", revision) is None:
-        return UNVALIDATED_MODEL_LABEL
+        return unattested_model_notice(model)
     harness_label = _harness_label(model, revision)
     if harness_label is not None:
         return harness_label

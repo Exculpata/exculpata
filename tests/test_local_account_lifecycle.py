@@ -9,7 +9,6 @@ import multiprocessing
 import os
 import shutil
 import threading
-from pathlib import Path
 
 import pytest
 
@@ -18,9 +17,8 @@ from case_intelligence.identity import IdentityService, LocalAccountSettings, Lo
 from case_intelligence.local_accounts import LocalAccountRepository
 from case_intelligence.workspace_store import WorkspaceStore
 from tests.test_local_authentication import _accounts_file
-
-ACTOR = "synthetic-operator"
-PASSWORD = "synthetic-local-password"
+from tests.account_reader import _long_lived_reader
+from tests.account_writers import ACTOR, PASSWORD, _concurrent_change, run_writers
 
 
 def repository(tmp_path):
@@ -37,19 +35,6 @@ def identity(tmp_path, repo):
                            local_settings=LocalAccountSettings(repo.path))
 
 
-def _concurrent_change(path, operation, username, barrier, queue):
-    repo = LocalAccountRepository(Path(path))
-    barrier.wait(timeout=10)
-    try:
-        if operation == "create":
-            repo.create(username, "Generated Reviewer", PASSWORD, actor=ACTOR)
-        else:
-            repo.set_administrator(username, False, actor=ACTOR)
-        queue.put("ok")
-    except RuntimeError:
-        queue.put("denied")
-
-
 def test_independent_writers_retain_both_account_changes(tmp_path):
     repo = repository(tmp_path)
     context = multiprocessing.get_context("spawn")
@@ -57,11 +42,7 @@ def test_independent_writers_retain_both_account_changes(tmp_path):
     workers = [context.Process(target=_concurrent_change,
                                args=(str(repo.path), "create", username, barrier, queue))
                for username in ("first.reviewer", "second.reviewer")]
-    for worker in workers:
-        worker.start()
-    for worker in workers:
-        worker.join(timeout=20)
-        assert worker.exitcode == 0
+    run_writers(workers)
     assert sorted(queue.get(timeout=2) for _ in workers) == ["ok", "ok"]
     assert set(repo.read()) == {"alice.admin", "first.reviewer", "second.reviewer"}
 
@@ -74,11 +55,7 @@ def test_last_administrator_race_preserves_one_enabled_administrator(tmp_path):
     workers = [context.Process(target=_concurrent_change,
                                args=(str(repo.path), "demote", username, barrier, queue))
                for username in ("alice.admin", "second.admin")]
-    for worker in workers:
-        worker.start()
-    for worker in workers:
-        worker.join(timeout=20)
-        assert worker.exitcode == 0
+    run_writers(workers)
     assert sorted(queue.get(timeout=2) for _ in workers) == ["denied", "ok"]
     assert sum(account.enabled and "administrator" in account.roles for account in repo.read().values()) == 1
 
@@ -316,14 +293,6 @@ def test_cli_uses_shared_changes_and_never_logs_passwords_or_hashes(tmp_path, mo
     assert "actor=uid:" in output and "display-name" in output
     assert PASSWORD not in output and "$argon2" not in output
     assert repo.read()["alice.admin"].display_name == "CLI Updated"
-
-
-def _long_lived_reader(path, ready, changed, queue):
-    settings = LocalAccountSettings(Path(path))
-    ready.set()
-    if not changed.wait(10):
-        raise RuntimeError("synthetic reader timed out")
-    queue.put(settings.account("alice.admin").display_name)
 
 
 def test_running_process_refreshes_account_after_independent_change(tmp_path):

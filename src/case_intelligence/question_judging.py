@@ -18,8 +18,9 @@ _JUDGE_SCHEMA = {
 
 def judge_candidates(candidates, evidence, *, request, tokens, stage, retained=()):
     """Require one decision per ID; failed judging cannot approve a candidate."""
-    from .generation import GenerationUnavailable, _parse_model_content
-    from .question_context import typed_locator
+    from .generation_errors import GenerationUnavailable
+    from .generator_completion import parse_model_content
+    from .question_locators import typed_locator
     if not candidates:
         return {}
     identifiers = {identifier for identifier, _ in candidates}
@@ -51,7 +52,7 @@ def judge_candidates(candidates, evidence, *, request, tokens, stage, retained=(
     ]
     try:
         message = request(messages, think=False, tokens=tokens, stage=stage, schema=_JUDGE_SCHEMA)
-        raw = _parse_model_content(message.get("content"))
+        raw = parse_model_content(message.get("content"))
     except GenerationUnavailable:
         return {identifier: "judge_unavailable" for identifier in identifiers}
     decisions = raw.get("decisions")

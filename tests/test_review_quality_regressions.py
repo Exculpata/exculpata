@@ -67,7 +67,7 @@ def _assert_precise_search_record(record, other):
     for limit in (1, 2):
         ranked = retriever.search("matter-quality", query, limit=limit)
         assert len(ranked) == limit
-        for actual, expected in zip(ranked, (record, other)):
+        for actual, expected in zip(ranked, (record, other)[:limit], strict=True):
             assert replace(actual, score=expected.score) == expected
     assert rank_exact_record_candidates(query, pool, matter_id="matter-quality") == (record, other)
 
@@ -170,7 +170,7 @@ def test_postgres_label_lookup_releases_connection_lock(lane):
     connection = MagicMock()
     row = ("matter-quality", "document", "chunk-1", "Record.txt", 1,
            "Synthetic event", 0.5, None, None, "version-1", "digest")
-    connection.cursor.return_value.__enter__.return_value.fetchall.return_value = [row]
+    connection.cursor.return_value.__enter__.return_value.__iter__.return_value = [row]
     requests = []
 
     def source_store():

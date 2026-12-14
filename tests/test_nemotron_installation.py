@@ -23,9 +23,9 @@ def stager_module():
 
 @pytest.mark.parametrize("models", ["transcription", "all"])
 def test_new_nemotron_preflight_needs_no_gated_access(tmp_path, ready_host, monkeypatch, models):
-    monkeypatch.setattr(installer, "_probe", lambda command: subprocess.CompletedProcess(command, 0,
+    monkeypatch.setattr(installer.host_probes, "_probe", lambda command: subprocess.CompletedProcess(command, 0,
         "0, Synthetic GPU, 49152, 47000, 8.9" if command[0] == "nvidia-smi" else '{"nvidia": {}}', ""))
-    monkeypatch.setattr(installer, "_hf_token", lambda *a: pytest.fail("ungated staging asked for a token"))
+    monkeypatch.setattr(installer.bootstrap, "_hf_token", lambda *a: pytest.fail("ungated staging asked for a token"))
     args = preflight_args(tmp_path, "--models", models, "--enable-diarization",
                           "--non-interactive", "--password-stdin", "--accept-model-terms")
     assert args.diarization_backend == "nemotron"

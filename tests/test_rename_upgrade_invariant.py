@@ -31,7 +31,7 @@ def test_legacy_upgrade_loads_coordinates_and_dry_run_preserves_node(
     assert LEGACY_ENV_PREFIX == "RECORDBENCH_"
     assert LEGACY_HEADER_PREFIX == "X-RecordBench-"
     assert CURRENT_HEADER_PREFIX == "X-Exculpata-"
-    monkeypatch.setattr(installer, "_legacy_account", lambda: False)
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: False)
     root, _, paths = configured_node(tmp_path, names=LEGACY_STEM)
     application = paths["config"] / f"{LEGACY_STEM}.env"
     if selected_file:
@@ -117,7 +117,7 @@ def test_legacy_upgrade_loads_coordinates_and_dry_run_preserves_node(
 
     # Host prerequisite availability is independent of retained coordinates;
     # keep the real dry-run dispatcher, provisioning and command handling.
-    monkeypatch.setattr(installer, "_preflight", lambda *a, **kw: ())
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda *a, **kw: ())
     monkeypatch.setattr(installer.subprocess, "run", lambda *a, **kw: pytest.fail(
         "installer dry run attempted an external command"
     ))
@@ -151,7 +151,7 @@ def _node_snapshot(root):
 def test_cross_generation_restore_rejects_before_commands_or_writes(
     tmp_path, monkeypatch, capsys, names, requested, conflict,
 ):
-    monkeypatch.setattr(installer, "_legacy_account", lambda: False)
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: False)
     root, _, paths = configured_node(tmp_path, names=names)
     # Both filenames are deliberately present; they cannot override durable
     # installation/storage coordinates or authorize a generation migration.
@@ -166,7 +166,7 @@ def test_cross_generation_restore_rejects_before_commands_or_writes(
     else:
         (paths["storage"] / f".{requested}-managed-storage.json").write_text("{}")
     before = _node_snapshot(tmp_path)
-    monkeypatch.setattr(installer, "_restore", lambda *a: pytest.fail(
+    monkeypatch.setattr(installer.recovery, "_restore", lambda *a: pytest.fail(
         "cross-generation restore reached the restore dispatcher"
     ))
     monkeypatch.setattr(installer.subprocess, "run", lambda *a, **k: pytest.fail(
@@ -193,7 +193,7 @@ def test_both_environment_files_have_one_read_only_selection(
 ):
     if selection is None and names == LEGACY_STEM:
         expected = "recordbench.env"
-    monkeypatch.setattr(installer, "_legacy_account", lambda: False)
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: False)
     root, _, paths = configured_node(tmp_path, names=names)
     for filename, value in (("recordbench.env", "legacy"), ("exculpata.env", "current")):
         (paths["config"] / filename).write_text(f"SYNTHETIC_SOURCE={value}\n")

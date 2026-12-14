@@ -11,51 +11,8 @@ import json
 from collections import deque
 from pathlib import Path
 
-from .question_grounding import QuestionDraftReceipt, audit_attempts
-
-
-def explain_candidates(raw, evidence, relevant):
-    """Use the production audit, including internal judge vetoes, for explanations."""
-    from .question_drafting import inspect_question
-    from .question_language import transcript_drop_reason
-
-    by_id = {item.evidence_id: item for item in evidence}
-    envelope = isinstance(raw, QuestionDraftReceipt)
-    attempts = raw.attempts if envelope else (raw,)
-    audit = audit_attempts(attempts, evidence, raw.judge_drops if envelope else None)
-    drops = {drop['candidate_id']: drop for drop in audit.drops if drop['candidate_id']}
-    rows = []
-    for number, attempt in enumerate(attempts, 1):
-        values = attempt.get('questions') if isinstance(attempt, dict) else None
-        valid = isinstance(attempt, dict) and set(attempt) == {'questions'} and isinstance(values, list) and len(values) <= 8
-        if not valid or not values:
-            rows.append(dict(attempt=number, candidate_id=None,
-                             category='no_candidate' if valid else 'other',
-                             check='empty_batch' if valid else 'invalid_attempt_shape'))
-            continue
-        for index, value in enumerate(values, 1):
-            key = f'a{number}q{index}'
-            drop = drops.get(key)
-            if drop:
-                reason = drop['reason']
-                question, diagnostic = (inspect_question(value.get('text'), value.get('evidence_ids'), by_id)
-                                        if isinstance(value, dict) and set(value) == {'text', 'evidence_ids'}
-                                        else (None, {'check': 'invalid_question_shape'}))
-                diagnostic = diagnostic or {'check': reason}
-                if question is not None and reason.startswith(('cross_speaker', 'transcript_', 'wrong_transcript')):
-                    transcript_drop_reason(question.text, [by_id[key] for key in question.evidence_ids], details=diagnostic)
-                category = ('duplicate' if reason == 'near_duplicate' else
-                            'quote_not_found' if reason == 'unsupported_quotation' else
-                            'span_mismatch' if reason in {'uncited_digit_bearing_detail', 'cross_locator_detail',
-                                                         'cross_speaker_detail', 'wrong_transcript_speaker_quotation'}
-                            else 'other')
-                rows.append(dict(attempt=number, candidate_id=key, category=category,
-                                 reason=reason, **diagnostic))
-            else:
-                rows.append(dict(attempt=number, candidate_id=key,
-                                 category='retained' if set(value['evidence_ids']) <= set(relevant) else 'relevance',
-                                 check='retained', evidence_ids=value['evidence_ids']))
-    return rows
+from .question_grounding import QuestionDraftReceipt
+from .question_draft_evaluation import explain_candidates as explain_candidates, evaluate, execution_metadata, load_cases
 
 
 def replay_receipt(path, cases_path, *, explain=False):
@@ -65,7 +22,6 @@ def replay_receipt(path, cases_path, *, explain=False):
     calls, model/runtime metadata and model-declared acceptance decisions.
     """
     from .generation import GroundedGenerationService
-    from .question_draft_evaluation import evaluate, execution_metadata, load_cases
     from .question_drafting import MAX_TOPIC_CHARS
 
     encoded = Path(path).read_bytes()

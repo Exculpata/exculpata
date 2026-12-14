@@ -183,7 +183,7 @@ class _Reranker:
 
     def rerank(self, query, candidates):
         scores = self.model.predict([(query, item.text) for item in candidates])
-        ranked = [replace(item, score=float(score)) for item, score in zip(candidates, scores)]
+        ranked = [replace(item, score=float(score)) for item, score in zip(candidates, scores, strict=True)]
         return tuple(sorted(ranked, key=lambda item: (-item.score, item.page_number, item.chunk_id)))
 
 

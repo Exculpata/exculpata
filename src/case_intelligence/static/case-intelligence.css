@@ -373,3 +373,12 @@ td, th { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); 
 .assistant-proposal-card { margin-top: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-lifted); padding: 14px 16px; display: grid; gap: 10px; }
 .assistant-proposal-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; font: 500 12px/1.4 var(--font-mono); background: var(--tint); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); }
 
+
+.review-fixture { width: min(94%, 1150px); margin: 2rem auto; overflow-wrap: anywhere; }
+.review-fixture :is(nav, .source-row, .input-row, .topbar) { display: flex; gap: .75rem; flex-wrap: wrap; }
+.review-fixture :is(.review-grid, .tool-grid) { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); }
+.review-fixture :is(section, article, .tool-card) { background: var(--surface); border: 1px solid var(--line); padding: 1rem; margin-block: 1rem; }
+.review-fixture :is(.source-row, .cue, .citation, .answer-text) { display: block; white-space: pre-wrap; padding: .5rem; }
+.review-fixture :is(.cue, audio) { width: 100%; text-align: left; }
+.review-fixture .cue :is(time, strong) { margin-inline-end: .6em; }
+.review-fixture .cue.active, .viewer-body .document-line.focused { background: var(--x-selection-bg); }

@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from .trial_chapters import outline
 from .trial_review_repository import TrialConflict
 from .trial_theory import ASSESSMENTS, build_trial_review, edit_review
-from .work_product_exports import ExportProblem
+from .export_contracts import ExportProblem
 from .workbench_assistant import WorkbenchToolBackend
 
 _HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}

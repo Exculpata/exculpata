@@ -6,7 +6,8 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from .compat_env import kerberos_headers
 from .identity import SESSION_COOKIE
 from .store_records import SharedEditConflict
-from .workspace_store import NOTEBOOK_STATUSES, NOTEBOOK_TYPES, WorkspaceProblem
+from .store import NOTEBOOK_STATUSES, NOTEBOOK_TYPES
+from .store_records import WorkspaceProblem
 
 
 def install_analysis_routes(

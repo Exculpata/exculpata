@@ -73,7 +73,7 @@ def test_temporal_ranking_requires_subject_and_direction_and_keeps_candidates_in
     ranked = rank_temporal_candidates("Where was the amber crate before 16:45?", rows,
                                       matter_id="synthetic-matter")
     assert ranked == rows[6:] + rows[:6]
-    assert all(left is right for left, right in zip(ranked, rows[6:] + rows[:6]))
+    assert all(left is right for left, right in zip(ranked, rows[6:] + rows[:6], strict=True))
 
 
 @pytest.mark.parametrize("question", [

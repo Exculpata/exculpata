@@ -88,8 +88,12 @@ def test_nested_control_rejected_before_caller_transaction_changes(tmp_path, tar
                         assert target == "cursor_connection"
                         handle = cursor.connection
                     with pytest.raises(RuntimeError, match="fixture_write"):
-                        # fixture-write: Invoke the parameterized negative transaction operation and require rejection before caller state changes.
-                        getattr(handle, method)(sql)
+                        # Invoke the parameterized negative transaction operation and require rejection before caller state changes.
+                        if method == "execute":
+                            handle.execute(sql)
+                        else:
+                            assert method == "executescript"
+                            handle.executescript(sql)
                     assert connection.in_transaction
                 raise ValueError("caller rollback")
         with fixture_write(store) as connection:
@@ -107,7 +111,14 @@ def test_nested_connection_methods_preserve_pending_work(tmp_path, method):
             connection.execute("INSERT INTO synthetic_fixture VALUES ('caller')")
             with fixture_write(store) as nested:
                 with pytest.raises(RuntimeError, match="fixture_write"):
-                    getattr(nested, method)()  # fixture-write: Deliberately attempt nested transaction termination or closure and require rejection.
+                    # Neither transaction termination nor closing the nested handle may succeed.
+                    if method == "commit":
+                        nested.commit()
+                    elif method == "rollback":
+                        nested.rollback()
+                    else:
+                        assert method == "close"
+                        nested.close()
                 assert connection.in_transaction
                 assert nested.execute("SELECT value FROM synthetic_fixture").fetchone()[0] == "caller"
     finally:
@@ -178,7 +189,9 @@ def test_guard_closes_alias_and_deferred_scope_bypasses(source):
     "bench.workspace.connection.rollback()  # fixture-write: Deliberately test an independent transaction rollback boundary.",
 ])
 def test_guard_preserves_eager_and_guarded_operations(source):
-    if 'rows = [connection.execute' in source:
+    if source.startswith("bench.workspace.connection.rollback()"):
+        assert [item.rule for item in check_fixture_writes(source)] == ["transaction termination outside fixture_write"]
+    elif 'rows = [connection.execute' in source:
         violations = check_fixture_writes(source)
         assert violations and {v.line for v in violations} == {2}
         assert any('mutable shared fixture containers' in v.rule for v in violations)
@@ -203,9 +216,11 @@ def test_guard_rejects_raw_connection_context_inside_fixture_boundary(alias):
     "connection:",
     "bench.workspace.connection:  # fixture-write: Deliberately exercise the caller-owned raw transaction boundary.",
 ])
-def test_guard_allows_yielded_context_or_exact_statement_exception(context):
+def test_guard_allows_only_the_yielded_context(context):
     source = f"with fixture_write(bench.workspace) as connection:\n    with {context}\n        pass"
-    assert check_fixture_writes(source) == []
+    assert [item.rule for item in check_fixture_writes(source)] == (
+        [] if context == "connection:" else ["connection context requires the yielded fixture_write handle"]
+    )
 
 
 @pytest.mark.parametrize("target", ["nested", "outer"])
@@ -300,7 +315,7 @@ def test_nested_fixture_rejects_existing_transaction_rollback_schema(tmp_path, r
     try:
         with fixture_write(store) as connection:
             if schema == 'synthetic_attached':
-                store.connection.execute("ATTACH ':memory:' AS synthetic_attached")  # fixture-write: Deliberately prepare a raw attached schema to test nested rollback-policy rejection.
+                store.connection.execute("ATTACH ':memory:' AS synthetic_attached")  # Deliberately prepare a raw attached schema to test nested rollback-policy rejection.
             conflict = ' ON CONFLICT ROLLBACK' if rollback_schema == 'constraint' else ''
             connection.execute(f'CREATE TABLE {table} (value TEXT UNIQUE{conflict})')
             if rollback_schema == 'trigger':
@@ -340,7 +355,7 @@ def test_nested_fixture_checks_schema_attached_after_entry(tmp_path):
             with fixture_write(store) as connection:
                 connection.execute("INSERT INTO synthetic_fixture VALUES ('caller')")
                 with fixture_write(store) as nested:
-                    store.connection.execute('ATTACH ? AS synthetic_external', (str(external),))  # fixture-write: Deliberately inject an external attachment after nested entry to exercise schema rechecking.
+                    store.connection.execute('ATTACH ? AS synthetic_external', (str(external),))  # Deliberately inject an external attachment after nested entry to exercise schema rechecking.
                     with pytest.raises(RuntimeError, match='fixture_write'):
                         nested.execute("INSERT INTO synthetic_external.synthetic_conflict VALUES ('duplicate')")
                     assert connection.in_transaction

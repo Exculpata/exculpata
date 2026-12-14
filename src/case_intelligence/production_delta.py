@@ -1,6 +1,7 @@
 """Compare production occurrences without treating later deliveries as edits to originals."""
 from __future__ import annotations
 
+from itertools import pairwise
 from collections import defaultdict, deque
 from copy import deepcopy
 import csv
@@ -10,8 +11,9 @@ import io
 import json
 import re
 
-from .timeline_exports import md_inline, safe
-from .work_product_exports import ExportBlock, blocks_to_docx
+from .export_rendering import md_inline, safe
+from .export_contracts import ExportBlock
+from .export_rendering import blocks_to_docx
 
 
 def _digest(value):
@@ -49,9 +51,9 @@ def _intervals(old, new):
         prefix, width = key
         previous = old.get(key, set())
         numbers = sorted(previous | new.get(key, set()))
-        def label(number):
+        def label(number, prefix=prefix, width=width):
             return f"{prefix}{number:0{width}d}"
-        for left, right in zip(numbers, numbers[1:]):
+        for left, right in pairwise(numbers):
             if right > left + 1:
                 remaining.append([label(left + 1), label(right - 1)])
         if not previous:

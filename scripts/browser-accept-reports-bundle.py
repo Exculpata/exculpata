@@ -1,86 +1,33 @@
 #!/usr/bin/env python3
 """Exercise saved Report downloads and deliberate synthetic closure in Chrome."""
-
-from __future__ import annotations
-
-from case_intelligence.legacy_names import (
-    LEGACY_STEM,
-)
-
-from browser_navigation import allow_downloads_to, evidence_passage, navigate_to, pin_evidence, wait_for_replacement
-
+from browser_acceptance.production import foreign_matter
+from browser_acceptance.runtime import By, EC, Keys, Select, WebDriverWait, arguments, downloads_in, record_into, scratch, serve
+from browser_case_exit import BrowserCaseExit, completed_download as completed_download, preview_login
+from browser_navigation import evidence_passage, pin_evidence, wait_for_replacement
 import argparse
 from datetime import datetime, timedelta
 import io
 import json
-import os
-import socket
-import sys
 import tempfile
-import threading
 import zipfile
 from pathlib import Path
-from urllib.parse import urlparse
-
-import uvicorn
-from selenium import webdriver
 from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import Select, WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT))
 from tests.fixture_write import fixture_write
-
-from case_intelligence.generation import UnavailableGenerator  # noqa: E402
-from case_intelligence.identity import PREVIEW_IDENTITIES, SESSION_COOKIE  # noqa: E402
-from case_intelligence.matter_archive_verifier import verify_matter_archive  # noqa: E402
-from case_intelligence.workbench import create_workbench_app  # noqa: E402
+from case_intelligence.generation import UnavailableGenerator
+from case_intelligence.identity import PREVIEW_IDENTITIES, SESSION_COOKIE
+from case_intelligence.matter_archive_verifier import verify_matter_archive
+from case_intelligence.workbench import create_workbench_app
 
 PREVIEW = next(identity for identity in PREVIEW_IDENTITIES if identity.subject == "taylor-morgan")
 ACTOR = PREVIEW.preferred_principal_id
 
-
-def completed_download(directory: Path, before: set[Path], suffix: str) -> Path | None:
-    paths = list(directory.iterdir())
-    if any(path.suffix == ".crdownload" for path in paths):
-        return None
-    for path in paths:
-        if path in before or path.suffix != suffix:
-            continue
-        try:
-            if not path.is_file() or path.stat().st_size == 0:
-                continue
-            if suffix in {".zip", ".docx"} and not zipfile.is_zipfile(path):
-                continue
-        except OSError:
-            continue  # Chrome may still be renaming its temporary download.
-        return path
-    return None
-
-
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--chrome-binary", type=Path, required=True)
-    parser.add_argument("--chromedriver", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-readiness", action="store_true")
-    args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
-    checks = []
-    def record_check(message):
-        checks.append(message)
-        print(message, flush=True)
-
-    with tempfile.TemporaryDirectory(prefix=f"{LEGACY_STEM}-reports-browser-") as temporary:
-        root = Path(temporary).resolve()
-        downloads = root / "downloads"
-        downloads.mkdir()
+    args, checks = arguments(parser=parser), []
+    record_check = record_into(checks)
+    with scratch() as root:
+        downloads = downloads_in(root)
         original = root / "generated-note.txt"
         original.write_bytes(b"Synthetic source: the blue vehicle arrived at noon.\n")
         original_bytes = original.read_bytes()
@@ -88,173 +35,100 @@ def main():
             root / "runtime", generator=UnavailableGenerator(), auth_mode="preview",
             background_ingestion=True,
         )
-        listener = socket.socket()
-        listener.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-        options = Options()
-        options.binary_location = str(args.chrome_binary)
-        for flag in ("--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--window-size=1440,1000"):
-            options.add_argument(flag)
-        driver = None
-        try:
-            driver = webdriver.Chrome(service=Service(
-                str(args.chromedriver), env={**os.environ, "TZ": "America/New_York"}), options=options)
-            allow_downloads_to(driver, downloads)
-            driver.set_page_load_timeout(30)
-            driver.set_script_timeout(30)
+        with serve(app, args) as host, host.record({"synthetic_only": True, "checks": checks}, html=True) as outcome:
+            driver = host.browser(downloads=downloads, timezone="America/New_York")
             driver.execute_cdp_cmd("Emulation.setTimezoneOverride", {"timezoneId": "America/New_York"})
             driver.implicitly_wait(3)
-            wait = WebDriverWait(driver, 20)
-            wait.until(lambda _: server.started)
+            wait, go = driver.wait, driver.go
 
-            def go(path):
-                navigate_to(driver, base + path, diagnostics=args.output)
-
-            def click(selector):
-                element = driver.find_element(By.CSS_SELECTOR, selector)
-                driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'});", element)
-                submits = element.tag_name == "button" and element.get_attribute("type") == "submit"
-                element.click()
-                if submits:
-                    wait_for_replacement(driver, wait, element)
-
-            def fill(selector, value):
-                element = driver.find_element(By.CSS_SELECTOR, selector)
-                element.clear()
-                element.send_keys(value)
+            click, fill = driver.click_control, driver.fill
 
             def edit_report():
                 # Report mutations return to the reading view. Enter the
                 # visible editor again before interacting with its controls.
                 click(".report-reading-page a[href*='edit=true']")
-                wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".report-settings")))
+                driver.visible('.report-settings')
 
             def download(selector, suffix):
                 before = set(downloads.iterdir())
                 click(selector)
                 artifact = wait.until(lambda _: completed_download(downloads, before, suffix))
+                return retain_download(artifact)
+
+            def retain_download(artifact):
                 # CDP may reuse the filename on a second export. Keep each result
                 # separately so every check must observe a fresh browser transfer.
                 return artifact.rename(Path(tempfile.mkdtemp(dir=root)) / artifact.name)
 
             def login(subject=PREVIEW.subject):
-                driver.delete_all_cookies()
-                go("/auth/login?next=/matters/manage")
-                click(f'button[name="identity_subject"][value="{subject}"]')
+                preview_login(driver, driver.base, subject)
                 wait.until(lambda d: "/auth/login" not in d.current_url)
 
-            def capture_closure(name, focus=None):
+            def exit_form(target):
+                return BrowserCaseExit(driver, driver.base, app, target, downloads, preview_subject=PREVIEW.subject)
+
+            def capture_closure(name, focus=None, *, selector=".close-matter-card"):
                 for width in (1440, 430):
                     driver.set_window_size(width, 1000)
                     settle_layout()
                     wait.until(lambda d: d.execute_script(
-                        "const box = document.querySelector('.close-matter-card').getBoundingClientRect(); "
-                        "return box.left >= 0 && box.right <= innerWidth + 1 "
-                        "&& document.documentElement.scrollWidth <= innerWidth + 1"))
+                        "const box = document.querySelector(arguments[0]).getBoundingClientRect(); "
+                            "return box.left >= 0 && box.right <= innerWidth + 1 "
+                            "&& document.documentElement.scrollWidth <= innerWidth + 1", selector))
                     if focus:
                         driver.execute_script(
                             "window.scrollTo({top:scrollY + document.querySelector(arguments[0]).getBoundingClientRect().top - 80,"
-                            "left:0,behavior:'instant'});", focus)
+                                "left:0,behavior:'instant'});", focus)
                         wait.until(lambda d: d.execute_script(
                             "const box = document.querySelector(arguments[0]).getBoundingClientRect(); "
-                            "return box.top >= 64 && box.bottom <= innerHeight;", focus))
+                                "return box.top >= 64 && box.bottom <= innerHeight;", focus))
                     else:
                         driver.execute_script("window.scrollTo({top:0,left:0,behavior:'instant'});")
-                    driver.save_screenshot(str(args.output / f"{name}-{width}.png"))
+                    driver.screenshot(f'{name}-{width}.png')
                 driver.set_window_size(1440, 1000)
-
-            def fresh_confirmation(target):
-                current = bench.workspace.case_lifecycle.current_exit(target.matter_id)
-                eligible = datetime.fromisoformat(current.eligible_after.replace("Z", "+00:00"))
-                # Only this temporary synthetic harness advances time. A new
-                # real browser sign-in after the jump supplies a fresh session.
-                now = max(bench.workspace.current_time(), eligible + timedelta(seconds=1))
-                bench.workspace._clock = lambda: now
-                app.state.identity._clock = lambda: now
-                login()
-                target_prefix = f"/matters/{target.slug}"
-                go(target_prefix + "/close")
-                click(f'form[action="{target_prefix}/close/confirm"] button')
-                wait.until(EC.visibility_of_element_located((By.ID, "confirmed-name")))
-                return current
 
             def capture_notice(name):
-                for width in (1440, 430):
-                    driver.set_window_size(width, 1000)
-                    settle_layout()
-                    wait.until(lambda d: d.execute_script(
-                        "const box = document.querySelector('[data-closure-notices]').getBoundingClientRect(); "
-                        "return box.left >= 0 && box.right <= innerWidth + 1 "
-                        "&& document.documentElement.scrollWidth <= innerWidth + 1"))
-                    driver.execute_script("window.scrollTo({top:0,left:0,behavior:'instant'});")
-                    driver.save_screenshot(str(args.output / f"{name}-{width}.png"))
-                driver.set_window_size(1440, 1000)
+                capture_closure(name, selector="[data-closure-notices]")
 
             def settle_layout():
-                assert not driver.find_element(By.ID, "matter-rail").is_displayed()
+                assert not driver.by_id("matter-rail").is_displayed()
                 wait.until(lambda d: d.execute_script(
                     "const elements = [...document.querySelectorAll('.app-frame')]; "
-                    "elements.forEach(element => element.getBoundingClientRect()); "
-                    "return elements.every(element => element.getAnimations().every(animation => animation.playState !== 'running')) "
-                    "&& document.documentElement.scrollWidth <= innerWidth + 1"))
+                        "elements.forEach(element => element.getBoundingClientRect()); "
+                        "return elements.every(element => element.getAnimations().every(animation => animation.playState !== 'running')) "
+                        "&& document.documentElement.scrollWidth <= innerWidth + 1"))
 
             def prepare_exit(target):
-                target_prefix = f"/matters/{target.slug}"
-                go(target_prefix + "/close")
-                click(f'form[action="{target_prefix}/close/begin"] button')
-                assert bench.workspace.matter_lifecycle(target.matter_id).state == "closing"
-                assert not driver.find_elements(By.ID, "confirmed-name")
-                click(f'form[action="{target_prefix}/close/export"] button')
-                current = bench.workspace.case_lifecycle.current_exit(target.matter_id)
-                assert current.export_id, driver.find_element(By.TAG_NAME, "body").text
-                archive = download(f'a[href="{target_prefix}/close/export"]', ".zip")
-                manifest = verify_matter_archive(archive, expected_sha256=current.archive_digest)
-                assert manifest["exit_id"] == current.exit_id and manifest["export_id"] == current.export_id
-                assert manifest["original_source_files_included"] is True
-                click(f'.close-explanation a[href="{target_prefix}/close"]')
-                assert "observed delivery of the complete archive to your account" in driver.find_element(By.TAG_NAME, "body").text
-                fresh_confirmation(target)
-                return archive, manifest, current
-
-            def confirm_deletion(target):
-                fill("#confirmed-name", target.display_name)
-                click("input[name=export_acknowledged]")
-                click("input[name=acknowledge]")
-                click(".close-matter-form button[type=submit]")
+                page = exit_form(target)
+                archive, manifest = page.prepare(retain=retain_download)
+                return archive, manifest, bench.workspace.case_lifecycle.current_exit(target.matter_id)
 
             login()
-            go("/matters/new")
-            fill("#matter-name", "Synthetic report acceptance")
-            click(".matter-form button[type=submit]")
-            wait.until(lambda d: urlparse(d.current_url).path.endswith("/setup"))
-            slug = urlparse(driver.current_url).path.split("/")[2]
+            slug = driver.new_matter("Synthetic report acceptance")
             prefix = f"/matters/{slug}"
             # Real selection, preflight, and confirmed browser upload.
             fill("[data-upload-collection-name]", "Synthetic report sources")
-            assert driver.find_element(By.CSS_SELECTOR, "[data-upload-collection-name]").get_attribute(
+            assert driver.css("[data-upload-collection-name]").get_attribute(
                 "value") == "Synthetic report sources"
-            driver.find_element(By.ID, "source-files").send_keys(str(original))
-            wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "[data-upload-preflight-confirm]").is_enabled())
+            driver.by_id("source-files").send_keys(str(original))
+            wait.until(lambda d: d.css("[data-upload-preflight-confirm]").is_enabled())
             click("[data-upload-preflight-confirm]")
             try:
                 WebDriverWait(driver, 10).until(lambda d: d.execute_script("""
-                    return document.querySelector('[data-upload-preflight-status]').textContent.includes('starting upload')
-                        || document.querySelector('[data-upload-preflight-state]').textContent.includes('Uploading reviewed files');
-                """))
+                        return document.querySelector('[data-upload-preflight-status]').textContent.includes('starting upload')
+                            || document.querySelector('[data-upload-preflight-state]').textContent.includes('Uploading reviewed files');
+                    """))
             except TimeoutException as exc:
                 details = driver.execute_script("""
-                    const active = document.activeElement;
-                    return {
-                        preflight_status: document.querySelector('[data-upload-preflight-status]').textContent,
-                        collection_name: document.querySelector('[data-upload-collection-name]').value,
-                        active_element: active ? {
-                            tag: active.tagName, id: active.id, classes: active.className
-                        } : null
-                    };
-                """)
+                        const active = document.activeElement;
+                        return {
+                            preflight_status: document.querySelector('[data-upload-preflight-status]').textContent,
+                            collection_name: document.querySelector('[data-upload-collection-name]').value,
+                            active_element: active ? {
+                                tag: active.tagName, id: active.id, classes: active.className
+                            } : null
+                        };
+                    """)
                 raise AssertionError(f"Upload did not start within 10 seconds: {details}") from exc
             bench = app.state.workbench
             matter = bench.matter(slug, ACTOR)
@@ -280,17 +154,17 @@ def main():
             fill(".report-add-material textarea[name=body]", "Original draft text.")
             click(".report-add-material details:first-child button")
             edit_report()
-            cards = driver.find_elements(By.CSS_SELECTOR, ".report-section-card")
+            cards = driver.all_css(".report-section-card")
             assert len(cards) == 2
             fill(f"#{cards[1].get_attribute('id')} textarea[name=body]", "Edited conclusion retained in both exports.")
             click(f"#{cards[1].get_attribute('id')} .report-section-content form:first-child button")
             edit_report()
-            move = driver.find_element(By.CSS_SELECTOR, "button[aria-label='Move Human conclusion up']")
+            move = driver.css("button[aria-label='Move Human conclusion up']")
             move.send_keys(Keys.ENTER)
             wait_for_replacement(driver, wait, move)
             edit_report()
-            assert driver.find_elements(By.CSS_SELECTOR, ".report-section-card input[name=heading]")[0].get_attribute("value") == "Human conclusion"
-            Select(driver.find_element(By.CSS_SELECTOR, ".report-settings select")).select_by_value("final")
+            assert driver.all_css(".report-section-card input[name=heading]")[0].get_attribute("value") == "Human conclusion"
+            Select(driver.css(".report-settings select")).select_by_value("final")
             click(".report-settings form:first-child button")
             record_check("Create, edit, reorder by keyboard, and finalize Report")
 
@@ -326,11 +200,11 @@ def main():
             check_bundle(bundle)
             record_check("Ordinary complete bundle inventory and reopened Markdown/Word match individual Report")
             go(prefix + "/reports")
-            driver.save_screenshot(str(args.output / "reports-desktop.png"))
+            driver.screenshot('reports-desktop.png')
             driver.set_window_size(390, 844)
             settle_layout()
             driver.execute_script("window.scrollTo({top:0,left:0,behavior:'instant'});")
-            driver.save_screenshot(str(args.output / "reports-mobile.png"))
+            driver.screenshot('reports-mobile.png')
             # Exercise the same reachable download at a narrow viewport.
             assert download(".report-export-actions a[href$='markdown']", ".md").read_text()
             record_check("Mobile Report download")
@@ -343,8 +217,8 @@ def main():
             go(prefix + "/settings")
             before = set(downloads.glob("*.zip"))
             click(f"a[href='{prefix}/export']")
-            wait.until(lambda d: "no longer resolves" in d.find_element(By.TAG_NAME, "body").text)
-            assert "Open the Report" in driver.find_element(By.TAG_NAME, "body").text
+            wait.until(lambda d: "no longer resolves" in d.body())
+            assert "Open the Report" in driver.body()
             assert set(downloads.glob("*.zip")) == before
             bench._assert_current_report_section_citations = original_support
             record_check("Visible source failure with no misleading complete download")
@@ -356,15 +230,15 @@ def main():
                 before_revision = report.updated_at
                 go(prefix + "/work-product")
                 click(f'a[href="{prefix}/export-readiness"]')
-                assert "Ready to download" in driver.find_element(By.TAG_NAME, "body").text
-                assert "Checked at" in driver.find_element(By.TAG_NAME, "body").text
+                assert "Ready to download" in driver.body()
+                assert "Checked at" in driver.body()
                 assert set(downloads.iterdir()) == before
                 assert bench.workspace.report(matter.matter_id, report.report_id).updated_at == before_revision
                 for width in (1440, 430):
                     driver.set_window_size(width, 1000)
                     settle_layout()
                     assert driver.execute_script("return document.documentElement.scrollWidth <= innerWidth + 2")
-                    driver.save_screenshot(str(args.output / f"export-ready-{width}.png"))
+                    driver.screenshot(f'export-ready-{width}.png')
                 record_check("Deliberate export check shows its inspection time at desktop and narrow widths without a download or Report edit")
                 driver.set_window_size(1440, 1000)
 
@@ -373,27 +247,26 @@ def main():
                 assert document.document_id not in bench.source_store(matter).documents
                 go(prefix + "/work-product")
                 click(f'a[href="{prefix}/export-readiness"]')
-                assert "Export needs attention" in driver.find_element(By.TAG_NAME, "body").text
-                assert "Remaining bundle checks did not finish" in driver.find_element(By.TAG_NAME, "body").text
-                assert "Synthetic review memo" in driver.find_element(By.CSS_SELECTOR, ".close-matter-card li a").text
-                driver.save_screenshot(str(args.output / "export-needs-attention.png"))
+                assert "Export needs attention" in driver.body()
+                assert "Remaining bundle checks did not finish" in driver.body()
+                assert "Synthetic review memo" in driver.css(".close-matter-card li a").text
+                driver.screenshot('export-needs-attention.png')
                 click(".close-matter-card li a")
-                assert "This Report needs attention before export" in driver.find_element(By.TAG_NAME, "body").text
+                assert "This Report needs attention before export" in driver.body()
                 assert report.report_id in driver.current_url
                 edit_report()
-                Select(driver.find_element(By.CSS_SELECTOR, ".report-settings select")).select_by_value("draft")
+                Select(driver.css(".report-settings select")).select_by_value("draft")
                 click(".report-settings form:first-child button")
                 edit_report()
-                cited_card = driver.find_element(By.CSS_SELECTOR, ".report-citations").find_element(By.XPATH, "ancestor::article")
+                cited_card = driver.css(".report-citations").find_element(By.XPATH, "ancestor::article")
                 remove = cited_card.find_element(By.CSS_SELECTOR, 'form[action$="/delete"] button')
-                driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'});", remove)
-                remove.click()
+                driver.click(remove)
                 wait.until(EC.alert_is_present()).accept()
                 wait_for_replacement(driver, wait, remove)
                 edit_report()
-                assert len(driver.find_elements(By.CSS_SELECTOR, ".report-section-card")) == 1
-                assert driver.find_element(By.CSS_SELECTOR, ".report-section-card textarea").get_attribute("value") == "Edited conclusion retained in both exports."
-                Select(driver.find_element(By.CSS_SELECTOR, ".report-settings select")).select_by_value("final")
+                assert len(driver.all_css(".report-section-card")) == 1
+                assert driver.css(".report-section-card textarea").get_attribute("value") == "Edited conclusion retained in both exports."
+                Select(driver.css(".report-settings select")).select_by_value("final")
                 click(".report-settings form:first-child button")
                 source_support_expected = False
                 individual_md = download(".report-export-actions a[href$='markdown']", ".md").read_text()
@@ -402,18 +275,17 @@ def main():
 
                 go(prefix + "/work-product")
                 click(f'a[href="{prefix}/export-readiness"]')
-                assert "Ready to download" in driver.find_element(By.TAG_NAME, "body").text
+                assert "Ready to download" in driver.body()
                 checked_bundle = download(f'a[href="{prefix}/export"]', ".zip")
                 check_bundle(checked_bundle)
                 record_check("Rechecking after repair passes and the actual download contains the current final Report")
 
                 other = "generated-export-foreign-owner"
-                bench.workspace.upsert_principal("test", other, "Generated foreign owner", other, preferred_principal_id=other)
-                foreign = bench.create_matter("Generated foreign preview boundary", "", other)
+                foreign = foreign_matter(bench, "Generated foreign preview boundary", other)
                 bench.workspace.create_report(foreign.matter_id, other, "Foreign preview Report canary")
                 go(f"/matters/{foreign.slug}/export-readiness")
-                assert "Foreign preview Report canary" not in driver.find_element(By.TAG_NAME, "body").text
-                assert "Matter not found" in driver.find_element(By.TAG_NAME, "body").text
+                assert "Foreign preview Report canary" not in driver.body()
+                assert "Matter not found" in driver.body()
                 record_check("A foreign owner's export preview remains inaccessible")
 
                 # Generated recovery fixture: valid cited work, then an injected
@@ -438,29 +310,29 @@ def main():
                 prior_projection = bench._postgres_projection_configured, bench.postgres_connection, bench.postgres_ready
                 try:
                     bench._postgres_projection_configured, bench.postgres_connection, bench.postgres_ready = True, None, False
-                    confirm_deletion(recovery)
+                    exit_form(recovery).confirm_name(recovery.display_name)
                     wait.until(lambda _: bench.workspace.matter_lifecycle(recovery.matter_id).state == "purge_failed")
                 finally:
                     bench._postgres_projection_configured, bench.postgres_connection, bench.postgres_ready = prior_projection
                 go(recovery_prefix + "/export-readiness")
-                body = driver.find_element(By.TAG_NAME, "body").text
+                body = driver.body()
                 assert "Export needs attention" in body and recovery_report.title in body
                 assert "Reports cannot be edited" in body
-                assert not driver.find_elements(By.CSS_SELECTOR, f'a[href^="{recovery_prefix}/reports"]')
+                assert not driver.all_css(f'a[href^="{recovery_prefix}/reports"]')
                 for width in (1440, 430):
                     driver.set_window_size(width, 1000)
                     settle_layout()
                     wait.until(lambda d: d.execute_script("const box = document.querySelector('.close-matter-card').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1"))
                     driver.execute_async_script("const done = arguments[arguments.length - 1]; requestAnimationFrame(() => requestAnimationFrame(done));")
-                    driver.save_screenshot(str(args.output / f"readiness-failed-close-{width}.png"))
+                    driver.screenshot(f'readiness-failed-close-{width}.png')
                 click(f'a[href="{recovery_prefix}/close"]')
-                assert driver.find_element(By.ID, "close-matter-heading").is_displayed()
-                assert "fresh confirmation is required" in driver.find_element(By.TAG_NAME, "body").text
-                retried = fresh_confirmation(recovery)
+                assert driver.by_id("close-matter-heading").is_displayed()
+                assert "fresh confirmation is required" in driver.body()
+                retried = exit_form(recovery).fresh_confirmation(expected="purge_failed")
                 assert retried.export_id == recovery_exit.export_id
                 assert retried.archive_digest == recovery_exit.archive_digest
-                assert not driver.find_elements(By.CSS_SELECTOR, f'form[action="{recovery_prefix}/close/export"]')
-                confirm_deletion(recovery)
+                assert not driver.all_css(f'form[action="{recovery_prefix}/close/export"]')
+                exit_form(recovery).confirm_name(recovery.display_name)
                 wait.until(lambda _: bench.workspace.matter_lifecycle(recovery.matter_id).state == "deleted")
                 record_check("Failed-close readiness retains Report details without unavailable edit links; Close matter recovery opens and deliberate retry completes")
 
@@ -471,9 +343,9 @@ def main():
                     (matter.matter_id,))
             legacy_policy = bench.workspace.case_lifecycle.policy(matter.matter_id)
             go('/matters/manage')
-            assert driver.find_element(By.CSS_SELECTOR, '[data-check-in-invitation]').is_displayed()
+            assert driver.css('[data-check-in-invitation]').is_displayed()
             go(prefix + "/settings")
-            invitation = driver.find_element(By.CSS_SELECTOR, '[data-check-in-invitation]')
+            invitation = driver.css('[data-check-in-invitation]')
             assert 'Nothing changes until' in invitation.text
             assert bench.workspace.case_lifecycle.policy(matter.matter_id) == legacy_policy
             for width in (1440, 430):
@@ -481,20 +353,20 @@ def main():
                 settle_layout()
                 driver.execute_script(
                     "window.scrollTo({top:scrollY + arguments[0].closest('section').getBoundingClientRect().top - 80,"
-                    "left:0,behavior:'instant'});", invitation)
+                        "left:0,behavior:'instant'});", invitation)
                 wait.until(lambda d: d.execute_script(
                     "const box = arguments[0].closest('section').getBoundingClientRect(); "
-                    "return box.top >= 64 && box.bottom <= innerHeight - 80 "
-                    "&& document.documentElement.scrollWidth <= innerWidth + 1;", invitation))
-                driver.save_screenshot(str(args.output / f"legacy-check-in-invitation-{width}.png"))
+                        "return box.top >= 64 && box.bottom <= innerHeight - 80 "
+                        "&& document.documentElement.scrollWidth <= innerWidth + 1;", invitation))
+                driver.screenshot(f'legacy-check-in-invitation-{width}.png')
             driver.set_window_size(1440, 1000)
             click(f'form[action="{prefix}/check-in"] button')
-            assert not driver.find_elements(By.CSS_SELECTOR, '[data-check-in-invitation]')
+            assert not driver.all_css('[data-check-in-invitation]')
             record_check("An unscheduled legacy matter stays unchanged while its invitation is viewed; explicit owner enrollment alone starts 90-day check-ins")
             policy = bench.workspace.case_lifecycle.policy(matter.matter_id)
             assert policy.mode == "ongoing" and policy.selected_by == ACTOR
             assert datetime.fromisoformat(policy.next_check_in_at.replace("Z", "+00:00")) >= bench.workspace.current_time() + timedelta(days=89)
-            check_in_time = driver.find_element(By.CSS_SELECTOR, ".check-in-time")
+            check_in_time = driver.css(".check-in-time")
             browser_zone = driver.execute_script("return Intl.DateTimeFormat().resolvedOptions().timeZone")
             assert browser_zone == "America/New_York", f"Reports browser timezone: {browser_zone}"
             assert "UTC" in check_in_time.text and "Your time:" in check_in_time.text
@@ -506,13 +378,13 @@ def main():
             click(f'form[action="{prefix}/close/begin"] button')
             cancelled_exit = bench.workspace.case_lifecycle.current_exit(matter.matter_id)
             assert bench.workspace.matter_lifecycle(matter.matter_id).state == "closing"
-            notice = driver.find_element(By.CSS_SELECTOR, "[data-closure-notices]")
+            notice = driver.css("[data-closure-notices]")
             assert matter.display_name in notice.text and "cancellation window is open" in notice.text
             assert "America/New_York" in notice.text and "UTC" in notice.text
             capture_closure("closure-cancellation-window")
             login(member.subject)
             go("/matters/new")
-            notice = driver.find_element(By.CSS_SELECTOR, "[data-closure-notices]")
+            notice = driver.css("[data-closure-notices]")
             assert matter.display_name in notice.text and "Contact the matter owner" in notice.text
             assert not notice.find_elements(By.TAG_NAME, "a")
             capture_notice("closure-member-notice")
@@ -525,7 +397,7 @@ def main():
             assert bench.workspace.matter_lifecycle(matter.matter_id).state == "active"
             assert bench.workspace.case_lifecycle.current_exit(matter.matter_id) is None
             assert bench.workspace.reports(matter.matter_id, ACTOR)[0].status == "final"
-            assert not driver.find_elements(By.CSS_SELECTOR, "[data-closure-notices]")
+            assert not driver.all_css("[data-closure-notices]")
             record_check("Owners and members see the cancellation banner across pages, with role-only presentation audit, UTC and viewer time, and no narrow-screen overflow; member receives no closure controls")
             record_check("Owner check-in selects 90 days; cancellation reopens with saved final Report intact")
 
@@ -542,7 +414,7 @@ def main():
                 else:
                     assert document.document_id in archive.read("unavailable-references.jsonl").decode()
             capture_closure("closure-final-confirmation", focus=".close-matter-form")
-            confirm_deletion(matter)
+            exit_form(matter).confirm_name(matter.display_name)
             wait.until(lambda _: bench.workspace.matter_lifecycle(matter.matter_id).state == "deleted")
             verify_matter_archive(final_archive, expected_sha256=final_exit.archive_digest)
             check_bundle(checked_bundle if args.verify_readiness else bundle)
@@ -556,10 +428,10 @@ def main():
                 # ordinary UI controls are absent or native validation blocks.
                 return driver.execute_async_script(
                     "const done = arguments[2]; const body = new URLSearchParams(arguments[1]); "
-                    "body.set('csrf_token', document.body.dataset.csrfToken); "
-                    "fetch(arguments[0], {method:'POST', body}).then(async response => "
-                    "done({status:response.status, url:response.url, body:await response.text()}))"
-                    ".catch(error => done({error:String(error)}));", path, values)
+                        "body.set('csrf_token', document.body.dataset.csrfToken); "
+                        "fetch(arguments[0], {method:'POST', body}).then(async response => "
+                        "done({status:response.status, url:response.url, body:await response.text()}))"
+                        ".catch(error => done({error:String(error)}));", path, values)
 
             no_export = bench.create_matter("Synthetic intentional deletion", "", ACTOR)
             no_export_prefix = f"/matters/{no_export.slug}"
@@ -580,23 +452,23 @@ def main():
             click(f'form[action="{no_export_prefix}/close/begin"] button')
             no_export_exit = bench.workspace.case_lifecycle.current_exit(no_export.matter_id)
             assert no_export_exit.mode == "delete_without_export" and no_export_exit.export_id is None
-            assert "No preservation archive or backup will be provided" in driver.find_element(By.TAG_NAME, "body").text
-            assert not driver.find_elements(By.CSS_SELECTOR, f'a[href="{no_export_prefix}/close/export"]')
-            assert not driver.find_elements(By.CSS_SELECTOR, f'form[action="{no_export_prefix}/close/confirm"]')
+            assert "No preservation archive or backup will be provided" in driver.body()
+            assert not driver.all_css(f'a[href="{no_export_prefix}/close/export"]')
+            assert not driver.all_css(f'form[action="{no_export_prefix}/close/confirm"]')
             early = browser_post(no_export_prefix + "/close/confirm", {"mode": "delete_without_export"})
             assert "seven-day" in early["body"]
             assert bench.workspace.matter_lifecycle(no_export.matter_id).state == "closing"
             capture_closure("delete-without-export-window")
             previous_session = app.state.identity.resolve(driver.get_cookie(SESSION_COOKIE)["value"]).session.session_id
-            fresh_confirmation(no_export)
+            exit_form(no_export).fresh_confirmation()
             current_session = app.state.identity.resolve(driver.get_cookie(SESSION_COOKIE)["value"]).session.session_id
             assert previous_session != current_session
-            assert "No export or backup will be provided." in driver.find_element(By.TAG_NAME, "body").text
+            assert "No export or backup will be provided." in driver.body()
             assert not driver.find_elements(By.NAME, "export_acknowledged")
             fill("#confirmed-name", no_export.display_name)
             click("input[name=acknowledge]")
             # Native required-checkbox validation must keep the form in place.
-            driver.find_element(By.CSS_SELECTOR, ".close-matter-form button[type=submit]").click()
+            driver.css(".close-matter-form button[type=submit]").click()
             assert not driver.execute_script("return document.querySelector('[name=no_backup_acknowledged]').checkValidity()")
             assert bench.workspace.matter_lifecycle(no_export.matter_id).state == "closing"
             no_backup_values = driver.execute_script(
@@ -611,7 +483,7 @@ def main():
             denied = browser_post(no_export_prefix + "/close", no_backup_values)
             assert denied["status"] == 404
             assert bench.workspace.matter_lifecycle(no_export.matter_id).state == "closing"
-            fresh_confirmation(no_export)
+            exit_form(no_export).fresh_confirmation()
             fill("#confirmed-name", no_export.display_name)
             click("input[name=no_backup_acknowledged]")
             click("input[name=acknowledge]")
@@ -623,22 +495,8 @@ def main():
             assert bench.workspace.connection.execute("SELECT count(*) FROM workbench_report WHERE matter_id=?", (no_export.matter_id,)).fetchone()[0] == 0
             assert original.read_bytes() == original_bytes
             record_check("Delete without export requires owner authority, seven days, a fresh session, exact name and both irreversible/no-backup acknowledgements; missing acknowledgement and member requests are refused, then intentional deletion removes saved content without creating an archive")
-            (args.output / "receipt.json").write_text(json.dumps({
-                "synthetic_only": True, "passed": True, "checks": checks,
-            }, indent=2) + "\n")
+            outcome["passed"] = True
             print(json.dumps({"passed": True, "checks": len(checks)}))
-        except Exception:
-            if driver is not None:
-                driver.save_screenshot(str(args.output / "failure.png"))
-                (args.output / "failure.html").write_text(driver.page_source)
-            raise
-        finally:
-            if driver is not None:
-                driver.quit()
-            server.should_exit = True
-            thread.join(timeout=10)
-            listener.close()
-
 
 if __name__ == "__main__":
     main()

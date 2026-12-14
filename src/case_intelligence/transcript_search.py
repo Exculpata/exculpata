@@ -7,7 +7,7 @@ older registries deliberately trigger one reconciliation; no source ID changes.
 import logging
 
 from .media_evidence import transcript_summary_basis, transcript_units
-from .pilot_uploads import is_media_type
+from .upload_contracts import is_media_type
 
 LOGGER = logging.getLogger(__name__)
 

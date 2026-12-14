@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import re
-from typing import Mapping, Sequence
+from typing import Sequence
+from .search_proposals import query_key, initial_query as initial_query, validate_proposal
+
 
 PLANNER_VERSION = 1
 MAX_QUEUE = 40
@@ -14,29 +16,6 @@ _ANCHORS = (
     re.compile(r'[“"]([^“”"\n]{3,80})[”"]'),
     re.compile(r"\b[A-Z][a-z]{2,}(?: [A-Z][a-z]{2,}){1,3}\b"),
 )
-
-
-def query_key(query: str) -> str:
-    return " ".join(query.split()).casefold()
-
-
-def initial_query(question: str) -> str:
-    return " ".join(question.split())[:512].strip()
-
-
-def validate_proposal(value: object, sources: Mapping[str, str]) -> dict | None:
-    """Reject extra controls, fabricated anchors, and arbitrary query instructions."""
-    if not isinstance(value, dict) or set(value) != {"query", "anchor", "reason", "support_token"}:
-        return None
-    if any(not isinstance(item, str) for item in value.values()):
-        return None
-    anchor = value["anchor"]
-    excerpt = sources.get(value["support_token"], "")
-    if not 3 <= len(anchor) <= 80 or anchor not in excerpt:
-        return None
-    if value["query"] != anchor or value["reason"] != "Follow a name, date, phrase, or identifier in this passage; look for corroborating or competing accounts.":
-        return None
-    return dict(value)
 
 
 def propose_searches(evidence: Sequence[object], searched: Sequence[str], pending: Sequence[dict]) -> list[dict]:

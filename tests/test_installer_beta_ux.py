@@ -43,7 +43,7 @@ def test_password_rules_reprompt_and_keep_earlier_answers(tmp_path, monkeypatch,
         return "synthetic.admin" if "username" in prompt.casefold() else "Synthetic Administrator"
 
     replies = iter(["short-secret", PASSWORD, OTHER, PASSWORD, PASSWORD])
-    monkeypatch.setattr(installer, "_ask", ask)
+    monkeypatch.setattr(installer.choices, "_ask", ask)
     monkeypatch.setattr(installer.getpass, "getpass", lambda prompt="": next(replies))
     _tty(monkeypatch)
     args = _interactive_args(tmp_path / "node")
@@ -66,9 +66,9 @@ def test_password_attempts_exhaust_without_echo_or_writes(tmp_path, monkeypatch,
     from tests.test_first_run_handoff import configured_node
     root, args, _paths = configured_node(tmp_path)
     before = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
-    monkeypatch.setattr(installer, "_ask", lambda *a, **k: pytest.fail("re-asked"))
-    monkeypatch.setattr(installer, "_preflight", lambda *a, **k: ())
-    monkeypatch.setattr(installer, "_run", lambda *a, **k: pytest.fail("password failure ran a command"))
+    monkeypatch.setattr(installer.choices, "_ask", lambda *a, **k: pytest.fail("re-asked"))
+    monkeypatch.setattr(installer.preflight, "_preflight", lambda *a, **k: ())
+    monkeypatch.setattr(installer.commands, "_run", lambda *a, **k: pytest.fail("password failure ran a command"))
     monkeypatch.setattr(installer.getpass, "getpass", lambda prompt="": "short-secret")
     _tty(monkeypatch)
     args.non_interactive = False
@@ -98,7 +98,7 @@ def test_password_stdin_fails_fast_without_echo(tmp_path, monkeypatch, capsys, v
 
 def test_password_without_a_terminal_fails_fast(tmp_path, monkeypatch):
     monkeypatch.setattr(installer.getpass, "getpass", lambda prompt="": pytest.fail("prompted without a terminal"))
-    monkeypatch.setattr(installer, "_dev_tty_openable", lambda: False)
+    monkeypatch.setattr(installer.bootstrap, "_dev_tty_openable", lambda: False)
     _tty(monkeypatch, False)
     args = _interactive_args(tmp_path / "node")
     with pytest.raises(RuntimeError, match="--password-stdin") as error:
@@ -241,7 +241,7 @@ def node(tmp_path, monkeypatch):
     monkeypatch.setenv("SYNTHETIC_DOCKER_STATE", str(tmp_path / "docker-state"))
     monkeypatch.setenv("SYNTHETIC_PROJECT", project)
     monkeypatch.setenv("SYNTHETIC_NAMESPACE", namespace)
-    monkeypatch.setattr(installer, "_legacy_account", lambda: False)
+    monkeypatch.setattr(installer.node_paths, "_legacy_account", lambda: False)
     return root, paths
 
 

@@ -64,7 +64,7 @@ def test_legacy_workspace_upgrades_without_standing_approval(tmp_path):
     matter = store.create_matter("Synthetic legacy matter", "", "principal-owner").matter_id
     store.close()
     with sqlite3.connect(path) as legacy:
-        # fixture-write: Represent a pre-grant schema in this isolated legacy database.
+        # Represent a pre-grant schema in this isolated legacy database.
         legacy.execute("DROP TABLE workbench_matter_model_grant")
     migrated = WorkspaceStore(path)
     try:

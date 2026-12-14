@@ -310,7 +310,10 @@ def extract_email(path: Path) -> tuple[ExtractedSection, ...]:
     body = "\n\n".join(plain or rich)
     sections: list[ExtractedSection] = []
     if attachments:
-        attachments.append("Attachment contents were not processed or searched. Review attachments separately.")
+        attachments.append(
+            "Attachment contents were not processed or searched as part of the parent message. "
+            "Supported files can appear as separate search leads. Review attachments separately."
+        )
     metadata = "\n".join((*header_lines, *attachments)).strip()
     if metadata:
         sections.append(ExtractedSection(1, "Email headers", _bounded_text(metadata)))

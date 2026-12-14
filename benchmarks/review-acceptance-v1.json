@@ -157,7 +157,7 @@
     "algorithm": "sha256",
     "test_node_sha256": {
       "tests/test_generation.py::test_empty_evidence_abstains_without_calling_model": "532352d1610eaa0b4c8772f04102a1f4a0c5b5654447dc60ed15db51ebeb6d3e",
-      "tests/test_matter_management.py": "80cd3723b91a6aaa927f66d66130b2c7b1a8b941e456e1b4122080a6349631de",
+      "tests/test_matter_management.py": "d1bb957baeba817bd0b73e2d8905674b6a537f353138c261d370732e26c44eef",
       "tests/test_matter_media_workflow.py::test_dual_modal_answer_resolves_page_and_timestamp_support": "858424dd2c99d0517ba830ad09ffb52289072446fb7cd1d78c4e575783d530d8",
       "tests/test_matter_media_workflow.py::test_failed_optional_overview_explains_cause_retries_and_independence": "e2739a13d5bdf9319fc76c424958f366961bff6949fe213fbc5aede088fe2503",
       "tests/test_matter_media_workflow.py::test_media_upload_transcript_review_range_citations_exports_and_clips": "d8cebc8e88bb355d68f37de2caf4bb3bcbbec2191bbe341e76bc746daf492377",
@@ -187,13 +187,13 @@
     },
     "test_file_sha256": {
       "tests/test_generation.py": "17d7434cd3e1c41b03792a82a146f0fee4fc0c25bad7158d21fe0d00bcbcd2f9",
-      "tests/test_matter_management.py": "80cd3723b91a6aaa927f66d66130b2c7b1a8b941e456e1b4122080a6349631de",
+      "tests/test_matter_management.py": "d1bb957baeba817bd0b73e2d8905674b6a537f353138c261d370732e26c44eef",
       "tests/test_matter_media_workflow.py": "a8b6d1d84e1223c6142fe867ac507780f52e8d1974548a2e467d4504e4cda755",
-      "tests/test_research_and_full_review.py": "851a1828d24929839c2070fb122e9b0a75f78dfdc9521378844c7d5f56ef52d4",
+      "tests/test_research_and_full_review.py": "cef59ef771d9cf5033c33938cba7d00e565066956afca5ae8bc5b829bfe10ee9",
       "tests/test_review_acceptance_pack.py": "3ac55894eb7c3afcab8401d517092d0795e9750e60e8c2fa0d7156e32d2b311f",
-      "tests/test_review_conversation_continuity.py": "c1d51a91617f40ac5b471cd37f2b3f09efea6fbcdd67771eb1e207f9e28f0490",
-      "tests/test_review_quality.py": "2c37d4c9af59f79d00df3ed044499343496c7e9ac065b9293f195036a065e8da",
-      "tests/test_upload_pilot.py": "7e35c0168841acdb1afaaf7dec06ea26bb255b3f650996ee74ec8a73371c4ac3",
+      "tests/test_review_conversation_continuity.py": "33b3b5e92b452436a4caacea386e8a867e295d14202c2a6db28151d9aefda4b3",
+      "tests/test_review_quality.py": "ac87276915c4faba561917983b774ce19f7f6cdd579dc3330187c15144b1f8ef",
+      "tests/test_upload_pilot.py": "2b2543712822628f88defcf6fc0881a55e9bda514ecd87ce0190e6624fe89b1f",
       "tests/test_video_frame_ocr_contract.py": "e579b30ed86445a093ac6ddee03aade3f5ac2edefe4b1252836112efbe33dfc6",
       "tests/test_work_product_exports.py": "9ccbad3e79cc4e6e8dce8ec514c91a3d4945139e686d8eda5c60b182c493c7e5"
     },
@@ -202,6 +202,6 @@
       "src/case_intelligence/demo_data/synthetic_case_report.pdf": "1ff22292da788d1fe8512b897e7e9db98d642767ccd6f1ed30e271b041fc840a",
       "src/case_intelligence/static/demo-audio.wav": "4d24de1f7f3d8417b80dc7d92b9f0a919a0bc304719cfaa7a330588d2cb0f2fd"
     },
-    "content_fingerprint": "ce90dfd53bd43515739812eb840519626fdbcf6a345ae173ba7ec55ddbb58b1a"
+    "content_fingerprint": "effc73961d154dee7be8a0369291d4eedd63519296234ca0b064ef49f0c8db57"
   }
 }

@@ -40,7 +40,7 @@ def test_frozen_product_corpus_and_known_document_results():
 @pytest.mark.parametrize("terms", itertools.product((False, True), repeat=3))
 def test_boolean_precedence_and_grouping_truth_tables(terms):
     red, blue, bicycle = terms
-    text = "neutral " + " ".join(word for word, present in zip(("red", "blue", "bicycle"), terms) if present)
+    text = "neutral " + " ".join(word for word, present in zip(("red", "blue", "bicycle"), terms, strict=True) if present)
     expected = {
         "red OR blue AND bicycle": red or (blue and bicycle),
         "(red OR blue) AND bicycle": (red or blue) and bicycle,
@@ -165,7 +165,7 @@ def test_normalization_preserves_meaning_at_grammar_boundaries(value):
     original = parse_query(value)
     reparsed = parse_query(original.normalized)
     for terms in itertools.product((False, True), repeat=4):
-        text = "neutral " + " ".join(word for word, present in zip(("red", "blue", "bicycle", "truck"), terms) if present)
+        text = "neutral " + " ".join(word for word, present in zip(("red", "blue", "bicycle", "truck"), terms, strict=True) if present)
         assert original.matches_units([text]) == reparsed.matches_units([text])
 
 

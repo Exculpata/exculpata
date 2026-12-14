@@ -236,7 +236,7 @@ def test_review_rejects_noncurrent_candidate_without_writes(tmp_path, invalid):
             matter_id = store.create_matter('Other synthetic matter', '', ACTOR).matter_id
         else:
             refs[candidate.first.support_token]['excerpt'] = candidate.second.excerpt
-            # fixture-write: simulate a changed derived passage with current synthetic support.
+            # simulate a changed derived passage with current synthetic support.
             with fixture_write(store) as connection:
                 connection.execute('UPDATE workbench_assertion_account SET excerpt=? WHERE account_id=?',
                     (candidate.second.excerpt, candidate.first.account_id))
@@ -260,7 +260,7 @@ def test_legacy_dismissal_does_not_hide_current_candidate(tmp_path):
         old_id = 'witness-inconsistency-' + hashlib.sha256((matter.matter_id + '\0' + '\0'.join(
             sorted((candidate.first.account_id, candidate.second.account_id)))).encode()).hexdigest()
         now = store._now()
-        # fixture-write: retain a dismissal created by the previous account-only key format.
+        # retain a dismissal created by the previous account-only key format.
         with fixture_write(store) as connection:
             connection.execute('INSERT INTO workbench_witness_inconsistency_review VALUES (?,?,?,?,?)',
                 (matter.matter_id, old_id, 'dismissed', ACTOR, now))
@@ -274,7 +274,7 @@ def test_thousand_account_scan_allows_writer_reservation(tmp_path, monkeypatch):
     try:
         sample = dict(store.connection.execute(
             'SELECT * FROM workbench_assertion_account WHERE support_token=?', ('a' * 40,)).fetchone())
-        # fixture-write: bulk seed 996 generated accounts for a 1,000-account read scan.
+        # bulk seed 996 generated accounts for a 1,000-account read scan.
         with fixture_write(store) as connection:
             for index in range(996):
                 row = dict(sample, account_id=f'synthetic-account-{index}',
@@ -292,7 +292,7 @@ def test_thousand_account_scan_allows_writer_reservation(tmp_path, monkeypatch):
         validate = assertions.entities.validate_references
         def reserve_writer():
             with sqlite3.connect(tmp_path / 'workspace.sqlite', timeout=0.2) as writer:
-                # fixture-write: probe an independent writer reservation without the workspace lock.
+                # probe an independent writer reservation without the workspace lock.
                 writer.execute('BEGIN IMMEDIATE')
                 writer.rollback()
         def validate_during_scan(rows):

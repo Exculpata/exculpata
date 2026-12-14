@@ -10,6 +10,7 @@ import copy
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 import re
+from .question_language import _SAFE_CAPITALS
 
 
 class QuestionDraftReceipt(dict):
@@ -53,9 +54,6 @@ class QuestionAudit:
     omitted: int
 
 
-_SAFE_CAPITALS = {"what", "when", "where", "why", "who", "which", "how", "please", "request",
-                  "provide", "could", "can", "did", "does", "do", "is", "are", "was", "were",
-                  "the", "a", "an", "according", "speaker", "recording", "transcript"}
 _ROLES = {"owner", "witness", "interviewee", "defendant", "suspect", "driver", "sender", "recipient"}
 _CONDITIONAL = re.compile(r"\b(?:if|whether|might|may|could|would|uncertain|unresolved)\b", re.I)
 _NEGATIVE = re.compile(r"\b(?:not|never|cannot|can't|didn't|doesn't|couldn't|hasn't|hadn't)\b", re.I)
@@ -158,7 +156,7 @@ def semantic_drop_reason(question, evidence):
 
 
 def near_duplicate(left, right):
-    from .question_drafting import _near_duplicate, question_key, quoted_spans
+    from .question_validation import _near_duplicate, question_key, quoted_spans
     a, b = question_key(left.text).split(), question_key(right.text).split()
     def protected(text):
         return {token for token in re.findall(r"\b[A-Z][A-Za-z'-]+\b", text)
@@ -188,8 +186,9 @@ def near_duplicate(left, right):
 
 
 def citation_drop_reason(value, evidence):
-    from .question_drafting import (_digit_tokens, _EVIDENCE_MARKER, _NUMBER, unsupported_quotes)
-    from .question_context import without_locator_references
+    from .question_validation import _digit_tokens, unsupported_quotes
+    from .evidence_contracts import _EVIDENCE_MARKER, _NUMBER
+    from .question_locators import without_locator_references
     if not isinstance(value, dict) or set(value) != {"text", "evidence_ids"}:
         return "invalid_question_shape"
     text, identifiers = value["text"], value["evidence_ids"]
@@ -213,7 +212,7 @@ def citation_drop_reason(value, evidence):
 
 
 def audit_attempts(attempts, evidence, judge_drops=None):
-    from .question_drafting import MAX_DRAFTED_QUESTIONS, verify_question
+    from .question_validation import MAX_DRAFTED_QUESTIONS, verify_question
     evidence_map = {item.evidence_id: item for item in evidence}
     accepted, identifiers, drops = [], [], []
     judge_drops = judge_drops or {}

@@ -203,7 +203,7 @@ def test_qc_memory_grows_linearly(tmp_path):
     roots = [fixtures.hostile_volume(tmp_path / str(count), count) for count in (5000, 20000)]
     _qc(fixtures.hostile_volume(tmp_path / "warmup", 30))
     peaks = []
-    for count, root in zip((5000, 20000), roots):
+    for count, root in zip((5000, 20000), roots, strict=True):
         gc.collect()
         tracemalloc.start()
         try:

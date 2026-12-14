@@ -51,7 +51,7 @@ precedence over broader families such as `timeline_*`.
 | Module: retrieval | `retrieval*`, `embedding_index`, `unit_stream`. |
 | Module: answers | `generation`, `generator_*`, `external_generator`, `answer_*`, `question_*`, `ask_router`. |
 | Module: insight | `entity_*`, `assertion_*`, `timeline_*`, `evidence_graph*`, `briefing*`, `witness_inconsistency`, `case_theory`, `production_summary*`. |
-| Module: workflows | `full_text_*`, `hierarchical_synthesis`, `workflow_jobs`, `review_*`, `investigation_planner`, `deeper_investigation`. |
+| Module: workflows | `full_text_*`, `hierarchical_synthesis`, `workflow_jobs`, `review_*`, `investigation_planner`. |
 | Module: deliverables | `work_product_exports`, `report_*`, `full_review_exports`, `timeline_exports`, `model_export_notes`. |
 | Evals, development only | `defense_eval`, `tier_evals`, `evaluation`, `*_gold`, `review_bench*`, `slice1_*`, `claim_evaluation`. |
 | Application shell | `workbench`, `app_context`, `cli`, `modules.registry`, routes and composition. The only runtime layer permitted to import all layers. |

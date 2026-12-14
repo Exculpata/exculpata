@@ -425,7 +425,7 @@ def test_parser_import_failure_is_startup_not_document_damage(tmp_path, monkeypa
     ],
 )
 def test_intake_does_not_call_helper_startup_document_damage(tmp_path, monkeypatch, completed):
-    import case_intelligence.review_bench_v2 as module
+    import case_intelligence.native_pdf as module
 
     monkeypatch.setattr(module.subprocess, "run", lambda *args, **kwargs: completed)
     store = PilotStore(tmp_path / "pilot")
@@ -438,7 +438,7 @@ def test_intake_does_not_call_helper_startup_document_damage(tmp_path, monkeypat
 
 
 def test_intake_still_calls_a_malformed_pdf_damaged(tmp_path, monkeypatch):
-    import case_intelligence.review_bench_v2 as module
+    import case_intelligence.native_pdf as module
 
     completed = subprocess.CompletedProcess(
         ["pdf_extract_helper.py"], 2, stdout=b'{"error":"malformed"}', stderr=b"",

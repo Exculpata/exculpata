@@ -399,7 +399,7 @@ def matrix_cells(raw, location):
             fail(location, f'matrix {key}: only nonempty literal axes are supported')
         if any(not literal_matrix_value(item) for item in values):
             fail(location, f'matrix {key}: requires literal JSON-compatible values')
-    return [dict(zip(matrix, values)) for values in itertools.product(*matrix.values())]
+    return [dict(zip(matrix, values, strict=True)) for values in itertools.product(*matrix.values())]
 
 
 def literal_matrix_value(value):

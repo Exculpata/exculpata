@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from .entity_repository import EntityEditConflict
 from .entity_service import ENTITY_STATUSES, ENTITY_TYPES
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 from .review_navigation import matter_return_path
 
 

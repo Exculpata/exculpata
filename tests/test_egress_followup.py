@@ -9,6 +9,7 @@ import sys
 import httpcore
 import httpx
 import pytest
+from tests.bridge_support import networks, inspect_bridge
 import yaml
 
 from case_intelligence.identity import AuthlibOidcClient, OidcAuthenticationError, OidcSettings
@@ -118,22 +119,22 @@ def test_live_smoke_uses_production_compose_and_keeps_routing_environment():
     assert '"NO_PROXY": ""' not in source  # harness must inherit the production policy
 
 
-@pytest.mark.parametrize('version,behavior', [('26.0.0', True), ('29.0.0', True), ('99.0.0', False)])
+@pytest.mark.parametrize('version,behavior', [('28.0.0', True), ('29.0.0', True), ('99.0.0', False)])
 def test_supported_engine_still_requires_observed_behavior(monkeypatch, tmp_path, version, behavior):
     sys.path.insert(0,str(ROOT/'scripts'))
     import exculpata_install as installer
     sys.path.pop(0)
     import subprocess
-    monkeypatch.setattr(installer,'_installed_release',lambda root:({'profiles':[]}, ROOT))
-    monkeypatch.setattr(installer,'_compose',lambda *a:['docker','compose'])
-    monkeypatch.setattr(installer,'_compose_environment',lambda *a:{})
+    monkeypatch.setattr(installer.node_paths,'_installed_release',lambda root:({'profiles':[]}, ROOT))
+    monkeypatch.setattr(installer.commands,'_compose',lambda *a:['docker','compose'])
+    monkeypatch.setattr(installer.commands,'_compose_environment',lambda *a:{})
     def inspect(command):
         if 'info' in command: value=version
         elif 'ps' in command: value=json.dumps([{'Service':n,'ID':n} for n in ('app','postgres','clamav')])
-        elif 'network' in command: value='true'
-        else: value=json.dumps({'dns':['127.0.0.1'],'search':['.'],'networks':{'synthetic':{}}})
+        elif 'network' in command: value=inspect_bridge(command[-1])
+        else: value=json.dumps({'dns':['127.0.0.1'],'search':['.'],'networks':networks(command[-1])})
         return subprocess.CompletedProcess(command,0,value,'')
-    monkeypatch.setattr(installer,'_probe',inspect)
+    monkeypatch.setattr(installer.host_probes,'_probe',inspect)
     monkeypatch.setattr(installer.subprocess,'run',lambda *a,**kw:subprocess.CompletedProcess([],0,
         json.dumps({'internal_dns_udp_tcp':True,'container_loopback_challenges':6 if behavior else 0,'dns_behavior_verified':behavior}),''))
     if behavior: installer._verify_installed_dns(tmp_path)

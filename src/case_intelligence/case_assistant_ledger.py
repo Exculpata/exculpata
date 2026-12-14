@@ -223,7 +223,7 @@ def _ledger_results(spans, account, first_receipt):
             for entry in block:
                 fields[entry.field].append(entry.quantity)
 
-            def snapshot(field: str):
+            def snapshot(field: str, day=day, fields=fields):
                 values = fields[field]
                 if any(value is None for value in values):
                     return None

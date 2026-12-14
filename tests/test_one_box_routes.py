@@ -304,3 +304,33 @@ def test_encoded_limit_accepts_short_unicode_and_long_ascii(app_client):
         assert len(response.headers['location'].encode('ascii')) <= MAX_REDIRECT_BYTES
         assert parse_qs(urlsplit(response.headers['location']).query)['one_box_text'] == [text]
         assert client.get(response.headers['location']).status_code == 200
+
+
+def test_workspace_get_reads_answer_job_and_messages_without_stale_poll_url(app_client, monkeypatch):
+    client, bench, matter = app_client
+    bench.answers.close()
+    response = submit(client, TEXTS['question'], slug=matter.slug, route='question')
+    assert response.status_code == 303
+    location = response.headers['location']
+    conversation_id = parse_qs(urlsplit(location).query)['conversation'][0]
+    job = bench.workspace.latest_answer_job(matter.matter_id, conversation_id, WEB_ACTOR)
+    assert job is not None
+    original_notebook_page = bench.workspace.notebook_page
+    finished = False
+
+    def finish_mid_render(*args, **kwargs):
+        nonlocal finished
+        if not finished:
+            finished = True
+            claimed = bench.workspace.claim_answer_job('synthetic-worker')
+            assert claimed is not None
+            bench.answers._process(claimed)
+        return original_notebook_page(*args, **kwargs)
+
+    monkeypatch.setattr(bench.workspace, 'notebook_page', finish_mid_render)
+    page = client.get(location)
+    assert page.status_code == 200
+    assert finished
+    assert 'answer-claims' in page.text or 'Synthetic' in page.text
+    assert 'data-answer-status-url="/matters/' not in page.text
+

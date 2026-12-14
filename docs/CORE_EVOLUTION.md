@@ -71,3 +71,36 @@ exercise the real composition. Smaller files alone are not success.
 The [cited records v1 proposal](architecture/records.md) specifies a portable
 evidence/review boundary and synthetic chronology acceptance, including a manual
 no-model baseline. It introduces no runtime callers or new knowledge store.
+
+## Import boundaries in the application
+
+The layer map lives in `tests/snapshots/import_layers.json`. The executable
+check in `tests/test_import_boundaries.py` resolves package, relative, nested,
+and type-only imports. It rejects direct and indirect cycles, including a
+self-import. A list of accepted violations cannot make the check pass.
+The graph receipt contains one singleton for each mapped module. When a module
+is added, classify its responsibility and check its edges before recording
+another singleton.
+
+The following cases explain where new work belongs.
+
+- Source intake owns native PDF extraction and descriptor-relative file access.
+  Neither the scanner nor a workbench upload needs a development fixture.
+- Shared contracts describe candidate locations, request limits, immutable
+  evidence and source-window validation. A renderer handles escaping, capacity
+  and portable filenames. Rendering helpers never choose the matter or grant
+  access to a source.
+- The retrieval module owns hybrid ranking, embedding and reranking dispatch,
+  and the PostgreSQL projection. The review benchmark exercises those same
+  implementations. A configured model name without a verified runtime revision
+  retains its unvalidated warning.
+- Storage owns the review ledger, budget charging and answer-context receipts
+  on the caller's connection. Claims, retries and export readers use the same
+  synthesis validation functions. Only the workflow calls a generator.
+- The application composes routes and response leases. Code that needs a
+  lease accepts the lease operations. The interface does not authorize reads.
+
+Run `python -m pytest tests/test_import_boundaries.py tests/test_omega_import_policy.py
+tests/test_transaction_boundaries.py tests/test_authority_contract.py` after
+a move. The last two checks exercise real connection ownership and installed
+routes. A clean graph alone says nothing about either runtime property.

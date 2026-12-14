@@ -3,27 +3,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Iterator
+from .retrieval_input import INPUT_BLOCKED_STAGE as INPUT_BLOCKED_STAGE, RetrievalInputProblem
+
 
 MAX_TEXT_CHARS = 20_000
 MAX_BODY_BYTES = 1_048_576
 MAX_EMBEDDING_TEXTS = 48
 MAX_RERANK_TEXTS = 40
 MAX_QUERY_CHARS = 512
-INPUT_BLOCKED_STAGE = "Search input needs attention"
-
-
-class RetrievalInputProblem(RuntimeError):
-    """Permanent input rejection; never expose the service response or input."""
-
-    retryable = False
-
-    def __init__(self):
-        super().__init__(
-            "Search preparation rejected this input. Ask an administrator to check "
-            "search-service limits, then remove and import the source again."
-        )
-
-
 def text_fragments(texts: Iterable[str]) -> Iterator[tuple[int, str]]:
     """Preserve ordered text spans without changing source units or citations.
 

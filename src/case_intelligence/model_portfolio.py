@@ -6,15 +6,11 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from typing import Mapping
+from typing import Mapping, Protocol
 from urllib.parse import urlparse
 
-from .generation import (
-    MAX_EVIDENCE_CHARS,
-    MAX_EVIDENCE_ITEMS,
-    GroundedGenerationService,
-)
-from .review_bench_v2 import DEFAULT_EMBEDDING_MODEL, DEFAULT_RERANKER_MODEL
+from .evidence_contracts import unattested_model_notice, MAX_EVIDENCE_CHARS, MAX_EVIDENCE_ITEMS
+from .retrieval_models import DEFAULT_EMBEDDING_MODEL, DEFAULT_RERANKER_MODEL
 
 
 PORTFOLIO_SCHEMA_VERSION = 1
@@ -44,7 +40,12 @@ DISCOVERY_GOLD_FINGERPRINT = (
 )
 
 
-def _available(service: GroundedGenerationService) -> bool:
+class GenerationStatus(Protocol):
+    @property
+    def available(self) -> bool: ...
+
+
+def _available(service: GenerationStatus) -> bool:
     try:
         return bool(service.available)
     except Exception:
@@ -64,7 +65,7 @@ def _loopback_endpoint(value: object) -> bool:
 
 
 def model_portfolio_projection(
-    generator: GroundedGenerationService,
+    generator: GenerationStatus,
     *,
     learned_retrieval: bool,
     answer_workers: int,
@@ -85,12 +86,9 @@ def model_portfolio_projection(
         "refused": "refused",
         "unreachable": "not checked",
     }.get(schema_mode, "not checked")
-    try:
-        from .model_qualification import qualification_label
-
-        model_qualification = str(getattr(client, "model_notice", "") or "") or qualification_label(model_id)
-    except (OSError, ValueError):
-        model_qualification = "unvalidated model" if model_id else ""
+    model_qualification = str(getattr(client, "model_notice", "") or "") or (
+        unattested_model_notice(model_id)
+    )
     generator_ready = _available(generator)
     generator_profile = APPROVED_GENERATOR_PROFILES.get(model_id)
     approved_generator = bool(

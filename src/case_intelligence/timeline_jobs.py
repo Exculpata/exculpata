@@ -1,6 +1,6 @@
 """Bounded ephemeral refresh jobs for a recomputed (never saved) draft."""
 from threading import Lock
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 class TimelineJobs:
     def __init__(self):

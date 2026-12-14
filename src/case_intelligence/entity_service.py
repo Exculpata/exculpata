@@ -6,14 +6,11 @@ from case_intelligence.legacy_names import (
 from dataclasses import asdict
 import json
 
-from .workspace_store import NOTEBOOK_STATUSES, WorkspaceProblem
+from .store import NOTEBOOK_STATUSES
+from .store_records import REFERENCE_FIELDS, WorkspaceProblem
 
 ENTITY_TYPES = ('person', 'place', 'thing', 'organization', 'identifier', 'date')
 ENTITY_STATUSES = NOTEBOOK_STATUSES
-REFERENCE_FIELDS = ('document_id', 'source_version_id', 'source_name', 'location',
-                    'unit_number', 'chunk_id', 'excerpt_digest', 'excerpt', 'support_token')
-
-
 class EntityService:
     def __init__(self, repository, *, source_guard, resolve_support, load_note, load_references, validate_references,
                  current_sources=None):

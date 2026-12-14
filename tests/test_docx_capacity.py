@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from case_intelligence import work_product_exports as exports
+from case_intelligence import export_rendering as exports
 
 
 STAMP = "2041-03-12T10:00:00Z"

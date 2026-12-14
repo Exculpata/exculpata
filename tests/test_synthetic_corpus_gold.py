@@ -1,4 +1,5 @@
 """Synthetic generator acceptance, including real artifact and eval boundaries."""
+from itertools import pairwise
 import csv
 import hashlib
 import json
@@ -108,7 +109,7 @@ def test_patterns_are_real_transactions(tmp_path):
         hops = [tx[t] for t in path['hop_transaction_ids']]
         kind = path['pattern_type']
         if kind in {'layering', 'round_trip', 'rapid_in_out'}:
-            assert all(a['to_account_id'] == b['from_account_id'] for a, b in zip(hops, hops[1:]))
+            assert all(a['to_account_id'] == b['from_account_id'] for a, b in pairwise(hops))
         if kind == 'layering':
             assert 3 <= len(hops) <= 6
         if kind == 'round_trip':

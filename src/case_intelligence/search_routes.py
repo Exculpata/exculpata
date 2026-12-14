@@ -8,8 +8,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from .answer_queries import MAX_SEARCH_CHARS
 from .exact_search import QuerySyntaxError, parse_query
 from .exact_search_results import ExactSearchChanged, ExactSearchUnavailable, build_search_query
-from .review_bench import RetrievalUnavailable
-from .workspace_store import MatterRecord
+from .retrieval_input import RetrievalUnavailable
+from .store_records import MatterRecord
 
 
 def install_search_routes(
@@ -192,15 +192,6 @@ def install_search_routes(
                 for item in conversation_summaries
                 if item.conversation_id == active_conversation.conversation_id
             )
-            active_answer = (
-                None
-                if administrator_override
-                else bench.workspace.latest_answer_job(
-                    matter.matter_id,
-                    active_conversation.conversation_id,
-                    context.principal_id,
-                )
-            )
             source_sets = bench.workspace.source_sets(matter.matter_id)
             reports = bench.workspace.reports(
                 matter.matter_id,
@@ -289,6 +280,22 @@ def install_search_routes(
         )
         from .workbench_assistant import saved_proposal_states
         from .workbench_proof import project_proof_messages
+        with bench.workspace._lock:
+            raw_messages = bench.workspace.messages(
+                matter.matter_id, active_conversation.conversation_id
+            )
+            active_answer = (
+                None
+                if administrator_override
+                else bench.workspace.latest_answer_job(
+                    matter.matter_id,
+                    active_conversation.conversation_id,
+                    context.principal_id,
+                )
+            )
+        workspace_messages = project_proof_messages(
+            bench, matter, context.principal_id, raw_messages
+        )
         return templates.TemplateResponse(
             request=request,
             name="workbench_workspace.html",
@@ -320,8 +327,7 @@ def install_search_routes(
                 ),
                 "conversation": active_conversation,
                 "conversation_summary": active_conversation_summary,
-                "messages": (workspace_messages := project_proof_messages(bench, matter, context.principal_id,
-                    bench.workspace.messages(matter.matter_id, active_conversation.conversation_id))),
+                "messages": workspace_messages,
                 "proposal_states": saved_proposal_states(
                     bench, matter.matter_id, context.principal_id, workspace_messages
                 ),

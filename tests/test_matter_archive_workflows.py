@@ -1,4 +1,5 @@
 """Preserve real synthetic workflow payloads, including unfinished research."""
+from tests.fixture_write import fixture_write
 import hashlib
 import json
 import uuid
@@ -44,11 +45,12 @@ def test_preserves_full_text_ledger_and_synthesis_checkpoint(workspace):
     for table in SCHEMA:
         if table in EXCLUDED_TABLES:
             continue
-        # fixture-write: scope_query returns only read-only archive projection SELECT statements.
-        for row in bench.workspace.connection.execute(scope_query(table), (matter.matter_id,)):
-            for column in exported_columns(table):
-                if column.endswith('_json') and row[column] is not None:
-                    unknown.extend((table, column, key) for key in _unknown(json.loads(row[column])))
+        # scope_query returns only read-only archive projection SELECT statements.
+        with fixture_write(bench.workspace) as db:
+            for row in db.execute(scope_query(table), (matter.matter_id,)):
+                for column in exported_columns(table):
+                    if column.endswith('_json') and row[column] is not None:
+                        unknown.extend((table, column, key) for key in _unknown(json.loads(row[column])))
     assert sorted(set(unknown)) == []
     _close(bench, matter, ACTOR)
     store = bench.archive_source_store(matter)

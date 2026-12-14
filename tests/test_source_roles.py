@@ -148,7 +148,7 @@ def test_sqlite_backup_restore_export_remove_and_purge(case, tmp_path):
         restored = WorkspaceStore(path)
         assert snapshot(restored, matter.matter_id) == expected
         artifacts = []
-        add_source_role_export(restored, matter.matter_id, ACTOR, False, lambda **a: artifacts.append(a))
+        add_source_role_export(restored, matter.matter_id, ACTOR, False, lambda artifacts=artifacts, **a: artifacts.append(a))
         data = json.loads(artifacts[0]['artifact'].body)
         assert data['sources'] == [SourceRoleService(restored).read(matter.matter_id, ACTOR, TOKEN)]
         assert len(data['audit_events']) == 1 and data['audit_events'][0]['details_json'] == '{}'
@@ -173,7 +173,7 @@ def test_migration_defaults_old_rows_and_reopens(case, tmp_path):
     # Reconstruct the exact old table by removing only the four new columns.
     with sqlite3.connect(path) as conn:
         for field in ('role_updated_at', 'role_updated_by', 'role_revision', 'source_role'):
-            # fixture-write: Reconstruct legacy source columns only after closing the fixture WorkspaceStore.
+            # Reconstruct legacy source columns only after closing the fixture WorkspaceStore.
             conn.execute(f'ALTER TABLE workbench_source_organization DROP COLUMN {field}')
     reopened = WorkspaceStore(path)
     assert SourceRoleService(reopened).read(matter.matter_id, ACTOR, TOKEN) == dict(

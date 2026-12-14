@@ -140,7 +140,7 @@ class Repository:
         found = select('SELECT epoch,revision,generation,definition_digest,key_version,total,indexed,pending,errors,phase,summaries,checkpoint '
                        'FROM workbench_discovery_index_state WHERE matter_id=?', (matter_id,))
         return dict(zip(('epoch', 'revision', 'generation', 'definition_digest', 'key_version', 'total',
-                         'indexed', 'pending', 'errors', 'phase', 'summaries', 'checkpoint'), found[0])) if found else None
+                         'indexed', 'pending', 'errors', 'phase', 'summaries', 'checkpoint'), found[0], strict=True)) if found else None
 
     def save(self, tx, matter_id, cursor, summaries, exists):
         target, counts = cursor['target'], cursor['counts']

@@ -58,6 +58,13 @@ def test_live_media_fixture_does_not_commit_concurrent_report_claim(tmp_path, mo
     lock = workspace._lock
     connection = workspace.connection
     jobs = ReportCompilationJobs(workspace)
+    # Empty polls no longer reserve a writer. Give the real claim an active,
+    # unexpired lease to inspect without returning another worker's job.
+    actor = workspace.upsert_principal("test", "synthetic-worker", "Synthetic reviewer", "worker")
+    matter = workspace.create_matter("Synthetic report overlap", "", actor.principal_id)
+    queued, created = jobs.queue(matter.matter_id, actor.principal_id, "timeline", "",
+                                 ("research:synthetic-selection",), "synthetic-overlap-report")
+    assert created and jobs.claim("synthetic-lease-holder").job_id == queued.job_id
     recover = jobs._recover
     main_thread = threading.current_thread()
     release = threading.Event()
@@ -78,13 +85,13 @@ def test_live_media_fixture_does_not_commit_concurrent_report_claim(tmp_path, mo
             return getattr(connection, name)
 
         def __enter__(self):
-            # fixture-write: Forward the instrumented product connection context unchanged so caller transaction behavior remains observable.
+            # Forward the instrumented product connection context unchanged so caller transaction behavior remains observable.
             connection.__enter__()
             return self
 
         def __exit__(self, *args):
             try:
-                # fixture-write: Forward the instrumented product connection context unchanged so caller transaction behavior remains observable.
+                # Forward the instrumented product connection context unchanged so caller transaction behavior remains observable.
                 return connection.__exit__(*args)
             finally:
                 if threading.current_thread() is main_thread:

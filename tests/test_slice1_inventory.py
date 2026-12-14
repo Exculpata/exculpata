@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from tests.fixture_write import inventory_fixture
 from dataclasses import replace
 
 import pytest
@@ -10,8 +11,9 @@ from tests.slice1_support import NOW, make_environment
 
 
 def scalar(store, sql, args=()):
-    # fixture-write: Every scalar caller passes a read-only SELECT count query.
-    return store.connection.execute(sql, args).fetchone()[0]
+    # Every scalar caller passes a read-only SELECT count query.
+    with inventory_fixture(store) as db:
+        return db.execute(sql, args).fetchone()[0]
 
 
 def test_atomic_incremental_version_missing_reappearance_and_no_move_inference(tmp_path):

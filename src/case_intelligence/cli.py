@@ -4,7 +4,6 @@ from case_intelligence.legacy_names import (
     LEGACY_STEM,
 )
 
-from importlib import import_module
 from pathlib import Path
 import sys
 
@@ -18,7 +17,7 @@ _DEPRECATED = {
 }
 
 
-def _run(module: str):
+def _run(main):
     command = Path(sys.argv[0]).name
     # Windows console launchers include an executable suffix.
     if command.endswith(".exe"):
@@ -27,20 +26,24 @@ def _run(module: str):
     if replacement:
         print(f"Deprecation notice: {command} is deprecated; use {replacement}.",
               file=sys.stderr)
-    return import_module(f"case_intelligence.{module}").main()
+    return main()
 
 
 def admin():
-    return _run("admin_cli")
+    from .admin_cli import main
+    return _run(main)
 
 
 def workbench():
-    return _run("workbench")
+    from .workbench import main
+    return _run(main)
 
 
 def retrieval_worker():
-    return _run("retrieval_worker")
+    from .retrieval_worker import main
+    return _run(main)
 
 
 def review_bench():
-    return _run("review_bench")
+    from .review_bench import main
+    return _run(main)

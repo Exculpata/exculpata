@@ -5,7 +5,8 @@ from case_intelligence.legacy_names import CURRENT_PRODUCT
 import os
 from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from .compat_env import kerberos_headers
+from .compat_env import kerberos_headers, response_headers
+from .appearance import CHOICES, set_preference
 from .local_login_devices import DEVICE_COOKIE, set_device_cookie
 from .login_errors import login_error_code, login_error_feedback, login_error_message
 from .oidc_callback_feedback import OidcCallbackFailure, finish_oidc_callback
@@ -23,7 +24,7 @@ from .managed_storage import format_bytes
 from .malware_scan import scanner_status
 from .source_admission import LOAD_FILE_SCAN_TYPES
 from .model_portfolio import model_portfolio_projection
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 def install_account_routes(
@@ -401,7 +402,6 @@ def install_account_routes(
         response.delete_cookie(SESSION_COOKIE, path="/")
         return response
 
-    from .appearance import register_appearance_routes
     register_appearance_routes(app, workspace=bench.workspace, require_csrf=require_csrf,
                                auth_context=auth_context, audit=audit)
 
@@ -638,3 +638,25 @@ def install_account_routes(
             ),
             status_code=303,
         )
+
+
+def register_appearance_routes(app, *, workspace, require_csrf, auth_context, audit):
+    def save(request, field, value, next_path):
+        context = auth_context(request)
+        if value not in CHOICES[field]:
+            raise HTTPException(400, f"Choose an available appearance {field}.")
+        preference = set_preference(workspace, context.principal_id, field, value)
+        audit(request, f"preference.{field}", "success", context=context,
+              object_type="principal", object_id=context.principal_id)
+        return RedirectResponse(IdentityService.safe_next(next_path, default="/"), status_code=303,
+                                headers=response_headers(field.title(), getattr(preference, field)))
+
+    @app.post("/preferences/theme", dependencies=[Depends(require_csrf)], include_in_schema=False)
+    def theme(request: Request, theme: str = Form(..., max_length=24),
+              next_path: str = Form("/", alias="next", max_length=2_048)):
+        return save(request, "theme", theme, next_path)
+
+    @app.post("/preferences/accent", dependencies=[Depends(require_csrf)], include_in_schema=False)
+    def accent(request: Request, accent: str = Form(..., max_length=24),
+               next_path: str = Form("/", alias="next", max_length=2_048)):
+        return save(request, "accent", accent, next_path)

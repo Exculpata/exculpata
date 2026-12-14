@@ -364,7 +364,7 @@ def test_expanded_ocr_processes_more_than_legacy_25_page_cap(tmp_path, monkeypat
     monkeypatch.setenv("CASE_INTELLIGENCE_OCR_MODE", "expanded")
     monkeypatch.setenv("CASE_INTELLIGENCE_MAX_OCR_PAGES", "50")
     monkeypatch.setattr(
-        "case_intelligence.review_bench_v2.extract_pdf_pages",
+        "case_intelligence.native_pdf.extract_pdf_pages",
         lambda _path: tuple(PdfPage(number, "") for number in range(1, 31)),
     )
 
@@ -528,7 +528,7 @@ def test_parallel_ingestion_serializes_the_shared_postgres_connection(monkeypatc
         with state_lock:
             active -= 1
 
-    monkeypatch.setattr("case_intelligence.workbench.upsert_postgres_document", fake_upsert)
+    monkeypatch.setattr("case_intelligence.workbench_index.upsert_postgres_document", fake_upsert)
 
     def index(document):
         started.wait(timeout=2)

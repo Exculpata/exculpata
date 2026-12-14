@@ -7,7 +7,7 @@ Choose the path that matches what you need:
 | **Try Exculpata in 60 seconds (synthetic demo)** | `make bootstrap && make demo` | Python 3.12, `git` |
 | **Solo local workspace (persistent, zero Docker)** | `.venv/bin/exculpata up` or `./install --solo` | Python 3.12, `git`, loopback `127.0.0.1` |
 | **Solo workspace + OpenAI / HTTPS model API** | `exculpata up --external-generator openai --external-generator-model gpt-4o --confirm-remote-generator` | Above + API key (or LAN HTTPS endpoint) |
-| **Team / office multi-user node (Docker)** | [CPU node quick start (Ubuntu 24.04)](#cpu-node-quick-start-ubuntu-2404) | Ubuntu 24.04 x86-64, Docker Engine 26+, 13 GiB evaluation / 150 GiB production |
+| **Team / office multi-user node (Docker)** | [CPU node quick start (Ubuntu 24.04)](#cpu-node-quick-start-ubuntu-2404) | Ubuntu 24.04 x86-64, Docker Engine 28+, 13 GiB evaluation / 150 GiB production |
 | **Contribute code / run tests** | [Contributor setup](../CONTRIBUTING.md#set-up-a-development-checkout) | `make bootstrap` + `make check-fast` |
 
 ## Solo quick start (60 seconds, zero Docker)
@@ -448,8 +448,11 @@ passwords and staging tokens are never passed to the build logger.
 ## Hardware and capability profiles
 
 Exculpata targets a modern x86-64 Linux host with Docker Compose v2 and maintained
-Docker Engine 26.0.0 or newer. Preflight blocks older, prerelease,
-unknown or unavailable versions; no older-engine backport exception is supported.
+Docker Engine 28.0.0 or newer for isolated internal bridges. Preflight blocks
+older, prerelease, unknown or unavailable versions. Existing nodes must
+[recreate the restricted networks](NETWORK_EGRESS.md#host-gateway-isolation)
+with the new driver options. Preserve volumes and take a verified backup
+before scheduling the maintenance window.
 Independently, startup, update acceptance and doctor require the
 [container-local behavioral DNS check](NETWORK_EGRESS.md#dns-boundary-and-supported-runtime).
 Install completion, update acceptance and live doctor also verify the non-root
@@ -1220,5 +1223,10 @@ After `make bootstrap`, check the installed commands from the repository root:
 
 The previous product's command names (`case-intelligence-workbench`,
 `case-review-bench`) remain available and print a one-line deprecation notice to
-stderr; the replacement for the synthetic review bench is
-`python -m case_intelligence.review_bench`. `transcription-v2` keeps its name.
+stderr. Both the review alias and `python -m case_intelligence.review_bench`
+now launch the standard workbench with its authentication and storage checks.
+The alias keeps port 8765 and accepts only the IPv4 loopback address.
+Use `exculpata-workbench` for new installations. The alias never imports
+a historical pilot directory automatically. Preserve any such directory
+separately before migrating original files through authorized intake.
+`transcription-v2` keeps its name.

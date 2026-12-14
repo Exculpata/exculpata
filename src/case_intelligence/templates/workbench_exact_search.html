@@ -8,6 +8,7 @@
   {% macro preview(item, unit) %}
   <div data-window-start="{{ unit.start }}" data-window-end="{{ unit.end }}" data-excerpt-digest="{{ unit.digest }}">
     <a class="find-location" href="/matters/{{ matter.slug }}/sources/{{ item.source_token }}{% if unit.start_ms is not none %}?entity_return_to={{ search_return|urlencode }}&amp;start_ms={{ unit.start_ms }}&amp;unit={{ unit.position }}#segment-{{ unit.position }}{% else %}?unit={{ unit.position }}&amp;entity_return_to={{ search_return|urlencode }}{% endif %}">{{ unit.location }}</a>
+    <a data-evidence-drawer-link href="{{ citation_href(unit, matter.slug, entity_return_to='/matters/' ~ matter.slug ~ '/exact-search') }}">Cited passage</a>
     <p class="find-excerpt">{% for text, highlighted in unit.pieces %}{% if highlighted %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</p>
   </div>
   {% endmacro %}

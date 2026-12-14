@@ -1,6 +1,6 @@
 """Read saved identities and assertions without creating knowledge or model work."""
 from .matter_knowledge_repository import MAX_EXCERPT_CHARS, MatterKnowledgeRepository
-from .workspace_store import WorkspaceProblem
+from .store_records import WorkspaceProblem
 
 
 class MatterKnowledgeService:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 
+from tests.fixture_write import fail_fast_on_contention
 from tests.case_lifecycle_helpers import lifecycle_session
 
 import sqlite3
@@ -30,8 +31,7 @@ def due_matter(tmp_path):
     competing = WorkspaceStore(path, clock=lambda: now[0])
     # A deterministic interleaving should report contention immediately rather
     # than waiting for a writer held by this same test's other connection.
-    with competing._lock:
-        competing.connection.execute("PRAGMA busy_timeout=0")  # fixture-write: Configure the independent retention-race writer to report contention without waiting on the primary connection.
+    fail_fast_on_contention(competing)
     now[0] += timedelta(days=9)
     try:
         yield primary, competing, matter, now

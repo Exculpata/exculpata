@@ -11,7 +11,8 @@ import json
 
 from .entity_extractor import DeterministicEntityExtractor
 from .entity_repository import ANSWER_HISTORY_ACTION
-from .workspace_store import AUTOMATIC_DISCOVERY_PRINCIPAL, WorkspaceProblem
+from .store.constraints import AUTOMATIC_DISCOVERY_PRINCIPAL
+from .store_records import WorkspaceProblem
 
 
 DISCOVERY_BYTE_LIMIT = 16 * 1024 * 1024
@@ -199,7 +200,7 @@ class EntityDiscovery:
                 wanted = {row['unit_ordinal']: row for row in pending}
                 admitted_before, waits_before = handled, waits
 
-                def process(ordinal, loaded):
+                def process(ordinal, loaded, document_id=document_id, wanted=wanted):
                     """Commit one unit; False when the byte budget stops the step."""
                     unit = wanted.pop(ordinal)
                     with service.repository.transaction(matter_id, actor_id) as repo:

@@ -54,7 +54,7 @@ def test_proposal_cards_and_trace_render_accessible_markup_css_and_valid_js(tmp_
 
     css = (STATIC / "case-intelligence.css").read_text(encoding="utf-8")
     assert ".assistant-work-trace" in css and ".assistant-proposal-card" in css
-    js_path = STATIC / "case-intelligence.js"
+    js_path = STATIC / "assistant-actions.js"
     assert "data-assistant-proposal-form" in js_path.read_text(encoding="utf-8")
     node = shutil.which("node")
     if node:

@@ -10,7 +10,7 @@ from .pdf_coverage import PDF_SAVED_RESULT_NOTICE
 from .identity import AuthContext
 from .source_admission import LOAD_FILE_COVERAGE_MESSAGE
 from .pilot_uploads import PilotStore
-from .workspace_store import (
+from .store_records import (
     AnswerJobRecord,
     MatterReadinessRecord,
     MatterRecord,

@@ -182,11 +182,15 @@ def test_restore_export_purge_and_idempotent_migration(workbench, tmp_path):
         assert count == 0
     # Re-running every migration on the restored store changes nothing.
     database = restored / "workbench.sqlite"
-    # fixture-write: Stopped restored database schema is inspected before and after reopening.
-    before_schema = sqlite3.connect(database).execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall()
+    def restored_schema():
+        from contextlib import closing
+        # Inspect the stopped restore through an independent read-only connection.
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as restored_db:
+            return restored_db.execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall()
+
+    before_schema = restored_schema()
     WorkspaceStore(database).close()
-    # fixture-write: Stopped restored database schema is inspected before and after reopening.
-    after_schema = sqlite3.connect(database).execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall()
+    after_schema = restored_schema()
     assert before_schema == after_schema
 
 
@@ -347,7 +351,7 @@ def test_one_failing_matter_does_not_stop_the_others(workbench, monkeypatch):
 
 
 def test_sealing_is_reported_as_progress_when_the_step_cap_is_reached(workbench, monkeypatch):
-    import case_intelligence.workbench as workbench_module
+    import case_intelligence.workbench_discovery as workbench_module
     client, bench, matter, _runtime = workbench
     for index in range(7):
         upload(client, matter.slug, f"Synthetic memo {index}.txt", f"Riley Placeholder{index} arrived.".encode())
@@ -626,8 +630,8 @@ def test_readiness_progress_never_scans_the_coverage_ledger(workbench):
                 if sql.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE", "REPLACE"))]
     assert "GROUP BY" not in " ".join(queries).upper()
     for sql in queries:
-        with bench.workspace._lock:
-            plan_cursor = connection.execute("EXPLAIN QUERY PLAN " + sql)  # fixture-write: Query-plan inspection uses only the SELECT-filtered trace above and holds the owning lock through cursor consumption.
+        with fixture_write(bench.workspace) as handle:
+            plan_cursor = handle.execute("EXPLAIN QUERY PLAN " + sql)  # Query-plan inspection uses only the SELECT-filtered trace above and holds the owning lock through cursor consumption.
             plan = " ".join(row[3] for row in plan_cursor)
         assert "SCAN a" not in plan and "SCAN workbench_entity_auto_discovery_unit" not in plan, (sql, plan)
 
@@ -673,7 +677,7 @@ def test_a_colliding_principal_is_never_trusted(workbench):
 
 
 def test_first_coordinator_pass_always_sweeps(tmp_path, monkeypatch):
-    import case_intelligence.workbench as workbench_module
+    import case_intelligence.workbench_discovery as workbench_module
     swept = []
     monkeypatch.setattr(workbench_module, "monotonic", lambda: 1.0)  # Just after host boot.
     coordinator = AutomaticDiscoveryCoordinator(
@@ -996,7 +1000,7 @@ def test_a_forced_stop_mid_unit_leaves_the_store_consistent(tmp_path, monkeypatc
 
 def test_closing_waits_for_the_discovery_worker(monkeypatch):
     import threading
-    import case_intelligence.workbench as workbench_module
+    import case_intelligence.workbench_discovery as workbench_module
     started, release, finished = threading.Event(), threading.Event(), threading.Event()
     def slow_pass(ids, should_stop=None):
         started.set()

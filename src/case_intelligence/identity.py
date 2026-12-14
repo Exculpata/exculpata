@@ -34,11 +34,13 @@ from authlib.integrations.starlette_client import OAuth
 from joserfc.errors import JoseError
 
 from .branding import PRODUCT_NAME
+from .oidc_records import OidcAuthenticationError, OidcLoginStart
 from .local_accounts import LocalAccount, LocalAccountRepository
 from .local_login_limiter import LocalLoginLimiter, LoginThrottled, normalize_client_key
 from .local_login_devices import LocalLoginDevices, LocalLoginResult
 from .compat_env import env
-from .workspace_store import PrincipalRecord, SessionRecord, WorkspaceProblem, WorkspaceStore
+from .store_records import PrincipalRecord, SessionRecord, WorkspaceProblem
+from .workspace_store import WorkspaceStore
 
 SESSION_COOKIE = "case_intelligence_session"
 LOGIN_CHALLENGE_COOKIE = "case_intelligence_login_challenge"
@@ -105,10 +107,6 @@ PREVIEW_IDENTITIES = (
         "development-alex-rivera",
     ),
 )
-
-
-class OidcAuthenticationError(WorkspaceProblem):
-    """A staff-safe OIDC failure with no provider token or claim content."""
 
 
 class KerberosAuthenticationError(WorkspaceProblem):
@@ -788,12 +786,6 @@ class AuthContext:
     @property
     def is_administrator(self) -> bool:
         return "administrator" in self.application_roles
-
-
-@dataclass(frozen=True)
-class OidcLoginStart:
-    authorization_url: str
-    state: str
 
 
 def local_principal_enabled(settings: LocalAccountSettings | None, provider: str, subject: str) -> bool:

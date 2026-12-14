@@ -150,8 +150,8 @@ def test_windows_match_single_path_with_complete_coding_pages(production, monkey
     with bounded_reads(monkeypatch) as observed:
         drive(production, dimensions)
     actual = index_rows(service, matter.matter_id)
-    for actual_row, expected_row in zip(actual['item'], expected['item']):
-        for column, (actual_value, expected_value) in enumerate(zip(actual_row, expected_row)):
+    for actual_row, expected_row in zip(actual['item'], expected['item'], strict=True):
+        for column, (actual_value, expected_value) in enumerate(zip(actual_row, expected_row, strict=True)):
             assert actual_value == expected_value, (actual_row[1], column, actual_value, expected_value)
     assert actual['item'] == expected['item']
     assert sorted(actual['value']) == sorted(expected['value'])

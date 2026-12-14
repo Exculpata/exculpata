@@ -526,7 +526,7 @@ def _replay_table_batch(table, spans, inventory, originals):
     ):
         raise ValueError("Table proof requires all original sections, in order.")
     locations = [s["location"] for s in sources]
-    by_location = dict(zip(locations, indices))
+    by_location = dict(zip(locations, indices, strict=True))
     if len(by_location) != len(indices):
         raise ValueError("Ambiguous table section.")
     first, sheet = table["first_receipt"], table["sheet"]

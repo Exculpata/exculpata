@@ -225,7 +225,7 @@ def test_supported_adapter_options_preserve_actual_payloads_and_grading(capture,
     assert configuration["reasoning_tokens"] == expected_reasoning
     assert configuration["seed"] is None
     assert configuration["seed_status"] == "production_adapters_do_not_set_seed"
-    for request, row in zip(requests, receipt["results"]):
+    for request, row in zip(requests, receipt["results"], strict=True):
         assert row["request_settings"] == {
             "thinking": expected_thinking, "output_tokens": 1200, "reasoning_tokens": expected_reasoning,
         }

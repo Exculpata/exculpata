@@ -4,20 +4,16 @@ from fastapi.testclient import TestClient
 from case_intelligence.workbench import create_workbench_app
 from case_intelligence.generation import UnavailableGenerator
 from tests.test_matter_notebook import _create_matter, WEB_ACTOR
-from tests.test_workflow_quality_handoff import pdf_bytes
+from tests.cedar_sources import pdf_bytes
+from tests.timeline_scenarios import FOLLOWUP, admit_timeline, timeline_person, unanchored_timeline
 
 @pytest.fixture
 def timeline_client(tmp_path,monkeypatch):
     monkeypatch.setenv('CASE_INTELLIGENCE_STORAGE_RESERVE_GIB','0')
     with TestClient(create_workbench_app(tmp_path,auth_mode='test',generator=UnavailableGenerator())) as client:
         slug=_create_matter(client,'Synthetic timeline review')
-        data={'alpha.txt':'Alex Example delivered the parcel at Cedar Depot on April 18, 2034.',
-              'beta.txt':'Alex Example delivered the parcel at Cedar Depot on April 19, 2034.'}
-        files=[('files',(name,text.encode(),'text/plain')) for name,text in data.items()]
-        files.append(('files', ('relative.pdf', pdf_bytes(['Record date: 2034-04-18.',
-            'The next morning Alex Example inspected the parcel.']), 'application/pdf')))
-        result=client.post(f'/matters/{slug}/uploads',files=files)
-        assert result.status_code==200
+        pages = ["Record date: 2034-04-18.", FOLLOWUP]
+        admit_timeline(client, slug, ("alpha.txt", "beta.txt"), ("relative.pdf", pdf_bytes(pages), "application/pdf"))
         yield client,slug
 
 def test_export_banner_promote_refresh(timeline_client):
@@ -32,8 +28,7 @@ def test_export_banner_promote_refresh(timeline_client):
     payload=client.get(prefix+'/export').json()
     assert len(payload['conflicts'])==1
     entry=next(e for e in payload['entries'] if e['date_label']=='The next morning')
-    entity=client.post(f'/matters/{slug}/entities/actions',data={'action':'create','display_name':'Alex Example','entity_type':'person'},follow_redirects=False)
-    assert entity.status_code==303
+    entity = timeline_person(client, slug)
     entity_id=entity.headers['location'].split('?')[0].split('/')[-1]
     promoted=client.post(prefix+'/'+entry['entry_id']+'/promote',data={'entity_selection':entity_id+':1'},follow_redirects=False)
     assert promoted.status_code==303,promoted.text
@@ -56,8 +51,7 @@ def test_anchor_attachment_failure_rolls_back_entire_promotion(timeline_client, 
     client, slug = timeline_client
     prefix = f'/matters/{slug}/timeline/draft'
     entry = next(e for e in client.get(prefix+'/export').json()['entries'] if e['date_label']=='The next morning')
-    entity = client.post(f'/matters/{slug}/entities/actions', data={
-        'action':'create', 'display_name':'Alex Example', 'entity_type':'person'}, follow_redirects=False)
+    entity = timeline_person(client, slug)
     entity_id = entity.headers['location'].split('?')[0].split('/')[-1]
     original = AssertionRepository.add_account
     def fail_anchor(repo, *args, **kwargs):
@@ -151,7 +145,10 @@ def test_live_cutoff_counts_all_ready_passages_and_exports(timeline_client, monk
     # Split across documents: the population count must continue after the
     # collection ceiling, without constructing more than 2,501 candidates.
     documents = []
-    for original, count in zip(originals, (2501 if total > 2500 else 2500, max(0, total-2501))):
+    assert len(originals) == 3
+    counts = (min(2501, total), max(0, total-2501), 0)
+    assert sum(counts) == total
+    for original, count in zip(originals, counts, strict=True):
         document = replace(original, units=[{'number': i+1, 'text': 'No dated event here.'} for i in range(count)], units_file='')
         documents.append(document)
     monkeypatch.setattr(store, 'ready_documents', lambda: tuple(documents))
@@ -216,3 +213,23 @@ def test_unreadable_tail_preserves_draft_with_unknown_total(timeline_client, mon
         if endpoint.endswith('json'):
             assert response.json()['total_unit_count'] is None
             assert response.json()['capped']
+
+def test_relative_reference_in_separate_file_stays_unresolved_on_reopen(tmp_path, monkeypatch):
+    monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
+    with TestClient(create_workbench_app(tmp_path, auth_mode="test", generator=UnavailableGenerator())) as client:
+        slug = unanchored_timeline(client)
+    with TestClient(create_workbench_app(tmp_path, auth_mode="test", generator=UnavailableGenerator())) as client:
+        response = client.get(f"/matters/{slug}/timeline/draft/export")
+        assert response.status_code == 200
+        payload = response.json()
+        assert len(payload["conflicts"]) == 1
+        assert len(payload["entries"]) == 2
+        assert [e["sort_key"] for e in payload["entries"]] == ["2034-04-18", "2034-04-19"]
+        assert not any(e["date_label"] == "The next morning" for e in payload["entries"])
+        [entry] = payload["undated"]
+        assert entry["date_label"] == "The next morning"
+        assert entry["sort_key"] == ""
+        assert "Calendar date unresolved" in entry["uncertainty"]
+        [citation] = entry["citations"]
+        assert "The next morning" in citation["excerpt"]
+        assert "April" not in citation["excerpt"]
