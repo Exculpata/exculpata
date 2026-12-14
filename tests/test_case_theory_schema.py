@@ -127,11 +127,16 @@ def test_upgrade_from_0005_and_clean_dump_restore(db, isolated_theory_dsn):
     assert db.execute("SELECT max(version) FROM review_schema_migration").fetchone() == (5,)
     sources = rows(db, "review_chunk")
     with postgres_cursor(db) as cursor:  # upgrade the populated synthetic version 5 database with packaged migrations.
-        assert apply_postgres_migrations(cursor) == tuple(range(1, 8))
-        assert apply_postgres_migrations(cursor) == tuple(range(1, 8))
-    assert db.execute("SELECT max(version) FROM review_schema_migration").fetchone() == (7,)
+        assert apply_postgres_migrations(cursor) == tuple(range(1, 9))
+        assert apply_postgres_migrations(cursor) == tuple(range(1, 9))
+    assert db.execute("SELECT max(version) FROM review_schema_migration").fetchone() == (8,)
     operator = Path(__file__).resolve().parents[1] / "migrations/postgresql"
-    assert not list(operator.glob("0008*.sql")) and not any(p.name.startswith("0008") for p in MIGRATIONS.iterdir())
+    assert not list(operator.glob("0009*.sql")) and not any(p.name.startswith("0009") for p in MIGRATIONS.iterdir())
+    exact = "0008_verified_exact.sql"
+    assert [p.name for p in operator.glob("0008*.sql")] == [exact]
+    assert [p.name for p in MIGRATIONS.iterdir() if p.name.startswith("0008")] == [exact]
+    assert (operator / exact).read_bytes() == MIGRATIONS.joinpath(exact).read_bytes()
+    assert db.execute("SELECT count(*) FROM review_exact_doc").fetchone() == (0,)
     assert (operator / "0006_case_theory.sql").read_bytes() == MIGRATIONS.joinpath("0006_case_theory.sql").read_bytes()
     assert (operator / "0007_stored_only_document_page_count.sql").read_bytes() == MIGRATIONS.joinpath("0007_stored_only_document_page_count.sql").read_bytes()
     assert rows(db, "review_chunk") == sources

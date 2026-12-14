@@ -179,7 +179,7 @@ unreaped child in both synthetic schedules. Defer runner interrupts across
 spawn, polling and cleanup. Re-raise only after group termination and wait.
 The historical timeout alone cannot identify its exact signal instruction.
 
-The fixes are in `8b48834f296528aec99488619b770406c588b0ce`. The isolated
+The fixes are in `4b7387dbf10623f1ad41cba0ed4c6a85302c38a9`. The isolated
 repeat run used the same changes before a formatting-only import edit.
 With pytest-repeat 0.9.4, four workers, no rerun plugin and the same synthetic
 environment, 250 passed, zero failed or skipped in 265.31 s. JUnit contained
@@ -272,7 +272,7 @@ python -m pytest -q --tb=short --count=50 --repeat-scope=session -n 2 --dist=loa
 
 ### Act 1 — Bridge and inventory controls
 
-The broader fixture, ownership and compatibility run after e0e010e passed
+The broader fixture, ownership and compatibility run after a26a686 passed
 4,205 tests with two skips in 558.12 s. Pytest also printed an unraisable
 KeyboardInterrupt from weak-reference cleanup in one interrupt exercise.
 
@@ -842,9 +842,9 @@ and observes its rollback with no synthetic SQL.
 
 ### Act 1 · source budget before search or discovery features
 
-Git baseline `0aa1ec4220514f1f4b8e1127fe9887267a39b466`, application
-tree `e7c9d1f1980dc68926c917abc11c3135ab108bd4` at the measurement.
-`git diff --shortstat 0aa1ec4 e7c9d1f1 -- src scripts static` gives 446
+Git baseline `0aa1ec4220514f1f4b8e1127fe9887267a39b466`, Act 1
+commit `3da87720196fe60bdae2bf5868dd81447c191b12` at the measurement.
+`git diff --shortstat 0aa1ec4 3da8772 -- src scripts static` gives 446
 files changed, 37,062 insertions, 49,668 deletions. The net reduction is
 **12,606**. To reproduce the totals, use
 `git diff --numstat --no-renames "$(git hash-object -t tree /dev/null)" REV -- src scripts static`
@@ -870,7 +870,7 @@ specifications, services, tools or formal verification count.
 | 37 journeys plus shared browser package | 14,731 | 8,836 |
 
 The accounting distinguishes structural work from layout. The first
-4,360 net lines came from the changes through `54308a4`. A separate
+4,360 net lines came from the changes through `74c81bd`. A separate
 mechanical pass removed another 8,247 by unwrapping short expressions and
 grouping adjacent simple arguments and imports, with a 108-column target
 for rewritten calls. It joins no statements. All 265 changed Python files
@@ -896,3 +896,203 @@ dynamic assembly of a URL. Removing three obsolete contracts for the
 retired script avoids transferring allowances to another asset. The
 first layout run failed the rename gate on the environment selector and
 one export call. Both reviewed source spans were restored byte for byte.
+
+### Local checkpoint integrity and browser receipts
+
+The history-aware publication gate caught a private default Git identity
+on the first 24 local commits. The working-tree gate had passed. No
+blocked value belongs in this report. Before sharing anything I replayed
+only those unpublished commits in a private clone with synthetic author
+and committer metadata. All 24 tree IDs, messages and timestamps matched
+their prior counterparts. A single compare-and-swap transaction updated
+only the three local Omega refs. The baseline, upstream refs and supplied
+working branch remained untouched. The immutable first commit is
+`eadf032c5cf492ccc8f958433c19b5b94e3ffcba`. All 25 manifest entries still
+matched. No force push, merge, release or change to Git configuration.
+
+The Act 1 checkpoint's 19 managed headless journeys completed with 19
+passes. The other 18 completed in the earlier run on the shared script
+set through `cc22fbb`. These were separate runs with local synthetic
+fixtures and Chromium 156. The loose-file preflight reported 39 checks in
+208.95 s and media preflight reported 7 in 67.54 s. All 54 standalone
+browser-unit invocations passed. The notebook group ran 650 checks over
+50 iterations in 651.77 s. An authority test reading function definitions
+while those files were being edited could not find four source spans.
+The stationary rerun passed all 47 checks in 51.43 s.
+
+## Act 2 • verified exact search
+
+### Independent ground truth and PostgreSQL
+
+On the Act 1 production tree, all 81 frozen search checks and all 42
+initial index-contract cases failed. No implementation or module was
+injected to make an import succeed. A later local run of the 81, expanded
+contract tests and concurrent generation cases passed 126 checks in 4.17 s.
+The schema probe failed twice before migration 0008, then 16 schema
+checks passed in 62.70 s. The real PostgreSQL 17 test uses pgvector and
+pg_trgm in a private synthetic database. A separate exploratory replay
+of the unmodified frozen search file with its projection factory bound
+to PostgreSQL passed 81/81 in 21.01 s. The durable regression is the
+shared oracle in `tests/exact_oracle.py`, exercised by both backends.
+
+Run `python scripts/omega-search-oracle.py --postgres --queries 10000`
+with the synthetic PostgreSQL test DSN configured. Seed 719031 generated
+10,000 distinct expressions over 33 sources with decoys in a separate
+matter. An independent word scanner, wildcard interpreter and exhaustive
+pair comparison produce the expected document memberships and half-open
+UTF-8 offsets. The oracle compares complete sets, including satisfied OR
+branches and field-only matches without textual spans. The first paired
+run took 214.715 s. A second run after the complement optimization took
+295.953 s. Both produced 0 discrepancies and reference SHA-256
+`78494719444caa1cf713a0816cdc7ee5cc5a9761ce326fcd848a634e5b277e3f`.
+The latter run included 72,816 matches, 38,763 spans, 6,031 wildcard
+queries, 4,974 case-sensitive queries and 2,523 scope restrictions.
+These results describe the generated corpus and grammar distribution.
+
+### Application and recovery probes
+
+The first 13 admission-to-workbench cases failed before integration and
+passed in 34.95 s after it. They cover changing source roles, moving
+collections, case controls, header predicates, a changed original,
+scoped reads, removal and reusing the same projection in Ask. A second
+round of 14 focused checks failed 10 times, including candidate loss
+within produced ranges, a different read-only fingerprint on each
+request, a registry mismatch selecting the reference path and acceptance
+of a foreign database with matching user_version. The fixture checker
+rejected the raw PRAGMA in the new setup. The fix uses its lock-owning
+fixture transaction.
+
+The upload occurrence and path indexes replace two repeated linear
+inventory scans. Five checks failed before the change and one passed.
+The admission and recovery group passed 154 after it. Reconciliation
+still starts from the committed source registry. Pending work, removed
+documents and source replacements advance the projection generation.
+Grant checks run again during verification and before release.
+
+The initial 1,000-item trial recovered 500 committed originals and 2,898
+units. It exposed a load-file accounting error in the drill. The next
+500-item trial recovered from both kills and found every planted item,
+but readers could starve under continuous updates. A retry is now limited
+to a detected generation collision and runs once behind a publication
+fence. A stale cursor or failed grant still aborts. A third trial's
+6,276 ms concurrent p95 exposed a separate admission mutex problem.
+Opening a read-only committed registry snapshot and verifying the same
+originals independently brought the 500-item trial's 823 concurrent
+reads to p95 56.432 ms with zero timeouts. It still missed the update
+target at p95 152.363 ms under load. A separate 350-operation diagnostic
+measured 23.231 ms. Neither measurement substitutes for the full drill.
+
+### Candidate costs and authoritative page windows
+
+The first complete search selection reached 531 passes and reproduced
+the ten failures above. After the fixes it passed the 14 focused checks.
+The two new assistant cases failed while the other 72 selected checks
+passed. A broad query registered citations for sources outside the
+requested page and an OR query lost witnesses from its second successful
+branch. The shared verifier now visits every successful branch and
+counts each unit once. It retains just the requested assistant window.
+The next selection passed 172 checks in 91.40 s.
+
+The 4,000-document SQL regression uses `sqlite3.set_progress_handler`
+in increments of 100 VM instructions. Before the fix, a rare term used
+36,700 and its conjunction with a common role used 88,800. The planner
+chose the ordering index and walked the entire matter. The new plan
+uses integer row IDs when a positive posting set is necessary, short
+bounded probes to pick a selective operand for a conjunction and
+separate indexes for singular and interval labels. For a complete
+folded literal, a reserved non-word trigram permits the complement on
+the same posting projection. Seven queries now used 700, 900, 2,000,
+100, 1,600, 2,300 and 700 instructions, respectively. The independent
+small-interval wildcard check passed before and after the change.
+The third paired 10,000-query replay took 304.058 s with 0 discrepancies
+and the same reference digest.
+
+An over-budget unit once consumed all 50,000 tokens before rejecting
+the frame. The audit also missed a deleted field key. Both tests failed
+before the fix. Fixed-width byte pairs now enforce the bound as each
+token arrives. The verifier recreates the exact original token sequence
+and checks all boundaries. Full audits compare the original identity,
+content address, positions and complete field-key set. All 141 selected
+checks passed in 8.22 s. A separate regression recreated the same
+generation by clearing and repopulating a projection during resolution.
+The release fence now also checks the cursor secret and both counters.
+All three race tests passed in 1.63 s.
+
+The PostgreSQL target passed 86 selected cases in 347.81 s with zero
+skips. The pre-existing live model deselection remained. A subsequent
+real workbench route test passed in 20.10 s. A second connection verified
+committed version and original SHA-256, then the absence of the posting
+after removal.
+
+The 1,000-document rehearsal recovered both SIGKILLs, returned 50/50
+exact and hybrid top-1, and hit 29.644 ms exact p95 with 51.03 MiB peak
+process RSS. It missed the concurrency target with 1,928 reads at
+141.406 ms p95 and 300 updates at 126.483 ms p95. Under concurrent
+contributor gates the no-reader diagnostic took 30.048 ms p95, including
+a 20.516 ms commit p95. The next rehearsal gives two independent reader
+processes their own read-only registry handles, reports the peak for
+each and separates original admission, verification, publication wait
+and durable write time. The end-to-end index latency includes the
+verification and wait.
+
+### Concurrent contributor checks
+
+At the Act 1 content checkpoint the transcription suite hit a real timing
+failure in `test_timeout_and_cancellation_reap_process_group[False]`.
+The process was killed before the synthetic script could record the
+child PID. The test now publishes the PID atomically and waits at the
+existing cancellation callback for a bounded handshake, while the
+original half-second production deadline continues to run. The test
+still checks the descendant in procfs. A separate unresponsive runner
+must time out without a handshake. Running
+`pytest -q tests/test_nemotron.py -k "timeout_and_cancellation or unresponsive_runner" --count=50`
+from services/transcription completed all 150 cases. No production
+timeout or cleanup policy changed.
+
+The complete transcription target subsequently exited 0. In a clean
+clone of `3da87720196fe60bdae2bf5868dd81447c191b12`, full
+`make publication-check` passed for the tree and available Git history.
+The candidate and full application runs are tracked separately.
+
+### Active updates, compatibility and transaction cost
+
+Six additional assistant checks in `test_indexed_search_workbench.py`
+started at five failures. All six then passed in 54.22 s. They cover the
+exact case switch, explicit rejection of coercion, document-only links
+which cannot ground excerpts and an intervening admission between page
+requests. Two further failures showed lazy updates in an active workspace.
+The projection now subscribes to committed changes under the source
+guard. If a projection write fails, authority survives and the next
+read has to reconcile. Five selected checks passed in 22.86 s. The
+import census reached 395 modules with zero cycles or forbidden edges.
+
+The first broad run passed 558 tests and failed two route-inspection
+checks while the inspected source changed on disk. On a stationary tree
+`pytest -q tests/test_authority_contract.py tests/test_source_size_ratchet.py tests/test_transaction_boundaries.py tests/test_db_access_ratchet.py tests/test_import_boundaries.py`
+passed all 64 in 145.45 s. The rename check caught a changed call to
+`_lex` in the compatibility parser. Version 3 now compiles the original
+lexemes with the case setting in the parser. The reviewed call and its
+check remain unchanged. The focused rename check passed and 215 search
+checks passed in 21.68 s.
+
+The CLI rehearsal initially failed outside the repository. Both launch
+checks passed in 15.26 s after binding imports to the script location.
+A 1,000 + 300 run rechecked 1,300 originals on disk. Exact and hybrid
+both found 50/50 with exact p95 36.748 ms. The two read-only processes
+completed 2,337 queries with 544 retries and zero timeouts. Under the
+simultaneous application and contributor runs, p95 was 137.740 ms for
+concurrent reads and 103.946 ms for updates. Verification, publication
+wait and write/commit p95 were 17.516, 71.014 and 46.635 ms respectively.
+Separate percentiles do not add. These numbers **miss** both targets.
+
+The independent `--updates 50` probe measures single durable commits,
+generation changes and final integrity. Under concurrent load its first
+add / replace / remove p95 values were 38.401 / 47.477 / 31.056 ms on
+SQLite and 88.306 / 90.447 / 65.455 ms on PostgreSQL. A failing driver
+probe then counted seven statements for one PostgreSQL addition. A
+single invoker-rights operation now locks the matter, applies a delta
+and changes the generation atomically. Explicit outer transactions
+still own rollback. The initial nine database checks passed in 27.25 s.
+The fixture checker rejected the instrumentation cursor's unscoped SQL
+delegation. The probe now spies on both real driver methods without
+implementing its own SQL entry point.

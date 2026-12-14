@@ -6,7 +6,7 @@ import uuid
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from .answer_queries import MAX_SEARCH_CHARS
-from .exact_search import QuerySyntaxError, parse_query
+from .exact_search import QuerySyntaxError, parse_indexed_query
 from .exact_search_results import ExactSearchChanged, ExactSearchUnavailable, build_search_query
 from .retrieval_input import RetrievalUnavailable
 from .store_records import MatterRecord
@@ -31,7 +31,7 @@ def install_search_routes(
         exclude: str = Query("", max_length=512), proximity_first: str = Query("", max_length=256),
         proximity_second: str = Query("", max_length=256), proximity_gap: str = Query("5", max_length=3),
         proximity_order: str = Query("either", max_length=10),
-        search: bool = Query(False), advanced: bool = Query(False),
+        search: bool = Query(False), advanced: bool = Query(False), case_sensitive: bool = Query(False),
         source_set: str = Query("", max_length=80), collection: str = Query("", max_length=80),
         page: int = Query(1, ge=1), page_size: int = Query(25), fingerprint: str = Query("", max_length=64),
         matter: MatterRecord = Depends(exact_search_matter),
@@ -54,9 +54,9 @@ def install_search_routes(
                 if not query.strip() or any(value.strip() for value in (phrase, exclude, proximity_first, proximity_second)):
                     refinements = build_search_query("" if using_expression else words, phrase, exclude,
                         proximity_first=proximity_first, proximity_second=proximity_second,
-                        proximity_gap=proximity_gap, proximity_order=proximity_order)
+                        proximity_gap=proximity_gap, proximity_order=proximity_order, case_sensitive=case_sensitive)
                     query = f"({query}) AND {refinements}" if query.strip() else refinements
-                parse_query(query)
+                parse_indexed_query(query, case_sensitive=case_sensitive)
                 effective_query = query
         except KeyError as exc:
             raise HTTPException(404, "Search scope not found") from exc
@@ -100,12 +100,17 @@ def install_search_routes(
         page = form["page"]
         page_size = form["page_size"]
         fingerprint = form["fingerprint"]
+        case_sensitive = form["case_sensitive"]
         results = None
         try:
             if effective_query is not None:
                 results = bench.exact_search(matter, effective_query, source_set_id=source_set,
                     collection_id=collection, page=page, page_size=page_size,
-                    expected_fingerprint=fingerprint)
+                    expected_fingerprint=fingerprint, case_sensitive=case_sensitive,
+                    authorize=request.state.matter_delivery_allowed,
+                    ephemeral=bool(getattr(request.state, "administrator_matter_override", "")))
+        except PermissionError as exc:
+            raise HTTPException(404, "Matter not found") from exc
         except KeyError as exc:
             raise HTTPException(404, "Search scope not found") from exc
         except ExactSearchChanged:
@@ -123,7 +128,7 @@ def install_search_routes(
                         proximity_first=proximity_first, proximity_second=proximity_second,
                         proximity_gap=proximity_gap, proximity_order=proximity_order,
                         source_set=source_set, collection=collection, page=number,
-                        page_size=page_size, fingerprint=results.fingerprint)
+                        case_sensitive="1" if case_sensitive else "", page_size=page_size, fingerprint=results.fingerprint)
         audit(request, "search.exact", "failure" if action_error else "success",
               context=auth_context(request), matter=matter,
               details={"result_count": results.total} if results else {})
@@ -133,7 +138,7 @@ def install_search_routes(
                 "words": words, "phrase": phrase, "exclude": exclude,
                 "proximity_first": proximity_first, "proximity_second": proximity_second,
                 "proximity_gap": proximity_gap, "proximity_order": proximity_order,
-                "show_assistant_dock": False,
+                "show_assistant_dock": False, "case_sensitive": case_sensitive,
                 "clear_refinements_url": _query_url(f"/matters/{slug}/exact-search", words=words,
                     q=q if using_expression else ""),
                 "source_sets": bench.workspace.source_sets(matter.matter_id),

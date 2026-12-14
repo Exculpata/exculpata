@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
+import stat
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -56,9 +59,97 @@ class SourceChanges:
         self.failed_revision = -1
         self.by_document = {}
         self.by_token = {}
+        self._paths = {}
+        self._occurrences = {}
+        self._uploads = {}
         for document in store.documents.values():
-            self.by_document[document.document_id] = token(document)
-            self.by_token[token(document)] = document.document_id
+            self._index(document)
+
+    def _forget_upload(self, key):
+        prior = self._uploads.pop(key, None)
+        if prior:
+            path, occurrence = prior
+            if occurrence:
+                self._occurrences.pop(occurrence, None)
+            bucket = self._paths[path]
+            del bucket[key]
+            if not bucket:
+                del self._paths[path]
+
+    def _index(self, document):
+        key = document.document_id
+        address = token(document)
+        self.by_document[key] = address
+        self.by_token[address] = key
+        if document.origin != "upload":
+            self._forget_upload(key)
+            return
+        path = (document.relative_path or document.display_name).casefold()
+        occurrence = document.name_key if document.name_key.startswith("resumable:") else ""
+        prior = self._uploads.get(key)
+        if prior == (path, occurrence):
+            return
+        if prior and prior[0] != path:
+            self._forget_upload(key)
+        elif prior and prior[1]:
+            self._occurrences.pop(prior[1], None)
+        # A path can have many distinct resumable occurrences. Preserve the
+        # original admission order even when the first document is reprocessed.
+        self._paths.setdefault(path, {})[key] = None
+        self._uploads[key] = path, occurrence
+        if occurrence:
+            self._occurrences[occurrence] = key
+
+    def uploads_at(self, path):
+        """Called under the store's source lock, including during retries."""
+        for key in self._paths.get(path.casefold(), ()):
+            yield self.store.documents[key]
+
+    def occurrence(self, name):
+        key = self._occurrences.get(name)
+        return self.store.documents[key] if key is not None else None
+
+    @contextmanager
+    def committed_reader(self):
+        """Resolve one committed owned upload without competing for the writer's lock.
+
+        A registry snapshot is not an authorization grant. The caller fences
+        publication against both scope changes and projection generation.
+        """
+        store = self.store
+        store._ensure_active()
+        path = store.registry_path
+        original = path.lstat()
+        if not stat.S_ISREG(original.st_mode) or path.absolute() != path.resolve():
+            raise RuntimeError("Unsafe source registry")
+
+        def current():
+            store._ensure_active()
+            now = path.lstat()
+            if (now.st_dev, now.st_ino) != (original.st_dev, original.st_ino):
+                raise RuntimeError("Source registry replaced")
+
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
+            current()
+            db.execute("PRAGMA query_only=ON").close()
+            db.execute("PRAGMA trusted_schema=OFF").close()
+
+            def read(key):
+                current()
+                with closing(db.execute("SELECT payload FROM source_document WHERE document_id=?", (key,))) as cursor:
+                    row = cursor.fetchone()
+                if row is None:
+                    raise KeyError(key)
+                document = store._decode_document(json.loads(row[0]))
+                if document.document_id != key:
+                    raise RuntimeError("Source registry key mismatch")
+                store._checked_upload_path(document, verify_digest=True)
+                document._units_loader = store._load_units
+                document._units_iterator = store._iter_units
+                current()
+                return document
+
+            yield read
 
     def subscribe(self, callback):
         with self.store.mutation_guard():
@@ -74,10 +165,10 @@ class SourceChanges:
         copied = tuple(snapshot(self.store._document_payload(document)) for document in documents)
         for document_id in (*removed, *(document.document_id for document in copied)):
             self.by_token.pop(self.by_document.pop(document_id, ''), None)
-        for document in copied:
-            address = token(document)
-            self.by_document[document.document_id] = address
-            self.by_token[address] = document.document_id
+        for key in removed:
+            self._forget_upload(key)
+        for document in documents:
+            self._index(document)
         change = SourceChange(self.epoch, self.store.revision, copied, tuple(removed))
         for callback in tuple(self.subscribers.values()):
             try:
@@ -122,7 +213,6 @@ class SourceChanges:
 
 def registry_documents(store):
     """Keep registry startup decoding beside the bounded registry interface."""
-    import sqlite3
     if store._registry is None:
         raise RuntimeError('pilot source registry is unavailable')
     try:

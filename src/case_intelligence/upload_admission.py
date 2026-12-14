@@ -282,15 +282,7 @@ class UploadAdmissionMixin:
             if size == 0:
                 raise UploadProblem("Empty files cannot be uploaded.")
             hexdigest = digest.hexdigest()
-            collision = next(
-                (
-                    item
-                    for item in self.documents.values()
-                    if item.origin == "upload"
-                    and (item.relative_path or item.display_name).casefold() == upload_path.casefold()
-                ),
-                None,
-            )
+            collision = next(self.source_changes.uploads_at(upload_path), None)
             if collision is not None:
                 if collision.digest == hexdigest:
                     return collision, request_used + size
@@ -506,14 +498,7 @@ class UploadAdmissionMixin:
                 os.close(descriptor)
             hexdigest = digest.hexdigest()
             occurrence_key = f"resumable:{item_id}"
-            collision = next(
-                (
-                    item
-                    for item in self.documents.values()
-                    if item.origin == "upload" and item.name_key == occurrence_key
-                ),
-                None,
-            )
+            collision = self.source_changes.occurrence(occurrence_key)
             if collision is not None:
                 if (collision.digest == hexdigest and collision.relative_path == upload_path
                     and collision.size == expected_size and collision.media_type == expected_type):
@@ -526,8 +511,8 @@ class UploadAdmissionMixin:
             # before interruption, without committing its control-store item.
             # The same inode and bytes prove that exact pending occurrence;
             # path/content equality alone cannot identify an earlier import.
-            legacy = next((item for item in self.documents.values()
-                if item.origin == "upload" and item.name_key == name_key
+            legacy = next((item for item in self.source_changes.uploads_at(upload_path)
+                if item.name_key == name_key
                 and item.relative_path == upload_path and item.digest == hexdigest
                 and (item.stable_device, item.stable_inode) == (before.st_dev, before.st_ino)), None)
             if legacy is not None:
@@ -732,37 +717,40 @@ class UploadAdmissionMixin:
         """Resolve one owned upload to a regular, size-matched source path."""
 
         with self._lock:
-            document = self.get(document_id)
-            if document.origin != "upload" or not document.stored_name:
-                raise UploadProblem("The original is not stored in this workbench.", 404)
-            path = self.files / document.stored_name
-            if path.parent != self.files or path.is_symlink():
-                raise UploadProblem("The stored source is unavailable.", 409)
+            return self._checked_upload_path(self.get(document_id), verify_digest=verify_digest)
+
+    def _checked_upload_path(self, document: PilotDocument, *, verify_digest: bool) -> Path:
+        """Check an owned record from the mutation guard or a committed reader."""
+        if document.origin != "upload" or not document.stored_name:
+            raise UploadProblem("The original is not stored in this workbench.", 404)
+        path = self.files / document.stored_name
+        if path.parent != self.files or path.is_symlink():
+            raise UploadProblem("The stored source is unavailable.", 409)
+        try:
+            metadata = path.stat(follow_symlinks=False)
+        except OSError as exc:
+            raise UploadProblem("The stored source is unavailable.", 409) from exc
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_size != document.size
+            or (
+                document.stable_mtime_ns and metadata.st_mtime_ns != document.stable_mtime_ns
+            )
+        ):
+            raise UploadProblem("The stored source is unavailable.", 409)
+        if verify_digest:
             try:
-                metadata = path.stat(follow_symlinks=False)
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+                with os.fdopen(fd, "rb") as stream:
+                    opened = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(opened.st_mode) or opened.st_size != document.size:
+                        raise UploadProblem("The stored source changed. Upload a fresh copy.", 409)
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                    after = os.fstat(stream.fileno())
+                if (digest != document.digest or opened.st_size != after.st_size
+                        or opened.st_mtime_ns != after.st_mtime_ns
+                        or opened.st_ctime_ns != after.st_ctime_ns):
+                    raise UploadProblem("The stored source changed. Upload a fresh copy.", 409)
             except OSError as exc:
                 raise UploadProblem("The stored source is unavailable.", 409) from exc
-            if (
-                not stat.S_ISREG(metadata.st_mode)
-                or metadata.st_size != document.size
-                or (
-                    document.stable_mtime_ns and metadata.st_mtime_ns != document.stable_mtime_ns
-                )
-            ):
-                raise UploadProblem("The stored source is unavailable.", 409)
-            if verify_digest:
-                try:
-                    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-                    with os.fdopen(fd, "rb") as stream:
-                        opened = os.fstat(stream.fileno())
-                        if not stat.S_ISREG(opened.st_mode) or opened.st_size != document.size:
-                            raise UploadProblem("The stored source changed. Upload a fresh copy.", 409)
-                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                        after = os.fstat(stream.fileno())
-                    if (digest != document.digest or opened.st_size != after.st_size
-                            or opened.st_mtime_ns != after.st_mtime_ns
-                            or opened.st_ctime_ns != after.st_ctime_ns):
-                        raise UploadProblem("The stored source changed. Upload a fresh copy.", 409)
-                except OSError as exc:
-                    raise UploadProblem("The stored source is unavailable.", 409) from exc
-            return path
+        return path
