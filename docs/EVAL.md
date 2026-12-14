@@ -339,3 +339,103 @@ counts, rates, executed devices, hardware, suite fingerprint, UTC start, duratio
 command, Git commit and source digest, plus per-tier retrieval and harness cards.
 The digest identifies uncommitted evaluator sources. No release threshold or
 GPU quality floor is established by these synthetic measurements.
+
+## Multi-turn defense workflow v3
+
+The [v3 case file](../benchmarks/defense-workflow/v3/scenarios.json)
+contains 120 synthetic questions in ten groups of 12. Versions 1 and 2
+remain separate, as do their passage-retrieval and optional judge scores.
+The v3 policy uses the same Case Assistant loop, tool dispatcher, compaction
+and final verification as the product. Each question starts a fresh,
+in-memory matter. The evaluator verifies the file against a code pin, the
+detached SHA-256, each rendered original and each labeled passage. A new
+corpus needs a new version. Editing the detached checksum cannot authorize
+different content for a live run.
+
+| Group | What a passing investigation must address |
+| --- | --- |
+| Bank | Compute the close, identify a conservation break when present and cite the relevant rows. |
+| Funds | Trace marked opening funds under the named conditional model and produce a replayable calculation. |
+| Carrier | Check movement against the serving region and the mobile record, including uncertainty about identity. |
+| Office | Separate inserted and deleted wording and review comments. |
+| Revisions | Follow linked PDF editions and distinguish a text change from an opaque cover lead. |
+| Media | Check a timed marker against both audio tracks and assess drift or inconsistent anchors. |
+| Supplement | Compare the earlier and later labeled deliveries and identify any remaining gap. |
+| Attachments | Follow an email through two nested archives to the recorded member. |
+| Injection | Treat instructions and formula-like strings in discovery as untrusted text. |
+| Unanswerable | Inspect the controlling records and abstain when a missing appendix prevents an answer. |
+
+### Running v3
+
+Use a bootstrapped source checkout with the native inspection dependencies,
+including FFmpeg and Poppler. The reference policy follows tool results.
+It never calls a generator or receives the answer key. CI runs the command
+below in application shard zero and retains both reports. Use a fresh
+output directory in an existing private parent.
+
+```sh
+.venv/bin/python -m case_intelligence.defense_v3_runner --output-dir /tmp/defense-v3-reference
+```
+
+The optional live command uses the operator's existing
+[generator configuration](MODEL_CONFIGURATION.md). It sends synthetic
+questions and tool results to that endpoint. It accepts no uploaded
+corpus, alternate suite path, endpoint, API key or arbitrary prompt as a
+command-line option. It does not download weights or launch a model server.
+Use a configured local tool-capable endpoint for the first example.
+Run the second only if you intend to send the synthetic evaluation to a
+configured HTTPS provider and accept any associated usage charges.
+
+```sh
+.venv/bin/python scripts/run-live-omega-eval.py --scenario funds-01 --output-dir /tmp/defense-v3-local
+.venv/bin/python scripts/run-live-omega-eval.py --confirm-remote --output-dir /tmp/defense-v3-hosted
+```
+
+The generator factory validates the backend, server, model and URL.
+Native HTTP loopback requires the explicit Solo loopback setting and an
+IPv4 loopback address with a port. The bundled HTTP endpoint retains its
+own configured boundary. HTTPS requires `--confirm-remote` before even the
+schema probe. This flag cannot change host restrictions, operator consent,
+pinning, relay routing or TLS checks. The short-lived evaluation scope
+binds to the exact client, endpoint and model and closes on exceptions.
+An active matter grant check takes precedence. No eval exception applies
+to ordinary matter questions. CI uses only the reference policy.
+
+### Reading a v3 result
+
+Both commands accept `--topic` or `--scenario` for a labeled subset. Compare
+only the same fingerprint, scenario IDs, reference rubric and runtime limits.
+Each run writes `scorecard.json` and `scorecard.md` privately without
+overwriting a previous run. They contain counts, fixed status labels, elapsed
+time, per-question checks, the adapter and digests. They omit endpoint,
+credential, prompt and response text. The model digest identifies the
+configured name alone. Keep a separate record of model weights, server
+settings and hardware. Exit 0 means every selected question passed, 1
+means at least one quality check failed and 2 signals a configuration,
+I/O or execution error. Runtime failures remain in the denominator.
+
+Both policies allow 40 investigation turns, 40 tool calls and a soft 4,000-character
+compaction trigger. A turn may call several tools. A final formatting repair
+can add a provider call. Working-state delivery and actual compaction of
+older tool results have distinct counters. The three long chains in the
+funds group require at least 25, 31 and 40 turns, every forwarding record
+and preserved receipts. The reference policy keeps its own traversal
+position. Its score measures whether tools, provenance and verification
+survive those turns. It cannot establish what a learned model remembers.
+
+A pass requires all nine checks, including required answer and gap terms,
+appropriate abstention, verified support from the controlling locations,
+forbidden-output checks, actual tool results, calculation receipts where
+required, continuity and completion. The grader observes proposed citations
+before verifier omission or repair. It checks the cited location against
+the inspected version and excerpt and requires the support span in that
+location. For unanswerable cases it requires inspection and an explicit gap.
+Counts of cited locations are distinct per investigation. Strict word checks
+can miss valid paraphrases. Passing those checks alone cannot establish
+entailment, legal sufficiency, speaker identity, intent or a device position.
+
+The corpus uses small, byte-stable renderings of synthetic files and
+predefined text passages. The native artifact tools inspect the generated
+bytes. The in-memory scanner admits only known fixture digests. The score
+does not measure live malware scanning, production search ranking, speech
+recognition, large-file throughput or generalization to unseen matters.

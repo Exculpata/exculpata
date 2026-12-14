@@ -41,7 +41,7 @@ def _traces(statement):
     return [trace_funds(events, model=model) for model in ("LIBR", "FIFO", "LIFO")]
 
 
-def _financial(result, reports):
+def append_financial_results(result, reports):
     statements, traces, bounds = [], [], []
     for report in reports:
         identity = {key: report[key] for key in ("document_id", "source_version_id")}
@@ -97,7 +97,7 @@ def analyze_records(backend, matter_id, name, docs, scope, *, wait):
     spans = verified_solver_spans(backend, matter_id, backend.actor_id, legacy, scope) if legacy else []
     if financial:
         result = reconcile_flows(spans, compiled=any("statement" in r or "interests" in r for r in reports))
-        _financial(result, reports)
+        append_financial_results(result, reports)
     else:
         result = solve_movement(spans, observations=reports)
         if timeline is not None:

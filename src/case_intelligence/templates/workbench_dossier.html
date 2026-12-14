@@ -24,6 +24,7 @@
     {% endfor %}
   </nav>
   {% if not data.production_count %}<p class="notice">Open a source and choose Change source role. Tag a charging document and the produced originals separately, then link attributed accounts in <a href="{{ root }}/trial-review">Trial review</a>.</p>{% endif %}
+  {% include "matter_memory.html" %}
   <div class="dossier-layout">
   <div>
   <section id="productions">
@@ -156,7 +157,7 @@
     {% for item in delta.occurrences %}<p><a href="{{ root }}/courtroom-binder?disclose={{ item.document_id|urlencode }}" data-courtroom-download>Independent disclosure · {{ item.name }}</a></p>{% endfor %}
   </section>
   {% if is_owner %}<section><h2>Encrypted handoff</h2>
-    <p>For a trusted colleague. This includes originals and private review history. Keep the passphrase separate. The package limit is 256 MiB.</p>
+    <p>For a trusted colleague. This includes originals and private review history. Keep the passphrase separate. Check the recipient’s storage quota and upload limits before sending.</p>
     <form method="post" action="{{ root }}/portable" autocomplete="off">{{ csrf() }}
       <label>Passphrase <input type="password" name="passphrase" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
       <button class="button button-secondary" type="submit">Download encrypted copy</button>

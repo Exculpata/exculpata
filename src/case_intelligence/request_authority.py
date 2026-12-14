@@ -8,7 +8,7 @@ from case_intelligence.legacy_names import LEGACY_HEADER_PREFIX
 import uuid
 from pathlib import Path
 from typing import Callable, Iterator, Mapping
-from fastapi import Form, Header, HTTPException, Request
+from fastapi import Header, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from .compat_env import header, header_conflicts, kerberos_headers
 from .header_policy import header_family_allowed
@@ -200,11 +200,21 @@ def install_request_authority(
 
     async def require_csrf(
         request: Request,
-        csrf_token: str | None = Form(None),
         x_csrf_token: str | None = Header(None, alias="X-CSRF-Token"),
     ) -> None:
         context = auth_context(request)
-        submitted = x_csrf_token or csrf_token
+        submitted = x_csrf_token
+        if submitted is None:
+            media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if media_type in {"application/x-www-form-urlencoded", "multipart/form-data"}:
+                try:
+                    form = await request.form()
+                except Exception:
+                    form = None
+                if form is not None:
+                    token = form.get("csrf_token")
+                    if isinstance(token, str):
+                        submitted = token
         if not identity.csrf_valid(context, submitted):
             audit(
                 request,

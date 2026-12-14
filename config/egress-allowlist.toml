@@ -982,24 +982,6 @@ digest = "ffa5b716b5a57837f7929dfcca4b4dfdeb97210a7fd5a12d2f1978846d6f1743"
 detail = "manifest.json"
 
 [[source]]
-path = "src/case_intelligence/extended_extract.py"
-kind = "host"
-digest = "0cf6e749095460da770de883ad173289adbd7c0dab62bf0fe319cbe036100517"
-detail = "schemas.openxmlformats.org"
-
-[[source]]
-path = "src/case_intelligence/extended_extract.py"
-kind = "host"
-digest = "ea75623b5b02a9b7d51d6c09b3b0f5c0d823b5937601b8bf53a6d184708bfa3d"
-detail = "schemas.openxmlformats.org"
-
-[[source]]
-path = "src/case_intelligence/extended_extract.py"
-kind = "host"
-digest = "a2afda436c92578d84317fa1f1364eb8820b7e3122129d0f654e1553845316b3"
-detail = "schemas.openxmlformats.org"
-
-[[source]]
 path = "src/case_intelligence/fixture_builder.py"
 kind = "host"
 digest = "ffa5b716b5a57837f7929dfcca4b4dfdeb97210a7fd5a12d2f1978846d6f1743"

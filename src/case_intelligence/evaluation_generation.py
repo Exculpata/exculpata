@@ -1,4 +1,4 @@
-"""Private transport binding for the two reviewed standalone model evaluations."""
+"""Private transport binding for reviewed standalone model evaluations."""
 
 from contextlib import contextmanager
 

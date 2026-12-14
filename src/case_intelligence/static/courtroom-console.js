@@ -158,10 +158,11 @@ const CourtroomConsole = (() => {
     }
     if (display.length > 1) secondary.selectedIndex = 1;
     for (const record of records) {
-      if (!["calculation","unsat","label_gap","calibration"].includes(record.kind)) continue;
+      if (!["calculation","unsat","label_gap","calibration","affine","trace","interest"].includes(record.kind)) continue;
       const details = document.createElement("details");
       const title = document.createElement("summary");
-      const titles = {unsat:"Conflicting intervals", calibration:"Clock anchors", label_gap:"Provisional label gap"};
+      const titles = {unsat:"Conflicting intervals", calibration:"Clock anchors", label_gap:"Provisional label gap",
+        affine:"Clock drift bounds", trace:"Fund tracing", interest:"Ownership bounds"};
       title.append(record.operation || titles[record.kind], " · ", record.result || record.id);
       const body = document.createElement("pre");
       body.textContent = JSON.stringify(record, null, 2);
@@ -186,6 +187,7 @@ const CourtroomConsole = (() => {
     badge.dataset.state = "pass";
     badge.replaceChildren("Root verified · ", openings.length, " presentation assets");
     controls();
+    return {root:trusted,records};
   }
   byId("admits").addEventListener("click", () => {
     const next = selectedQuestion()?.if_admits;

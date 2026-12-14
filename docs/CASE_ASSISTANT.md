@@ -48,6 +48,63 @@ Implementation modules:
 - [`src/case_intelligence/case_assistant_eval.py`](../src/case_intelligence/case_assistant_eval.py) —
   live synthesis evaluation runner against the 405-document synthetic stock-case suite.
 
+## Long investigations
+
+The [v3 investigation evaluation](EVAL.md#multi-turn-defense-workflow-v3)
+includes 25-, 31- and 40-turn chains and scores real tool observations,
+preserved calculation receipts, citations, missing records and abstention.
+Its reference policy is a repeatable check on the software. Use the
+separate live command to measure a configured model.
+
+An operator can set `CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS` from 4 to
+40 and `CASE_INTELLIGENCE_ASSISTANT_MAX_CALLS` from 10 to 120. The
+Workbench still defaults to 12 turns and 40 tool calls locally and 18
+turns and 80 calls for configured hosted providers. A turn can contain
+several tool calls. To allow 40 turns with batches, budget enough calls
+too. These are upper bounds. A response can finish earlier. Cancellation,
+grant loss, request and job deadlines and provider limits still apply.
+The direct `CaseAssistant.investigate` interface defaults to 40 turns.
+
+When tool history grows, the server preserves complete recent tool batches
+and summarizes older results. A transient working state travels with the
+last tool result as data. It records each checked window, observed gaps,
+unavailable source IDs, inspected locators and digests, and the arithmetic
+that passed premise checks. Each receipt links to its inputs and prior
+receipts. A digest labelled *observed text* covers exactly the observed
+view. Unit and image digests identify their respective evidence. A view
+digest alone cannot prove an original file or authorize a new read.
+Repeated windows do not establish complete coverage.
+
+Every model call, including formatting repair, rechecks matter access.
+The server recomputes the state independently of a model's final JSON.
+The final proof and its original-byte checks govern the saved answer.
+The working state lives for one investigation and introduces no persistent
+fact table. Compaction has a **soft** character threshold. A large batch
+or many distinct references can exceed the model context. A provider
+failure or an exhausted budget requires review of remaining work.
+
+## Reviewing saved context
+
+Open **Review dossier → Matter memory** and select the sections to
+inspect. The page shows at most ten rows per selected section with
+previous and next controls. Matter purpose stays visible while selected.
+Use **Clear selection and refresh** to read a new revision after edits.
+A changed hidden section also expires the old receipt. Selection here
+controls this view only. It does not change Assistant notebook consent,
+source selection, exports or grants. The view reads active saved work
+directly. Research, source-check and sweep entries use the viewer’s own
+jobs. The active conversation and review notebook belong to the matter.
+
+Treat recorded proposals, calculations, prior gaps and historical links
+as context. Check their original references again for the current task.
+Selecting **Confirmed people, places and other entities** or **Confirmed
+events and attributed accounts** when compiling a Report includes
+reviewer annotations with separately resolved original passages.
+An edited or missing linked identity requires review. An extracted
+mention needs confirmation of that occurrence. Trial review shows
+explicit roles separately from source attributions. A shared alias
+never establishes that two accounts describe the same person.
+
 ## Matter-scoped read-only tools
 
 The assistant selects from fixed, read-only, allowlisted tools (unknown
@@ -58,7 +115,7 @@ tools, cross-matter reads, unauthorized actors, and dynamic code execution fail 
 | `list_sources` | Enumerate matter sources, produced Bates or Team IDs (including interior Bates numbers and overlapping ranges via `bates` or `query`), status, and unreadable/failed files so record gaps are surfaced honestly. |
 | `search_discovery` | Search authorized passages. Exact queries use the same [verified grammar](EXACT_SEARCH_RESULTS.md) as Find sources, including wildcard, proximity, field, case and produced Bates controls. |
 | `read_source` | Read exact original source spans by `document_id` or directly by produced Bates label/range or Team ID (`bates`), mapping exact page offsets when a produced Bates span matches the document's page count and disclosing document-level fallback otherwise. |
-| `get_case_knowledge` | Read saved reviewer-confirmed case memory (case theory, entities, assertions, timelines) for the matter. |
+| `get_case_knowledge` | Read permitted notes, saved identities, assertions and timelines with review status. Use them as context only. |
 | `calculate` | Execute exact `Decimal` and calendar-date operations (`sum`, `subtract`, `multiply`, `divide`, `percent`, `days_between`, `running_balance`) with zero `eval`/`exec`, returning a source-cited `CalculationReceipt`. Division by zero and `NaN` fail closed. |
 | `reconcile_ledger` | Join dated ledger entries from selected sources by account, asset and date. Inspect each balance, percentage, receipt and missing period together. |
 | `query_table` | Filter, sort (`sort_by`/`sort_order`), group (`group_by`), and compute exact `Decimal` column aggregates (`count`, `sum`, `min`, `max`, `avg`) with per-group `CalculationReceipt`s over structured CSV/TSV/spreadsheet tables. |
@@ -169,8 +226,21 @@ decides whether a finding is supported.
 
 ## Reviewer-gated case-memory proposals
 
-The assistant can read confirmed matter memory via `get_case_knowledge` and emit
-cited inline proposal cards for four case-memory categories:
+The assistant can read saved matter context via `get_case_knowledge`.
+An unrestricted read can include identities awaiting review. Check
+origin and status. With selected sources, identity and assertion context
+requires a confirmed record with current support entirely inside the
+selection. Extracted mentions must have been reviewed. Neither an alias
+nor an assertion is an original citation.
+
+Use an explicit identity ID or a single matching full name or alias
+for graph and cross-reference requests. Names match without regard to
+case. If several identities share a name, the Assistant reports ambiguity.
+A literal search can still find that name without expanding any aliases.
+A scoped graph omits mixed narratives and role names, filters accounts
+and keeps counts of omissions.
+
+The assistant can emit cited inline proposals in four categories.
 
 - `case_theory`
 - `contradiction`

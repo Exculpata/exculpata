@@ -647,7 +647,7 @@ def create_workbench_app(
         bench.close()
 
     app = FastAPI(title=PRODUCT_NAME, description=PRODUCT_DESCRIPTION, lifespan=lifespan)
-    app.add_middleware(RawUploadLimitMiddleware)
+    app.add_middleware(RawUploadLimitMiddleware, handoff_quota=bench.storage_policy.matter_quota_bytes)
     app.state.workbench = bench
     try:
         identity = IdentityService(

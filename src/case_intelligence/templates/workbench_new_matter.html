@@ -51,7 +51,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="copy-title">Working copy name</label>
         <input id="copy-title" type="text" name="name" required maxlength="140">
-        <label for="package">Encrypted package · up to 256 MiB</label>
+        <label for="package">Encrypted package · destination storage and upload limits apply</label>
         <input id="package" type="file" name="package" accept=".exculpata-matter" required>
         <label for="package-phrase">Passphrase</label>
         <input id="package-phrase" type="password" name="passphrase" autocomplete="off" minlength="12" maxlength="1024" required>

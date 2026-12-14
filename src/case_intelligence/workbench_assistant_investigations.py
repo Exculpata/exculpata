@@ -14,7 +14,6 @@ from .evidence_graph import EvidenceGraphService
 from .evidence_clocks import account_clocks
 from .exact_search import tokenize_text
 from .text_review_repository import FullTextReviewLedger
-from .matter_knowledge import MatterKnowledgeService
 from .retrieval_candidates import Candidate
 from .witness_inconsistency import WitnessInconsistencyService
 
@@ -75,6 +74,21 @@ def register_account_citation(
     }
 
 
+def _resolve_identity(backend, matter, entity_id, name_query, document_ids):
+    """Do not silently bind a partial name or choose one of several equal aliases."""
+    target, needle = entity_id.strip(), name_query.strip().casefold()
+
+    def matches(item):
+        if target:
+            return target == item["entity_id"]
+        return needle and any(needle == name.casefold() for name in (item["display_name"], *item["aliases"]))
+
+    matches_page, total = backend._knowledge_rows(matter, "entities", document_ids, 0, 1, matches=matches)
+    if total > 1:
+        return None, ["Multiple saved identities share this name. Select the intended entity by ID."]
+    return (matches_page[0] if matches_page else None), []
+
+
 def get_evidence_graph(
     backend,
     matter_id: str,
@@ -87,28 +101,24 @@ def get_evidence_graph(
     """Traverse an entity's saved assertions, aliases, and supporting vs. competing accounts."""
     matter = backend.bench._matter_by_id(matter_id)
     assertion_svc = backend.bench.assertion_service(matter)
-    resolved_id = entity_id.strip()
-    if not resolved_id and name_query.strip():
-        needle = name_query.strip().casefold()
-        knowledge = MatterKnowledgeService(assertion_svc)
-        offset = 0
-        page_size = 100
-        while True:
-            entities, total = backend._paginate_knowledge_bucket(
-                knowledge, matter_id, "entities", offset=offset, limit=page_size,
-            )
-            for ent in entities:
-                hay = " ".join(
-                    str(ent.get(k) or "") for k in ("display_name", "canonical_name", "aliases")
-                ).casefold()
-                if needle in hay:
-                    resolved_id = str(ent.get("entity_id") or "")
-                    break
-            if resolved_id or not entities or (offset + len(entities)) >= total:
-                break
-            offset += len(entities)
+    selected, gaps = _resolve_identity(backend, matter, entity_id, name_query, document_ids)
+    if document_ids is not None and selected is None:
+        return {
+            "found": False,
+            "entity_id": "",
+            "assertions": [],
+            "source_refs": [],
+            "gaps": gaps,
+            "neighborhood": {
+                "records": [],
+                "scoped_to_document_ids": True,
+                "scoped_records_shown": 0,
+                "shown_records": 0,
+            },
+        }
+    resolved_id = entity_id.strip() or (selected["entity_id"] if selected else "")
     if not resolved_id:
-        return {"found": False, "entity_id": "", "assertions": [], "source_refs": []}
+        return {"found": False, "entity_id": "", "assertions": [], "source_refs": [], "gaps": gaps}
     graph = EvidenceGraphService(assertion_svc)
     try:
         neighborhood = graph.neighborhood(matter_id, backend.actor_id, resolved_id, page=page)
@@ -131,6 +141,14 @@ def get_evidence_graph(
             if not accounts:
                 continue
             row["accounts"] = accounts
+            # Keep the upstream totals as omissions. A saved narrative and
+            # role labels may incorporate excluded accounts or hidden notes.
+            row["record"] = {k: row["record"][k] for k in ("assertion_id", "revision", "status")}
+            row["roles"] = []
+            row["roles_omitted"] = row["role_total"]
+            row["accounts_omitted"] = row["account_total"] - len(accounts)
+            for stance, total in row["account_totals"].items():
+                row["account_omissions"][stance] = total - sum(a["stance"] == stance for a in accounts)
             row["scoped_to_document_ids"] = True
             row["scoped_accounts_shown"] = len(accounts)
         for acct in accounts:
@@ -161,6 +179,8 @@ def get_evidence_graph(
     neighborhood = dict(neighborhood)
     neighborhood["records"] = filtered_records
     if document_ids is not None:
+        neighborhood["center"] = selected or {"entity_id": resolved_id, "evidence": False}
+        neighborhood["records_omitted"] = neighborhood["total_records"] - len(filtered_records)
         neighborhood["scoped_to_document_ids"] = True
         neighborhood["scoped_records_shown"] = len(filtered_records)
         neighborhood["shown_records"] = len(filtered_records)
@@ -436,46 +456,17 @@ def cross_reference_entity(
 ) -> Mapping[str, object]:
     """Sweep an entity and its saved aliases across discovery sources with pagination and exact citations."""
     matter = backend.bench._matter_by_id(matter_id)
-    assertion_svc = backend.bench.assertion_service(matter)
-    knowledge = MatterKnowledgeService(assertion_svc)
-    resolved_entity: Mapping[str, object] | None = None
-    needle = name_query.strip().casefold()
     target_id = entity_id.strip()
-    ent_offset = 0
-    while True:
-        entities, total_ents = backend._paginate_knowledge_bucket(
-            knowledge, matter_id, "entities", offset=ent_offset, limit=100,
-        )
-        for ent in entities:
-            if target_id and str(ent.get("entity_id") or "") == target_id:
-                resolved_entity = ent
-                break
-            if not target_id and needle:
-                hay = " ".join(str(ent.get(k) or "") for k in ("display_name", "canonical_name", "aliases")).casefold()
-                if needle in hay:
-                    resolved_entity = ent
-                    break
-        if resolved_entity is not None or not entities or (ent_offset + len(entities)) >= total_ents:
-            break
-        ent_offset += len(entities)
-
+    resolved_entity, gaps = _resolve_identity(backend, matter, entity_id, name_query, document_ids)
     terms: list[str] = []
     if resolved_entity is not None:
-        for key in ("display_name", "canonical_name"):
-            val = str(resolved_entity.get(key) or "").strip()
-            if val and val not in terms:
-                terms.append(val)
-        raw_aliases = resolved_entity.get("aliases")
-        if isinstance(raw_aliases, (list, tuple)):
-            for alias in raw_aliases:
-                val = str(alias or "").strip()
-                if val and val not in terms:
-                    terms.append(val)
-    elif name_query.strip():
+        terms = list(dict.fromkeys((resolved_entity["name"], *resolved_entity["aliases"])))
+    elif name_query.strip() and not target_id:
+        # An ambiguous user term can still be searched literally.
         terms.append(name_query.strip())
     if not terms:
         return {
-            "found": False, "entity_id": target_id, "terms_searched": [],
+            "found": False, "entity_id": target_id, "terms_searched": [], "gaps": gaps,
             "hits": [], "total": 0, "omitted": 0, "upstream_omitted": 0,
             "excluded_unavailable_count": 0, "has_more": False, "source_refs": [],
         }
@@ -534,7 +525,7 @@ def cross_reference_entity(
     return {
         "found": resolved_entity is not None or bool(deduped),
         "entity_id": str(resolved_entity.get("entity_id") or "") if resolved_entity is not None else target_id,
-        "terms_searched": terms,
+        "terms_searched": terms, "gaps": gaps,
         "hits": page_hits,
         "total": len(deduped) + upstream_omitted,
         "omitted": omitted,

@@ -301,7 +301,8 @@ def _render_offline_index(
     evidence_digest = hashlib.sha256(canonical(evidence)).hexdigest()
     payload = base64.b64encode(canonical({"evidence": evidence, "proofs": proofs})).decode("ascii")
     script = "\n".join(_asset(asset, ".js") for asset in (
-        "courtroom-integrity", "courtroom-merkle", "courtroom-console", "courtroom-binder",
+        "courtroom-integrity", "courtroom-replay", "courtroom-merkle", "courtroom-console",
+        "courtroom-supplement", "courtroom-binder",
     ))
     script_digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode("ascii")
     jury_hash = _jury_asset()[1]
@@ -339,11 +340,26 @@ def _render_offline_index(
       <output id="proof-state" aria-live="polite">Checking embedded proof chains…</output>
       <output id="folder-state" aria-live="polite">Files unchecked</output>
       <p class="sub">Choose the extracted folder to check every file locally. Browser verification checks file hashes,
-      manifest binding, support tokens, coverage, and calculation receipts; full native re-extraction and claim-text
-      grounding require the standalone Python verifier (<code>verify_proof_bundle</code> / <code>verify_courtroom_binder</code>).
+      manifest binding, support tokens, coverage and calculation receipts. The standalone verifier replays
+      the portable proof. Reopen the original in the application to check extraction and claim wording.
       Compare the manifest hash with a separately retained copy before presenting. Integrity checks cannot establish the truth of an account.</p>
       <code id="root-hash"></code>
       <details id="proof-list"><summary>Review calculations and gaps</summary></details>
+    </section>
+    <section class="section" id="supplement">
+      <h2>Compare a supplement</h2>
+      <p class="sub">Verify this folder first. Choose an earlier full binder for the same matter and scope.
+        Use the two roots retained separately. The comparison stays on this device.</p>
+      <label for="previous-root">Earlier Merkle root</label>
+      <input class="search" id="previous-root" autocomplete="off" spellcheck="false" maxlength="64">
+      <label for="previous-folder">Earlier binder folder</label>
+      <input type="file" id="previous-folder" webkitdirectory multiple>
+      <label for="saved-diff">Saved receipt to check (optional)</label>
+      <input type="file" id="saved-diff" accept=".json,application/json">
+      <button class="btn" type="button" id="compare-folders" disabled>Compare verified folders</button>
+      <p id="comparison-state" class="sub" role="status">Waiting for both folders and roots.</p>
+      <div id="comparison-report"></div>
+      <a id="comparison-save" download="supplement-receipt.json" hidden>Save private comparison receipt</a>
     </section>
     <section class="section" id="counsel">
       <h2>Cross-examination · private</h2>

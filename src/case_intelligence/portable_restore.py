@@ -7,6 +7,8 @@ execute software, SQL, jobs, identity or access configuration from a package.
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import ExitStack, contextmanager
+from hashlib import file_digest
 from dataclasses import replace
 from datetime import datetime
 import io
@@ -15,7 +17,8 @@ import os
 from pathlib import Path
 import re
 import shutil
-from tempfile import TemporaryDirectory
+import stat
+from tempfile import TemporaryDirectory, TemporaryFile
 from typing import BinaryIO
 import uuid
 import zipfile
@@ -28,7 +31,7 @@ from .matter_archive_verifier import _jsonl, _preflight_zip, verify_matter_archi
 from .matter_authority import authorize_matter, matter_unit_of_work
 from .upload_contracts import CHUNK_BYTES, UploadProblem, is_media_type
 from .pilot_uploads import PilotStore
-from .portable_matter import MAX_PACKAGE_BYTES, open_matter_into, seal_matter, snapshot_size
+from .portable_matter import MAX_PACKAGE_BYTES, open_matter_into, package_size, seal_matter_into, snapshot_size
 from .portable_proof import MANIFEST_MEMBER, merkle_evidence, verify_disclosure
 from .source_roles import SOURCE_ROLE_LABELS, SourceRoleService
 from .store.matters import INCOMPLETE_PORTABLE_IMPORT
@@ -37,6 +40,42 @@ from .store_records import WorkspaceProblem
 _SCHEMA = "exculpata-active-handoff-v1"
 _SOURCES_MEMBER = Path("sources").with_suffix(".jsonl").name
 _SNAPSHOT = Path("snapshot").with_suffix(".zip")
+
+
+class _ReservedStream:
+    """Keep the export disk reservation held until the sealed stream is closed."""
+
+    def __init__(self, stream, reservation: ExitStack):
+        self._stream = stream
+        self._reservation = reservation
+
+    def read(self, size: int = -1) -> bytes:
+        return self._stream.read(size)
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        return self._stream.seek(offset, whence)
+
+    def tell(self) -> int:
+        return self._stream.tell()
+
+    def seekable(self) -> bool:
+        return self._stream.seekable()
+
+    @property
+    def closed(self) -> bool:
+        return self._stream.closed
+
+    def close(self) -> None:
+        try:
+            self._stream.close()
+        finally:
+            self._reservation.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
 
 
 def _principal(ws, actor_id):
@@ -50,7 +89,7 @@ def _principal(ws, actor_id):
         raise PermissionError("Account unavailable.")
 
 
-def _owner(ws, matter_id, actor_id):
+def require_handoff_owner(ws, matter_id, actor_id):
     _principal(ws, actor_id)
     try:
         matter = ws.get_matter_by_id(matter_id, actor_id)
@@ -95,14 +134,6 @@ def _records(sources, snapshot):
     )
 
 
-class _Originals:
-    def __init__(self, bundle):
-        self.bundle = bundle
-
-    def __getitem__(self, key):
-        return self.bundle.read("originals/" + key)
-
-
 def _verify(path, limit):
     if path.stat().st_size > limit:
         raise ValueError("Portable snapshot exceeds the destination budget.")
@@ -130,10 +161,8 @@ def _verify(path, limit):
     with zipfile.ZipFile(path) as bundle:
         sources = list(_jsonl(bundle, _SOURCES_MEMBER))
         proof = manifest["proof"]
-        if proof["records"] != _records(
-            sources, manifest["snapshot_digest"]
-        ) or not verify_disclosure(
-            proof, _Originals(bundle), expected_root=proof["root_sha256"]
+        if proof["records"] != _records(sources, manifest["snapshot_digest"]) or not verify_disclosure(
+            proof, bundle, expected_root=proof["root_sha256"]
         ):
             raise ValueError("Portable evidence commitment failed.")
         for source in sources:
@@ -165,16 +194,51 @@ def _verify(path, limit):
     return manifest, sources
 
 
-def export_matter(bench, matter_id: str, actor_id: str, passphrase: str) -> bytes:
+def _identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_nlink)
+
+
+@contextmanager
+def _verified_snapshot(path, limit, expected=None):
+    """Pin the exact private file across structural inspection and content use."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source:
+        start = os.fstat(fd)
+        if not stat.S_ISREG(start.st_mode) or start.st_nlink != 1 or not 0 < start.st_size <= limit:
+            raise ValueError("Invalid staged snapshot.")
+        digest = file_digest(source, "sha256").hexdigest()
+        if expected is not None and (digest != expected["sha256"] or start.st_size != expected["bytes"]):
+            raise ValueError("Authenticated snapshot changed on disk.")
+        manifest, sources = _verify(path, limit)
+        if (_identity(start) != _identity(os.fstat(fd)) or
+                _identity(start) != _identity(path.stat(follow_symlinks=False))):
+            raise OSError("Snapshot changed during verification.")
+        # This generated name is private to the operation. No later lookup
+        # can redirect admission or sealing to a different archive.
+        path.unlink()
+        if os.fstat(fd).st_nlink:
+            raise OSError("Snapshot links changed during verification.")
+        source.seek(0)
+        yield source, manifest, sources, digest, start.st_size
+
+
+def _reserve(bench, amount):
+    return archive_stage_reservation(
+        uuid.uuid4().hex, amount, lock=bench._storage_reservation_lock,
+        reservations=bench._preservation_reservations, ensure_capacity=bench.storage.ensure_capacity,
+        pending=bench.workspace.pending_upload_bytes, reserved=bench._playback_reserved_bytes)
+
+
+def export_matter(bench, matter_id: str, actor_id: str, passphrase: str, streaming=False) -> bytes | BinaryIO:
     """Capture projected content under the source guard, without initiating an exit."""
     ws = bench.workspace
-    matter = _owner(ws, matter_id, actor_id)
+    matter = require_handoff_owner(ws, matter_id, actor_id)
     store = bench.source_store(matter)
     limit = min(MAX_PACKAGE_BYTES, bench.storage_policy.matter_quota_bytes)
     with archive._temporary(bench, matter_id) as root:
         path = root / _SNAPSHOT
         with store.mutation_guard():
-            _owner(ws, matter_id, actor_id)
+            require_handoff_owner(ws, matter_id, actor_id)
             if sum(d.size for d in store.documents.values()) > limit:
                 raise ValueError("Originals exceed the portable snapshot budget.")
             entries, counts, snapshot = archive._build(
@@ -204,13 +268,30 @@ def export_matter(bench, matter_id: str, actor_id: str, passphrase: str) -> byte
                 archive._budget(bench, root).check(len(encoded))
                 bundle.writestr(MANIFEST_MEMBER, encoded)
         os.chmod(path, 0o600)
-        _verify(path, limit)
-        sealed = seal_matter(path.read_bytes(), passphrase)
-        with ws._lock:
-            _owner(ws, matter_id, actor_id)
-            _audit(ws, matter_id, actor_id, "matter.portable_export", "success")
-        shutil.rmtree(root)
-        return sealed
+        sealed = TemporaryFile(dir=root)
+        reservation = ExitStack()
+        try:
+            with _verified_snapshot(path, limit) as (source, _, _, digest, size):
+                total = package_size(size)
+                reservation.enter_context(_reserve(bench, total))
+                receipt = seal_matter_into(source, passphrase, sealed)
+                if receipt["bytes"] != size or receipt["sha256"] != digest or sealed.tell() != total:
+                    raise OSError("Snapshot changed during encryption.")
+            sealed.seek(0)
+            shutil.rmtree(root)
+            with ws._lock:
+                require_handoff_owner(ws, matter_id, actor_id)
+                _audit(ws, matter_id, actor_id, "matter.portable_export", "success")
+            # Small Python callers can still consume a byte string. HTTP always streams
+            # while holding the disk reservation until the response closes.
+            if streaming or total > 1024**2:
+                return _ReservedStream(sealed, reservation.pop_all())
+            with _ReservedStream(sealed, reservation.pop_all()) as handle:
+                return handle.read(total)
+        except BaseException:
+            sealed.close()
+            reservation.close()
+            raise
 
 
 def _rows(bundle, table):
@@ -263,10 +344,8 @@ def _register_collections(ws, key, actor, groups, reissued):
         for name, _ in batches:
             title = "Pending import " + uuid.uuid4().hex if tied else name
             with matter_unit_of_work(scope, ws, key, actor):
-                _owner(ws, key, actor)
-                collection = ws._create_source_collection_locked(
-                    key, title, "migrated", actor, stamp
-                )
+                require_handoff_owner(ws, key, actor)
+                collection = ws._create_source_collection_locked(key, title, "migrated", actor, stamp)
                 fresh.append(collection.collection_id)
         for group, (name, members) in zip(sorted(fresh), batches, strict=True):
             if tied:
@@ -323,7 +402,7 @@ def _admit(bench, matter, actor_id, bundle, sources, groups):
     reissued = {}
     with store.mutation_guard():
         for row in sources:
-            _owner(ws, key, actor_id)
+            require_handoff_owner(ws, key, actor_id)
             old = row["document_id"]
             with bundle.open(f"originals/{old}") as stream:
                 reissued[old] = _readmit(store, stream, row)
@@ -343,7 +422,7 @@ def _admit(bench, matter, actor_id, bundle, sources, groups):
                     request_id=uuid.uuid4().hex,
                 )
     for document in reissued.values():
-        _owner(ws, key, actor_id)
+        require_handoff_owner(ws, key, actor_id)
         bench.index_document(matter, document.document_id)
     return reissued
 
@@ -615,7 +694,7 @@ def _restore(bench, actor, name, manifest, sources, bundle, check_session):
         _assertions(bench, matter, actor, bundle, resolve, entities, gaps)
         _notes(bench, matter, actor, bundle, resolve, gaps)
         _drafts(bench, matter, actor, bundle, reissued, gaps)
-        _owner(ws, key, actor)
+        require_handoff_owner(ws, key, actor)
         if not bench.matter_storage_projection(matter)["ready"]:
             raise ValueError("Readmission exceeded the matter storage budget.")
         for doc in reissued.values():
@@ -672,24 +751,23 @@ def restore_matter(
     """Authenticate the complete snapshot before creating a new owner-only matter."""
     _principal(bench.workspace, actor_id)
     stream = io.BytesIO(package) if isinstance(package, bytes) else package
-    size = snapshot_size(stream.seek(0, os.SEEK_END))
+    encrypted_size = stream.seek(0, os.SEEK_END)
+    size = snapshot_size(stream)
     limit = min(MAX_PACKAGE_BYTES, bench.storage_policy.matter_quota_bytes)
     if size > limit:
         raise ValueError("Snapshot exceeds the destination quota.")
     with (
-        archive_stage_reservation(
-            uuid.uuid4().hex, 2 * size, lock=bench._storage_reservation_lock,
-            reservations=bench._preservation_reservations, ensure_capacity=bench.storage.ensure_capacity,
-            pending=bench.workspace.pending_upload_bytes, reserved=bench._playback_reserved_bytes),
+        _reserve(bench, size + encrypted_size),
         TemporaryDirectory(dir=bench.storage.root) as root,
     ):
         path = Path(root) / _SNAPSHOT
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as output:
-            open_matter_into(stream, passphrase, output)
+            receipt = open_matter_into(stream, passphrase, output, directory=root, maximum_bytes=encrypted_size,
+                                       expected_bytes=size)
         try:
-            manifest, sources = _verify(path, limit)
-            with zipfile.ZipFile(path) as bundle:
+            with (_verified_snapshot(path, limit, receipt) as (source, manifest, sources, _, _),
+                  zipfile.ZipFile(source) as bundle):
                 return _restore(bench, actor_id, name, manifest, sources, bundle, check_session)
         except (
             TypeError,

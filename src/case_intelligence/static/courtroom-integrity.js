@@ -237,6 +237,8 @@ const BinderIntegrity = (() => {
   async function embedded({evidence, proofs}, root) {
     check(await hash(encode(canonical(evidence))) === root, "Embedded evidence list changed");
     const originals = new Map(evidence.files.filter(i => i.path.startsWith("originals/")).map(i => [i.document_id, i]));
+    check(originals.size === evidence.files.filter(i => i.path.startsWith("originals/")).length,
+      "Duplicate original identifier");
     const entries = evidence.files.filter(i => i.path.startsWith("proofs/"));
     check(proofs.length === entries.length && proofs.length === evidence.proof_count, "Missing proof");
     for (let i = 0; i < proofs.length; i++) await proofCheck(proofs[i], entries[i], evidence.matter_id, originals);
@@ -248,7 +250,8 @@ const BinderIntegrity = (() => {
     const files = new Map();
     for (const file of selected) {
       const path = file.webkitRelativePath.replace(/^[^/]*\//, "");
-      check(path && !files.has(path), "Duplicate file");
+      check(path && files.size < 65534 && !files.has(path) && !/[\\:\p{Cc}\p{Cf}]/u.test(path)
+        && path.split("/").every(k => k && k !== "." && k !== ".."), "Unsafe or duplicate file");
       files.set(path, file);
     }
     const manifest = files.get("manifest.json");
@@ -275,5 +278,55 @@ const BinderIntegrity = (() => {
     check(total === total_bytes, "Size mismatch");
     return {files, digest: await hash(bytes), manifest:data};
   }
-  return {embedded, folder, calculation, add};
+  const sections = ["exhibits","calculations","chapters","gaps"];
+  const validDigest = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+  const commitment = value => hash(encode(canonical(value)));
+  function object(value) {
+    check(value !== null && typeof value === "object" && !Array.isArray(value), "Expected a record");
+    return Object.keys(value);
+  }
+  function inventoryPairs(inventory) {
+    const names = object(inventory);
+    check(names.length === sections.length && names.every(s => sections.includes(s)), "Unexpected section");
+    // Encode map keys as sorted pairs. JavaScript otherwise reorders integer-looking IDs.
+    return sections.map(section => {
+      const items = inventory[section];
+      const keys = object(items);
+      check(keys.length <= 100000, "Oversized inventory");
+      return [section, keys.sort().map(key => {
+        check(/^[a-zA-Z0-9_.-]{1,200}$/.test(key) && !["__proto__","prototype","constructor"].includes(key)
+          && validDigest(items[key]), "Invalid inventory record");
+        return [key, items[key]];
+      })];
+    });
+  }
+  async function supplementReceipt(before, after, previousRoot, root) {
+    const left = inventoryPairs(before), right = inventoryPairs(after);
+    const changes = Object.create(null);
+    for (const section of sections) {
+      const old = before[section], current = after[section];
+      const a = Object.keys(old).sort(), b = Object.keys(current).sort();
+      changes[section] = {
+        added:b.filter(key => !Object.hasOwn(old,key)),
+        removed:a.filter(key => !Object.hasOwn(current,key)),
+        changed:a.filter(key => Object.hasOwn(current,key) && old[key] !== current[key])
+      };
+    }
+    const receipt = {schema:"exculpata.binder-supplement.v1-to-v2", changes,
+      previous_sha256:await commitment(left), current_sha256:await commitment(right)};
+    if (previousRoot !== undefined || root !== undefined) {
+      check(validDigest(previousRoot) && validDigest(root) && previousRoot !== root, "Use two independent roots");
+      receipt.previous_root = previousRoot;
+      receipt.root = root;
+    }
+    receipt.sha256 = await commitment(receipt);
+    return receipt;
+  }
+  async function verifySupplement(receipt, before, after, previousRoot, root) {
+    try {
+      const expected = await supplementReceipt(before,after,previousRoot,root);
+      return canonical(expected) === canonical(receipt);
+    } catch { return false; }
+  }
+  return {embedded, folder, calculation, add, commitment, canonical, verifySupplement, supplementReceipt};
 })();

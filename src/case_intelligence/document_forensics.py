@@ -139,7 +139,7 @@ class _PageImages:
             numbers = range(self.first, self.last + 1)
             if set(paths) != set(numbers):
                 raise ValueError("Incomplete image sequence")
-            listing = root / "pages-list"
+            listing = root / "pages.txt"
             listing.write_text("".join(f"{paths[n]}\n" for n in numbers), encoding="utf-8")
             readings = decode("tesseract", [str(listing), "stdout", "--psm", "6"],
                               None, limit=count * 1_000_000).split(b"\f")

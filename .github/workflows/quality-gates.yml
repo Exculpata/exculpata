@@ -249,6 +249,15 @@ jobs:
       - name: Verify fixture ownership
         if: ${{ needs.change-scope.outputs.docs_only != 'true' }}
         run: make fixture-check
+      - name: Run all pinned synthetic defense workflows through the Case Assistant
+        if: ${{ needs.change-scope.outputs.docs_only != 'true' && matrix.shard == 0 }}
+        env:
+          CASE_INTELLIGENCE_TEST_MODE: "1"
+          CASE_INTELLIGENCE_STORAGE_RESERVE_GIB: "0"
+          OMP_THREAD_LIMIT: "1"
+        run: >-
+          .venv/bin/python -m case_intelligence.defense_v3_runner
+          --output-dir "$RUNNER_TEMP/defense-v3-artifacts"
       - name: Verify application shard collection
         if: ${{ needs.change-scope.outputs.docs_only != 'true' && matrix.shard == 0 }}
         timeout-minutes: 10
@@ -298,6 +307,8 @@ jobs:
           path: |
             ${{ runner.temp }}/application-results.xml
             ${{ runner.temp }}/application-workers/*.json
+            ${{ runner.temp }}/defense-v3-artifacts/scorecard.json
+            ${{ runner.temp }}/defense-v3-artifacts/scorecard.md
           if-no-files-found: warn
           retention-days: 5
 
