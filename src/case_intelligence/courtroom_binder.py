@@ -21,7 +21,7 @@ from .courtroom_integrity import (
     COURTROOM_BINDER_SCHEMA, INDEX_MEMBER, MANIFEST_MEMBER, MAX_COURTROOM_BINDER_BYTES,
     canonical, safe_member, verify_bound_proof,
 )
-from .portable_proof import JURY_MEMBER, PROOF_MEMBER
+from .portable_proof import JURY_MEMBER, PROOF_MEMBER, verify_zip
 from .source_roles import export_role_snapshot
 from .export_contracts import ExportArtifact, ExportProblem
 from .store_records import WorkspaceProblem
@@ -720,6 +720,10 @@ def build_courtroom_binder_artifact(
         spool.seek(0)
         zip_body = spool.read()
 
+    try:
+        verify_zip(zip_body, expected_root=snapshot["root_sha256"])
+    except ValueError as exc:
+        raise ExportProblem("The completed binder could not be verified. Prepare a new copy.") from exc
     filename = f"{matter.slug}-courtroom-binder.zip"
     return ExportArtifact(filename=filename, media_type="application/zip", body=zip_body)
 

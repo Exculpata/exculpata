@@ -355,14 +355,16 @@ class UploadAdmissionMixin:
             document.stable_inode = int(metadata.st_ino)
             document.stable_mtime_ns = int(metadata.st_mtime_ns)
             self.documents[document_id] = document
-            self._save((document_id,))
-            return document, request_used + size
+            change = self._commit_registry((document_id,))
         except Exception:
             if document_id:
                 self.documents.pop(document_id, None)
             if final is not None:
                 final.unlink(missing_ok=True)
             raise
+        else:
+            self._publish_registry(change)
+            return document, request_used + size
         finally:
             stage.unlink(missing_ok=True)
             self._fsync_directory(self.staging)
@@ -528,10 +530,11 @@ class UploadAdmissionMixin:
                 check_authority()
                 legacy.name_key = occurrence_key
                 try:
-                    self._save((legacy.document_id,))
+                    change = self._commit_registry((legacy.document_id,))
                 except Exception:
                     legacy.name_key = name_key
                     raise
+                self._publish_registry(change)
                 return legacy
             self._scan_staged(path, suffix, hexdigest)
             self._validate_file_signature(suffix, first)
@@ -582,16 +585,15 @@ class UploadAdmissionMixin:
                 document.stable_mtime_ns = int(metadata.st_mtime_ns)
                 check_authority()
                 self.documents[document_id] = document
-                self._save((document_id,))
-                # The caller unlinks the incoming name only after the control
-                # store commits. A hard link retains retry safety without a
-                # second copy of large source bytes.
-                return document
+                change = self._commit_registry((document_id,))
             except Exception:
                 self.documents.pop(document_id, None)
                 final.unlink(missing_ok=True)
                 self._fsync_directory(self.files)
                 raise
+            # The incoming link stays until the control store commits.
+            self._publish_registry(change)
+            return document
 
     @staticmethod
     def _copy_resumable_source(source: Path, destination: Path, expected_size: int, expected_digest: str) -> None:
@@ -707,11 +709,12 @@ class UploadAdmissionMixin:
             for document in created:
                 self.documents[document.document_id] = document
             try:
-                self._save(tuple(document.document_id for document in created))
+                change = self._commit_registry(tuple(document.document_id for document in created))
             except Exception:
                 for document in created:
                     self.documents.pop(document.document_id, None)
                 raise
+            self._publish_registry(change)
             return tuple(created)
 
     def source_path(self, document_id: str, *, verify_digest: bool = False) -> Path:

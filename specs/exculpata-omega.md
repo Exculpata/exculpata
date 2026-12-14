@@ -1903,3 +1903,119 @@ permission rule. An initial test implementation reused a temporary
 source directory (one failure in 4.88 s). Each negative control now has
 its own directory. `python -m pytest -q tests/test_network_contract_filenames.py`
 passed 242/242 in 36.34 s.
+
+## Act 5 review checkpoint
+
+The subsequent request is for draft pull requests for the work completed
+so far. The local-only scope at kickoff ended with that request. No merge,
+release, change to the default branch or request for an automatic review
+is part of this handoff. This is a partial verification checkpoint.
+
+### Committed sources and completed archives
+
+On `2dcfc557de1480574306afc590421e0bb7308874`,
+`python -m pytest -q tests/test_omega_commit_boundary.py` initially
+reported five failures and three passes in 40.21 s. The registry already
+contained the source when a catalog error removed the live entry or file.
+An interrupted startup also left an incompletely reconciled store in
+the cache. Direct reruns reproduced the loss of the actual stored bytes
+and a sixth failure for the legacy link. The first repair allowed a
+recursive read to publish twice. A tenth test reproduced this independently.
+
+Only a failed admission before registry commit now rolls back its new
+bytes. A failed catalog update stays pending until the next active store
+access or mutation. A restart still reconciles from the registry. Reads
+in a publication callback do not republish. A nested source write is
+refused. The upload module ceiling fell from 677 to 674 lines.
+
+`make fixture-check` passed for 761 sources before the broader run.
+`python -m pytest -q tests/test_{omega_commit_boundary,omega_stateful_model,source_size_ratchet,import_boundaries,transaction_boundaries,db_access_ratchet,upload_occurrences,indexed_upload_names,indexed_search_workbench,upload_pilot,upload_status_race,lfp_dii_admission,load_file_admission}.py --durations=12`
+passed 234 tests in 304.82 s.
+
+In the first six-by-four recovery run, the binder endpoint returned
+HTTP 200 after a simulated short exhibit. Four purge checks incorrectly
+expected a completed exit from the current-exit query, which only returns
+closing or confirmed exits. The corrected check requires no current exit,
+a deleted lifecycle and a retained deleted history row bound to the same
+purge identifier. All four recovery runs then passed in 12.78 s.
+
+`python -m pytest -q tests/test_omega_archive_publication.py` initially
+failed all six tests in 1.07 s. A short or substituted member could
+survive packaging of a selective disclosure. Both packaging paths now
+replay the finished ZIP against the root held before the write.
+The source verifier and standalone file have the same SHA-256,
+`bf02f493b318adff8b2d1b2ccf4e13e512a140f0ed6fc00290d3a6d2c6da103e`.
+Verification can hold the decompressed binder in memory up to the existing
+250 MiB content limit, in addition to the ZIP and process overhead.
+The streaming handoff memory target does not apply to binder generation.
+
+### Observed restart and state checks
+
+`python -u -m tests.test_omega_crash_matrix` passed 24/24 in 94.072 s.
+The 24 ordered JSON lines including timing and per-run identifiers have
+SHA-256 `64f375602d2e8404f951fc0778275d64eba961c2154bfd411f521655d1748a1a`.
+The six boundaries are admission, index publication, review sweep,
+authenticated import, binder export and explicit purge. Each saw one
+SIGKILL exit (-9), one simulated ENOSPC, one actual second-writer
+SQLITE_BUSY (5) and one short write. Three short writes used a child
+file-size limit and measured 2,104-byte partial WALs (778). The other
+three shortened staged source, snapshot or exhibit content. These are
+selected process and storage failure points, with no power-loss claim.
+
+For all 24, SQLite integrity and foreign-key checks passed, the revoked
+principal remained denied and there were no lost committed originals or
+leaked response leases. Two reopens produced the same recovery digest.
+Digests cover the source identities, selected review state, bindings and
+outcomes under test. Session and audit timestamps can change. Interrupted
+imports can leave separate owner-only incomplete copies. Retrying a purge
+required a new signed session and explicit consent. The post-fix command
+`python -m pytest -q tests/test_omega_archive_publication.py tests/test_omega_crash_matrix.py tests/test_courtroom_{binder,disclosure}.py tests/test_binder_supplement.py`
+passed 46 cases in 36.49 s.
+
+An initial publication scan flagged generated local Hypothesis constants
+containing a compatibility name. The generated cache was moved outside the
+checkout. Stateful runs now use a private temporary directory and restore
+the previous setting on failure. The publication rules are unchanged.
+`python -m pytest -q -s tests/test_omega_stateful_model.py tests/test_omega_gauntlet_verification.py -k "hypothesis_histories or source_constants or model_sequences"`
+passed 3 tests, 23 deselected, in 59.05 s and left no checkout cache.
+
+The longer `OMEGA_FUZZ_EXAMPLES=5000 python -u -m tests.test_omega_stateful_model`
+run was interrupted for the review handoff. The last progress line was
+600 generated schedules and 6,914 checkpoints. There is no final distinct
+count or stress pass. The model uses two SQLite connections, signed preview
+identities, a scripted proposal client, local grant checks and disposable
+storage. It does not certify deployed gateway behavior or learned-model
+accuracy. Large parser and mutation campaigns, formal refinement, the two
+adversarial review rounds and the final combined gates remain open.
+
+### Review publication preflight
+
+A local tree check with a pre-rename installation flagged the synthetic
+owner path in `tests/test_publication_gate.py`. That test is byte-identical
+to the upstream base. The supported installer, checker and all companion
+files were taken directly from the verified remote base
+`0aa1ec4220514f1f4b8e1127fe9887267a39b466`. The installer pinned a new
+external hook with the existing external Python and pypdf 6.20.0.
+Each installed source file compared equal to its upstream blob.
+The previous installation remains intact. No rule, exception, identity,
+media disposition or deny-list setting was added or overridden.
+
+### Disk-backed scale result for review
+
+The run already in progress on the Act 4 snapshot
+`2dcfc557de1480574306afc590421e0bb7308874` finished in 1,817.62 s.
+`PYTHONPATH=src:. python -u scripts/omega-scale-100k.py --work-dir "$SCRATCH/scale100g"`
+passed the performance and integrity checks on ordinary files in this
+environment. This measurement predates the Act 5 storage changes.
+
+After a process kill, admission recovered the identical 50,000-document,
+288,164-unit prefix. The full 100,000-source digest matched the earlier
+runs. A separate kill during indexing left 50,000 entries to recover and
+50,000 to rebuild. All 50 exact targets were found and all 50 hybrid
+targets ranked first. The exact p95 was 45.250 ms. Across 3,132 concurrent
+reads the p95 was 60.962 ms with no timeouts. The 1,000 supplemental index
+updates measured 21.030 ms p95. Separate admission measured 29.615 ms p95.
+Peak process memory was 289.76 MiB. The final audit found 101,000 documents,
+582,082 units and no loss, corruption or orphaned entries. Earlier missed
+timings remain relevant under contention. The SHA-256 of `result.json` is
+`75b9c55add5575c8e3ee221a6960358f93f0b496ad16dfbf128272dcc06202e5`.

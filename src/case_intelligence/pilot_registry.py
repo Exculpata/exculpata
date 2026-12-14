@@ -18,6 +18,14 @@ from .pilot_records import PilotUnit, PilotDocument, PilotStoreChange, _PILOT_DO
 
 class SourceRegistryMixin:
     @staticmethod
+    def _fsync_directory(path: Path) -> None:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    @staticmethod
     def _document_payload(document: PilotDocument) -> dict[str, object]:
         return {name: getattr(document, name) for name in _PILOT_DOCUMENT_FIELDS}
 
@@ -340,10 +348,11 @@ class SourceRegistryMixin:
             os.close(directory_fd)
         self._fsync_directory(self.derived)
 
-    def _save(
+    def _commit_registry(
         self, document_ids: Sequence[str] | None = None,
         *, removed_document_ids: Sequence[str] = (),
-    ) -> None:
+    ) -> PilotStoreChange:
+        """Commit the registry before any listener can observe the new identities."""
         self._ensure_writable()
         selected_ids = (
             tuple(self.documents) if document_ids is None else tuple(dict.fromkeys(document_ids))
@@ -358,13 +367,39 @@ class SourceRegistryMixin:
         removed = tuple(dict.fromkeys(removed_document_ids))
         if set(selected_ids) & set(removed):
             raise RuntimeError("pilot source registry delta is invalid")
-        self._persist_registry_delta(tuple(selected), removed)
+        change = PilotStoreChange(tuple(selected), removed)
+        self._persist_registry_delta(change.upserted, change.removed_document_ids)
         self.revision += 1
+        return change
+
+    def retry_catalog(self) -> None:
+        """Retry a missed projection before another mutation. Reopening reconciles all rows."""
+        with self._lock:
+            if self._pending_catalog is None or self._publishing_catalog:
+                return
+            self._ensure_active()
+            self._publishing_catalog = True
+            try:
+                self._on_change(self._pending_catalog)
+                self._pending_catalog = None
+            finally:
+                self._publishing_catalog = False
+
+    def _publish_registry(self, change: PilotStoreChange) -> None:
+        # This boundary is outside every admission rollback region. A downstream
+        # failure may require a catalog retry, never deletion of a committed file.
         try:
             if self._on_change is not None:
-                self._on_change(PilotStoreChange(tuple(selected), removed))
+                self._pending_catalog = change
+                self.retry_catalog()
         finally:
-            self.source_changes.publish(selected, removed)
+            self.source_changes.publish(change.upserted, change.removed_document_ids)
+
+    def _save(
+        self, document_ids: Sequence[str] | None = None,
+        *, removed_document_ids: Sequence[str] = (),
+    ) -> None:
+        self._publish_registry(self._commit_registry(document_ids, removed_document_ids=removed_document_ids))
 
     def remove(self, document_id: str) -> None:
         with self._lock:

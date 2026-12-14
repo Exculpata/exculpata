@@ -31,6 +31,8 @@ def source_store(bench, matter, *, archive=False):
         existing = bench._stores.get(matter.matter_id)
         if existing is not None and not archive:
             if not existing._read_only or state != 'active':
+                if state == 'active':
+                    existing.retry_catalog()
                 return existing
             existing.close()
             bench._stores.pop(matter.matter_id)
@@ -47,13 +49,17 @@ def source_store(bench, matter, *, archive=False):
         )
         if archive:
             return store
-        bench._stores[matter.matter_id] = store
         if not frozen:
-            if store.documents:
-                bench.workspace.reconcile_source_organizations(matter.matter_id, tuple(
-                    (doc.document_id, doc.origin, doc.relative_path or doc.display_name)
-                    for doc in store.documents.values()))
-            bench._sync_source_catalog(matter, tuple(store.documents.values()))
+            try:
+                if store.documents:
+                    bench.workspace.reconcile_source_organizations(matter.matter_id, tuple(
+                        (doc.document_id, doc.origin, doc.relative_path or doc.display_name)
+                        for doc in store.documents.values()))
+                bench._sync_source_catalog(matter, tuple(store.documents.values()))
+            except BaseException:
+                store.close()
+                raise
+        bench._stores[matter.matter_id] = store
         return store
 
 
