@@ -66,7 +66,7 @@
     {% if results.exclusions %}<div class="find-coverage-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></svg><div>
       <p>Some sources couldn't be searched yet.</p>
       <span>{% for reason, count in results.exclusions.items() %}{{ count }} {{ 'still preparing or need attention' if reason == 'Not ready' else 'have incomplete page coverage and were left out' if reason == 'Incomplete page coverage' else 'outside the selected scope' if reason == 'Outside search scope' else 'have no readable text' }}{% if not loop.last %} · {% endif %}{% endfor %}. <a href="/matters/{{ matter.slug }}/setup?view=list">Review sources</a></span>
-      {% if results.gaps %}<details><summary>Check each source left out</summary><ul>{% for gap in results.gaps %}<li>{{ gap.source_name }} · {{ gap.reason }}</li>{% endfor %}</ul></details>{% endif %}
+      {% set visible_gaps = results.gaps | rejectattr('reason', 'equalto', 'excluded') | list %}{% if visible_gaps %}<details><summary>Check each source left out</summary><ul>{% for gap in visible_gaps %}<li>{{ gap.source_name }} · {{ gap.reason }}</li>{% endfor %}</ul></details>{% endif %}
     </div></div>{% endif %}
     {% for item in results.items %}
     <article class="find-document">
