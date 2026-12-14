@@ -43,7 +43,7 @@ def test_search_return_survives_source_list_and_review_actions(tmp_path, return_
         for name in ('First.txt', 'Second.txt'):
             store.store_stream(name, 'text/plain', io.BytesIO(b'A synthetic amber bicycle.'))
         results = client.get(f'/matters/{slug}/exact-search?words=amber')
-        hit = html.unescape(re.search(r'class="find-open-source" href="([^"]+)"', results.text)[1])
+        hit = html.unescape(re.search(r'class="find-open-source" href="([^"]+)">First\.txt</a>', results.text)[1])
         origin = parse_qs(urlsplit(hit).query)['entity_return_to'][0]
         if return_kind != 'search':
             origin = 'https://example.com/' if return_kind == 'external' else '/matters/another/exact-search'
