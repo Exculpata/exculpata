@@ -24,6 +24,8 @@ def ensure_writable(bench, matter_id):
 
 
 def flush_pending_catalog(bench, matter_id):
+    if getattr(bench, 'artifact_inspection', None) is not None:
+        bench.artifact_inspection.cancel_matter(matter_id)
     with source_lock(bench, matter_id):
         with source_cache_guard(bench):
             existing = bench._stores.get(matter_id)
