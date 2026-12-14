@@ -313,7 +313,10 @@ class WorkbenchToolBackend:
                         target_doc = csv_docs[0]
                 if target_doc is not None:
                     try:
-                        built = summary.build_summary(matter.display_name, matter.slug, store, store.action_token(target_doc))
+                        collections = {r.document_id: r.collection_id for r in
+                                       self.bench.workspace.source_organizations(matter_id)}
+                        built = summary.build_summary(matter.display_name, matter.slug, store,
+                                                      store.action_token(target_doc), collections=collections)
                         load_ref = _register_doc_ref(target_doc)
                         fact_rows = []
                         for fact in built["facts"][:100]:
@@ -327,6 +330,13 @@ class WorkbenchToolBackend:
                             "notice": built["notice"], "counts": dict(built["counts"]),
                             "facts": fact_rows, "truncated": len(built["facts"]) > 100,
                         }
+                        if target_doc.relative_path.casefold().endswith(".dat"):
+                            from .production_proof import volume_keys
+                            bates_gaps["production"] = dict(
+                                document_id=target_doc.document_id,
+                                volume=volume_keys(docs, collections, target_doc.document_id),
+                                families=built["families"], gaps=built["family_gaps"],
+                            )
                     except (ValueError, csv.Error, UnicodeDecodeError, WorkspaceProblem, UploadProblem) as exc:
                         bates_gaps["reason"] = f"Bates gaps could not be computed for {target_doc.display_name}: {exc}"
         source_refs = [ref for doc in sorted(docs, key=lambda item: (item.display_name.casefold(), item.document_id))[:50] if (ref := _register_doc_ref(doc))]

@@ -1,174 +1,307 @@
-"""Read-only DAT and OPT parsing with bounded, source-cited diagnostics."""
-import re
-from collections import namedtuple
-from dataclasses import dataclass
+"""Public load-file parsers and cross-checks of explicitly declared DAT families."""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from hashlib import sha256
+from itertools import pairwise
+import os
 from pathlib import Path
-from types import MappingProxyType
-from typing import Mapping
+import re
+import stat
+import unicodedata
 
-from case_intelligence.source_image_load_files.records import (
-    Finding as Finding, FindingSink as _Findings, LoadFileError, LoadFileLine, OptPage, RecordEvent,
-    publish_event as _publish_event,
+from .source_admission import LoadFileAdmissionError, validate_load_file
+from .source_image_load_files.delimited import (
+    DAT_INTAKE_ROLES, DAT_TEXT_HEADER_KEYS, DatRow, FieldProfile, Finding, LoadFileError, LoadFileLine,
+    OptPage, RecordEvent, _encoding as _encoding, iter_load_file_lines, parse_dat, parse_opt, propose_field_map,
+    resolve_volume_path,
 )
-from case_intelligence.source_image_load_files.stream import (
-    detect_encoding, iter_records as _records, make_cursor as _checkpoint,
-)
+from .source_image_load_files.dii import parse_dii
+from .source_image_load_files.lfp import parse_lfp
+from .source_load_file_qc import family_diagnostics, family_order_key, family_pair_diagnostics, family_record
 
-DatRow = namedtuple("DatRow", "values headers file line")
+__all__ = [
+    "DAT_INTAKE_ROLES", "DAT_TEXT_HEADER_KEYS", "DatRow", "FieldProfile", "Finding", "LoadFileError",
+    "LoadFileLine", "OptPage", "RecordEvent", "iter_load_file_lines", "parse_dat", "parse_opt",
+    "production_families", "propose_field_map", "resolve_volume_path", "unverified_family_rows",
+]
 
-
-def _encoding(path):
-    """Retain the legacy local helper while the public decoder has shared ownership."""
-    return detect_encoding(path)
-
-
-_FIELD_ALIASES = {
-    "BEGDOC": "begin_bates", "BEGBATES": "begin_bates", "ENDDOC": "end_bates",
-    "ENDBATES": "end_bates", "BEGATTACH": "begin_attachment", "ENDATTACH": "end_attachment",
-    "TEXT": "text_path", "TEXTPATH": "text_path", "NATIVE": "native_path",
-    "NATIVEPATH": "native_path", "DATE": "date", "MD5": "md5", "SHA1": "sha1", "SHA256": "sha256",
-}
-DAT_INTAKE_ROLES = frozenset({"begin_bates", "end_bates", "begin_attachment",
-                              "end_attachment", "native_path", "text_path", "date"})
-DAT_TEXT_HEADER_KEYS = frozenset(header.casefold() for header, role in _FIELD_ALIASES.items()
-                                 if role == "text_path")
+_MAX_LOAD = 16 * 1024**2
+_MAX_ROWS = 25_000
 
 
-@dataclass(frozen=True)
-class FieldProfile:
-    producer: str
-    fields: Mapping[str, str]
-
-    def __post_init__(self):
-        if (not isinstance(self.producer, str) or not self.producer
-                or not isinstance(self.fields, Mapping)
-                or any(not isinstance(h, str) or not h or not isinstance(t, str)
-                       or t not in _FIELD_ALIASES.values() for h, t in self.fields.items())
-                or len(set(self.fields.values())) != len(self.fields)):
-            raise ValueError("invalid field profile")
-        object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
-
-    @classmethod
-    def from_data(cls, data):
-        if not isinstance(data, dict) or set(data) != {"producer", "fields"}:
-            raise ValueError("invalid field profile")
-        return cls(data["producer"], data["fields"])
-
-    def to_data(self):
-        return {"producer": self.producer, "fields": dict(self.fields)}
-
-    def __hash__(self):
-        return hash((self.producer, frozenset(self.fields.items())))
-
-def propose_field_map(headers):
-    """Propose the first recognized header for each target in input order."""
-    targets = {}
-    for header in headers:
-        if header in _FIELD_ALIASES:
-            targets.setdefault(_FIELD_ALIASES[header], header)
-    return {header: target for target, header in targets.items()}
-
-def _dat_values(raw):
-    values = raw.split("\x14")
-    if all("þ" not in v or (v.startswith("þ") and v.endswith("þ") and v.count("þ") == 2) for v in values):
-        return tuple(v[1:-1] if v.startswith("þ") else v for v in values)
-    values, current, quoted = [], [], False
-    for token in re.split(r"(þ|\x14)", raw):
-        if token == "þ":
-            quoted = not quoted
-            current.append(token)
-        elif token == "\x14" and not quoted:
-            values.append("".join(current))
-            current = []
-        else:
-            current.append(token)
-    values.append("".join(current))
-    if any("þ" in v and not (v.startswith("þ") and v.endswith("þ") and v.count("þ") == 2)
-           for v in values):
-        return None
-    return tuple(v[1:-1] if v.startswith("þ") else v for v in values)
+def _bounded_digest(source):
+    digest, size = sha256(), 0
+    while block := source.read(min(1024 * 1024, _MAX_LOAD + 1 - size)):
+        size += len(block)
+        if size > _MAX_LOAD:
+            raise ValueError("load_size_or_type")
+        digest.update(block)
+    return digest.hexdigest()
 
 
-def iter_load_file_lines(path):
-    """Yield unchanged physical-line text using the shared bounded decoder.
-
-    Only physical terminators are removed. Thorn, commas, and other text have no
-    field meaning here. Unsupported encoding, a damaged later line, changed
-    source, or a line beyond the record bound raises its source-cited error;
-    consumers never receive a lossy or clipped successful line.
-    """
-    records = _records(path)
-    try:
-        for line, raw, error, state in records:
-            if error:
-                raise LoadFileError(error, path, line)
-            yield LoadFileLine(raw, str(path), line)
-    finally:
-        records.close()
+def _digest(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(descriptor, "rb") as source:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= _MAX_LOAD:
+            raise ValueError("load_size_or_type")
+        digest = _bounded_digest(source)
+        after = os.fstat(descriptor)
+        if (info.st_size, info.st_mtime_ns, info.st_ctime_ns) != (
+                after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            raise ValueError("changed_file")
+        return digest
 
 
-def parse_dat(path, *, findings=None, headers_out=None, on_event=None, cursor=None):
-    """Stream legacy rows and optional complete events from one bounded pass."""
-    sink = _Findings(findings, path)
-    headers = tuple(cursor["headers"]) if isinstance(cursor, Mapping) and isinstance(cursor.get("headers"), list) else None
-    ordinal = cursor.get("ordinal", 1) if isinstance(cursor, Mapping) else 1
-    if headers_out is not None and headers is not None:
-        headers_out.extend(headers)
-    for line, raw, error, state in _records(path, dat=True, cursor=cursor):
-        file_failure = error in {"unsupported_encoding", "read_error", "source_changed"}
-        values = _dat_values(raw) if raw is not None else None
-        if file_failure:
-            _publish_event(RecordEvent("file_failure", "document", "dat", ordinal, line,
-                headers, None, (error,)), on_event, sink)
+def _reference(value):
+    return bool(value and len(value) <= 2048 and ":" not in value
+                and not any(unicodedata.category(c) in ("Cc", "Cf") for c in value)
+                and all(part not in ("", ".", "..") and part.rstrip(" .") == part
+                        for part in re.split(r"[/\\]", value)))
+
+
+def _roles(headers, field_map):
+    result = {}
+    for i, header in enumerate(headers):
+        normalized = re.sub("[ _-]", "", header.upper())
+        role = (field_map.get(header) if field_map is not None
+                else propose_field_map([normalized]).get(normalized))
+        if role in DAT_INTAKE_ROLES:
+            if role in result:
+                raise ValueError("ambiguous_header")
+            result[role] = i
+    required = {"begin_bates", "end_bates", "begin_attachment", "end_attachment"}
+    if not required.issubset(result):
+        raise ValueError("family_columns_missing")
+    return result
+
+
+def _dat_members(path, gap, field_map):
+    members, roles = [], None
+    for row in parse_dat(path):
+        if len(members) >= _MAX_ROWS:
+            raise ValueError("dat_row_budget")
+        if roles is None:
+            roles = _roles(row.headers, field_map)
+        fields = {role: row.values[index] for role, index in roles.items()}
+        invalid = any(fields.get(k) and not _reference(fields[k]) for k in ("native_path", "text_path"))
+        record = family_record(fields)
+        reasons = list(record.diagnostics)
+        if invalid:
+            reasons.append("unsafe_member_reference")
+        if not record.bounds:
+            reasons.append("unresolved_document_range")
+        for reason in reasons:
+            gap(reason, row.line)
+        members.append((record, dict(row=row.line, begin_bates=record.begin_bates, end_bates=record.end_bates,
+                                      native_path=fields.get("native_path", ""), text_path=fields.get("text_path", "")),
+                        bool(reasons)))
+    return members
+
+
+def _index_groups(path, kind, gap):
+    groups = defaultdict(list)
+    records = 0
+    if kind == "dii":
+        references = defaultdict(list)
+
+        def observe(ordinal, directory, name):
+            nonlocal records
+            records += 1
+            if records > _MAX_ROWS:
+                raise ValueError("image_row_budget")
+            references[ordinal].append((directory + "/" if directory else "") + name)
+
+        for item in parse_dii(path, findings=[], on_image_name=observe):
+            if item.ordinal > _MAX_ROWS:
+                raise ValueError("index_row_budget")
+            for issue in item.diagnostics:
+                gap(issue, item.line)
+            groups[item.begin_bates].append(dict(index_rows=[item.line], page_labels=[],
+                paths=references.pop(item.ordinal, []), declared=item.page_count,
+                image_count=item.observed_image_entries, invalid=bool(item.diagnostics)))
+        return groups
+
+    parser = parse_opt if kind == "opt" else parse_lfp
+    group = None
+    for item in parser(path):
+        records += 1
+        if records > _MAX_ROWS:
+            raise ValueError("image_row_budget")
+        key, _, reference, start, _, _, count = item.values
+        if start == "Y":
+            group = dict(index_rows=[], page_labels=[], paths=[], declared=count, image_count=0, invalid=False)
+            groups[key].append(group)
+        elif start or count or group is None:
+            gap("invalid_document_boundary", item.line)
+            if group is not None:
+                group["invalid"] = True
+            group = None
             continue
-        if headers is None:
-            diagnostics = ("invalid_header",) if error or values is None else tuple(
-                code for code, bad in (("duplicate_header", len(set(values)) != len(values)),
-                                      ("empty_header", not all(values))) if bad)
-            headers = values if values is not None else ()
-            if headers_out is not None:
-                headers_out.extend(headers)
-            event = RecordEvent("header", "document", "dat", 0, line,
-                values, values, diagnostics, next_cursor=_checkpoint(state, "dat", ordinal, headers))
-            _publish_event(event, on_event, sink)
+        group["index_rows"].append(item.line)
+        group["page_labels"].append(key)
+        group["paths"].append(reference)
+        group["image_count"] += 1
+    return groups
+
+
+def _check_index(record, member, matches, dat_gap, index_gap):
+    if len(matches) != 1 or not record.bounds:
+        dat_gap("missing_or_ambiguous_index_document", member["row"])
+        return False
+    index = matches[0]
+    first = index["index_rows"][0]
+    _, begin, end = record.bounds
+    issue = index["invalid"]
+    count = index["image_count"]
+    declared = index["declared"]
+    if (not count or count != end - begin + 1 or len(index["paths"]) != count
+            or declared and (not re.fullmatch("[0-9]{1,9}", declared) or int(declared) != count)):
+        index_gap("page_count_mismatch", first)
+        issue = True
+    if any(not _reference(path) for path in index["paths"]):
+        index_gap("unsafe_image_reference", first)
+        issue = True
+    for n, label in enumerate(index["page_labels"]):
+        actual = family_record({"begin_bates": label, "end_bates": label})
+        if (actual.bounds != (record.bounds[0], begin + n, begin + n)
+                or n == count - 1 and label != record.end_bates):
+            index_gap("inconsistent_page_label", index["index_rows"][n])
+            issue = True
+    member.update(index_rows=index["index_rows"], page_labels=index["page_labels"], image_count=count,
+                  image_paths=index["paths"])
+    return not issue
+
+
+def _join(rows, index, dat_gap, index_gap, identity):
+    starts = Counter(record.begin_bates for record, _, _ in rows)
+    for label, matches in index.items():
+        if starts[label] != 1:
+            for match in matches:
+                index_gap("index_document_not_unique_in_dat", match["index_rows"][0])
+    grouped = defaultdict(list)
+    invalid = set()
+    for record, member, bad in rows:
+        if not record.declared:
             continue
-        diagnostics = ((error,) if error else ("invalid_quoting",) if values is None
-                       else ("field_count_mismatch",) if headers and len(values) != len(headers) else ())
-        event = RecordEvent("rejected" if diagnostics else "accepted", "document", "dat", ordinal,
-            line, headers, values, diagnostics, next_cursor=_checkpoint(state, "dat", ordinal + 1, headers))
-        _publish_event(event, on_event, sink)
-        ordinal += 1
-        if not diagnostics:
-            yield DatRow(values, headers, str(path), line)
+        key = record.begin_attachment, record.end_attachment
+        grouped[key].append((record, member))
+        if bad or not _check_index(record, member, index[record.begin_bates], dat_gap, index_gap):
+            invalid.add(key)
+        if starts[record.begin_bates] != 1:
+            dat_gap("duplicate_begin_document", member["row"])
+            invalid.add(key)
+
+    # A blank attachment field does not give a separate document permission
+    # to reuse a page inside a declared member. Track the rightmost end of
+    # every document, including rows without any relationship.
+    active = None
+    for record, member, _ in sorted((row for row in rows if row[0].bounds), key=lambda row: row[0].bounds):
+        bounds = record.bounds
+        if active and active[0].bounds[0] == bounds[0] and active[0].bounds[2] >= bounds[1]:
+            for item, reference in (active, (record, member)):
+                dat_gap("document_range_overlap", reference["row"])
+                if item.declared:
+                    key = item.begin_attachment, item.end_attachment
+                    invalid.add(key)
+                    if reference["row"] != grouped[key][0][1]["row"]:
+                        dat_gap("family_overlap", grouped[key][0][1]["row"])
+        if active is None or active[0].bounds[0] != bounds[0] or active[0].bounds[2] < bounds[2]:
+            active = record, member
+
+    # A sorted interval sweep detects overlap without expanding a Bates span.
+    intervals = [(r.attachment_bounds, key, r, m) for key, group in grouped.items()
+                 for r, m in group[:1] if r.attachment_bounds]
+    active = None
+    for bounds, key, record, member in sorted(intervals):
+        if active is not None and family_pair_diagnostics(record, active[2]):
+            invalid.update((key, active[1]))
+            dat_gap("family_overlap", member["row"])
+            dat_gap("family_overlap", active[3]["row"])
+        if active is None or active[0][0] != bounds[0] or active[0][2] < bounds[2]:
+            active = bounds, key, record, member
+
+    families = []
+    for key, group in grouped.items():
+        if key in invalid:
+            continue
+        first, last = key
+        group.sort(key=lambda item: family_order_key(item[0], ordinal=item[1]["row"]))
+        members = [m for _, m in group]
+        reasons = family_diagnostics(group[0][0],
+            parent_count=sum(r.begin_bates == first for r, _ in group),
+            terminal_count=sum(r.end_bates == last for r, _ in group))
+        if any(left[0].bounds[2] + 1 != right[0].bounds[1] for left, right in pairwise(group)):
+            reasons += ("nonconsecutive_or_overlapping_members",)
+        if reasons:
+            for reason in reasons:
+                dat_gap(reason, members[0]["row"])
+            continue
+        families.append(dict(parent=first, end_attachment=last,
+            children=[m["begin_bates"] for m in members[1:]], rows=[m["row"] for m in members],
+            members=members, **identity))
+    return families
 
 
-def parse_opt(path, *, findings=None, on_event=None, cursor=None):
-    """Stream unchanged positional rows and optional uncapped record events."""
-    sink = _Findings(findings, path)
-    ordinal = cursor.get("ordinal", 1) if isinstance(cursor, Mapping) else 1
-    for line, raw, error, state in _records(path, cursor=cursor):
-        values = tuple(raw.split(",")) if raw is not None else None
-        diagnostics = (error,) if error else ("field_count_mismatch",) if len(values) != 7 else ()
-        kind = ("file_failure" if error in {"unsupported_encoding", "read_error", "source_changed"}
-                else "rejected" if diagnostics else "accepted")
-        event = RecordEvent(kind, "page", "opt", ordinal, line, None, values, diagnostics,
-            next_cursor=_checkpoint(state, "opt", ordinal + 1, None))
-        _publish_event(event, on_event, sink)
-        if kind != "file_failure":
-            ordinal += 1
-        if not diagnostics:
-            yield OptPage(values, str(path), line)
+def unverified_family_rows(path, *, field_map=None):
+    """Identify explicit declarations even when a unique companion is missing."""
+    def read(bound, suffix):
+        records, roles = [], None
+        for row in parse_dat(bound):
+            if roles is None:
+                try:
+                    roles = _roles(row.headers, field_map)
+                except ValueError as exc:
+                    if str(exc) == "family_columns_missing":
+                        return []
+                    raise
+            if row.values[roles["begin_attachment"]] or row.values[roles["end_attachment"]]:
+                records.append(row.line)
+            if len(records) > _MAX_ROWS:
+                raise ValueError("dat_row_budget")
+        return records
 
-def resolve_volume_path(volume, value, file, line):
-    """Resolve explicit volume-relative paths with either separator."""
-    try:
-        parts = re.split(r"[/\\]", value)
-        if any(p in {"", ".", ".."} or ":" in p or "\0" in p for p in parts):
-            raise ValueError
-        root = Path(volume).resolve()
-        resolved = root.joinpath(*parts).resolve()
-        if resolved == root or not resolved.is_relative_to(root):
-            raise ValueError
-        return resolved
-    except (ValueError, OSError, RuntimeError) as error:
-        raise LoadFileError("unsafe_path", file, line) from error
+    return validate_load_file(path, suffix=".dat", read_validated=read)
+
+
+def production_families(dat, index, *, index_format=None, field_map=None):
+    """Reconcile two descriptor-bound originals. Member paths are inert data."""
+    dat, index = Path(dat), Path(index)
+    kind = (index_format or index.suffix).lower().lstrip(".")
+    if kind not in ("opt", "lfp", "dii"):
+        raise ValueError("Unsupported image index")
+    gaps, families = [], []
+    identity = dict(index_format=kind)
+
+    def read(path, fmt, parser):
+        digest = _digest(path)
+        identity["dat_sha256" if fmt == "dat" else "index_sha256"] = digest
+
+        def gap(reason, row):
+            gaps.append(dict(reason=reason, row=row or 1, sha256=digest, format=fmt))
+
+        def parse(bound, suffix):
+            with bound.open("rb") as file:
+                if _bounded_digest(file) != digest:
+                    raise ValueError("changed_file")
+            return parser(bound, gap)
+
+        try:
+            records = validate_load_file(path, suffix="." + fmt, read_validated=parse)
+        except (LoadFileAdmissionError, LoadFileError) as exc:
+            gap(exc.code, exc.line)
+            records = None
+        except ValueError as exc:
+            gap(str(exc), 1)
+            records = None
+        return records, gap
+
+    rows, dat_gap = read(dat, "dat", lambda path, gap: _dat_members(path, gap, field_map))
+    images, index_gap = read(index, kind, lambda path, gap: _index_groups(path, kind, gap))
+    if rows is not None and images is not None:
+        families = _join(rows, images, dat_gap, index_gap, identity)
+    if identity["dat_sha256"] != _digest(dat) or identity["index_sha256"] != _digest(index):
+        raise ValueError("Production changed during family review")
+    return dict(families=families, gaps=gaps, **identity,
+                status="partial" if gaps else "verified" if families else "not_declared")

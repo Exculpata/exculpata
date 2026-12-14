@@ -1,10 +1,12 @@
 """Application boundaries for ongoing matters and explicitly confirmed exits."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 import re
 import threading
 from datetime import timedelta
+import uuid
 
 from .pilot_uploads import PilotStore, securely_delete_owned_tree
 from .upload_contracts import UploadProblem
@@ -35,6 +37,16 @@ def source_store(bench, matter, *, archive=False):
             existing.close()
             bench._stores.pop(matter.matter_id)
         frozen = archive or state != 'active'
+
+        @contextmanager
+        def _reserve_forensics(amount: int, purpose: str):
+            operation = f'forensics-{uuid.uuid4().hex}'
+            bench.reserve_temporary_space(matter.matter_id, operation, amount, purpose=purpose)
+            try:
+                yield
+            finally:
+                bench.release_temporary_space(matter.matter_id, operation)
+
         store = PilotStore(
             bench.storage.matters / matter.matter_id / 'sources',
             document_file_limit=bench.storage_policy.document_file_bytes,
@@ -46,6 +58,7 @@ def source_store(bench, matter, *, archive=False):
             malware_scan_mode=bench.malware_scan_mode,
             read_only=frozen,
             write_check=lambda: ensure_writable(bench, matter.matter_id),
+            reserve_space=None if frozen else _reserve_forensics,
         )
         if archive:
             return store

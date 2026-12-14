@@ -21,7 +21,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from case_intelligence.exact_index import ExactIndex
+from case_intelligence.exact_index import INDEX_FILENAME, ExactIndex
 from case_intelligence.hybrid_retrieval import (
     DeterministicEmbeddingAdapter, DeterministicReranker, HybridRetriever, InMemoryHybridBackend,
 )
@@ -116,7 +116,7 @@ def _admission(folder, count, supplement, *, crash):
                 if crash:
                     _receipt(folder, "admission_before_kill", **prefix)
                 else:
-                    before = json.loads((folder / "admission_before_kill.json").read_text())
+                    before = json.loads(_receipt_path(folder, "admission_before_kill").read_text())
                     if any(before[key] != value for key, value in prefix.items()):
                         raise AssertionError("A previously committed source or unit changed")
                     _receipt(folder, "admission_after_kill", **prefix)
@@ -131,7 +131,7 @@ def _admission(folder, count, supplement, *, crash):
 
 
 def _index(folder):
-    return ExactIndex(folder / "verified-exact.sqlite3")
+    return ExactIndex(folder / INDEX_FILENAME)
 
 
 def _build(folder, count, supplement, *, crash):

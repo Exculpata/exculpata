@@ -17,6 +17,7 @@ from .proof_bundle import (
     ProofBundle, SCHEMA, canonical, coverage_gaps, coverage_manifest, proof_root, receipt_unit, unpack_proof, verify_proof_bundle,
 )
 from .native_pdf import extract_pdf_pages
+from .production_proof import check_active_volume, required_originals
 from .source_locations import SourceScanItem
 from .visual_evidence import VisualEvidenceUnavailable, render_cited_page, supports_visual_render
 
@@ -210,6 +211,12 @@ def _compile(backend, runtime, result, matter, store, scratch):
         if table := runtime.table_query(rec.receipt_id):
             query, refs = table
             receipts[-1]["table"] = {**query, "spans": indices(refs)}
+        if rec.operation == "production_summary" and (binding := runtime.production_query(rec.receipt_id)):
+            check_active_volume(backend.bench.workspace, matter.matter_id, store, population, binding)
+            for key in required_originals(binding, population):
+                if key not in originals:
+                    originals[key] = _original(backend.bench, store, store.get(key), scratch)
+            receipts[-1]["production"] = binding
         if rec.operation == "reference_audit":
             from .reference_audit_proof import bind_reference_audit
             if audit is None:
@@ -336,6 +343,10 @@ def _replay_saved_proof_locked(
     current = _scoped_inventory(store, selected, row_cache)
     has_audit = any(r["operation"] == "reference_audit" for r in proof["receipts"])
     bound = {s["document_id"] for s in proof["spans"]}
+    bindings = [r["production"] for r in proof["receipts"] if "production" in r]
+    for binding in bindings:
+        check_active_volume(bench.workspace, matter.matter_id, store, current, binding)
+        bound.update(required_originals(binding, current))
     if has_audit:
         bound.update(r["document_id"] for r in current if r["status"] == "ready")
     originals = {
@@ -355,7 +366,8 @@ def _replay_saved_proof_locked(
             raise ValueError("Passage changed.")
         span_checks.append((span["support_token"], doc_id, excerpt))
     _check_projection(proof, payload)
-    if cache_key is not None:
+    # Volume membership is live catalog state, separate from source versions.
+    if cache_key is not None and not bindings:
         _cache_put(
             cache_key,
             _VerifiedProofEntry(

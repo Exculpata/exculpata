@@ -39,8 +39,10 @@ _AUDIT_DETAIL_STATES = {
     "flagged",
     "included",
     "excluded",
+    "not_applicable",
     "open",
     "partial",
+    "pending",
     "preparing",
     "purge_failed",
     "purging",
@@ -59,6 +61,7 @@ _AUDIT_DETAIL_STATES = {
     "scheduled",
     "unreviewed",
     "uploaded",
+    "withheld",
 }
 
 _AUDIT_NAME = re.compile(r"^[a-z][a-z0-9_.-]{2,80}$")

@@ -95,7 +95,7 @@
         <input type="hidden" name="status" value="{{ source_library.status }}">
         <label><span>Filter filenames or folders</span><input type="search" name="q" value="{{ source_library.query }}" maxlength="240" placeholder="Filename or folder…"></label>
         <label><span>Collection</span><select name="collection"><option value="">All collections</option>{% for collection in source_collections %}<option value="{{ collection.collection_id }}" {% if source_library.collection_id == collection.collection_id %}selected{% endif %}>{{ collection.name }} ({{ collection.source_count }})</option>{% endfor %}</select></label>
-        {{ field("kind", "Type", [("", "All types"), ("PDF", "PDF"), ("DOCX", "Word"), ("TXT", "Text"), ("ARCHIVE", "Archive"), ("IMAGE", "Image"), ("EMAIL", "Email"), ("SPREADSHEET", "Spreadsheet"), ("AUDIO", "Audio"), ("VIDEO", "Video")]) }}
+        {{ field("kind", "Type", [("", "All types"), ("PDF", "PDF"), ("DOCX", "Word"), ("PPTX", "Presentation"), ("MOBILE", "Mobile export"), ("TXT", "Text"), ("ARCHIVE", "Archive"), ("IMAGE", "Image"), ("EMAIL", "Email"), ("SPREADSHEET", "Spreadsheet"), ("AUDIO", "Audio"), ("VIDEO", "Video")]) }}
         {{ field("review", "Review", [("", "Any review state"), ("unreviewed", "Unreviewed"), ("reviewed", "Reviewed"), ("flagged", "Flagged")]) }}
         {{ field("matching_only", "Identical bytes", [(false, "All files"), (true, "Has copies")]) }}
         {{ field("sort", "Sort", [("newest", "Newest added"), ("oldest", "Oldest added"), ("name", "Name A–Z"), ("name_desc", "Name Z–A"), ("status", "Needs attention first")]) }}

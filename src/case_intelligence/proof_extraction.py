@@ -9,10 +9,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from .docx_extract import extract_docx_sections
+from .docx_extract import extract_docx_sections, extract_pptx_sections
 from .extended_extract import extract_delimited, extract_email, extract_email_attachments, extract_xlsx
 from .managed_storage import DEFAULT_DOCUMENT_FILE_BYTES
-from .upload_contracts import DOCUMENT_MEDIA_TYPES, DOCX_MEDIA_TYPE
+from .mobile_extract import mobile_sections
+from .upload_contracts import DOCUMENT_MEDIA_TYPES, DOCX_MEDIA_TYPE, MOBILE_MEDIA_TYPES, PPTX_MEDIA_TYPE
 from .pilot_uploads import PilotStore
 from .pilot_records import PilotUnit
 from .retrieval_candidates import Candidate
@@ -51,7 +52,12 @@ def _native(row: dict, path: Path) -> tuple[list[PilotUnit], int]:
     if kind == DOCX_MEDIA_TYPE:
         units = [PilotUnit(s.section_number, s.text) for s in extract_docx_sections(path)]
         return units, len(units)
-    if kind == "message/rfc822":
+    if kind == PPTX_MEDIA_TYPE:
+        units = [PilotUnit(s.section_number, s.text, location_label=f"Slide {s.slide}") for s in extract_pptx_sections(path)]
+        return units, len(units)
+    if kind in MOBILE_MEDIA_TYPES.values():
+        sections, _ = mobile_sections(path, Path(name).suffix.casefold())
+    elif kind == "message/rfc822":
         sections = extract_email(path)
     elif kind in {"text/csv", "text/tab-separated-values"}:
         sections = extract_delimited(path, "," if kind == "text/csv" else "\t")

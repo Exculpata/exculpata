@@ -278,6 +278,34 @@ Native extraction, production and reference audits still require the live
 application verifier. Private notes and other matter files are covered by
 the full snapshot commitment and omitted from public openings.
 
+### Discovery in the private binder
+
+With discovery-production sources, the counsel screen links to
+`review/discovery.json`. The linked report includes the selected inspection
+coverage, layer and revision locators, recording findings by track, linked
+production families, movement analysis, financial results and open gaps.
+It excludes duplicate Office layer text and page OCR. The original exhibits
+can still contain hidden text, prior revisions or privileged annotations.
+Protect the whole ZIP and the extracted folder. A selective opening that
+includes an exhibit supplies **the whole original**, including any material
+that a viewer hides. Inspect every selected dependency before disclosure.
+
+The standalone verifier replays signed running balances in chains of up
+to 4,999 entries per calculation, conditional FIFO, LIFO and lowest
+intermediate balance steps, exact ownership bounds and the affine clock
+constraints. It checks cited originals by digest. It cannot independently
+read a statement, decide which deposit to trace, authenticate column
+meanings, infer an owner, or establish whether a silence was deliberate.
+An unresolved carry or unreadable input requires review. Check the gaps in
+the private report before relying on a calculation or preparing a subset.
+Independent clock replay requires integral millisecond operands and bounds
+in the portable safe-integer range.
+
+The 250 MiB limit for all expanded binder members still applies. A long
+recording may fit the inspection workflow and exceed the offline export
+limit. Confirm the receipt and each intended exhibit before leaving the
+connected workspace.
+
 For an automated synthetic rehearsal, run the trial loopback test with a
 fresh temporary directory. Set `TRUSTED_ROOT` to the **Synthetic trusted
 binder root** printed from the HTTP header. Supply its extracted binder

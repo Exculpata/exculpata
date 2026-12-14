@@ -290,6 +290,14 @@ def _render_offline_index(
     )
     scope_badge = "Cited Exhibits Only" if scope == "cited" else "All Retained Exhibits"
 
+    compiled_section = ""
+    if any(item["path"] == "review/discovery.json" for item in evidence["files"]):
+        compiled_section = (
+            '<section class="section"><h2>Compiled discovery</h2>'
+            '<p>Private review leads and conditional models. Verify the originals, assumptions and gaps.</p>'
+            '<a href="review/discovery.json" download>Save cited findings and calculation steps (JSON)</a>'
+            f'<p>{len(evidence["solver_gaps"])} open review gaps</p></section>'
+        )
     evidence_digest = hashlib.sha256(canonical(evidence)).hexdigest()
     payload = base64.b64encode(canonical({"evidence": evidence, "proofs": proofs})).decode("ascii")
     script = "\n".join(_asset(asset, ".js") for asset in (
@@ -357,6 +365,7 @@ def _render_offline_index(
     {clips_section}
     {dossier_section}
     {triage_section}
+    {compiled_section}
     <section class="section">
       <h2>Work Product, Reports &amp; Transcripts</h2>
       <ul class="wp-list">{wp_rows or '<li class="sub">No work-product files included.</li>'}</ul>
@@ -562,8 +571,10 @@ def build_courtroom_binder_artifact(
             catalog = {entry["document_id"]: entry for entry in exhibits}
             selected, chapters, solver_rows, gaps, roles = set(catalog), [], [], [], {}
             if actor_id:
-                selected, chapters, solver_rows, gaps, roles = review_material(
+                selected, chapters, solver_rows, gaps, roles, compiled = review_material(
                     bench, matter, actor_id, documents)
+                if compiled:
+                    _write_member(out_zip, "review/discovery.json", canonical(compiled))
             if chapters:
                 from .courtroom_deck import add_chapter_intervals
                 add_chapter_intervals(matter, actor_id, chapters, clip_requests)

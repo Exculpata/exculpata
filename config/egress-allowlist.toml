@@ -958,9 +958,9 @@ digest = "98964a21992590a87f116951331000c6e5fb82adce75264c29812a5a4c5a2431"
 detail = "preservation.zip"
 
 [[source]]
-path = "src/case_intelligence/docx_extract_helper.py"
+path = "src/case_intelligence/office_layers.py"
 kind = "host"
-digest = "b159efb69dd7e41ac380559eea1ea39d0baa07e690034d653e13f37ecbc33213"
+digest = "933529fdf1e49d5a96b070a4b69c391b25a678c9d76264da8294912b2e65a79b"
 detail = "schemas.openxmlformats.org"
 
 [[source]]

@@ -20,7 +20,13 @@ from .case_assistant_calculations import (
     run_calculation,
 )
 from .case_assistant_table_ops import format_exact_decimal_value
+from .funds_models import ownership_bounds, reconcile_statements, trace_funds
 from .solver_spans import checked_pages, table_rows
+
+__all__ = [
+    "disclosure_calculations", "graph_with_receipts", "ownership_bounds",
+    "reconcile_flows", "reconcile_statements", "trace_funds",
+]
 
 
 def _quantity(raw):
@@ -439,9 +445,9 @@ def graph_with_receipts(spans, *, namespace=""):
     return graph, list(dag.nodes.values()), invalid
 
 
-def reconcile_flows(spans: Sequence[Mapping[str, str]]) -> dict:
+def reconcile_flows(spans: Sequence[Mapping[str, str]], *, compiled=False) -> dict:
     graph, _, _ = graph_with_receipts(spans)
-    if not graph["holdings"] and not graph["transfers"]:
+    if not compiled and not graph["holdings"] and not graph["transfers"]:
         graph["gaps"].append("No complete issuer or wire table. Check source columns.")
     return graph
 

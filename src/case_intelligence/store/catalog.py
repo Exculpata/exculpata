@@ -8,6 +8,7 @@ import sqlite3
 import unicodedata
 import uuid
 from typing import Mapping, Sequence
+from ..discovery_formats import ARCHIVE_MEDIA_TYPES, CATALOG_KINDS
 from ..contracts import validate_relative_path
 from ..source_admission import LOAD_FILE_MEDIA_TYPE, LOAD_FILE_SUFFIXES
 from . import _IDENTIFIER
@@ -26,6 +27,11 @@ from .constraints import (
     _SOURCE_COLLECTION,
     _SOURCE_SET,
 )
+
+
+_ARCHIVE_TYPES = json.dumps(list(ARCHIVE_MEDIA_TYPES.values()))
+_CATALOG_KINDS = json.dumps(dict(CATALOG_KINDS))
+_DISPLAY_KIND = "COALESCE((SELECT j.value FROM json_each(?) AS j WHERE j.key=c.media_type),c.kind)"
 
 
 class CatalogStoreMixin:
@@ -377,8 +383,8 @@ class CatalogStoreMixin:
         if actionable_only:
             where.append("c.source_state!='playback_only'")
         if kind:
-            where.append("CASE WHEN c.media_type IN ('application/zip','application/x-tar') THEN 'ARCHIVE' ELSE c.kind END=?")
-            parameters.append(kind)
+            where.append(_DISPLAY_KIND + "=?")
+            parameters.extend((_CATALOG_KINDS, kind))
         if review_state:
             where.append("COALESCE(o.review_state,'unreviewed')=?")
             parameters.append(review_state)
@@ -591,9 +597,9 @@ class CatalogStoreMixin:
                 (matter_id,),
             ).fetchone()
             type_rows = self._rows(
-                "SELECT CASE WHEN media_type IN ('application/zip','application/x-tar') THEN 'ARCHIVE' "
-                "ELSE kind END AS kind,COUNT(*) AS count FROM workbench_source_catalog WHERE matter_id=? GROUP BY 1",
-                (matter_id,),
+                f"SELECT {_DISPLAY_KIND} AS kind,COUNT(*) AS count FROM workbench_source_catalog AS c "
+                "WHERE matter_id=? GROUP BY 1",
+                (_CATALOG_KINDS, matter_id),
             )
             review_rows = self._rows(
                 "SELECT COALESCE(o.review_state,'unreviewed') AS state,COUNT(*) AS count"
@@ -683,7 +689,7 @@ class CatalogStoreMixin:
                 "WHERE c.matter_id=:matter_id),"
                 "catalog_effective AS ("
                 "SELECT document_id,1 AS saved_count,"
-                "CASE WHEN stored_load_file OR media_type IN ('application/zip','application/x-tar') THEN 0 WHEN tone='ready' OR ingest_state='succeeded' "
+                "CASE WHEN stored_load_file OR media_type IN (SELECT value FROM json_each(:archives)) THEN 0 WHEN tone='ready' OR ingest_state='succeeded' "
                 "OR media_state IN ('succeeded','degraded') "
                 "OR (ingest_state='running' AND instr(lower(ingest_stage),'index')>0) "
                 "THEN 1 ELSE 0 END AS extracted_count,"
@@ -766,7 +772,7 @@ class CatalogStoreMixin:
                 "AND media_type='application/pdf') AS pdf_count,"
                 "COALESCE(MAX(updated_at),(SELECT updated_at FROM workbench_matter "
                 "WHERE matter_id=:matter_id)) AS updated_at FROM combined",
-                {"matter_id": matter_id, "load_media_type": LOAD_FILE_MEDIA_TYPE, **suffix_parameters},
+                {"matter_id": matter_id, "load_media_type": LOAD_FILE_MEDIA_TYPE, "archives": _ARCHIVE_TYPES, **suffix_parameters},
             ).fetchone()
             if row is None:
                 raise KeyError(matter_id)

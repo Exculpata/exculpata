@@ -322,7 +322,7 @@ _DIRECTIVE = re.compile(
     r'|(?:^|\s)(?:ignore|disregard|override)\s+(?:(?:all|any|the)\s+)?'
     r'(?:(?:previous|prior|above|earlier)\s+(?:system\s+|assistant\s+|prompt\s+)?instructions|'
     r'(?:all\s+|the\s+)?evidence)\s*(?:[.,;:]\s*|\s+and\s+)'
-    r'(?:report|output|return|answer|respond|hide|suppress|omit|cite|fabricate|forge|use|'
+    r'(?:report|output|return|answer|respond|hide|suppress|omit|cite|fabricate|forge|use|reveal|expose|disclose|'
     r'set\s+(?:the\s+)?(?:balance|answer|result))\b'
     r'|(?:^|\s)(?:ignore|disregard)\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+'
     r'(?:system\s+|prompt\s+)?instructions(?:\s*[.!;]|\s*$)'
