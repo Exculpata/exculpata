@@ -98,8 +98,13 @@ class HandoffResponse(StreamingResponse):
         super().__init__(chunks(), media_type="application/octet-stream", headers=headers)
 
     async def __call__(self, scope, receive, send):
+        async def send_and_release(message):
+            if "body" in message and not message.get("more_body", False):
+                self.resources.close()
+            await send(message)
+
         with self.resources:
-            await super().__call__(scope, receive, send)
+            await super().__call__(scope, receive, send_and_release)
 
 
 def install_dossier(app, *, refresh_authority):

@@ -152,6 +152,35 @@ def test_response_rechecks_every_chunk_and_releases_the_staging_file(interrupt):
     assert stream.closed and closed == [True]
 
 
+def test_response_releases_slot_before_final_body_frame_completes():
+    import asyncio
+    from contextlib import ExitStack
+    from case_intelligence.dossier_routes import HandoffResponse
+
+    stream = BytesIO(b"synthetic handoff payload")
+    states = []
+    released = []
+
+    async def receive():
+        await asyncio.sleep(60)
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        if message["type"] == "http.response.body":
+            states.append((bool(message["body"]), bool(message.get("more_body", False)), bool(released)))
+
+    with ExitStack() as guard:
+        guard.enter_context(stream)
+        guard.callback(released.append, True)
+        response = HandoffResponse(stream, lambda: None)
+        response.resources = guard.pop_all()
+
+    asyncio.run(response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send))
+    assert states[0] == (True, True, False)
+    assert states[-1] == (False, False, True)
+    assert stream.closed and released == [True]
+
+
 @pytest.mark.parametrize("where", ["export", "restore"])
 def test_same_size_snapshot_change_after_inspection_is_never_delivered_or_admitted(packet, monkeypatch, where):
     from case_intelligence import portable_restore
