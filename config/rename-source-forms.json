@@ -316,7 +316,7 @@
           "source_line_sha256": "fc21f7f16b1ff701ed11bf50ba5d84a1c58d58b9c56320d4654fcc9cadcde8d9"
         },
         {
-          "line": 560,
+          "line": 530,
           "identifier": "unsupported legacy syntax (mapping unpacking); use immutable contract-based construction",
           "function": "_configure",
           "reason": "Serialize the installed identity and endpoint settings. Only legacy bundled profiles include their saved GPU and model selections. This receipt covers the complete installation mapping, including its auth and destination fields.",

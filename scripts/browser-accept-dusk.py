@@ -10,10 +10,10 @@ from browser_acceptance.inspection import CONTRAST
 def verify_contrast_compositing(driver):
     """Exercise the actual browser calculation with independently known colors."""
     cases = (
-        ('half opacity on white', 'background:white;color:black', '', 'opacity:.5', None,
-         [127.5, 127.5, 127.5], [255, 255, 255]),
         ('inherited dark surface', 'background:rgb(20,20,20);color:white',
          '', '', None, [255, 255, 255], [20, 20, 20]),
+        ('half opacity on white', 'background:white;color:black', '', 'opacity:.5', None,
+         [127.5, 127.5, 127.5], [255, 255, 255]),
         ('alpha foreground', 'background:white', '', 'color:rgba(0,0,0,.5)',
          None, [127.5, 127.5, 127.5], [255, 255, 255]),
         ('translucent nested surface', 'background:black;color:white',

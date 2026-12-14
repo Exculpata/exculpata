@@ -128,7 +128,7 @@ from installer.health import (
     _wait_health as _wait_health,
 )
 from installer.provision import (
-    _provision as _provision, _restore_model_options as _restore_model_options,
+    _required_env as _required_env, _provision as _provision, _restore_model_options as _restore_model_options,
     _saved_node_arguments as _saved_node_arguments, _saved_models_verified as _saved_models_verified,
     _resume_node as _resume_node, _build_targets as _build_targets,
     _retire_bundle_settings as _retire_bundle_settings,

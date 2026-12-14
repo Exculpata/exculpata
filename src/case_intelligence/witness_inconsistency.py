@@ -1,12 +1,12 @@
 """Fail-closed comparison of attributed accounts attached to evidence assertions."""
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 from itertools import batched, combinations, groupby, product
 import re
 
-from .evidence_clock_values import read_clock, without_clocks
+from .evidence_clock_values import ClockReading, read_clock, without_clocks
 from .store_records import WorkspaceProblem
 
 LABEL = "possible inconsistency for review"
@@ -80,48 +80,89 @@ def _time_minutes(text):
     return result
 
 
-def _differences(first, second):
-    """Return only explicit, bounded surface differences; make no truth finding.
+@dataclass(frozen=True, slots=True)
+class _Surface:
+    times: frozenset[int]
+    places: frozenset[str]
+    color: tuple[str, str] | None
+    visibility: tuple[str, str] | None
+    directions: frozenset[str]
+    numbers: frozenset[str]
 
-    A one-sided place superset is intentionally ignored: extra location detail
-    alone need not contradict the shared place.
-    """
-    if first == second:
-        return ""
-    left, right = read_clock(first), read_clock(second)
+
+def _surface(text):
+    folded = text.casefold()
+
+    def single(pattern):
+        matches = set(pattern.findall(folded))
+        return matches.pop() if len(matches) == 1 else None
+
+    return _Surface(
+        frozenset(_time_minutes(text)),
+        frozenset(map(_normalized, _PLACE.findall(text))) - {"end", "night"},
+        single(_COLOR), single(_VISIBILITY),
+        frozenset(_DIRECTION.findall(folded)),
+        frozenset(_QUANTITY.findall(_TIME.sub("", text))),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Features:
+    clock: ClockReading
+    literal: _Surface
+    stripped: _Surface
+
+
+def _features(text):
+    literal = _surface(text)
+    stripped = without_clocks(text)
+    return _Features(read_clock(text), literal, literal if stripped == text else _surface(stripped))
+
+
+def _differences(first, second):
+    return _compare(_features(first), _features(second))
+
+
+def _compare(first, second):
+    """Compare only explicit features. Extra detail about a shared place is insufficient."""
+    left, right = first.clock, second.clock
+    a, b = first.literal, second.literal
     if left.raw or right.raw:
         if left.instant is None or right.instant is None:
-            if left.raw != right.raw and (left.raw or _time_minutes(first)) and (right.raw or _time_minutes(second)):
+            if left.raw != right.raw and (left.raw or a.times) and (right.raw or b.times):
                 return "unresolved clock"
         elif left.instant != right.instant:
             return "time"
-        first, second = without_clocks(first), without_clocks(second)
-    left_times, right_times = _time_minutes(first), _time_minutes(second)
-    if left_times and right_times and left_times != right_times:
+        a, b = first.stripped, second.stripped
+    if a.times and b.times and a.times != b.times:
         return "time"
-    left_places = {_normalized(value) for value in _PLACE.findall(first)} - {"end", "night"}
-    right_places = {_normalized(value) for value in _PLACE.findall(second)} - {"end", "night"}
-    if left_places - right_places and right_places - left_places:
+    if a.places - b.places and b.places - a.places:
         return "place"
-    for pattern, label in ((_COLOR, "color"), (_VISIBILITY, "visibility")):
-        lhs = {(attribute, subject) for attribute, subject in pattern.findall(first.casefold())}
-        rhs = {(attribute, subject) for attribute, subject in pattern.findall(second.casefold())}
-        if len(lhs) == len(rhs) == 1:
-            a, first_subject = lhs.pop()
-            b, second_subject = rhs.pop()
-            if first_subject == second_subject and (
-                bool(a) != bool(b) if label == "visibility" else a.replace("grey", "gray") != b.replace("grey", "gray")
-            ):
-                return label
-    one, two = set(_DIRECTION.findall(first.casefold())), set(_DIRECTION.findall(second.casefold()))
-    if one and two and one.isdisjoint(two):
+    if a.color and b.color and a.color[1] == b.color[1]:
+        if a.color[0].replace("grey", "gray") != b.color[0].replace("grey", "gray"):
+            return "color"
+    if a.visibility and b.visibility and a.visibility[1] == b.visibility[1]:
+        if bool(a.visibility[0]) != bool(b.visibility[0]):
+            return "visibility"
+    if a.directions and b.directions and a.directions.isdisjoint(b.directions):
         return "direction"
-    # Times are a kind of number and have already received the more useful label.
-    left_numbers = set(_QUANTITY.findall(_TIME.sub("", first)))
-    right_numbers = set(_QUANTITY.findall(_TIME.sub("", second)))
-    if left_numbers and right_numbers and left_numbers != right_numbers:
+    if a.numbers and b.numbers and a.numbers != b.numbers:
         return "quantity"
     return ""
+
+
+def _encoded(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def _identity(prefix, left, right):
+    # Preserve the canonical JSON array used by existing review decisions.
+    digest = hashlib.sha256(prefix + left + b"," + right + b"]]")
+    return "witness-inconsistency-" + digest.hexdigest()
+
+
+def _prefix(matter_id, difference):
+    return b"[" + _encoded(matter_id) + b"," + _encoded(difference) + b",["
 
 
 class WitnessInconsistencyService:
@@ -142,11 +183,10 @@ class WitnessInconsistencyService:
         return CitedPassage(**{key: account[key] for key in required})
 
     @staticmethod
-    def _candidate(matter_id, first, second, comparison, difference):
-        ordered = [asdict(WitnessInconsistencyService._citation(account))
-                   for account in sorted((first, second), key=lambda row: row["account_id"])]
-        identity = json.dumps([matter_id, difference, ordered], sort_keys=True, separators=(",", ":"))
-        candidate_id = "witness-inconsistency-" + hashlib.sha256(identity.encode()).hexdigest()
+    def _candidate(matter_id, first, second, comparison, difference, *, review_state="unreviewed"):
+        citations = [row.get("_passage") or WitnessInconsistencyService._citation(row) for row in (first, second)]
+        ordered = sorted(citations, key=lambda passage: passage.account_id)
+        candidate_id = _identity(_prefix(matter_id, difference), *(_encoded(asdict(row)) for row in ordered))
         wording = tuple(row.get("_review_text", row["excerpt"]) for row in (first, second))
         places = [_PLACE.findall(text) for text in wording]
         note = f"The cited passages differ in stated {difference}."
@@ -156,9 +196,7 @@ class WitnessInconsistencyService:
                 note += f" Compare “{times[0].group()}” and “{times[1].group()}”. The date or zone remains unresolved."
         if all(places) and places[0] != places[1]:
             note += f" Compare the locations “{places[0][0]}” and “{places[1][0]}”."
-        return InconsistencyCandidate(candidate_id, LABEL, note,
-            WitnessInconsistencyService._citation(first),
-            WitnessInconsistencyService._citation(second), comparison)
+        return InconsistencyCandidate(candidate_id, LABEL, note, *citations, comparison, review_state)
 
     def find(self, matter_id, actor_id, *, offset=0, document_ids=None, linked_tokens=None):
         with self.entities.source_guard(), self.repository.reading(matter_id, actor_id) as repo:
@@ -185,12 +223,15 @@ class WitnessInconsistencyService:
         valid = self.entities.validate_references(rows)
         current = []
         for index, row in enumerate(rows):
-            if index not in valid or self._citation(row) is None:
+            if index not in valid or (passage := self._citation(row)) is None:
                 continue
             if self.verify_source is not None and not self.verify_source(row["document_id"]):
                 continue
             text = row["excerpt"]
             row["_review_text"] = self.evidence_filter(text) if self.evidence_filter else text
+            row["_features"] = _features(row["_review_text"])
+            row["_passage"] = passage
+            row["_encoded"] = _encoded(asdict(passage))
             current.append(row)
         return current
 
@@ -208,32 +249,42 @@ class WitnessInconsistencyService:
                 for following in batched(scoped(remaining), _ACCOUNT_BATCH):
                     yield from product(valid, self._valid(following))
 
-    def _candidate_pairs(self, repo, matter_id, document_ids=None):
+    def _candidate_pairs(self, repo, matter_id, document_ids=None, *, need_identity=True):
         rows = self._account_rows(repo, matter_id)
+        prefixes = {}
         for _, accounts in groupby(rows, key=lambda row: row["assertion_id"]):
             for first, second in self._event_pairs(repo, matter_id, accounts, document_ids):
-                same_witness = _normalized(first["attributed_to"]) == _normalized(second["attributed_to"])
-                difference = _differences(first["_review_text"], second["_review_text"])
-                if difference:
-                    comparison = "same witness" if same_witness else "different witnesses on the same event"
-                    yield self._candidate(matter_id, first, second, comparison, difference), [first, second]
+                difference = _compare(first["_features"], second["_features"])
+                if not difference:
+                    continue
+                candidate_id = None
+                if need_identity:
+                    # Both batched combinations and cross-block pairs follow SQL account order.
+                    if difference not in prefixes:
+                        prefixes[difference] = _prefix(matter_id, difference)
+                    candidate_id = _identity(prefixes[difference], first["_encoded"], second["_encoded"])
+                yield candidate_id, first, second, difference
 
     def _find_current(self, repo, matter_id, *, dismissed=False, offset=0, document_ids=None, linked_tokens=None):
         states = {row["candidate_id"]: row["state"] for row in repo.connection.execute(
             "SELECT candidate_id,state FROM workbench_witness_inconsistency_review WHERE matter_id=?",
             (matter_id,))}
         results, not_shown, skipped = [], 0, 0
-        for candidate, _ in self._candidate_pairs(repo, matter_id, document_ids):
-            state = states.get(candidate.candidate_id, "unreviewed")
+        pairs = self._candidate_pairs(repo, matter_id, document_ids, need_identity=bool(states))
+        for identifier, first, second, difference in pairs:
+            state = states.get(identifier, "unreviewed")
             if (state == "dismissed") == dismissed:
                 if linked_tokens is not None:
-                    linked_tokens.update((candidate.first.support_token, candidate.second.support_token))
+                    linked_tokens.update((first["support_token"], second["support_token"]))
                 if offset > 0:
                     offset -= 1
                     skipped += 1
                     continue
                 if len(results) < MAX_CANDIDATES:
-                    results.append(replace(candidate, review_state=state))
+                    same = _normalized(first["attributed_to"]) == _normalized(second["attributed_to"])
+                    comparison = "same witness" if same else "different witnesses on the same event"
+                    results.append(self._candidate(matter_id, first, second, comparison, difference,
+                                                   review_state=state))
                 else:
                     not_shown += 1
         return CandidateResults(results, not_shown, skipped)
@@ -244,8 +295,8 @@ class WitnessInconsistencyService:
             raise WorkspaceProblem("Choose a current inconsistency candidate and review state.")
         with self.entities.source_guard():
             with self.repository.reading(matter_id, actor_id) as repo:
-                selected = next((accounts for candidate, accounts in self._candidate_pairs(repo, matter_id)
-                                 if candidate.candidate_id == candidate_id), None)
+                pairs = self._candidate_pairs(repo, matter_id)
+                selected = next(([a, b] for identifier, a, b, _ in pairs if identifier == candidate_id), None)
             with self.repository.transaction(matter_id, actor_id) as repo:
                 previous = repo.connection.execute(
                     "SELECT state FROM workbench_witness_inconsistency_review WHERE matter_id=? AND candidate_id=?",

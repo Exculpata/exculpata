@@ -32,10 +32,14 @@ def synthetic_pcm():
 
 
 class CedarProcessor(ImmediateMediaProcessor):
+    def __init__(self, recollection=RECOLLECTION):
+        super().__init__()
+        self.recollection = recollection
+
     def transcript(self, owner, external_job_id):
         result = super().transcript(owner, external_job_id)
         segment = {**result["segments"][0], "start": 0.5, "end": 2.5,
-                   "text": RECOLLECTION, "model_text": RECOLLECTION}
+                   "text": self.recollection, "model_text": self.recollection}
         return {**result, "segments": [segment]}
 
 

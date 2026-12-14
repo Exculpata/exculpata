@@ -639,61 +639,6 @@ class PilotStore(
             self._ensure_active()
             return len(self.documents)
 
-    def remove(self, document_id: str) -> None:
-        with self._lock:
-            self._ensure_writable()
-            document = self.get(document_id)
-            if document.stored_name:
-                target = self.files / document.stored_name
-                if target.parent != self.files or target.is_symlink():
-                    raise RuntimeError("pilot removal refused")
-                if target.exists():
-                    mode = target.stat(follow_symlinks=False).st_mode
-                    if not stat.S_ISREG(mode):
-                        raise RuntimeError("pilot removal refused")
-                    target.unlink()
-                    self._fsync_directory(self.files)
-            self._drop_units(document)
-            if document.playback_name and re.fullmatch(
-                r"[0-9a-f]{32}\.playback\.mp4", document.playback_name
-            ):
-                (self.derived / document.playback_name).unlink(missing_ok=True)
-                self._fsync_directory(self.derived)
-            del self.documents[document_id]
-            self._save((), removed_document_ids=(document_id,))
-
-    def _close_registry_locked(self) -> None:
-        if self._registry is not None:
-            self._registry.close()
-            self._registry = None
-
-    def close(self) -> None:
-        """Close the per-matter registry after background users have stopped."""
-
-        with self._lock:
-            self._close_registry_locked()
-            self._retired = True
-
-    def quarantine(self, destination: Path) -> Path:
-        """Atomically retire this owned source root onto the same storage boundary."""
-
-        target = Path(destination)
-        with self._lock:
-            self._ensure_writable()
-            if self.root.is_symlink() or not self.root.is_dir():
-                raise RuntimeError("matter source storage is unsafe")
-            if target.exists() or target.is_symlink():
-                raise RuntimeError("matter purge quarantine already exists")
-            if target.parent.is_symlink() or not target.parent.is_dir():
-                raise RuntimeError("matter purge quarantine is unsafe")
-            self._close_registry_locked()
-            os.replace(self.root, target)
-            self._fsync_directory(target.parent)
-            self._fsync_directory(self.root.parent)
-            self._retired = True
-        return target
-
-
 def securely_delete_owned_tree(path: Path, *, allowed_parent: Path) -> None:
     """Delete one exact owned quarantine tree without following symbolic links."""
 

@@ -630,7 +630,7 @@
                   },
                   "id": "scope",
                   "name": "Select smoke coverage",
-                  "run": "18a9dc2a0a3ad15a392807ebed8df5766fb4daa5aaef5c8a68c7c59264e84ae3"
+                  "run": "734e13d707c3d88d772c8a63442e42816abe453616c3c4ba006221d28542fc45"
                 },
                 {
                   "if": "steps.scope.outputs.run != 'true'",
@@ -968,7 +968,7 @@
                 {
                   "if": "${{ needs.change-scope.outputs.docs_only != 'true' }}",
                   "name": "Check unused imports and locals",
-                  "run": "bbf91af7ecff6fede08249196741e2f99a6384e4cea540198ad8bac995f03ab4"
+                  "run": "e02380908511a2f9e98a29901267adc07747b83fa722345466c3baa7a6c8070b"
                 },
                 {
                   "if": "${{ needs.change-scope.outputs.docs_only != 'true' }}",
@@ -1258,7 +1258,7 @@
                     "CASE_REVIEW_POSTGRES_CLIENT_PREFIX": "docker exec -i ${{ job.services.postgres.id }}"
                   },
                   "name": "Run existing PostgreSQL and pgvector acceptance",
-                  "run": "65979243bb22284ede211e66009c75028ae1684da42af6a1192bdbbc5bf36393"
+                  "run": "b7e4f2fe88f6ffb81c6605e516917babc11d620bf76ad2a4dc116a3148e69127"
                 }
               ],
               "timeout-minutes": 15

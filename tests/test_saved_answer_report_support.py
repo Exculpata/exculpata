@@ -56,7 +56,7 @@ class RetrievedTextClient:
 def cedar(tmp_path, monkeypatch):
     monkeypatch.setenv("CASE_INTELLIGENCE_STORAGE_RESERVE_GIB", "0")
     app = create_workbench_app(tmp_path / "runtime", generator=RetrievedTextClient(),
-        auth_mode="test", media_processor=CedarProcessor(), media_poll_seconds=.01)
+        auth_mode="test", media_processor=CedarProcessor(RECOLLECTION), media_poll_seconds=.01)
     with TestClient(app) as client:
         bench = app.state.workbench
         bench.answers.close()

@@ -1,5 +1,7 @@
 """Synthetic review transitions, bounded scans and citation guards."""
 
+from dataclasses import asdict
+import hashlib
 import json
 import sqlite3
 import time
@@ -182,6 +184,30 @@ def test_candidate_cap_reports_exact_omission_count(review_case, monkeypatch):
     finder.dismiss(matter, ACTOR, result[0].candidate_id)
     assert finder.find(matter, ACTOR).not_shown == result.not_shown - 1
     assert len(finder.list_dismissed(matter, ACTOR)) == 1
+
+
+def test_late_page_reuses_passage_analysis_and_preserves_review_ids(review_case, monkeypatch):
+    store, matter, finder, _ = review_case
+    rows = seed_accounts(store, finder, 80, monkeypatch)
+    readings, clock = [], witness_module.read_clock
+
+    def measured(text):
+        readings.append(text)
+        return clock(text)
+
+    monkeypatch.setattr(witness_module, 'read_clock', measured)
+    linked = set()
+    count = len(rows) * (len(rows) - 1) // 2
+    page = finder.find(matter, ACTOR, offset=count - 1, linked_tokens=linked)
+    last, = page
+    assert page.total == count and page.not_shown == 0
+    assert linked == {row['support_token'] for row in rows}
+    assert last.first.account_id == rows[-2]['account_id']
+    assert last.second.account_id == rows[-1]['account_id']
+    canonical = json.dumps([matter, 'time', [asdict(last.first), asdict(last.second)]],
+                           sort_keys=True, separators=(',', ':'))
+    assert last.candidate_id == 'witness-inconsistency-' + hashlib.sha256(canonical.encode()).hexdigest()
+    assert len(readings) <= len(rows) + 2 * len(page)
 
 
 def test_changed_account_between_scan_and_write_is_refused(review_case, monkeypatch):
