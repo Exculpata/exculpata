@@ -50,6 +50,12 @@ Implementation modules:
 
 ## Long investigations
 
+The [v3 investigation evaluation](EVAL.md#multi-turn-defense-workflow-v3)
+includes 25-, 31- and 40-turn chains and scores real tool observations,
+preserved calculation receipts, citations, missing records and abstention.
+Its reference policy is a repeatable check on the software. Use the
+separate live command to measure a configured model.
+
 An operator can set `CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS` from 4 to
 40 and `CASE_INTELLIGENCE_ASSISTANT_MAX_CALLS` from 10 to 120. The
 Workbench still defaults to 12 turns and 40 tool calls locally and 18

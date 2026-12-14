@@ -172,13 +172,15 @@ def _replay(receipt, prior, spans, inventory, originals, *, anchored, pending_ta
         if upstream:
             _require(not item["spans"] and prior[upstream]["result"] == value and op in ALLOWED_CALC_OPS)
             continue
-        texts = [evidence_text(s["excerpt"]) for s in _refs(item["spans"], spans)]
+        sources = _refs(item["spans"], spans)
+        texts = [evidence_text(s["excerpt"]) for s in sources]
         if op in ("seconds_between", "minutes_between"):
             _require(time_input_grounded(value, texts))
         elif op == "days_between":
             _require(date_input_grounded(value, texts))
         elif op not in ("production_summary", "reference_audit", "count"):
-            _require(any(norm_num(value) in extract_nums(t) for t in texts))
+            _require(any(norm_num(value) in extract_nums(t, source_name=s["source_name"])
+                         for t, s in zip(texts, sources, strict=True)))
     if receipt["receipt_id"].startswith("clock-"):
         from .case_assistant_calculations import SourceRef
         from .evidence_clocks import compare_clocks
@@ -226,7 +228,8 @@ def _verify_claim(claim, spans, receipts):
     cited = _refs(claim["spans"], spans)
     texts = [evidence_text(s["excerpt"]) for s in cited]
     _require(claim["text"].strip() and not is_directive(claim["text"]) and all(texts))
-    allowed = set().union(*(extract_nums(t) for t in texts))
+    allowed = set().union(*(extract_nums(t, source_name=s["source_name"])
+                            for t, s in zip(texts, cited, strict=True)))
     dates = []
     for key in claim["calculation_ids"]:
         receipt = receipts[key]

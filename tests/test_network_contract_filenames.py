@@ -475,7 +475,63 @@ def test_nonlocal_rebinding_cannot_grant_file_safety(tmp_path):
     assert reported_hosts(tmp_path, source) == ["a.json"]
 
 
-def test_measured_deleted_occurrences_have_no_remaining_findings(monkeypatch):
+def _measured_file_operations(tmp_path, monkeypatch):
+    """Require the new structural matches to be real files and still fail as hosts."""
+    from hashlib import sha256
+    from io import BytesIO
+    import json
+    from zipfile import ZipFile
+
+    from case_intelligence import defense_eval_v3 as suite, defense_v3_material as render
+    from case_intelligence import defense_v3_runner as runner, document_forensics as documents
+
+    events = []
+
+    def observe(module, name):
+        path = Path(module.__file__).relative_to(ROOT).as_posix()
+        events.append((path, "host", contract.fingerprint(name), name.lower()))
+        assert reported_hosts(tmp_path / str(len(events)), f"HOST = {name!r}") == [name.lower()]
+
+    manifest, = suite.BASE.glob("*.json")
+    assert sha256(manifest.read_bytes()).hexdigest() == suite.FINGERPRINT
+    observe(suite, manifest.name)
+    cases = suite._read(suite.BASE)
+    attachment = next(record for case in cases for record in case["records"] if record["data"]["format"] == "packet")
+    material = render.materialize(attachment["data"])
+    assert material.digest == attachment["sha256"]
+    with ZipFile(BytesIO(material.members[0])) as archive:
+        notice, = (name for name in archive.namelist() if "/" not in name)
+        assert archive.read(notice) == material.members[-1]
+        observe(render, notice)
+
+    folder = tmp_path / "output"
+    assert runner.main(["--scenario", cases[-1]["id"], "--output-dir", str(folder)]) == 0
+    for output in folder.iterdir():
+        assert suite.FINGERPRINT in output.read_text()
+        observe(runner, output.name)
+
+    def decoder(command, args, data, **options):
+        if command == "pdftoppm":
+            Path(args[-1] + "-1.pgm").write_bytes(b"P5\n1 1\n255\nX")
+            return b""
+        assert command == "tesseract"
+        listing = Path(args[0])
+        raster = Path(listing.read_text().strip())
+        assert raster.parent == listing.parent and raster.is_file()
+        observe(documents, listing.name)
+        return b"synthetic"
+
+    with monkeypatch.context() as patch:
+        patch.setattr(documents, "decode", decoder)
+        assert documents._PageImages(b"synthetic", 1, 1)._batch()[1][1] == b"synthetic"
+
+    assert len(events) == 5
+    measured = json.dumps(sorted(events), separators=(",", ":")).encode()
+    assert sha256(measured).hexdigest() == "bdaf3279887cacecbffb7438d2a9e29a31351abb9adbdbb6205f622b6cd4266c"
+    return events
+
+
+def test_measured_deleted_occurrences_have_no_remaining_findings(monkeypatch, tmp_path):
     rows = []
     for line in (ROOT / "docs/NETWORK_EGRESS.md").read_text().splitlines():
         columns = [cell.strip().strip('`') for cell in line.split('|')[1:-1]]
@@ -528,6 +584,7 @@ def test_measured_deleted_occurrences_have_no_remaining_findings(monkeypatch):
     assert sum(count for _, _, count in receiver_deletions) == 46
     deleted.update({(path, "host", contract.fingerprint(literal), literal.lower()): count
                     for path, literal, count in receiver_deletions})
+    deleted.update(_measured_file_operations(tmp_path, monkeypatch))
     observed = Counter((p, k, d, h) for p, _, k, d, h in contract.source_inventory(ROOT))
     monkeypatch.setattr(contract, "file_literal_context", lambda *args: None)
     unsuppressed = Counter((p, k, d, h) for p, _, k, d, h in contract.source_inventory(ROOT))

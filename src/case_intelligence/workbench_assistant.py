@@ -1052,9 +1052,11 @@ def _result_to_answer(
 
     allowed_nums: set[str] = set()
     for wc in used_citations:
-        allowed_nums.update(_extract_nums(str(getattr(wc, "excerpt", "") or "")))
-    for txt in (result.inspected_texts or {}).values():
-        allowed_nums.update(_extract_nums(str(txt or "")))
+        allowed_nums.update(_extract_nums(str(getattr(wc, "excerpt", "") or ""),
+                                           source_name=str(getattr(wc, "source_name", "") or "")))
+    names = {ref.document_id: ref.source_name for ref in result.citations}
+    for key, txt in (result.inspected_texts or {}).items():
+        allowed_nums.update(_extract_nums(str(txt or ""), source_name=names.get(key[0], "")))
     for r in receipt_rows:
         allowed_nums.update(_extract_nums(str(r.get("result", ""))))
     verified_competing: list[str] = []

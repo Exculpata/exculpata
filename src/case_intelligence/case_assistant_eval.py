@@ -40,7 +40,7 @@ class EvalCase:
 
 
 @dataclass(frozen=True)
-class _EvalDoc:
+class EvalDocument:
     summary: SourceSummary
     pages: tuple[SourcePage, ...]
 
@@ -49,7 +49,7 @@ class InMemoryEvalBackend:
     """Deterministic MatterToolBackend backed by a rendered synthetic discovery corpus."""
 
     def __init__(
-        self, matter_id: str, docs: Sequence[_EvalDoc],
+        self, matter_id: str, docs: Sequence[EvalDocument],
         *,
         email_threads: Mapping[str, Sequence[Mapping[str, object]]] = (),
         transcript_cues: Mapping[str, Sequence[Mapping[str, object]]] = (),
@@ -249,13 +249,13 @@ def build_stock_eval_suite(seed: int = 7) -> tuple[tuple[EvalCase, ...], InMemor
     """Build the seeded 405-document stock corpus + unreadable scan and exact answer key."""
     case = build_case(seed=seed)
     docs = [
-        _EvalDoc(
+        EvalDocument(
             SourceSummary(f"stock-{i:06}", f"SPND-{i:06}-{kind}.{ext}", kind, "ready", len(body), bates=f"SPND-{i:06}"),
             tuple(SourcePage(n, f"Page {n}", text, f"v1-stock-{i:06}") for n, text in enumerate(body, 1)),
         )
         for i, (kind, ext, body) in enumerate(render_stock_documents(case), 1)
     ]
-    docs.append(_EvalDoc(SourceSummary("stock-damaged", _UNREADABLE_SCAN_NAME, "pdf", "failed", 0, status_detail="Unreadable image stream"), ()))
+    docs.append(EvalDocument(SourceSummary("stock-damaged", _UNREADABLE_SCAN_NAME, "pdf", "failed", 0, status_detail="Unreadable image stream"), ()))
     buyback_shares = next(r["shares"] for r in case["share_history"] if r["event"] == "buyback")
     controlled_sep = sum(
         s["shares"] for s in case["statements"]
@@ -313,27 +313,27 @@ def build_extended_eval_suite(seed: int = 7) -> tuple[tuple[EvalCase, ...], InMe
     attachment_name = _fname("signed-side-letter", "bin")
 
     docs.extend([
-        _EvalDoc(
+        EvalDocument(
             SourceSummary("ext-bates-csv", loadfile_name, "loadfile", "ready", 1, bates="PROD0001"),
             (SourcePage(1, "Page 1", "path,begin_bates,end_bates\nalpha.pdf,PROD0001,PROD0002\nbeta.pdf,PROD0004,PROD0004\n", "v1-ext-bates-csv"),),
         ),
-        _EvalDoc(
+        EvalDocument(
             SourceSummary("ext-email-1", email_1_name, "email", "ready", 1, bates="PROD0010"),
             (SourcePage(1, "Page 1", "Subject: Side letter draft\nInitial terms proposed for Q3 wire transfers.", "v1-ext-email-1"),),
         ),
-        _EvalDoc(
+        EvalDocument(
             SourceSummary("ext-email-2", email_2_name, "email", "ready", 1, bates="PROD0011"),
             (SourcePage(1, "Page 1", f"Subject: Re: Side letter draft\nSee attached {attachment_name} (attachment not extracted).", "v1-ext-email-2"),),
         ),
-        _EvalDoc(
+        EvalDocument(
             SourceSummary("ext-email-3", email_3_name, "email", "ready", 1, bates="PROD0012"),
             (SourcePage(1, "Page 1", "Subject: Re: Side letter draft\nProceeding with the stk-0 transfer schedule.", "v1-ext-email-3"),),
         ),
-        _EvalDoc(
+        EvalDocument(
             SourceSummary("ext-transcript", transcript_name, "transcript", "ready", 1, bates="PROD0013"),
             (SourcePage(1, "00:01:30–00:01:45", "[00:01:30] Witness A: Account stk-0 never sent any wire transfers in September 2024.", "v1-ext-transcript"),),
         ),
-        _EvalDoc(
+        EvalDocument(
             SourceSummary("ext-ledger", ledger_name, "ledger", "ready", 1, bates="PROD0014"),
             (SourcePage(1, "Line 1", ledger_csv, "v1-ext-ledger"),),
         ),

@@ -1804,3 +1804,102 @@ both retrieval paths, p95 exact 12.410 ms, 27 concurrent probes at
 54.152 ms p95, update 16.061 ms p95, peak process 56.79 MiB. The expanded
 `tests/test_exact_index_contract.py` passed 76/76 in 8.98 s including the
 CLI failure controls at both sizes.
+
+### Act 4 | Defense workflow v3 discovery and accounting
+
+The ten previously frozen fingerprint contracts failed on `3d32d3a` in
+3.23 s (`python -m pytest -q tests/test_omega_gauntlet_assistant.py -k fingerprinted`,
+13 deselected). Neither historical benchmark was edited. The 120-question
+reviewed v3 data file has SHA-256
+`44c336f1ec71993df3410a61e61ad324980df0e85fabf94760f28a0568d6d081`.
+The first full rehearsal, calling `evaluate_scenario` on `load_scenarios()`,
+passed 98/120 in 52.99 s. The failures included inadequate language for accounting
+or instruction warnings in the reference policy, and three genuine premise
+failures. The original verifier concatenated neighboring CSV cells across empty
+columns. A row containing `10,,425` could invent a premise of 10425.
+
+- `python -m pytest -q tests/test_assistant_numeric_fields.py` initially
+  gave 11 failures and 4 passes in 5.47 s. The initial correction gave 15/15
+  in 5.93 s. Two more checks for malformed and application-rendered rows
+  caught a remaining failure in 1.40 s.
+- Numeric extraction now parses raw CSV cells, handles numbered table renderings
+  separately, preserves quoted thousands and excludes row and column ordinals.
+  The same source-name context reaches the response and proof checks.
+  `python -m pytest -q tests/test_{assistant_numeric_fields,case_assistant_verification_diagnostics,case_assistant_rich_tools,case_assistant_tools,assistant_proof_delivery,trial_gauntlet_proof,reference_audit_proof,proof_review_regressions}.py` passed 54 tests in 133.54 s.
+- The bank and injection subset passed 24/24 in 9.53 s. A full rerun using
+  the same pinned expectations passed 120/120 in 54.96 s across 777 turns,
+  317 distinct cited locations summed per case and 56 verified receipts.
+  This measures scripted tool use and deterministic verification on synthetic
+  inputs. No learned model score follows from it.
+
+The next 20 tests in `tests/test_defense_eval_v3.py` first measured
+14 failures and six passes in 12.29 s before adapter and command changes.
+The evaluator now denies even direct cross-matter list calls. All five
+Assistant clients convey the same identity-bound evaluation option as
+the existing generators. Only the standalone live command enters that
+context after verifying the suite and the specific row. The configured
+model destination and normal HTTPS transport still apply. A live matter
+grant check wins over the reviewed synthetic scope. The nine adapter,
+scope and long-chain tests passed in 10.39 s, then the 20 tests in 12.19 s.
+These included real loopback HTTP (OpenAI-compatible chat and Ollama),
+simulated HTTPS at the relay boundary, altered rows, mismatched grants,
+token exclusion and refusal to overwrite a report. No external model
+was contacted and no model quality, CONNECT service availability or
+production accuracy is inferred.
+
+- `python -m pytest -q tests/test_omega_gauntlet_{assistant,transport}.py`
+  passed all 49 frozen cases in 61.01 s.
+- The initial scorecard CLI run passed 120/120 in 55.843 s. A new control
+  for a four-turn investigation caught a reporting error (one failure,
+  20 deselected in 13.08 s). It distinguished sending working state from
+  actually compacting an earlier tool response.
+- `python -m case_intelligence.defense_v3_runner --output-dir "$SCRATCH/v3cardsB"`
+  passed the 120/120 reference suite in 44.108 s. It measured 517 source
+  records, 777 turns, 657 calls, 477 inspected locations, 317 cited
+  locations, 56 verified receipts, 174 gap entries and zero fabricated
+  references, near-miss citations, verifier omissions or execution errors.
+  All 120 received working state. 60 compacted older results. Each of the
+  nine scoring dimensions passed 120/120. The long chains require 25, 31
+  and 40 turns. The command runs as a CI step and writes private scorecards.
+  The timing-bearing JSON SHA-256 was
+  `a51592519d533692dbd0d58ca7a63a73e9144d9bcc293e6c7460ee4a4227d553`
+  and Markdown
+  `d676a8bb52aba273e899c9d694112a6a16c8670d544a230103ecf56eb48f18ed`.
+- `make fixture-check` verified ownership for 757 sources. All 25 frozen
+  checksums passed again. The static graph measured 425 modules, zero
+  forbidden edges and zero cycles. A baseline diff on both earlier
+  versions of the defense suite is empty.
+
+V3 uses small synthetic byte renderers, predefined passage projections
+and an in-memory matter backend. Actual artifact review and solver
+tools read the rendered bytes. The reference traversal has its own
+position and is not evidence of a learned model's memory. The scorer's
+required terms and known support spans cannot establish semantic or
+legal correctness. See [v3 limits and live consent](../docs/EVAL.md#multi-turn-defense-workflow-v3).
+
+The broader run `python -m pytest -q tests/test_{defense_eval_v3,pinned_generation_evaluations,case_assistant_eval,defense_eval_ci,import_boundaries,db_access_ratchet,workflow_jobs,workflow_checkout_token}.py` gave 108 passes and one failure in
+146.51 s. The network regression detected 18 apparent host literals in
+new XML renderers and filename handling. The package now shares the
+existing Office namespace base, media types and relationships with the
+extractor. The reference traverses the register named in the question
+and uses recorded format kinds. The report writer uses actual paths.
+Three obsolete reviewed host records were removed and none was added.
+`make network-contract` passed. Replaying the entire v3 command after
+the change retained all 120 passes and identical counts in 72.968 s.
+Final scorecard digests for that run were
+`b96fa1403d0d0fc3c7c630a829112298d09a8782f62ec14a6c286e407ae36695`
+and `cbda7e949d0ab5f4b04b60284d5d28ef739c381ab9be510ac97b160913321b67`.
+
+`python -m pytest -q tests/test_{defense_eval_v3,pinned_generation_evaluations,case_assistant_eval,defense_eval_ci,import_boundaries,db_access_ratchet,workflow_jobs,workflow_checkout_token}.py tests/test_{network_contract_filenames,office_layers,xlsx_shared_strings,omega_gauntlet_assistant,omega_gauntlet_transport}.py` passed 434 cases and failed one in 271.50 s. A
+second inventory compares all filename contexts before and after the
+scanner classifies them. It correctly flagged five additional local file
+expressions, including the earlier OCR listing. The regression now
+measures those five operations against actual v3 artifacts and an OCR
+staging rehearsal with a deterministic decoder. It pins their exact
+multiset, requires each observed name to trigger an outbound host finding
+in destination context, and retains both existing complete inventory
+equalities and the original receiver counts. It added no filename to any
+permission rule. An initial test implementation reused a temporary
+source directory (one failure in 4.88 s). Each negative control now has
+its own directory. `python -m pytest -q tests/test_network_contract_filenames.py`
+passed 242/242 in 36.34 s.

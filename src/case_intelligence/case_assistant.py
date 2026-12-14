@@ -23,6 +23,7 @@ from .case_assistant_verification import (
     text_numbers_grounded, time_input_grounded,
 )
 from .generation import DEFAULT_TIMEOUT_SECONDS, _bounded_assistant_request, _validate_endpoint
+from .generation_matter import _evaluation_request_options
 from .generation_errors import GenerationUnavailable
 from .generator_schema import ToolRequestRefused, openai_response_format, openai_wire_dialect
 
@@ -331,6 +332,7 @@ class OpenAIAssistantClient(_BaseAssistantClient):
         response = _bounded_assistant_request(
             f"{self.endpoint}/v1/chat/completions", payload, timeout=self.timeout,
             payload_validator=validate_assistant_tool_payload, headers=self._headers, opener=self._opener,
+            **_evaluation_request_options(self),
         )
         choices = response.get("choices")
         message = choices[0].get("message") if isinstance(choices, list) and choices and isinstance(choices[0], dict) else None
@@ -376,6 +378,7 @@ class OllamaAssistantClient(_BaseAssistantClient):
         response = _bounded_assistant_request(
             f"{self.endpoint}/api/chat", payload, timeout=self.timeout,
             payload_validator=validate_assistant_tool_payload, headers=self._headers, opener=self._opener,
+            **_evaluation_request_options(self),
         )
         message = response.get("message")
         if not isinstance(message, dict):
@@ -519,6 +522,7 @@ class AnthropicAssistantClient(_BaseAssistantClient):
             f"{self.endpoint}/v1/messages",
             payload, timeout=self.timeout, payload_validator=validate_assistant_tool_payload,
             headers=self._headers, opener=self._opener,
+            **_evaluation_request_options(self),
         )
         blocks_out = response.get("content")
         if not isinstance(blocks_out, list):
@@ -663,6 +667,7 @@ class GeminiAssistantClient(_BaseAssistantClient):
             f"{self.endpoint}/v1beta/models/{self.model}:generateContent",
             payload, timeout=self.timeout, payload_validator=validate_assistant_tool_payload,
             headers=self._headers, opener=self._opener,
+            **_evaluation_request_options(self),
         )
         candidates = response.get("candidates")
         first = candidates[0] if isinstance(candidates, list) and candidates and isinstance(candidates[0], Mapping) else None
@@ -758,7 +763,7 @@ def _grounded_receipts(
                         break
                     text_val = evidence_text(_inspected_text_for(inspected_texts, resolved))
                     ref_texts.append(text_val)
-                    ref_nums.update(_extract_nums(text_val))
+                    ref_nums.update(_extract_nums(text_val, source_name=resolved.source_name))
                 if drop_reason:
                     break
                 if receipt.operation in {"minutes_between", "seconds_between"}:
@@ -859,7 +864,7 @@ def verify_assistant_answer(
             if raw_text and not ref_text:
                 return None, "unresolved_source_ref"
             cite_texts.append(ref_text)
-            allowed_nums.update(_extract_nums(ref_text))
+            allowed_nums.update(_extract_nums(ref_text, source_name=ref.source_name))
         for cid in (raw_calcs or ()):
             receipt = receipts.get(str(cid))
             if receipt is None:

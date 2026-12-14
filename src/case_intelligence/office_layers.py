@@ -13,8 +13,11 @@ WORD_NS = _BASE + "wordprocessingml/2006/main"
 _W = "{" + WORD_NS + "}"
 _P = "{" + _BASE + "presentationml/2006/main}"
 _A = "{" + _BASE + "drawingml/2006/main}"
-_REL = _BASE + "officeDocument/2006/relationships"
-_TYPES = "{" + _BASE + "package/2006/content-types}"
+SPREADSHEET_NS = _BASE + "spreadsheetml/2006/main"
+OFFICE_REL_NS = _BASE + "officeDocument/2006/relationships"
+PACKAGE_REL_NS = _BASE + "package/2006/relationships"
+CONTENT_TYPES_NS = _BASE + "package/2006/content-types"
+_TYPES = "{" + CONTENT_TYPES_NS + "}"
 _CHANGES = {_W + name: layer for name, layer in (
     ("ins", "insertion"), ("del", "deletion"), ("moveTo", "insertion"), ("moveFrom", "deletion"),
     ("comment", "comment"), ("footnote", "footnote"), ("endnote", "endnote"),
@@ -128,7 +131,7 @@ def _slide_order(package, presentation, gaps):
         return sorted(names, key=lambda name: int(name[16:-4])), []
     relations = {}
     for rel in package.xml("ppt/_rels/presentation.xml.rels"):
-        if rel.get("TargetMode", "Internal") != "Internal" or rel.get("Type") != _REL + "/slide":
+        if rel.get("TargetMode", "Internal") != "Internal" or rel.get("Type") != OFFICE_REL_NS + "/slide":
             continue
         target = rel.get("Target", "")
         member = target[1:] if target.startswith("/") else "ppt/" + target
@@ -136,7 +139,7 @@ def _slide_order(package, presentation, gaps):
         if not key or key in relations or not safe_name(member) or member not in names:
             raise ValueError("Ambiguous slide relationship")
         relations[key] = member
-    order = [relations.get(item.get(f"{{{_REL}}}id")) for item in listing.findall(_P + "sldId")]
+    order = [relations.get(item.get(f"{{{OFFICE_REL_NS}}}id")) for item in listing.findall(_P + "sldId")]
     if None in order or len(order) != len(set(order)):
         raise ValueError("Ambiguous slide membership")
     omitted = names.difference(order)

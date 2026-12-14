@@ -13,6 +13,8 @@ from io import BytesIO, StringIO
 from pathlib import Path, PurePosixPath
 
 from .archive_parts import office_parts
+from .discovery_formats import DOCX_MEDIA_TYPE, XLSX_MEDIA_TYPE
+from .office_layers import OFFICE_REL_NS, PACKAGE_REL_NS, SPREADSHEET_NS
 from .tiff_codec import MAX_IMAGE_DIMENSION, MAX_IMAGE_FRAMES, MAX_IMAGE_PIXELS, MAX_TIFF_BYTES
 from .tiff_pages import read_pages
 
@@ -350,16 +352,16 @@ _EXTRACTABLE_ATTACHMENT_TYPES: dict[str, str] = {
     ".csv": "text/csv",
     ".tsv": "text/tab-separated-values",
     ".pdf": "application/pdf",
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".docx": DOCX_MEDIA_TYPE,
+    ".xlsx": XLSX_MEDIA_TYPE,
 }
 _EXTRACTABLE_MIME_TO_SUFFIX: dict[str, str] = {
     "text/plain": ".txt",
     "text/csv": ".csv",
     "text/tab-separated-values": ".tsv",
     "application/pdf": ".pdf",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+    DOCX_MEDIA_TYPE: ".docx",
+    XLSX_MEDIA_TYPE: ".xlsx",
 }
 
 
@@ -670,9 +672,9 @@ def xlsx_sheets(raw: bytes):
     """Return sheet labels, cells and their physical worksheet row numbers."""
     with office_parts(raw) as package:
         members = package.members
-        namespace = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-        relationships_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
-        package_ns = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+        namespace = "{" + SPREADSHEET_NS + "}"
+        relationships_ns = "{" + OFFICE_REL_NS + "}"
+        package_ns = "{" + PACKAGE_REL_NS + "}"
         shared: list[str] = []
         if "xl/sharedStrings.xml" in members:
             root = package.xml("xl/sharedStrings.xml")

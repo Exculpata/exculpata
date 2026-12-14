@@ -5,6 +5,7 @@ import json
 from typing import Mapping, Sequence
 
 from .generation import DEFAULT_TIMEOUT_SECONDS, _bounded_assistant_request, _validate_endpoint
+from .generation_matter import _evaluation_request_options
 from .generation_errors import GenerationUnavailable, GeneratorFailureDiagnostic
 from .generator_schema import ToolRequestRefused, openai_responses_text_format, openai_wire_dialect
 
@@ -160,6 +161,7 @@ class OpenAIResponsesAssistantClient:
             f"{self.endpoint}/v1/responses",
             payload, timeout=self.timeout, payload_validator=validate_assistant_tool_payload,
             headers=self._headers, opener=self._opener,
+            **_evaluation_request_options(self),
         )
         raw_output = response.get("output")
         if not isinstance(raw_output, list):
