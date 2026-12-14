@@ -1,17 +1,17 @@
 # Exact document search
 
-The matter's **Find sources** route enumerates documents using
-`recordbench-exact-v2`. The existing **Semantic passage search** continues to
-select ranked passages for discovery and answering; its candidate limit does
-not constrain exact results. Exact search requires no embedding service,
-reranker, model, or PostgreSQL retrieval index.
+**Find sources** and the Case Assistant's exact search use `exact-v3`.
+A ranked answer can still use semantic retrieval. Its result limit has no
+effect on exact membership. The browser and assistant can both run on the
+local SQLite projection with no model service. A configured and ready
+PostgreSQL deployment runs the same query plan against a derived GIN index.
 
 The default form asks for names, places, or details. Optional refinements let
 reviewers include an exact phrase, leave out words, and choose a collection or
 saved source set. [Nearby-detail controls](EXACT_SEARCH_PROXIMITY.md) add two
 words or phrases, a maximum count of intervening words, and either/first-before
 order. These fields treat words literally, including words such as
-"and"; reviewers do not need Boolean syntax. A separate collapsed **Advanced
+"and". Reviewers do not need Boolean syntax. A separate collapsed **Advanced
 search** form accepts the grammar directly. Results lead with source names,
 original-text excerpts with safely escaped highlights, page/section links,
 and an **Open source** action. Counts and preparation gaps use plain language.
@@ -23,14 +23,14 @@ search has its own collection and source-set controls.
 The route authorizes the matter before reading its population. Collection and
 source-set filters intersect, including an empty intersection. Unknown and
 foreign scopes fail closed. Matching and counting use only this scoped
-population. Ready sources with searchable text are eligible; not-ready and
+population. Ready sources with searchable text are eligible. Not-ready and
 empty-text sources appear as separate exclusion counts. PDFs with missing or
 unverified page coverage are excluded entirely, including for negation queries,
 and a visible warning says their incomplete pages were left out. Exact counts
 apply only to the eligible fully covered extracted population. A blank extracted
 page cannot be distinguished from a page needing OCR by this stored metadata;
-the exclusion is deliberately conservative. A source load failure
-invalidates the scan rather than becoming a nonmatch.
+the exclusion is deliberately conservative. A failed candidate read invalidates the result. A damaged source cannot
+supply a verified match.
 DOCX, email, CSV, TSV and XLSX counts represent the exact number of extracted
 sections. Their records must retain that count and consecutive section numbers
 in extraction order. Missing, duplicate or misnumbered sections invalidate the
@@ -41,15 +41,47 @@ image-frame counts are not interpreted as section counts.
 AND, OR, and NOT apply across all extracted units of one document. For example,
 `red AND bicycle NOT blue` rejects a document with `blue` on its final page,
 even if the other words occur earlier. Phrases require consecutive normalized
-tokens within one unit. The [grammar contract](EXACT_SEARCH.md) defines
-normalization, punctuation, limits, and unsupported syntax.
+tokens within one unit. See the [versioned grammar](EXACT_SEARCH.md).
 
-Totals count documents after the whole population is evaluated. Sorting uses
-case-folded source name and document ID; pages contain 25, 50, or 100 documents.
+## Advanced expressions
+
+| Input | Meaning |
+| --- | --- |
+| `"blue c?rt" AND NOT draft` | Two consecutive words with one variable character in the second, excluding documents containing draft |
+| `gate ONEAR/3 r*d` | Gate precedes a matching word with at most three intervening words in the same unit |
+| `(iron NEAR/0 cart) OR "red wheel"` | Neighbors in either order, or a consecutive phrase |
+| `role:discovery_production AND collection:"Set One"` | Current role and collection of an eligible source |
+| `bates:JG0009..JG0017` | Inclusive numeric intersection with a uniquely associated, current production reference |
+| `kind:email AND from:finch@example.test AND date:2031-04-01` | Extracted email header and its own stated calendar date |
+| `to:*@example.test OR speaker:Elm` | Header recipient or stored transcript cluster label |
+
+`*` matches zero or more characters and `?` one character in a canonical
+word or field. Wildcards do not cross word boundaries in a phrase. The
+**Match uppercase and lowercase exactly** control preserves letter case. Otherwise matching uses
+Unicode case folding. Canonical composition and apostrophe normalization
+retain the original source offsets. A folded character can expand.
+Dates require valid YYYY-MM-DD values. Bates ranges require one prefix,
+increasing suffixes and at most 64 digits per endpoint. The two endpoints
+of an actual production must support the printed interval. A wildcard
+can match an interior printed label of a consistent numeric range. An
+internal team identifier cannot stand in for a production reference.
+
+An absent label fails a positive field test. A negative predicate proves
+only absence in the available searchable representation. Speaker labels
+do not establish real identities. A date in a filename or a mention of
+a sender in the message body cannot supply a header field. Blank,
+incomplete or pending documents remain outside all predicates.
+The parser permits 512 characters, 128 tokens and nesting to depth 16.
+Distances range from 0 to 100 intervening words. BEFORE and ONEAR mean
+the same ordered test. Operands must be disjoint text terms or phrases.
+
+The browser totals count verified documents. Indexed pages contain 25,
+50 or 100 documents, ordered by stable document ID. The legacy reference
+scanner orders by folded display name and ID.
 More than 100 matches remain browsable. Up to three units containing positive
 query terms from a satisfied Boolean proof explain each result, with visibly
 shortened text previews. One supporting unit per positive part of that proof
-is preferred before filling the display cap; a failed OR branch does not
+is preferred before filling the display cap. A failed OR branch does not
 supply misleading highlights. These
 preview limits never limit matching or document membership. Phrase previews
 anchor on complete consecutive-token phrase occurrences, preserving original
@@ -63,43 +95,62 @@ label extracted locations as sections, matching source review. Source links use 
 current version's existing source-review token. Transcript links carry the
 matching timestamp, server-visible extracted-unit ordinal for transcript pagination, and segment anchor.
 
-Pagination links carry a fingerprint of the grammar, original/parsed query,
-matter and selected scopes, source membership, names, states, versions, and
-extracted text. Each page reruns the bounded scan. Any change produces HTTP 409
-and asks the user to rerun; no stale page or silently mixed result population
-is returned. This detects change between requests, not after a response is sent.
-The result is a live view, not a frozen receipt. No save-result action or new
-storage schema is introduced.
+## Projection and read fences
 
-## Backend and operating contract
+The SQLite authority owns the membership, versions and original files.
+Search projections can be discarded and reconstructed. Local matter storage
+uses a private `verified-exact.sqlite3` database, WAL and synchronous FULL.
+Migration 0008 creates PostgreSQL projection tables with a matter deletion
+cascade and pg_trgm GIN. Each record binds the matter and document ID,
+version, original SHA-256, extraction layout, eligible metadata and unit
+bytes. An update replaces all postings for just that source in one
+transaction. A cold start reconciles the authority and projected bindings.
+After the first persistent search, a live subscription applies each
+committed source delta immediately. A missed revision, failed update or
+replaced index triggers reconciliation. The original remains admitted
+when an index write fails. Pending rows can be resumed in bounded
+transactions. A private read-only search starts no subscription.
 
-`ExactSearchBackend` is separate from hybrid answer retrieval. The initial
-`ReferenceExactSearchBackend` reads authoritative extracted units in either a
-CPU-only or PostgreSQL-configured deployment. It never delegates exact
-membership to PostgreSQL web-search syntax or a top-k candidate list.
+Padded word trigrams and field keys select possible matches. A candidate
+must pass a current original check, extraction binding, compressed posting
+checksum, ordered token and byte-boundary comparison and Boolean evaluation.
+Returned spans count UTF-8 bytes within the extracted unit, with the end
+excluded. A PDF span refers to its extracted page text, never an offset in
+the PDF container. Unsupported pruning, particularly for broad wildcards
+and negations, can require reading every eligible document. Short words
+can use their word boundaries. No similarity score participates.
 
-`ExactScanPolicy` is injectable product policy, independent of development-host
-hardware. Defaults are 10,000 scoped documents, 10 million extracted characters,
-128 million serialized input characters, 8 million serialized characters per
-derived unit record, and a five-second cooperative processing deadline.
-File-backed units stream through the [bounded reader](DERIVED_TEXT_READING.md):
-input is charged after each bounded read, records are capped before JSON decode,
-and decoded text is charged before retaining each unit. Oversized or unfinished
-records fail the scan budget before decoding; a character limit reached partway
-through a source stops without reading its remaining units. Deadline checks run
-before and after reads and decoding, between sources, within tokenization,
-within phrase evaluation, and through preview
-generation for the displayed page. Previews are built inside the backend before
-the result is returned; budget exhaustion there also suppresses the entire result. Exhaustion produces
-HTTP 503 with **no exact total or partial results** and guidance to select a
-smaller scope. The time budget is cooperative: one bounded source-file read or
-record decode, Unicode normalization, and lock acquisition are not preempted. This is not a
-hard wall-clock service guarantee. A scan holds the matter's source mutation
-lock, captures its collection/set membership under the workspace lock, and
-releases the workspace lock before matching. Other matters can continue using
-workspace storage during the scan. Source changes in the searched matter wait
-for the scan; membership edits during a scan affect the next request, where the
-fingerprint detects a changed result population.
+Numbered page links carry a fingerprint of the query, scope and projection
+state. The underlying storage API also offers an authenticated keyset cursor.
+The read-only administrative path rebuilds in memory and fingerprints the
+authorized content. A changed page returns HTTP 409. A failed original
+or unreadable projection returns HTTP 503 without a partial total. A
+request checks membership again before release. Scope changes also
+invalidate pages. This remains a live view. Preserve sources and versions
+separately for later proof.
+
+The workbench holds the matter source mutation lock through verification.
+Search can defer changes in the same matter. The scale program also
+exercises independent committed readers and a collision retry behind a
+publication fence. A production request that rereads many large originals
+can take substantially longer than a selective lookup in that drill.
+An ordinary selective query does not inspect every noncandidate.
+Check storage integrity and run an authority-backed audit after any
+unexplained file change. Discard the derived projection and rebuild it
+from a verified registry if that audit reports an error.
+
+## Read limits
+
+The indexed path bounds each admitted source to 10 million extracted
+characters and 128 million serialized characters, with a maximum of
+8 million serialized characters per derived record. Positional frames
+have a 64 MiB decoded limit. The [bounded reader](DERIVED_TEXT_READING.md)
+checks each input record before decoding it. A source exceeding a bound
+makes the result unavailable. A short cooperative reference scanner is
+still available for a fully volatile import with no durable bindings,
+and as an explicit testing backend. Its defaults additionally cap the
+request at 10,000 documents and five seconds. Mixed committed and
+uncommitted inventories fail closed.
 
 Synthetic file-backed regressions cover a result at its configured character
 limit, overflow before an unread large tail, a slow read that expires before
@@ -131,18 +182,6 @@ untimed legacy media retains its existing count interpretation. Synthetic
 regressions use the production transcript projector and installer, remove the
 last file-backed record, and check both positive and negation queries.
 
-This initial adapter deliberately rescans each page. It is not the scalable
-indexed backend. A production-scale adapter should use a consistent database
-snapshot or versioned result cache, stable keyset pagination, cancellable query
-execution, and index completeness/version checks. It must implement the same
-grammar and document/unit boundaries, authorize and scope before counts, expose
-unprocessed sources, and return all matches without semantic additions. Index
-lag cannot silently turn into zero matches. Cache keys must include actor
-authorization, matter, scope, grammar, query, and source versions; authorization
-must be rechecked on each read. Persisting a frozen receipt later requires its
-query, grammar/plan, scope, source versions and membership, plus schema migration
-and backup/restore evidence. Those capabilities remain unbuilt.
-
 ## Validation and limits
 
 Synthetic tests run the frozen known-answer corpus through the result service,
@@ -166,28 +205,26 @@ On macOS these DOCX fixtures run the production section parser in process to
 avoid the existing child address-space limit incompatibility, then use the
 normal ingestion/projection adapter. On Linux they use the extraction subprocess.
 
-Real PostgreSQL indexed exact-search acceptance is pending; no PostgreSQL
-exact adapter is claimed. The same authoritative scan is used when a PostgreSQL
-answer backend is configured. Large-population latency, concurrent-user load,
-and persisted-search restore acceptance require the future adapter and separate
-evidence. No deployment or confidential-workload acceptance is implied.
+The synthetic paired oracle runs against SQLite and a fresh PostgreSQL
+schema. Run `python scripts/omega-search-oracle.py --postgres --queries 10000`
+with `CASE_REVIEW_POSTGRES_TEST_DSN` pointing at the test database.
+The synthetic oracle distinguishes synthetic
+recall, crash and timing measurements from deployment acceptance.
 
 Concurrent browser searches first check membership in a short synchronous
 dependency, keeping storage work off the async event loop. Authorized requests
-with validated search inputs then use non-queuing asynchronous admission before expensive scan dispatch:
+with validated search inputs then use non-queuing asynchronous admission before expensive dispatch. The app permits
 one active request per authorized matter ID and at most four per app instance.
-Extra authorized requests receive HTTP 429 with a short retry hint; inaccessible
+Extra authorized requests receive HTTP 429 with a short retry hint. Inaccessible
 matters return the same 404 whether idle or busy. This keeps waiting scans from
-occupying every shared request worker; the scan/preview deadline and matter
-source-version lock remain independent controls.
+occupying every shared request worker. The matter source-version lock remains independent.
 
-## September 9 cleanup on the accepted baseline
+## Form and source-review behavior
 
-The Find sources and proximity components are rebuilt on the selected accepted
-baseline without the deferred Reports integration. Typed controls, matter
+Typed controls, matter
 membership, saved scope and query syntax are checked before scan admission.
 Empty forms and invalid submissions keep their normal form/error responses
-while another scan is busy; valid concurrent scans still receive a retryable
+while another scan is busy. Valid concurrent scans still receive a retryable
 429 before scan worker dispatch. The authorization lookup remains a short
 synchronous dependency, and slots use the authorized matter ID.
 
@@ -195,9 +232,7 @@ Transcript previews format the production transcript projection's millisecond
 positions as recording timestamps and retain seek links and segment anchors.
 A unit explaining several positive conditions shares its bounded excerpt
 allowance across those conditions, including both ends of long proximity spans.
-Ellipses mark omitted text. This remains a bounded reference scan, not an indexed
-or persisted search receipt; all existing coverage exclusions and fingerprint
-checks apply.
+Ellipses mark omitted text. The coverage exclusions and page fingerprint still apply.
 
 Empty media projections with a retained nonzero segment count invalidate the scan,
 even when no timestamped record remains. Nonempty stored excerpt digests must

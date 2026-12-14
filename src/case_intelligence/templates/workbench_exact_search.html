@@ -4,7 +4,7 @@
 {% block content %}
 <main id="main-content" tabindex="-1" class="workflow-shell find-sources-shell">
   {% set search_return = links.get('current', '') %}
-  {% set filtered = phrase or exclude or proximity_first or proximity_second or source_set or collection %}
+  {% set filtered = phrase or exclude or proximity_first or proximity_second or source_set or collection or case_sensitive %}
   {% macro preview(item, unit) %}
   <div data-window-start="{{ unit.start }}" data-window-end="{{ unit.end }}" data-excerpt-digest="{{ unit.digest }}">
     <a class="find-location" href="/matters/{{ matter.slug }}/sources/{{ item.source_token }}{% if unit.start_ms is not none %}?entity_return_to={{ search_return|urlencode }}&amp;start_ms={{ unit.start_ms }}&amp;unit={{ unit.position }}#segment-{{ unit.position }}{% else %}?unit={{ unit.position }}&amp;entity_return_to={{ search_return|urlencode }}{% endif %}">{{ unit.location }}</a>
@@ -33,6 +33,7 @@
           <div><label for="find-collection">Look in a collection</label><select id="find-collection" name="collection"><option value="">All collections</option>{% for item in collections %}<option value="{{ item.collection_id }}" {% if collection == item.collection_id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
           <div><label for="find-source-set">Use a saved source set</label><select id="find-source-set" name="source_set"><option value="">All sources</option>{% for item in source_sets %}<option value="{{ item.source_set_id }}" {% if source_set == item.source_set_id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
         </div>
+        <label><input type="checkbox" name="case_sensitive" value="1"{% if case_sensitive %} checked{% endif %}> Match uppercase and lowercase exactly</label>
         <fieldset class="find-proximity">
           <legend>Find two details close together</legend>
           <p id="find-proximity-help" class="find-help">Match both on the same extracted page or section. A detail can be a word or a phrase.</p>
@@ -48,7 +49,8 @@
       </details>
       <details class="find-advanced">
         <summary>Search syntax</summary>
-        <p id="find-help">Use AND, OR, NOT, parentheses or quoted phrases. Use NEAR/n for either order and BEFORE/n for first-then-second, with 0 to 100 words between details. Phrases and proximity stay inside one page or section. Exclusions apply to the whole source.</p>
+        <p id="find-help">Use AND, OR, NOT, parentheses or quoted phrases. Use NEAR/n for either order and BEFORE/n or ONEAR/n for first-then-second, with 0 to 100 words between details. Phrases and proximity stay inside one page or section. Exclusions apply to the whole source.</p>
+        <p>Use * for any number of characters in a word and ? for one character. Combine fields such as <code>kind:pdf AND bates:JG0009..JG0011</code> or <code>collection:"Second lot"</code>. Other fields include role, date (YYYY-MM-DD), from, to and speaker. Dates use the day stated in the email header.</p>
       </details>
       {% if extraction_coverage_notice %}<details class="find-help"><summary>Extracted text only · coverage limits</summary><p>{{ extraction_coverage_notice }}</p></details>{% endif %}
     </form>
@@ -63,7 +65,8 @@
     </header>
     {% if results.exclusions %}<div class="find-coverage-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></svg><div>
       <p>Some sources couldn't be searched yet.</p>
-      <span>{% for reason, count in results.exclusions.items() %}{{ count }} {{ 'still preparing or need attention' if reason == 'Not ready' else 'have incomplete page coverage and were left out' if reason == 'Incomplete page coverage' else 'have no readable text' }}{% if not loop.last %} · {% endif %}{% endfor %}. <a href="/matters/{{ matter.slug }}/setup?view=list">Review sources</a></span>
+      <span>{% for reason, count in results.exclusions.items() %}{{ count }} {{ 'still preparing or need attention' if reason == 'Not ready' else 'have incomplete page coverage and were left out' if reason == 'Incomplete page coverage' else 'outside the selected scope' if reason == 'Outside search scope' else 'have no readable text' }}{% if not loop.last %} · {% endif %}{% endfor %}. <a href="/matters/{{ matter.slug }}/setup?view=list">Review sources</a></span>
+      {% set visible_gaps = results.gaps | rejectattr('reason', 'equalto', 'excluded') | list %}{% if visible_gaps %}<details><summary>Check each source left out</summary><ul>{% for gap in visible_gaps %}<li>{{ gap.source_name }} · {{ gap.reason }}</li>{% endfor %}</ul></details>{% endif %}
     </div></div>{% endif %}
     {% for item in results.items %}
     <article class="find-document">
@@ -76,6 +79,7 @@
             {% for unit in previews[item.document_id][1:] %}{{ preview(item, unit) }}{% endfor %}
             {% if item.matching_unit_count > 3 %}<p>Open the source to review every matching {% if item.media_type.startswith("audio/") or item.media_type.startswith("video/") %}transcript passage{% else %}page or section{% endif %}.</p>{% endif %}
           </details>{% endif %}
+        {% elif results.query.field_names() %}<p class="find-excerpt">The source satisfied the field or exclusion conditions. There is no matching text passage to highlight.</p>
         {% else %}<p class="find-excerpt">This source matched because a word, phrase, or combination excluded by the search was absent.</p>{% endif %}
 {% if not administrator_view %}
         <form method="post" action="/matters/{{ matter.slug }}/sources/{{ item.source_token }}/ask?entity_return_to={{ search_return|urlencode }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button button-secondary" type="submit">Ask using this source</button></form>

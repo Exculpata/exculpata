@@ -8,7 +8,6 @@ from .request_authority import _MatterResponseSendLeaseMiddleware as _MatterResp
 from case_intelligence.legacy_names import LEGACY_ENV_PREFIX
 
 from time import monotonic
-
 import argparse
 import ipaddress
 import json
@@ -35,9 +34,8 @@ from .answer_jobs import AnswerCoordinator
 from .answer_queries import MAX_SEARCH_CHARS as MAX_SEARCH_CHARS
 from .answer_presentation import GENERATED_REVIEW_NOTICE, answer_introduction, answer_limitation, answer_passages, modality_coverage_notice, research_content, rejected_answer_notice, review_rejection_notice
 from .branding import PRODUCT_DESCRIPTION, PRODUCT_NAME, PRODUCT_TAGLINE
-from .exact_search_results import (
-    ExactSearchBackend, ReferenceExactSearchBackend,
-)
+from .exact_search_results import ExactSearchBackend
+from .indexed_search import IndexedExactSearchBackend
 from .identity import (
     LOGIN_CHALLENGE_COOKIE as LOGIN_CHALLENGE_COOKIE,
     IdentityService,
@@ -141,7 +139,7 @@ class CaseIntelligenceWorkbench(
         principal_enabled: Callable[[str, str], bool] | None = None,
     ) -> None:
         self.runtime_dir = Path(runtime_dir).absolute()
-        self.exact_search_backend = exact_search_backend or ReferenceExactSearchBackend()
+        self.exact_search_backend = exact_search_backend or IndexedExactSearchBackend()
         self._prepare_runtime()
         self.storage_policy = storage_policy or StoragePolicy.from_environment()
         configured_storage = managed_storage_root

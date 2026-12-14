@@ -1,5 +1,5 @@
 BEGIN;
-CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 
 CREATE TABLE IF NOT EXISTS review_schema_migration (
   version integer PRIMARY KEY,

@@ -1,14 +1,14 @@
 # Exact search foundation
 
-This change implements the shared grammar and reference matcher for product
-slices 00 and 07. It does not switch the existing browser search to exact mode.
-The ranked answer retriever still has its existing behavior. Slice 08 adds a
-separate [exact result service and UI](EXACT_SEARCH_RESULTS.md), using this grammar
-for complete, scoped document enumeration with bounded scans.
+The current [Find sources and Case Assistant search](EXACT_SEARCH_RESULTS.md)
+use `parse_indexed_query` and `exact-v3`. This page also records the
+earlier parser contracts for reading legacy plans. Indexed search adds
+wildcards, case control, field tests and ONEAR with the same unit boundaries.
+The ranked answer retriever remains independent.
 
 ## Grammar versions
 
-The current default is `recordbench-exact-v2`, adding [word proximity](EXACT_SEARCH_PROXIMITY.md).
+The compatibility default for `parse_query` is `recordbench-exact-v2`, adding [word proximity](EXACT_SEARCH_PROXIMITY.md).
 Explicit `parse_query(..., grammar_version="recordbench-exact-v1")` retains the
 original grammar and rejects proximity.
 

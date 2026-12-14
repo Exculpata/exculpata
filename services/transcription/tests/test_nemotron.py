@@ -2,6 +2,7 @@
 import hashlib
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -65,17 +66,29 @@ def test_timeout_and_cancellation_reap_process_group(tmp_path, monkeypatch, canc
     body = f'''import subprocess, sys, time
 from pathlib import Path
 child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
-Path({str(pid_file)!r}).write_text(str(child.pid))
+target = Path({str(pid_file)!r})
+temporary = target.with_suffix('.starting')
+temporary.write_text(str(child.pid))
+temporary.replace(target)
 time.sleep(30)
 '''
     args = runner(tmp_path, monkeypatch, body)
     args["timeout_seconds"] = 0.5
+
+    def observe_descendant():
+        # Enter the cleanup race only with a live descendant to observe.
+        # The production deadline already runs while this callback waits.
+        startup = time.monotonic() + 10
+        while not pid_file.exists():
+            assert time.monotonic() < startup, "synthetic descendant never started"
+            time.sleep(0.01)
+        return cancel
+
     with pytest.raises(nemotron.NemotronError, match="canceled" if cancel else "timed out"):
-        nemotron.run_diarization(**args, cancel_requested=lambda: cancel and pid_file.exists())
+        nemotron.run_diarization(**args, cancel_requested=observe_descendant)
     pid = int(pid_file.read_text())
     # Linux may report zombie (Z) or dead (X) before removing the process.
     # Read once per poll: the proc entry may disappear between filesystem calls.
-    import time
     status = Path(f"/proc/{pid}/stat")
     deadline = time.monotonic() + 2
     while True:
@@ -87,6 +100,13 @@ time.sleep(30)
             break
         assert time.monotonic() < deadline, "descendant is still running"
         time.sleep(0.01)
+
+
+def test_unresponsive_runner_needs_no_startup_ack_to_timeout(tmp_path, monkeypatch):
+    args = runner(tmp_path, monkeypatch, "import time\ntime.sleep(30)")
+    args["timeout_seconds"] = 0.1
+    with pytest.raises(nemotron.NemotronError, match="timed out"):
+        nemotron.run_diarization(**args)
 
 
 

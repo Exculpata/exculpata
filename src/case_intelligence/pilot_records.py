@@ -38,7 +38,7 @@ class _LinkedSourceRegistration:
     stable_mtime_ns: int
 
 
-@dataclass
+@dataclass(slots=True)
 class PilotDocument:
     document_id: str
     display_name: str

@@ -1264,7 +1264,7 @@
                     "CASE_REVIEW_POSTGRES_CLIENT_PREFIX": "docker exec -i ${{ job.services.postgres.id }}"
                   },
                   "name": "Run existing PostgreSQL and pgvector acceptance",
-                  "run": "65979243bb22284ede211e66009c75028ae1684da42af6a1192bdbbc5bf36393"
+                  "run": "b7e4f2fe88f6ffb81c6605e516917babc11d620bf76ad2a4dc116a3148e69127"
                 }
               ],
               "timeout-minutes": 15
