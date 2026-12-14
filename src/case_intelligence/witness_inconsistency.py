@@ -1,6 +1,6 @@
 """Fail-closed comparison of attributed accounts attached to evidence assertions."""
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 from itertools import batched, combinations, groupby, product
@@ -80,6 +80,138 @@ def _time_minutes(text):
     return result
 
 
+_DIFFERENCE_JSON = {
+    label: json.dumps(label)
+    for label in ("unresolved clock", "time", "place", "color", "visibility", "direction", "quantity")
+}
+
+
+class _TextFeatures:
+    __slots__ = ("text", "_folded", "_times", "_places", "_colors", "_visibility", "_directions", "_numbers")
+
+    def __init__(self, text):
+        self.text = text
+        self._folded = self._times = self._places = None
+        self._colors = self._visibility = self._directions = self._numbers = None
+
+    @property
+    def folded(self):
+        if self._folded is None:
+            self._folded = self.text.casefold()
+        return self._folded
+
+    @property
+    def times(self):
+        if self._times is None:
+            self._times = _time_minutes(self.text)
+        return self._times
+
+    @property
+    def places(self):
+        if self._places is None:
+            self._places = {_normalized(value) for value in _PLACE.findall(self.text)} - {"end", "night"}
+        return self._places
+
+    @property
+    def colors(self):
+        if self._colors is None:
+            self._colors = {(attribute, subject) for attribute, subject in _COLOR.findall(self.folded)}
+        return self._colors
+
+    @property
+    def visibility(self):
+        if self._visibility is None:
+            self._visibility = {(attribute, subject) for attribute, subject in _VISIBILITY.findall(self.folded)}
+        return self._visibility
+
+    @property
+    def directions(self):
+        if self._directions is None:
+            self._directions = set(_DIRECTION.findall(self.folded))
+        return self._directions
+
+    @property
+    def numbers(self):
+        if self._numbers is None:
+            self._numbers = set(_QUANTITY.findall(_TIME.sub("", self.text)))
+        return self._numbers
+
+
+class _AccountProfile:
+    __slots__ = ("row", "account_id", "citation", "citation_json", "raw", "clock", "_stripped", "_attributed")
+
+    def __init__(self, row, citation):
+        self.row = row
+        self.account_id = row["account_id"]
+        self.citation = citation
+        self.citation_json = json.dumps(asdict(citation), sort_keys=True, separators=(",", ":"))
+        text = row["_review_text"]
+        self.raw = _TextFeatures(text)
+        self.clock = read_clock(text)
+        self._stripped = None
+        self._attributed = None
+
+    @property
+    def stripped(self):
+        if self._stripped is None:
+            stripped_text = without_clocks(self.raw.text)
+            self._stripped = self.raw if stripped_text == self.raw.text else _TextFeatures(stripped_text)
+        return self._stripped
+
+    @property
+    def attributed(self):
+        if self._attributed is None:
+            self._attributed = _normalized(self.row["attributed_to"])
+        return self._attributed
+
+
+def _profile_differences(first, second):
+    """Equivalent to _differences() using per-account cached features."""
+    if first.raw.text == second.raw.text:
+        return ""
+    left_clock, right_clock = first.clock, second.clock
+    if left_clock.raw or right_clock.raw:
+        if left_clock.instant is None or right_clock.instant is None:
+            if (left_clock.raw != right_clock.raw
+                    and (left_clock.raw or first.raw.times)
+                    and (right_clock.raw or second.raw.times)):
+                return "unresolved clock"
+        elif left_clock.instant != right_clock.instant:
+            return "time"
+        lhs_feat, rhs_feat = first.stripped, second.stripped
+    else:
+        lhs_feat, rhs_feat = first.raw, second.raw
+    if lhs_feat.times and rhs_feat.times and lhs_feat.times != rhs_feat.times:
+        return "time"
+    if lhs_feat.places - rhs_feat.places and rhs_feat.places - lhs_feat.places:
+        return "place"
+    for lhs, rhs, label in ((lhs_feat.colors, rhs_feat.colors, "color"),
+                            (lhs_feat.visibility, rhs_feat.visibility, "visibility")):
+        if len(lhs) == len(rhs) == 1:
+            (a, first_subject), = lhs
+            (b, second_subject), = rhs
+            if first_subject == second_subject and (
+                bool(a) != bool(b) if label == "visibility" else a.replace("grey", "gray") != b.replace("grey", "gray")
+            ):
+                return label
+    if lhs_feat.directions and rhs_feat.directions and lhs_feat.directions.isdisjoint(rhs_feat.directions):
+        return "direction"
+    if lhs_feat.numbers and rhs_feat.numbers and lhs_feat.numbers != rhs_feat.numbers:
+        return "quantity"
+    return ""
+
+
+def _candidate_id_for_profiles(matter_json, difference, first, second):
+    a_json, b_json = (
+        (first.citation_json, second.citation_json)
+        if first.account_id <= second.account_id
+        else (second.citation_json, first.citation_json)
+    )
+    diff_json = _DIFFERENCE_JSON.get(difference) or json.dumps(difference)
+    identity = f"[{matter_json},{diff_json},[{a_json},{b_json}]]"
+    return "witness-inconsistency-" + hashlib.sha256(identity.encode()).hexdigest()
+
+
 def _differences(first, second):
     """Return only explicit, bounded surface differences; make no truth finding.
 
@@ -142,20 +274,27 @@ class WitnessInconsistencyService:
         return CitedPassage(**{key: account[key] for key in required})
 
     @staticmethod
+    def _candidate_note(first_text, second_text, difference, *, clocks=None):
+        places = [_PLACE.findall(text) for text in (first_text, second_text)]
+        note = f"The cited passages differ in stated {difference}."
+        has_clock = any(clock.raw for clock in clocks) if clocks is not None else any(
+            read_clock(text).raw for text in (first_text, second_text))
+        if difference == "time" and not has_clock:
+            times = [_TIME.search(text) for text in (first_text, second_text)]
+            if all(times):
+                note += f" Compare “{times[0].group()}” and “{times[1].group()}”. The date or zone remains unresolved."
+        if all(places) and places[0] != places[1]:
+            note += f" Compare the locations “{places[0][0]}” and “{places[1][0]}”."
+        return note
+
+    @staticmethod
     def _candidate(matter_id, first, second, comparison, difference):
         ordered = [asdict(WitnessInconsistencyService._citation(account))
                    for account in sorted((first, second), key=lambda row: row["account_id"])]
         identity = json.dumps([matter_id, difference, ordered], sort_keys=True, separators=(",", ":"))
         candidate_id = "witness-inconsistency-" + hashlib.sha256(identity.encode()).hexdigest()
         wording = tuple(row.get("_review_text", row["excerpt"]) for row in (first, second))
-        places = [_PLACE.findall(text) for text in wording]
-        note = f"The cited passages differ in stated {difference}."
-        if difference == "time" and not any(read_clock(text).raw for text in wording):
-            times = [_TIME.search(text) for text in wording]
-            if all(times):
-                note += f" Compare “{times[0].group()}” and “{times[1].group()}”. The date or zone remains unresolved."
-        if all(places) and places[0] != places[1]:
-            note += f" Compare the locations “{places[0][0]}” and “{places[1][0]}”."
+        note = WitnessInconsistencyService._candidate_note(wording[0], wording[1], difference)
         return InconsistencyCandidate(candidate_id, LABEL, note,
             WitnessInconsistencyService._citation(first),
             WitnessInconsistencyService._citation(second), comparison)
@@ -194,46 +333,51 @@ class WitnessInconsistencyService:
             current.append(row)
         return current
 
+    def _profiles(self, rows):
+        return [_AccountProfile(row, self._citation(row)) for row in self._valid(rows)]
+
     def _event_pairs(self, repo, matter_id, accounts, document_ids):
         """Visit each pair once, keeping at most two batches of evidence text in memory."""
         def scoped(rows):
             return (row for row in rows if document_ids is None or row["document_id"] in document_ids)
 
         for block in batched(scoped(accounts), _ACCOUNT_BATCH):
-            valid = self._valid(block)
+            valid = self._profiles(block)
             yield from combinations(valid, 2)
             if valid and len(block) == _ACCOUNT_BATCH:
                 cursor = (block[-1]["assertion_id"], block[-1]["account_id"])
                 remaining = self._account_rows(repo, matter_id, later_in_event=cursor)
                 for following in batched(scoped(remaining), _ACCOUNT_BATCH):
-                    yield from product(valid, self._valid(following))
+                    yield from product(valid, self._profiles(following))
 
-    def _candidate_pairs(self, repo, matter_id, document_ids=None):
+    def _candidate_matches(self, repo, matter_id, document_ids=None):
+        matter_json = json.dumps(matter_id)
         rows = self._account_rows(repo, matter_id)
         for _, accounts in groupby(rows, key=lambda row: row["assertion_id"]):
             for first, second in self._event_pairs(repo, matter_id, accounts, document_ids):
-                same_witness = _normalized(first["attributed_to"]) == _normalized(second["attributed_to"])
-                difference = _differences(first["_review_text"], second["_review_text"])
+                difference = _profile_differences(first, second)
                 if difference:
-                    comparison = "same witness" if same_witness else "different witnesses on the same event"
-                    yield self._candidate(matter_id, first, second, comparison, difference), [first, second]
+                    yield _candidate_id_for_profiles(matter_json, difference, first, second), first, second, difference
 
     def _find_current(self, repo, matter_id, *, dismissed=False, offset=0, document_ids=None, linked_tokens=None):
         states = {row["candidate_id"]: row["state"] for row in repo.connection.execute(
             "SELECT candidate_id,state FROM workbench_witness_inconsistency_review WHERE matter_id=?",
             (matter_id,))}
         results, not_shown, skipped = [], 0, 0
-        for candidate, _ in self._candidate_pairs(repo, matter_id, document_ids):
-            state = states.get(candidate.candidate_id, "unreviewed")
+        for candidate_id, first, second, difference in self._candidate_matches(repo, matter_id, document_ids):
+            state = states.get(candidate_id, "unreviewed")
             if (state == "dismissed") == dismissed:
                 if linked_tokens is not None:
-                    linked_tokens.update((candidate.first.support_token, candidate.second.support_token))
+                    linked_tokens.update((first.citation.support_token, second.citation.support_token))
                 if offset > 0:
                     offset -= 1
                     skipped += 1
                     continue
                 if len(results) < MAX_CANDIDATES:
-                    results.append(replace(candidate, review_state=state))
+                    comparison = "same witness" if first.attributed == second.attributed else "different witnesses on the same event"
+                    note = self._candidate_note(first.raw.text, second.raw.text, difference, clocks=(first.clock, second.clock))
+                    results.append(InconsistencyCandidate(
+                        candidate_id, LABEL, note, first.citation, second.citation, comparison, review_state=state))
                 else:
                     not_shown += 1
         return CandidateResults(results, not_shown, skipped)
@@ -244,8 +388,9 @@ class WitnessInconsistencyService:
             raise WorkspaceProblem("Choose a current inconsistency candidate and review state.")
         with self.entities.source_guard():
             with self.repository.reading(matter_id, actor_id) as repo:
-                selected = next((accounts for candidate, accounts in self._candidate_pairs(repo, matter_id)
-                                 if candidate.candidate_id == candidate_id), None)
+                selected = next(([first.row, second.row]
+                                 for matched_id, first, second, _ in self._candidate_matches(repo, matter_id)
+                                 if matched_id == candidate_id), None)
             with self.repository.transaction(matter_id, actor_id) as repo:
                 previous = repo.connection.execute(
                     "SELECT state FROM workbench_witness_inconsistency_review WHERE matter_id=? AND candidate_id=?",

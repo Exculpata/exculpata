@@ -255,3 +255,56 @@ def test_review_enters_source_guard_once(review_case, monkeypatch, method):
     monkeypatch.setattr(finder.entities, 'source_guard', guard)
     getattr(finder, method)(matter, ACTOR, candidate.candidate_id)
     assert entered == [True]
+
+
+def test_scan_parses_each_account_once_instead_of_per_pair(review_case, monkeypatch):
+    store, matter, finder, _ = review_case
+    rows = seed_accounts(store, finder, 25, monkeypatch)
+    candidate = finder._candidate(matter, rows[-2], rows[-1], 'different witnesses on the same event', 'time')
+    clock_calls, time_calls = [], []
+    read_clock, time_minutes = witness_module.read_clock, witness_module._time_minutes
+    monkeypatch.setattr(witness_module, 'read_clock', lambda text: (clock_calls.append(text), read_clock(text))[1])
+    monkeypatch.setattr(witness_module, '_time_minutes', lambda text: (time_calls.append(text), time_minutes(text))[1])
+    finder.dismiss(matter, ACTOR, candidate.candidate_id)
+    assert len(clock_calls) == 25
+    assert len(time_calls) == 25
+
+
+def test_profile_scan_matches_reference_differences_and_candidate_ids(review_case):
+    store, matter, finder, _ = review_case
+    sample = dict(store.connection.execute('SELECT * FROM workbench_assertion_account LIMIT 1').fetchone())
+    excerpts = (
+        'At 09:15 beside the north gate.',
+        'At 10:45 beside the north gate.',
+        'At 09:15 beside the south gate.',
+        'Saw a red sedan near the dock.',
+        'Saw a blue sedan near the dock.',
+        'Witness could see the badge clearly.',
+        'Witness could not see the badge clearly.',
+        'Vehicle was heading north on Elm.',
+        'Vehicle was heading south on Elm.',
+        'Counted 3 crates in the hallway.',
+        'Counted 5 crates in the hallway.',
+        'Camera recorded 2026-03-04 09:15Z beside the north gate.',
+        'Camera recorded 2026-03-04 09:20Z beside the north gate.',
+        'Camera was 5 minutes fast beside the south gate.',
+        'Camera recorded 2026-03-04 09:15 beside the north gate.',
+    )
+    profiles = []
+    for index, excerpt in enumerate(excerpts):
+        row = dict(sample, account_id=f'synthetic-eq-{index:02d}', excerpt=excerpt, _review_text=excerpt)
+        profiles.append(witness_module._AccountProfile(row, finder._citation(row)))
+    matter_json = json.dumps(matter)
+    for i, first in enumerate(profiles):
+        for second in profiles[i + 1:]:
+            expected_diff = witness_module._differences(first.raw.text, second.raw.text)
+            actual_diff = witness_module._profile_differences(first, second)
+            assert actual_diff == expected_diff
+            if expected_diff:
+                ref = finder._candidate(matter, first.row, second.row, 'different witnesses on the same event', expected_diff)
+                actual_id = witness_module._candidate_id_for_profiles(matter_json, actual_diff, first, second)
+                actual_note = finder._candidate_note(
+                    first.raw.text, second.raw.text, actual_diff, clocks=(first.clock, second.clock))
+                assert actual_id == ref.candidate_id
+                assert actual_note == ref.note
+
