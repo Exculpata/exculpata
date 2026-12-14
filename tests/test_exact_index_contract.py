@@ -397,3 +397,78 @@ def test_retry_reproves_every_match_and_only_replans_after_non_append(tmp_path, 
             assert visited.count("g") == 2
         if change == "scope":
             assert {"z", "l"}.isdisjoint(visited)
+
+
+@pytest.mark.parametrize("interleaving", ["append", "publish-again", "revoke", "replace", "clear"])
+def test_only_proven_appends_can_recheck_candidates_before_the_publication_fence(tmp_path, interleaving):
+    from contextlib import contextmanager
+    from case_intelligence.exact_index import ExactIndex
+
+    db = tmp_path / "wal.sqlite"
+    docs = {key: source(key, "violet") for key in "abc"}
+    observations = []
+    entries, active, held = 0, True, False
+    with closing(ExactIndex(db)) as writer, closing(ExactIndex(db)) as reader:
+        writer.put("sample", docs["a"])
+
+        def resolve(key):
+            if not observations:
+                if interleaving == "replace":
+                    docs["a"] = source("a", "indigo")
+                    writer.put("sample", docs["a"])
+                elif interleaving == "clear":
+                    writer.clear("sample")
+                writer.put("sample", docs["b"])
+            observations.append((key, held))
+            return docs[key]
+
+        @contextmanager
+        def fence():
+            nonlocal active, held, entries
+            if not entries and interleaving == "publish-again":
+                writer.put("sample", docs["c"])
+            entries += 1
+            held = True
+            if interleaving == "revoke":
+                active = False
+            try:
+                yield
+            finally:
+                held = False
+
+        def search():
+            return reader.search_stable("sample", "violet", resolve=resolve, authorize=lambda: active,
+                                        mutation_guard=fence)
+
+        if interleaving == "revoke":
+            with pytest.raises(PermissionError):
+                search()
+        else:
+            assert search() == writer.search("sample", "violet", resolve=docs.get, authorize=lambda: True)
+        assert not held
+        if interleaving in ("replace", "clear"):
+            assert entries == 1 and observations == [("a", False), ("b", True)]
+        else:
+            assert observations[:3] == [("a", False), ("a", False), ("b", False)]
+            if interleaving == "publish-again":
+                assert entries == 2 and observations[3:] == [("a", True), ("b", True), ("c", True)]
+            else:
+                assert entries == 1 and len(observations) == 3
+
+
+@pytest.mark.parametrize("documents,supplement", [(500, 25), (100_000, 1000)])
+def test_scale_command_fails_on_any_missed_timing_target(tmp_path, documents, supplement, monkeypatch):
+    import runpy
+
+    root = Path(__file__).resolve().parents[1]
+    command = runpy.run_path(str(root / "scripts/omega-scale-100k.py"))["run"]
+    received = []
+
+    def measured(folder, *, count, delta):
+        received.append((folder, count, delta))
+        return {"passed": False, "update_p95_ms": 25.001}
+
+    monkeypatch.setitem(command.__globals__, "run_drill", measured)
+    with pytest.raises(RuntimeError, match="Operating target missed"):
+        command(tmp_path, documents, supplement)
+    assert received == [(tmp_path, documents, supplement)]

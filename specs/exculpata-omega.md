@@ -1748,3 +1748,59 @@ Final combined command for this step,
 passed **89** in 185.06 s. `make fixture-check` passed 755 sources.
 Both verifier copies SHA-256
 `3ec949d3aa20850745eff96f43297abe9760e20c717e2dd9ef024a999c5dac51`.
+
+### Act 2 follow-up | independent disk-backed readers
+
+A fourth full run with ordinary files (`PYTHONPATH=src:. python -u
+scripts/omega-scale-100k.py --work-dir "$SCRATCH/scale100d"`) completed the
+two real process kills and audit in 2,360.88 s. **Timing failed.** The 50
+exact and hybrid targets all ranked first. Exact p95 was 12.405 ms.
+Two readers saw the 100000 to 101000 generation change over 3,881 reads,
+44.283 ms p95, no timeouts. The 1,000 updates measured 25.126 ms p95.
+Publication wait alone measured 18.949 ms p95. Write and commit measured
+8.062 ms p95. Quantiles are separate and cannot be summed. Audit found
+101,000 documents, 582,082 units and no lost, corrupt or orphaned entries.
+Peak process RSS was 289.62 MiB. The SQLite source fingerprint matched
+the earlier 100,000-document run.
+
+```text
+d162cc380cc6d70f9b5b65b834bf4671606e52a642d307105df411a3df2ccbc1  audit.json
+1c0c7d7604eef7096bbec1637ad8f866026c358253392e8630f4a878fdb5dcce  result.json
+aeffc8a284e42c4b527fae06f34528516d2a0a2d826700c8c905ab03802d9153  queries.json
+8d38b67d45b34d4525cf999ba3c475eaf9663d2254c1eded272ba12c46dd2e4b  supplement.json
+```
+
+`python -m pytest -q tests/test_exact_index_contract.py -k proven_appends`
+gave three failures, two passes, 69 deselected in 1.23 s. A committed
+reader can repeat byte and position checks before taking the publication
+lock after proving a bounded append. It then checks the complete lifetime
+stamp and live grant under the lock. A second conflict, a restriction, a
+cursor, a supplied accumulator, a change of lifetime or a non-append uses
+the fully guarded path. The workbench still holds its existing source
+lock. All 74 tests passed in 6.95 s. The first repeat was interrupted by
+a session reset during admission after the 10,000-document progress log,
+with no completed metrics.
+
+The frozen small-recovery contract initially failed in 3.04 s on
+`3d32d3a` because the script exposed no importable `run_drill`.
+Both entry points now share a spawn-importable implementation. A small
+rehearsal uses three neighboring terms per distractor so each hybrid
+candidate set still includes at least eight distinct near misses. The
+100K corpus bytes are unchanged. Every reported kill is the actual
+child exit code.
+
+`python -m pytest -q tests/test_omega_gauntlet_verification.py -k small_recovery -s`
+checked 250 original plus 25 supplemental records. Two concurrent test
+runs recovered every unit but missed the update target at 42.715 and
+26.110 ms p95. The library returns the complete performance verdict and
+raw counts for inspection. All CLI sizes still exit nonzero on a missed
+target. The graph of supported pass conditions and limits is unchanged.
+The frozen test checks crash recovery and absence of timeouts. Its first
+complete returned receipt still had `passed=false` for performance at 37.815 ms
+update p95, despite passing the integrity assertions. An isolated rerun
+passed **both** in 10.78 s, drill time 9.73 s, 275 documents, 1,591 units,
+two -9 exits, no lost, corrupt or orphaned entries, no timeouts, 50/50 on
+both retrieval paths, p95 exact 12.410 ms, 27 concurrent probes at
+54.152 ms p95, update 16.061 ms p95, peak process 56.79 MiB. The expanded
+`tests/test_exact_index_contract.py` passed 76/76 in 8.98 s including the
+CLI failure controls at both sizes.

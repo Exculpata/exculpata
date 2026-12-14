@@ -70,9 +70,13 @@ def _record(index, count):
             text += " Straße CAFE\u0301 β猫"
         suffix = {1: ".csv", 10: ".pdf", 12: ".eml", 13: ".eml", 14: ".eml",
                   15: ".wav"}.get(op, ".txt")
-    elif slot < PROBES and offset < 9:
-        # Eight near misses for each hybrid question, split across the two words.
-        text += "by " + _terms(slot)[offset % 2] + " unrelated"
+    elif slot < PROBES and offset < 9 and index != count - 1:
+        # In a small rehearsal, share distractors between neighboring
+        # questions. Each pool still includes at least eight distinct near
+        # misses. A distractor never contains both terms of a query.
+        neighbors = 1 if count // PROBES >= 10 else 3
+        terms = [_terms((slot + i) % PROBES)[offset % 2] for i in range(neighbors)]
+        text += "by " + " ".join(terms) + " unrelated"
     elif index == count - 1 or index % 1009 == 0:
         suffix = ".dat"
     elif index % 359 == 0:

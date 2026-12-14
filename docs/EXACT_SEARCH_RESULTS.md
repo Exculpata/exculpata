@@ -136,9 +136,12 @@ publication fence. A production request that rereads many large originals
 can take substantially longer than a selective lookup in that drill.
 On a collision, the retry can reuse a small set of candidate IDs when
 the generation, population, new keys, high-water mark and index identity
-prove that only appends occurred. It rechecks every earlier candidate and
-new source and rechecks authorization. Other changes require a fresh
-lookup. An index never makes an unavailable original available.
+prove that only appends occurred. Independent committed reads can
+recheck earlier candidates and new sources before taking the publication
+lock. They revalidate the index lifetime and authorization under the lock
+before release. A second collision requires a fully locked retry. A scope,
+cursor, workspace attribute override or accumulator requires the locked
+path on the first retry. Other changes require a fresh lookup. An index never makes an unavailable original available.
 
 In the [100,000-document synthetic drill](../specs/exculpata-omega.md)
 using memory-backed storage, 50 selective exact probes measured 12.391 ms

@@ -6,7 +6,7 @@ originals. A rebuild can replace every row without modifying any source.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 import hashlib
 import hmac
@@ -61,7 +61,7 @@ class _CandidateWindow:
         self.snapshot = None
         self.highest = None
 
-    def select(self, db, matter, plan, attributes, snapshot):
+    def select(self, db, matter, plan, attributes, snapshot, *, require_append):
         if self.snapshot is None:
             self.snapshot = snapshot
             self.highest = db.highest_id()
@@ -76,6 +76,8 @@ class _CandidateWindow:
             selection = db.appended(matter, self.highest, changes, self.keys)
             if selection is not None:
                 return selection
+        if require_append:
+            raise ReadConflict("Retry needs a full search under the mutation guard")
         return db.candidates(matter, plan, attributes)
 
 
@@ -177,8 +179,18 @@ class ExactIndex:
         try:
             return self._search(matter, query, window, **options)
         except ReadConflict:
-            with mutation_guard():
-                return self._search(matter, query, window, **options)
+            pass
+        # Only independent committed reads can be retried optimistically.
+        # A prior snapshot contributes IDs, never proof, bytes or permissions.
+        # Acquire the same publication fence for the final lifetime + grant
+        # checks. A second collision forces a fully guarded, bounded retry.
+        if all(options.get(name) is None for name in ("_accumulate", "allowed", "attributes", "after")):
+            try:
+                return self._search(matter, query, window, publish=mutation_guard, **options)
+            except ReadConflict:
+                pass
+        with mutation_guard():
+            return self._search(matter, query, window, **options)
 
     def search(self, matter: str, query: str, *, resolve: Callable, authorize: Callable,
                case_sensitive=False, limit=100, after=None, allowed=None, include_spans=True,
@@ -187,7 +199,7 @@ class ExactIndex:
                             limit=limit, after=after, allowed=allowed, include_spans=include_spans,
                             attributes=attributes, offset=offset, _accumulate=_accumulate)
 
-    def _search(self, matter, query, window, *, resolve, authorize, case_sensitive=False, limit=100,
+    def _search(self, matter, query, window, *, resolve, authorize, publish=None, case_sensitive=False, limit=100,
                 after=None, allowed=None, include_spans=True, attributes=None, offset=0, _accumulate=None):
         plan = parse_indexed_query(query, case_sensitive=case_sensitive)
         identifier(matter)
@@ -211,7 +223,8 @@ class ExactIndex:
             start = _start(secret, context, after)
             gaps = self._db.scope(matter, scope)
             capture = window is not None and window.snapshot is None
-            selection = (window.select(self._db, matter, plan, attributes, snapshot) if window is not None
+            selection = (window.select(self._db, matter, plan, attributes, snapshot,
+                                       require_append=publish is not None) if window is not None
                          else self._db.candidates(matter, plan, attributes))
             with selection as candidates:
                 for key, version, digest, address, *posting in candidates:
@@ -248,19 +261,20 @@ class ExactIndex:
                     if visible:
                         hits.append({"document_id": key, "source_version_id": version,
                                      "original_sha256": digest, "spans": spans})
-        # A clear and rebuild can recreate the same public generation count.
-        # The per-projection cursor key also identifies the lifetime we read.
-        with self._db.transaction():
-            if snapshot != self._db.meta(matter):
-                raise ReadConflict("Search changed during verification. Start a new search.")
         result = {
             "hits": hits, "total": total, "generation": generation, "population": population,
             "eligible": population - len(gaps),
             "next": _cursor(secret, context, hits[-1]["document_id"]) if remaining > limit else None,
             "gaps": [{"document_id": key, "reason": reason} for key, reason in sorted(gaps.items())],
         }
-        _require(authorize)
-        return result
+        # A clear and rebuild can recreate the same public generation count.
+        # The per-projection cursor key also identifies the lifetime we read.
+        with publish() if publish is not None else nullcontext():
+            with self._db.transaction():
+                if snapshot != self._db.meta(matter):
+                    raise ReadConflict("Search changed during verification. Start a new search.")
+            _require(authorize)
+            return result
 
     def audit(self, matter: str, *, resolve=None) -> dict[str, int]:
         """Count broken joins, truncated/corrupt frames and inventory disagreements."""
