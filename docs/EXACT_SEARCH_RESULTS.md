@@ -134,6 +134,20 @@ Search can defer changes in the same matter. The scale program also
 exercises independent committed readers and a collision retry behind a
 publication fence. A production request that rereads many large originals
 can take substantially longer than a selective lookup in that drill.
+On a collision, the retry can reuse a small set of candidate IDs when
+the generation, population, new keys, high-water mark and index identity
+prove that only appends occurred. It rechecks every earlier candidate and
+new source and rechecks authorization. Other changes require a fresh
+lookup. An index never makes an unavailable original available.
+
+In the [100,000-document synthetic drill](../specs/exculpata-omega.md)
+using memory-backed storage, 50 selective exact probes measured 12.391 ms
+p95. Two concurrent readers measured 32.821 ms p95. Index updates for a
+1,000-document supplement measured 20.434 ms p95, separately from intake.
+The process-kill drill retains synchronization and tests recovery.
+Actual disk sync times and contention can exceed these figures. Broad
+wildcards, pure negation and larger proof or delivery workloads can
+require substantially more time.
 An ordinary selective query does not inspect every noncandidate.
 Check storage integrity and run an authority-backed audit after any
 unexplained file change. Discard the derived projection and rebuild it

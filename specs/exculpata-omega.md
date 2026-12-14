@@ -1585,3 +1585,48 @@ exist. Rerun from the current checkout,
 `python -m pytest -q tests/test_binder_supplement.py` failed 15 in 10.82 s
 before adding the receipt API. Import graph 420 modules, zero cycles,
 zero forbidden edges. Scoped Ruff check on changed Python sources passed.
+
+### Third complete scale run — process crash and concurrency gate passed
+
+On the exact-search sources later committed in `940ea82`,
+`PYTHONPATH=src:. python -u scripts/omega-scale-100k.py --work-dir /tmp/omega-scale100c`
+returned **passed=true** in **1,312.24 s**. The private program copy was
+made before the memory integration. Two real SIGKILL exits, zero timeouts.
+100,000 items / 576,320 units admitted, same source digest as above.
+Format counts 94,970 TXT, 3,378 CSV, 1,261 EML, 273 PDF, 100 DAT and 18
+WAV. At admission the 50,000 committed / 288,164-unit prefix survived,
+SHA-256 `af1cc932d7ddae8b78b6b1a71402b8188abfae276c4893d8c9c0257ff0ae7f02`.
+Index recovery retained 50,000 and rebuilt 50,000. Exact recall **50/50**,
+hybrid top-1 **50/50**. The deterministic hybrid fallback tests both lanes
+over the complete lexical union with distractors. This is separate from
+evaluation of learned models.
+
+| Measurement | n | p50 ms | p95 ms | Maximum ms |
+|---|---:|---:|---:|---:|
+| Exact search | 50 | 3.133 | 12.391 | 50.897 |
+| Concurrent verified reads | 2,107 | 7.639 | 32.821 | 179.306 |
+| Verified delta through commit | 1,000 | 6.596 | 20.434 | 90.232 |
+| Preceding intake, separately | 1,000 | 1.787 | 4.713 | 611.496 |
+
+Both readers observed generations 100000–101000, 1,018 and 1,089 reads,
+1,084 total retries. Publication wait, verification and write+commit
+p95 17.216, 3.491, 3.550 ms. Peak single-process RSS **289.63 MiB**.
+Final audit 101,000 documents / 100,899 searchable / 582,082 units,
+**zero** corrupt postings, orphans or lost units. The storage was
+tmpfs with normal SQLite synchronization. Process RSS excludes the
+file-backed corpus and page cache. The synthetic read workload verifies
+selective probes. It does not bound all-negative or unselective scans.
+
+SHA-256 for the individual JSON receipts, including measured values:
+
+| Receipt | Digest |
+|---|---|
+| admitted | `7c615ee0e0406296b49337760da95e8992373b97b3837e54c47f508ceffe5664` |
+| queries | `96411fd6b16f568491ee79bf1cc426189c9cb5c7d3e7ace3d4520fe7b85f98fb` |
+| supplement | `08dfdac81578d16f869c22f8ff6f16ca9ff34844cd52a6beb148c3a7c7b3771b` |
+| audit | `00306795a59392b998ef75c208fdd3527c16eecddbe6474a436ed9d27712fcdc` |
+| result | `c56956da4e54481480cc338961c34b6ba556c38ec0e38c539ba275cdad097a2a` |
+
+`make fixture-check` passed 753 sources. The first post-hardening
+2 GiB repeat with the source on the scale-test volume failed the
+protected capacity check before sealing. No storage override was added.
