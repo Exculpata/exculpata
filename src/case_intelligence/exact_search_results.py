@@ -18,13 +18,13 @@ from .exact_search import And, Literal, Not, Or, ParsedQuery, Proximity, match_p
 from .exact_terms import words as indexed_words
 from .evidence_contracts import format_timestamp
 from .upload_contracts import (
-    DOCX_MEDIA_TYPE, EMAIL_MEDIA_TYPES, MOBILE_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, TEXT_LINES_PER_CHUNK, is_media_type,
+    DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, EMAIL_MEDIA_TYPES, MOBILE_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, TEXT_LINES_PER_CHUNK, is_media_type,
 )
 from .pilot_records import PilotDocument, PilotUnit
 from .pilot_uploads import PilotStore
 from .unit_stream import UnitRecordLimit
 
-_SECTION_MEDIA_TYPES = {DOCX_MEDIA_TYPE, *MOBILE_MEDIA_TYPES.values()} | EMAIL_MEDIA_TYPES | SPREADSHEET_MEDIA_TYPES
+_SECTION_MEDIA_TYPES = {DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, *MOBILE_MEDIA_TYPES.values()} | EMAIL_MEDIA_TYPES | SPREADSHEET_MEDIA_TYPES
 
 
 class ExactSearchUnavailable(ValueError):

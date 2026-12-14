@@ -18,7 +18,7 @@ from .trial_theory import build_trial_review
 from .discovery_formats import ARCHIVE_MEDIA_TYPES, MOBILE_MEDIA_TYPES
 
 _TABLES = {".csv", ".tsv", ".xlsx"}
-_INSPECT = {".eml", ".pdf", ".jpg", ".jpeg", ".tif", ".tiff", *ARCHIVE_MEDIA_TYPES, *MOBILE_MEDIA_TYPES}
+_INSPECT = {".docx", ".pptx", ".eml", ".pdf", ".jpg", ".jpeg", ".tif", ".tiff", *ARCHIVE_MEDIA_TYPES, *MOBILE_MEDIA_TYPES}
 
 
 def commitment(value):

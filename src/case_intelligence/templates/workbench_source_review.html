@@ -20,6 +20,9 @@
         For a saved binder root, run the trusted verifier with <code>--select</code> on that binder.</p>
       {% endif %}
       <p>{{ source.position_label }} · {{ source.row.state }}</p>
+      {% if can_inspect and source.row.kind in ('DOCX', 'PPTX') %}
+      <p>Search covers visible body text. Inspect the original for hidden content, edits and annotations.</p>
+      {% endif %}
       {% if source_coverage_notice %}<p>{{ source_coverage_notice }}</p>{% endif %}
       {% include "workbench_review_readiness.html" %}
       </details>
@@ -47,7 +50,7 @@
         <button class="button button-secondary" type="submit">Run OCR on this PDF</button>
       </form>
       {% endif %}
-      {% if source.document.origin == 'upload' and (source.document.media_type in ('application/zip', 'application/x-tar', 'application/gzip', 'application/x-bzip2', 'application/mbox', 'application/xml', 'text/html', 'application/vnd.sqlite3', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/pdf', 'message/rfc822', 'image/jpeg', 'image/tiff', 'text/csv', 'text/tab-separated-values') or source.document.media_type.startswith(('video/', 'audio/'))) %}
+      {% if can_inspect %}
       <a class="button button-secondary" href="/matters/{{ matter.slug }}/sources/{{ source.row.action_token }}/forensics">Inspect original and attachments</a>
       {% endif %}
       <a class="button button-secondary" href="/matters/{{ matter.slug }}/exact-search?collection={{ (source_sequence.library.collection_id if request.query_params.get('browse') else source.row.collection_id)|urlencode }}&amp;source_set={{ source_sequence.library.source_set_id|urlencode }}">Search document contents</a>

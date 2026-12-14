@@ -20,13 +20,88 @@
       {% for item in report.findings %}
       <article class="inspection-line">
         <h3>{{ item.kind|replace('_', ' ')|capitalize }}</h3>
-        {% if item.page %}<a href="/matters/{{ matter.slug }}/sources/{{ token }}?unit={{ item.page }}">View page {{ item.page }}</a>{% endif %}
+        {% if item.page and item.kind == 'revision_change' %}
+        <p>Page {{ item.page }} in the compared versions. Check page order before drawing conclusions.</p>
+        {% elif item.page and document.media_type == 'application/pdf' %}
+        <a href="/matters/{{ matter.slug }}/sources/{{ token }}/page-image?page={{ item.page }}">View page {{ item.page }}</a>
+        {% elif item.page %}<p>Page or sheet {{ item.page }}</p>{% endif %}
         <dl>{% for key, value in item.items() if key not in ('sha256','kind','occurrence','page') %}
           <dt>{{ key|replace('_',' ')|capitalize }}</dt><dd>{{ value if value is not none else 'Undefined' }}</dd>
         {% endfor %}</dl>
       </article>
       {% else %}<p>No leads returned by the available checks. Review coverage below.</p>{% endfor %}
     </section>
+    {% if report.statement %}
+    <section aria-labelledby="account-rows">
+      <h2 id="account-rows">Running balances</h2>
+      <p>{% if report.statement.balanced %}The supplied rows reconcile under the recorded amounts.
+        {% else %}Accounting discontinuity. Check the gaps against the supplied original.{% endif %}</p>
+      <table>
+        <thead><tr><th>Page and row</th><th>Date</th><th>Description</th><th>Change</th><th>Balance</th></tr></thead>
+        <tbody>{% for entry in report.statement.entries %}<tr>
+          <th scope="row">{{ entry.page }} · {{ entry.row }}</th>
+          <td>{{ entry.date }}</td><td>{{ entry.description }}</td>
+          <td>{{ entry.amount }} {{ entry.currency }}</td><td>{{ entry.balance }} {{ entry.currency }}</td>
+        </tr>{% endfor %}</tbody>
+      </table>
+    </section>
+    {% endif %}
+    {% if report.mobile or report.carrier %}
+    {% set observations = report.mobile or report.carrier %}
+    <section aria-labelledby="observations">
+      <h2 id="observations">Exported observations</h2>
+      <p>{{ observations.scope or observations.caveat }}</p>
+      {% for event in observations.events %}
+      <details class="inspection-line">
+        <summary>{{ event.id }} · {{ event.timestamp }} {{ event.zone }}</summary>
+        <dl>{% for key, value in event.items() if key not in ('id', 'sha256', 'timestamp', 'zone') %}
+          <dt>{{ key|replace('_',' ')|capitalize }}</dt><dd>{{ value if value is not none else 'Unresolved' }}</dd>
+        {% endfor %}</dl>
+      </details>
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% if report.revisions %}
+    <section aria-labelledby="pdf-revisions">
+      <h2 id="pdf-revisions">PDF versions</h2>
+      <p>These versions are linked by the file’s own cross-reference tables. A change alone cannot establish intent.</p>
+      <ol>{% for version in report.revisions %}
+        <li>{{ version.pages }} pages · {{ version.length }} bytes · cross-reference offset {{ version.startxref }}
+          <dl><dt>SHA-256</dt><dd>{{ version.sha256 }}</dd></dl>
+        </li>
+      {% endfor %}</ol>
+    </section>
+    {% endif %}
+    {% if report.pages %}
+    <section aria-labelledby="scan-frames">
+      <h2 id="scan-frames">Scanned pages</h2>
+      <p>Check machine readings against each image before relying on a date, name or amount.</p>
+      {% for frame in report.pages %}
+      <details class="inspection-line">
+        <summary>Frame {{ frame.page }} · {{ frame.width }} × {{ frame.height }}</summary>
+        <a href="/matters/{{ matter.slug }}/sources/{{ token }}/page-image?page={{ frame.page }}">View frame {{ frame.page }}</a>
+        <p>{{ frame.ocr if frame.ocr else frame.gap|replace('_',' ') }}</p>
+        <dl><dt>Preview SHA-256</dt><dd>{{ frame.preview_sha256 }}</dd></dl>
+      </details>
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% if report.layers %}
+    <section aria-labelledby="office-layers">
+      <h2 id="office-layers">Document layers</h2>
+      <p>Body text is searchable. Review revisions, hidden material and notes separately.
+        Author labels and times come from the file. Verify them against the original.</p>
+      {% for layer in report.layers %}
+      <details class="inspection-line">
+        <summary>{{ layer.layer|replace('_',' ')|capitalize }} · {{ layer.locator }}</summary>
+        {% if layer.author or layer.timestamp %}<p>{{ layer.author }} · {{ layer.timestamp }}</p>{% endif %}
+        {% if layer.slide %}<p>Slide {{ layer.slide }}</p>{% endif %}
+        {% if layer.property %}<p>{{ layer.property }}</p>{% endif %}
+        <p dir="auto">{{ layer.text }}</p>
+      </details>
+      {% endfor %}
+    </section>
+    {% endif %}
     {% if report.alignment %}
     <section aria-labelledby="anchors">
       <h2 id="anchors">Clock anchors</h2>
@@ -63,8 +138,15 @@
     {% endif %}
     <section aria-labelledby="gaps">
       <h2 id="gaps">Coverage</h2>
+      {% if report.coverage and report.coverage.inspected_pages is defined %}
+      <p>Inspected {{ report.coverage.inspected_pages }} pages.
+        {% if report.coverage.total_pages is not none %}The file has {{ report.coverage.total_pages }} pages.{% else %}The total is unverified.{% endif %}
+        {% if report.coverage.compared_pages is defined %}Compared text with rendered images on {{ report.coverage.compared_pages }} pages.{% endif %}
+        {% if report.coverage.capped_pages %}Resource limits left {{ report.coverage.capped_pages }} pages unchecked.{% endif %}
+      </p>
+      {% endif %}
       {% if report.gaps %}<ul>{% for gap in report.gaps %}<li>{{ gap|replace('_', ' ') }}</li>{% endfor %}</ul>{% endif %}
-      <p>Inspection checks this upload only. Member inventory does not search member contents. PDF comparison checks up to 12 pages. Signal analysis checks the first audio track of recordings up to 10 minutes, at 8 kHz. Times are in milliseconds on the recording clock. A clean check cannot establish completeness or authenticity.</p>
+      <p>Inspection checks this upload only. Member inventory does not search member contents. PDF comparison uses page windows and reports unreadable or uninspected pages. Signal analysis checks the first audio track of recordings up to 10 minutes, at 8 kHz. Times are in milliseconds on the recording clock. A clean check cannot establish completeness or authenticity.</p>
     </section>
   </article>
 </main>

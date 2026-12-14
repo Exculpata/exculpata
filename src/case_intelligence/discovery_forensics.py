@@ -12,10 +12,13 @@ from .discovery_formats import ARCHIVE_MEDIA_TYPES
 from .container_evidence import (
     MAX_CHILDREN, MAX_DEPTH, MAX_EXPANDED, MAX_MEMBER, _signature, inventory, scanned,
 )
+from .docx_extract import office_review
 from .document_forensics import image_review, pdf_review
 from .mobile_extract import mobile_records
+from .pdf_revisions import revision_review
 from .recording_forensics import DEMUX, align_streams, inspect_pcm, recording_review, table_alignment
 from .source_tables import PDFTable, table_rows
+from .tiff_pages import scan_review
 
 __all__ = ["align_streams", "inspect_pcm", "inspect_artifact", "inspect_document", "materialize_child"]
 
@@ -89,6 +92,8 @@ def _inspect(name, raw, scanner, scan_required, max_depth, max_expanded_bytes, m
                       max_children=max_children, selected=selected)
         elif suffix in DEMUX:
             recording_review(suffix, raw, findings, gaps)
+        elif suffix in (".docx", ".pptx"):
+            office_review(raw, suffix, report)
         elif suffix in (".xml", ".html", ".sqlite"):
             _events("mobile", mobile_records(suffix, raw, digest), report)
         elif suffix in (".csv", ".tsv", ".xlsx"):
@@ -103,10 +108,18 @@ def _inspect(name, raw, scanner, scan_required, max_depth, max_expanded_bytes, m
                     findings.append(dict(kind="clock_calibration", stream=stream,
                                          minimum_offset_ms=early, maximum_offset_ms=late))
         elif suffix == ".pdf":
+            history = revision_review(raw)
+            report["revisions"] = history["revisions"]
+            findings.extend(history["findings"])
+            gaps.extend(history["gaps"])
             table = PDFTable()
-            pdf_review(raw, findings, gaps, collect=table)
+            report["coverage"] = pdf_review(raw, findings, gaps, total=history["total_pages"], collect=table)
+            if table.truncated:
+                gaps.append("statement_review_budget_exceeded")
             _compile_rows(table.rows, report)
         elif suffix in (".jpg", ".jpeg", ".tif", ".tiff"):
+            if suffix in (".tif", ".tiff"):
+                scan_review(raw, report)
             image_review(raw, findings, gaps)
         else:
             gaps.append("no_forensic_detector_for_this_format")

@@ -66,7 +66,7 @@ def _signature(suffix: str, raw: bytes) -> bool:
             return False
         raw.decode("utf-8-sig", errors="strict")
         return True
-    if suffix in (".xlsx", ".docx"):
+    if suffix in (".xlsx", ".docx", ".pptx"):
         return _office(raw, suffix)
     if suffix in (".xml", ".html"):
         head = raw[:1024].removeprefix(b"\xef\xbb\xbf").lstrip().lower()

@@ -8,7 +8,7 @@ import sqlite3
 import unicodedata
 import uuid
 from typing import Mapping, Sequence
-from ..discovery_formats import ARCHIVE_MEDIA_TYPES
+from ..discovery_formats import ARCHIVE_MEDIA_TYPES, CATALOG_KINDS
 from ..contracts import validate_relative_path
 from ..source_admission import LOAD_FILE_MEDIA_TYPE, LOAD_FILE_SUFFIXES
 from . import _IDENTIFIER
@@ -21,6 +21,8 @@ from .constraints import _SOURCE_COLLECTION, _SOURCE_SET
 
 
 _ARCHIVE_TYPES = json.dumps(list(ARCHIVE_MEDIA_TYPES.values()))
+_CATALOG_KINDS = json.dumps(dict(CATALOG_KINDS))
+_DISPLAY_KIND = "COALESCE((SELECT j.value FROM json_each(?) AS j WHERE j.key=c.media_type),c.kind)"
 
 
 class CatalogStoreMixin:
@@ -313,8 +315,8 @@ class CatalogStoreMixin:
         if actionable_only:
             where.append("c.source_state!='playback_only'")
         if kind:
-            where.append("CASE WHEN c.media_type IN (SELECT value FROM json_each(?)) THEN 'ARCHIVE' ELSE c.kind END=?")
-            parameters.extend((_ARCHIVE_TYPES, kind))
+            where.append(_DISPLAY_KIND + "=?")
+            parameters.extend((_CATALOG_KINDS, kind))
         if review_state:
             where.append("COALESCE(o.review_state,'unreviewed')=?")
             parameters.append(review_state)
@@ -517,9 +519,9 @@ class CatalogStoreMixin:
                 (matter_id,),
             ).fetchone()
             type_rows = self._rows(
-                "SELECT CASE WHEN media_type IN (SELECT value FROM json_each(?)) THEN 'ARCHIVE' "
-                "ELSE kind END AS kind,COUNT(*) AS count FROM workbench_source_catalog WHERE matter_id=? GROUP BY 1",
-                (_ARCHIVE_TYPES, matter_id),
+                f"SELECT {_DISPLAY_KIND} AS kind,COUNT(*) AS count FROM workbench_source_catalog AS c "
+                "WHERE matter_id=? GROUP BY 1",
+                (_CATALOG_KINDS, matter_id),
             )
             review_rows = self._rows(
                 "SELECT COALESCE(o.review_state,'unreviewed') AS state,COUNT(*) AS count" + base_join

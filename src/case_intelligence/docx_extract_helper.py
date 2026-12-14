@@ -4,13 +4,14 @@ from __future__ import annotations
 import json
 import resource
 import sys
-import zipfile
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 from xml.etree import ElementTree
 
-MAX_ENTRIES = 5_000
-MAX_EXPANDED_BYTES = 64 * 1024 * 1024
-MAX_DOCUMENT_XML_BYTES = 16 * 1024 * 1024
+from .archive_parts import bounded_xml, office_parts
+from .office_layers import hidden_styles, inspect_layers, office_document, visible_text
+
 MAX_BLOCKS = 100_000
 MAX_SECTION_CHARS = 50_000
 MAX_TOTAL_CHARS = 5_000_000
@@ -32,45 +33,36 @@ def _tag(name: str) -> str:
     return f"{{{WORD_NS}}}{name}"
 
 
-def _text(node: ElementTree.Element) -> str:
-    pieces: list[str] = []
-    for value in node.iter():
-        if value.tag == _tag("t") and value.text:
-            pieces.append(value.text)
-        elif value.tag == _tag("tab"):
-            pieces.append("\t")
-        elif value.tag in {_tag("br"), _tag("cr")}:
-            pieces.append("\n")
-    return "".join(pieces).strip()
-
-
-def _paragraph(node: ElementTree.Element) -> tuple[str, bool]:
-    text = _text(node)
+def _paragraph(node: ElementTree.Element, hidden) -> tuple[str, bool]:
+    text = visible_text(node, hidden)
     style = node.find(f"./{_tag('pPr')}/{_tag('pStyle')}")
     style_value = "" if style is None else style.attrib.get(_tag("val"), "")
     return text, style_value.casefold().startswith("heading")
 
 
-def _table(node: ElementTree.Element) -> str:
+def _table(node: ElementTree.Element, hidden) -> str:
     rows: list[str] = []
     for row in node.findall(f"./{_tag('tr')}"):
-        cells = [" ".join(_text(cell).split()) for cell in row.findall(f"./{_tag('tc')}")]
+        cells = [" ".join(visible_text(cell, hidden).split()) for cell in row.findall(f"./{_tag('tc')}")]
         if any(cells):
             rows.append(" | ".join(cells))
     return "\n".join(rows)
 
 
 def _sections(document_xml: bytes) -> list[dict[str, object]]:
-    root = ElementTree.fromstring(document_xml)
+    return _word_sections(bounded_xml(document_xml), frozenset())
+
+
+def _word_sections(root, hidden):
     body = root.find(f"./{_tag('body')}")
     if body is None:
         raise ValueError("body")
     blocks: list[tuple[str, bool]] = []
     for child in body:
         if child.tag == _tag("p"):
-            text, heading = _paragraph(child)
+            text, heading = _paragraph(child, hidden)
         elif child.tag == _tag("tbl"):
-            text, heading = _table(child), False
+            text, heading = _table(child, hidden), False
         else:
             continue
         text = text.strip()
@@ -114,31 +106,36 @@ def _sections(document_xml: bytes) -> list[dict[str, object]]:
 
 def main() -> int:
     _limit_process()
-    source = Path(sys.argv[1])
+    mode, suffix, *source = sys.argv[1:]
     try:
-        with source.open("rb") as stream:
-            if stream.read(4) != b"PK\x03\x04":
-                raise ValueError("signature")
-        with zipfile.ZipFile(source) as archive:
-            infos = archive.infolist()
-            if len(infos) > MAX_ENTRIES:
-                print(json.dumps({"error": "entry_limit"}))
-                return 2
-            if any(info.flag_bits & 1 for info in infos):
-                raise ValueError("encrypted")
-            expanded = sum(info.file_size for info in infos)
-            if expanded > MAX_EXPANDED_BYTES:
-                print(json.dumps({"error": "expanded_size_limit"}))
-                return 2
-            names = {info.filename for info in infos}
-            if "[Content_Types].xml" not in names or "word/document.xml" not in names:
-                raise ValueError("required_parts")
-            info = archive.getinfo("word/document.xml")
-            if info.file_size > MAX_DOCUMENT_XML_BYTES:
-                print(json.dumps({"error": "expanded_size_limit"}))
-                return 2
-            document_xml = archive.read(info)
-        print(json.dumps({"sections": _sections(document_xml)}, ensure_ascii=False, separators=(",", ":")))
+        if mode == "inspect" and not source:
+            raw = sys.stdin.buffer.read(64 * 1024**2 + 1)
+        elif mode == "sections" and len(source) == 1:
+            with Path(source[0]).open("rb") as stream:
+                raw = stream.read(64 * 1024**2 + 1)
+        else:
+            raise ValueError("mode")
+        if suffix not in (".docx", ".pptx") or not raw.startswith(b"PK\x03\x04"):
+            raise ValueError("signature")
+        if len(raw) > 64 * 1024**2:
+            raise OverflowError("expanded_size_limit")
+        with office_parts(raw) as package:
+            root = office_document(package, suffix)
+            if mode == "sections" and suffix == ".docx":
+                result = {"sections": _word_sections(root, hidden_styles(package))}
+            else:
+                layers, gaps = inspect_layers(package, suffix, root)
+                result = {"layers": layers, "gaps": gaps}
+                if mode == "sections":
+                    groups = groupby((r for r in layers if r["layer"] == "body"), itemgetter("slide"))
+                    result = {"sections": [
+                        dict(section_number=i, text="\n".join(row["text"] for row in runs), slide=slide)
+                        for i, (slide, runs) in enumerate(groups, 1)
+                    ]}
+        output = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(output) > 16 * 1024**2:
+            raise OverflowError("text_limit")
+        sys.stdout.buffer.write(output)
         return 0
     except OverflowError as exc:
         print(json.dumps({"error": str(exc)}))

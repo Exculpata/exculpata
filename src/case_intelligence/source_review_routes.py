@@ -20,6 +20,7 @@ from .evidence_contracts import format_timestamp
 from .source_admission import is_stored_load_file
 from . import transcript_search
 from .container_evidence import ARCHIVE_MEDIA_TYPES
+from .artifact_inspection import supports_inspection
 from .upload_contracts import EMAIL_MEDIA_TYPES, MOBILE_MEDIA_TYPES, UploadProblem, is_media_type
 from .store_records import WorkspaceProblem
 from .export_rendering import safe_file_stem
@@ -266,6 +267,7 @@ def install_source_review_routes(
             context={
                 **base_context(request, matter), "matter": matter, "source": source,
                 "email_attachment": email_attachment,
+                "can_inspect": supports_inspection(source.document),
                 "entity_support_token": (
                     bench._citation(matter, bench._candidate(matter, source.document, source.unit, source.unit_index)).support_token
                     if source.unit and source.document.state == "ready" else ""

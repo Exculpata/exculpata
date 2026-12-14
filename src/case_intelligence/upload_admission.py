@@ -153,7 +153,7 @@ class UploadAdmissionMixin:
         suffix = Path(normalized).suffix.casefold()
         if suffix not in _ALLOWED:
             raise UploadProblem(
-                "Supported sources are PDF, DOCX, UTF-8 TXT, JPEG, PNG, TIFF, "
+                "Supported sources are PDF, DOCX, PPTX, UTF-8 TXT, JPEG, PNG, TIFF, "
                 "EML, ZIP, TAR, compressed TAR, MBOX, XML, HTML and SQLite mobile exports, "
                 "CSV, TSV, XLSX, DAT, OPT, LFP, DII, WAV, MP3, M4A, OGG, Opus, MP4, MOV, and WebM."
             )
@@ -195,7 +195,7 @@ class UploadAdmissionMixin:
     def _validate_file_signature(suffix: str, first: bytes) -> None:
         if suffix == ".pdf" and not first.startswith(b"%PDF-"):
             raise UploadProblem("That file is not a valid PDF.")
-        if suffix in {".docx", ".xlsx"} and not first.startswith(b"PK\x03\x04"):
+        if suffix in {".docx", ".pptx", ".xlsx"} and not first.startswith(b"PK\x03\x04"):
             raise UploadProblem(f"That file is not a valid {suffix[1:].upper()}.")
         if suffix in {".jpg", ".jpeg"} and not first.startswith(b"\xff\xd8\xff"):
             raise UploadProblem("That file is not a valid JPEG image.")

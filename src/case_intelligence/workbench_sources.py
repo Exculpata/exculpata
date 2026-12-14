@@ -8,8 +8,9 @@ from typing import Mapping, Sequence
 from .evidence_contracts import format_timestamp
 from .source_admission import LOAD_FILE_COMPLETION_MESSAGE, is_stored_load_file
 from .container_evidence import ARCHIVE_MEDIA_TYPES, ARCHIVE_NOTICE
+from .discovery_formats import CATALOG_KINDS
 from .upload_contracts import (
-    DOCX_MEDIA_TYPE, EMAIL_MEDIA_TYPES, IMAGE_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, is_media_type,
+    DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, MOBILE_MEDIA_TYPES, EMAIL_MEDIA_TYPES, IMAGE_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, is_media_type,
 )
 from .pilot_records import PilotDocument, PilotStoreChange
 from .pilot_uploads import PilotStore
@@ -21,8 +22,8 @@ from .workbench_views import SourceRow, SourceLibraryPage, SourceReviewView, Med
 class SourceLibrary:
     @staticmethod
     def _kind(document: PilotDocument) -> str:
-        if document.media_type in ARCHIVE_MEDIA_TYPES.values():
-            return "ARCHIVE"
+        if document.media_type in CATALOG_KINDS:
+            return CATALOG_KINDS[document.media_type]
         if document.media_type == "application/pdf":
             return "PDF"
         if document.media_type == DOCX_MEDIA_TYPE:
@@ -42,7 +43,7 @@ class SourceLibrary:
         if document.media_type == "application/pdf":
             count = document.page_count
             return f"{count} page{'s' if count != 1 else ''}" if count else "—"
-        if document.media_type == DOCX_MEDIA_TYPE:
+        if document.media_type in {DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, *MOBILE_MEDIA_TYPES.values()}:
             count = document.page_count
             return f"{count} section{'s' if count != 1 else ''}" if count else "—"
         if document.media_type in IMAGE_MEDIA_TYPES:
@@ -99,7 +100,7 @@ class SourceLibrary:
             "display_name": document.display_name,
             "relative_path": document.relative_path or document.display_name,
             "media_type": document.media_type,
-            "kind": "TXT" if document.media_type in ARCHIVE_MEDIA_TYPES.values() else self._kind(document),
+            "kind": "TXT" if document.media_type in CATALOG_KINDS else self._kind(document),
             "source_state": document.state,
             "tone": tone,
             "state_label": state_label,
@@ -205,7 +206,7 @@ class SourceLibrary:
 
         return SourceRow(
             item.document_id, item.display_name, item.relative_path,
-            "ARCHIVE" if item.media_type in ARCHIVE_MEDIA_TYPES.values() else item.kind,
+            CATALOG_KINDS.get(item.media_type, item.kind),
             item.state_label, item.tone, item.count_label,
             item.action_token, bool(item.retryable), bool(item.removable),
             item.review_state, item.collection_id, item.collection_name,
@@ -229,7 +230,7 @@ class SourceLibrary:
             kind.upper()
             if kind.upper()
             in {
-                "PDF", "DOCX", "TXT",
+                "PDF", "DOCX", "PPTX", "MOBILE", "TXT",
                 "AUDIO", "VIDEO", "IMAGE",
                 "EMAIL", "SPREADSHEET", "ARCHIVE",
             }
@@ -274,9 +275,9 @@ class SourceLibrary:
         type_counts = {
             file_kind: int(catalog.type_counts.get(file_kind, 0))
             for file_kind in (
-                "PDF", "DOCX", "TXT",
+                "PDF", "DOCX", "PPTX", "MOBILE", "TXT",
                 "AUDIO", "VIDEO", "IMAGE",
-                "EMAIL", "SPREADSHEET",
+                "EMAIL", "SPREADSHEET", "ARCHIVE",
             )
         }
         review_counts = {

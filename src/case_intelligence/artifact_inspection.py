@@ -9,7 +9,7 @@ from pathlib import Path
 from .case_assistant_calculations import AssistantAccessError
 from .discovery_forensics import inspect_document
 from .recording_forensics import calibration_rows
-from .discovery_formats import ARCHIVE_MEDIA_TYPES, MOBILE_MEDIA_TYPES
+from .upload_contracts import ARCHIVE_MEDIA_TYPES, DOCX_MEDIA_TYPE, MOBILE_MEDIA_TYPES, PPTX_MEDIA_TYPE
 
 
 _MAX_PENDING = 10000
@@ -65,9 +65,10 @@ def is_calibration_document(store, doc):
         return False
 
 
-def _eligible(doc):
+def supports_inspection(doc):
     return (doc.origin == "upload" and doc.digest and doc.state != "changed"
-            and (doc.media_type in _TABLES or doc.media_type == _WORKBOOK or doc.media_type in MOBILE_MEDIA_TYPES.values()
+            and (doc.media_type in _TABLES or doc.media_type in {_WORKBOOK, DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE}
+                 or doc.media_type in MOBILE_MEDIA_TYPES.values()
                  or doc.media_type.startswith(("audio/", "video/"))
                  or doc.media_type in ARCHIVE_MEDIA_TYPES.values()
                  or doc.media_type in ("message/rfc822", "application/pdf", "image/jpeg", "image/tiff")))
@@ -135,7 +136,7 @@ class ArtifactInspection:
         if change.removed_document_ids:
             self._forget(matter_id, frozenset(change.removed_document_ids))
         for doc in change.upserted:
-            if _eligible(doc) and (doc.media_type not in _TABLES | {_WORKBOOK}
+            if supports_inspection(doc) and (doc.media_type not in _TABLES | {_WORKBOOK}
                                    or doc.state == "ready" and (_table_candidate(doc)
                                                                 or structured_candidate(doc, initial_only=True))):
                 self._schedule(_key(matter_id, doc))
@@ -149,7 +150,7 @@ class ArtifactInspection:
         store = self._resolve_store(self._resolve_matter(matter_id))
         with store.mutation_guard():
             doc = store.get(doc_id)
-            if _key(matter_id, doc) != key or not _eligible(doc):
+            if _key(matter_id, doc) != key or not supports_inspection(doc):
                 return None
         report = inspect_document(store, doc)
         if self._lifecycle(matter_id).state != "active":
@@ -249,7 +250,7 @@ def get_artifact_report(backend, matter_id, document, *, wait=True):
         with store.mutation_guard():
             if store.get(key[1]) is not document:
                 raise AssistantAccessError("Document outside authorized inventory.")
-        if not _eligible(document):
+        if not supports_inspection(document):
             report = _gap(key, "no_forensic_detector_for_this_source")
         else:
             can_wait = wait and not store._lock._is_owned() and not bench.workspace._lock._is_owned()

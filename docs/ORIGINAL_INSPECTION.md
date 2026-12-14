@@ -35,10 +35,13 @@ scanner applies to containers and children. Unavailable required scans block
 inspection. Traversal, links, encrypted members, unsupported encodings,
 malformed structures and budget failures appear as gaps. Limits include
 six levels, 256 member occurrences, 25 MiB per member and 50 MiB expanded
-across the tree. ZIP expansion is limited to 100-fold. The directory budget
-is 2,048 entries per archive, including the end marker for TAR. A directory
-over budget can be rejected as a whole. ZIP64, multipart ZIP and compressed
-TAR are outside this inspection contract. MIME parsing permits 16 levels
+across the tree. ZIP, gzip and bzip2 expansion is limited to 100-fold.
+The directory budget is 2,048 entries per archive. Single-volume ZIP64
+with consistent ordinary or wide lengths is supported. Split archives,
+ambiguous descriptors, extra compressed streams and incomplete TAR end
+markers leave gaps. Gzip and bzip2 must contain a supported TAR. A mailbox
+must have valid envelope boundaries. Escaped body lines remain part of the
+original message bytes. MIME parsing permits 16 levels
 of multipart nesting, 2,048 parts per message and 64 KiB per header block.
 Base64 and quoted-printable attachment lengths count toward the shared
 budget before decoding. An incomplete escape withholds the attachment.
@@ -96,11 +99,43 @@ invalidate it.
   corrupt packets, diagnostics over 64 KiB and incomplete outputs leave gaps.
   Ordinary warnings alone do not invalidate a measurement. Packet timing and
   first-frame review cannot certify that every video frame is decodable.
-- Native PDF text regions are compared against local rendering and OCR
-  on up to 12 pages. Solid dark or white regions may cover extractable words.
-  Layout, fonts and OCR errors can also produce differences. Review the
-  visible page without redistributing its underlying text. An unmatched
-  text region outside the page bounds makes that comparison unavailable.
+- PDF review inspects 12-page windows up to the 500-page intake ceiling.
+  Failed windows split down to single pages. The inspector allows 420 seconds
+  for starting comparisons, plus any decoder calls already in progress.
+  It reports total, inspected, visually compared, unreadable and capped
+  pages separately. Each comparison permits 20,000 native words and eight
+  million sampled pixels. Solid dark, white or uniform gray regions may
+  cover extractable words. The same word appearing visibly elsewhere cannot
+  clear a covered occurrence. Layout, fonts, scan errors and empty regions
+  can produce false leads. Inspect the rendered page before acting. Review
+  leads omit the obscured words. The original may still disclose them.
+- A separate, resource-limited PDF reader follows the final cross-reference
+  offset and decreasing predecessor pointers. It verifies each prefix end
+  and compares page ordinals across versions. Reports retain byte lengths,
+  offsets, SHA-256 and change flags. They omit historical text and annotation
+  bodies. This check covers ordinary tables and cross-reference streams,
+  up to 64 versions, 8,192 page comparisons and 4,096 annotations per page.
+  Hybrid references, unrecoverable structures, encrypted files and some
+  nonstandard writers can leave an unverified chain. Page reordering and
+  technical rewrites can produce changes. This is neither signature
+  validation nor a conclusion about who made a change.
+- Office review reads named package parts without following external links.
+  Search and replay isolate visible text. Inspect the original for tracked
+  insertions and deletions, hidden runs, notes, footnotes, comments, hidden
+  slides, unlisted slides and metadata. Author and time labels are supplied
+  by the file. There is no independent authentication. When an explicit
+  slide list is absent, numbered parts are marked as a fallback. Embedded
+  media, fields, layout effects and alternate rendering can affect visibility.
+  The package allows 2,000 entries, 50 MiB total expansion and 16 MiB per
+  XML part. XML depth, node counts and extracted characters have independent
+  limits. The bounded child refuses DTDs and never runs macros or fields.
+- Classic TIFF recognition handles up to 100 frames, 25 million pixels per
+  frame, 100 million pixels in total and 96 MiB of cumulative previews.
+  A single-frame preview can address a chain of up to 500 frames. Cycles,
+  inconsistent extents or truncated frames block the batch. The inspector
+  records the digest of each 2,048-pixel-edge preview and the original.
+  Machine readings can be wrong. Blank or unreadable frames retain their
+  original page positions and a coverage gap.
 - PDF, JPEG, TIFF and email timestamps can be missing, unverifiable or in
   different time zones. A local wall-clock reversal alone cannot establish
   which event came first.

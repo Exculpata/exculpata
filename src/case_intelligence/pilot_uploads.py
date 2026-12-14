@@ -17,6 +17,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, Iterable
 
+from . import docx_extract
 from .malware_scan import MalwareScanner
 from .mobile_extract import mobile_sections
 from .source_admission import LOAD_FILE_COMPLETION_MESSAGE, is_stored_load_file
@@ -25,7 +26,7 @@ from .upload_contracts import (
     MAX_UPLOAD_INTAKE_ITEMS as MAX_UPLOAD_INTAKE_ITEMS, MAX_UPLOAD_SESSION_BYTES, MAX_RAW_REQUEST_BYTES, MAX_TEXT_CHARS, MAX_TEXT_UTF8_BYTES,
     MAX_TEXT_LINES, MAX_TEXT_LINE_CHARS, MAX_TEXT_CHUNKS, TEXT_LINES_PER_CHUNK,
     PDF_TIMEOUT_SECONDS as PDF_TIMEOUT_SECONDS, MAX_PDF_PAGES as MAX_PDF_PAGES, MAX_PDF_PAGE_CHARS,
-    MAX_PDF_TOTAL_CHARS, MAX_PDF_CHUNKS, MAX_OCR_PAGES, MAX_EXPANDED_OCR_PAGES, DOCX_MEDIA_TYPE, IMAGE_MEDIA_TYPES,
+    MAX_PDF_TOTAL_CHARS, MAX_PDF_CHUNKS, MAX_OCR_PAGES, MAX_EXPANDED_OCR_PAGES, DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, IMAGE_MEDIA_TYPES,
     EMAIL_MEDIA_TYPES, MOBILE_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES,
     AUDIO_MEDIA_TYPES as AUDIO_MEDIA_TYPES, VIDEO_MEDIA_TYPES as VIDEO_MEDIA_TYPES, UploadProblem,
     is_media_type, media_kind as media_kind,
@@ -277,6 +278,10 @@ class PilotStore(
                 if sections
                 else f"{frame_count} image frame{'s' if frame_count != 1 else ''} ready; no searchable text was recognized"
             )
+            if document.media_type == "image/tiff" and len(sections) < frame_count:
+                seen = {section.number for section in sections}
+                missing = ", ".join(str(n) for n in range(1, frame_count + 1) if n not in seen)
+                document.message += f". No OCR available for frames {missing}."
             if progress is not None:
                 progress("Recognizing image text", frame_count, frame_count)
             return
@@ -425,21 +430,23 @@ class PilotStore(
             notes.append("Complete page reading is not established.")
             document.message = ("Needs OCR. " if not units else "") + "; ".join(notes)
             return
-        if document.media_type == DOCX_MEDIA_TYPE:
-            from .docx_extract import extract_docx_sections
-
+        if document.media_type in (DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE):
+            word = document.media_type == DOCX_MEDIA_TYPE
+            label = "DOCX" if word else "PPTX"
             try:
-                sections = extract_docx_sections(source)
+                extractor = docx_extract.extract_docx_sections if word else docx_extract.extract_pptx_sections
+                sections = extractor(source)
             except ValueError as exc:
                 message = str(exc)
                 if "exceeds" in message or "timed out" in message:
                     raise UploadProblem(message) from exc
-                raise UploadProblem("That DOCX is damaged or malformed. Check the file and try again.") from exc
+                raise UploadProblem(f"That {label} is damaged or malformed. Check the file and try again.") from exc
             if not sections:
-                raise UploadProblem("The DOCX contains no searchable text.")
+                raise UploadProblem(f"The {label} contains no searchable text.")
             units = [
                 PilotUnit(
                     section.section_number, section.text, excerpt_digest=self._digest_text(section.text),
+                    location_label="" if word else f"Slide {section.slide}",
                 )
                 for section in sections
             ]

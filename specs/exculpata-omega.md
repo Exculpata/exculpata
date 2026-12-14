@@ -1206,3 +1206,39 @@ An unresolved boundary is a coverage gap. There is no shell extraction.
 `node --check src/case_intelligence/static/upload-plan.js` passed.
 The import inventory is at 405 modules, zero cycles and zero forbidden
 edges. The parallel scale rehearsal is still in progress.
+
+### Searchable Office bodies, per-frame TIFF and PDF history
+
+Fourteen new Office cases failed first (61.27 s). The first integrated
+selection passed 67 and failed five. Four failures exposed the original
+SQLite enum for stored file types. The fifth required the existing DOCX
+upload message. The catalog now derives the extra display types, filters
+and counts from canonical media types on existing rows. The notice lives
+in original review. Body search and proof replay share extraction with
+the Office review child. Old sections whose derivation differs cannot
+be re-certified by replay. The child uses a clean environment, 10 CPU
+seconds, a 15 s timeout, 512 MiB address space, 16 MiB output and 32
+file descriptors. It runs from the installed source directory.
+`python -m pytest -q tests/test_office_layers.py tests/test_omega_gauntlet_documents.py tests/test_upload_pilot.py tests/test_milestone_a_workbench.py tests/test_exact_search_results.py tests/test_discovery_compiler.py tests/test_scan_pages.py -k 'catalog_filters_project or office or word_layer or hidden_slides or docx or original_without_inline or malformed or milestone_a or section_backed'`
+passed 74 with 197 deselected in 208.97 s.
+
+Seven scan and catalog cases failed first (47.09 s). They include a
+truncated last frame and a cyclic TIFF directory. The inspector, visual
+review and admission use one bounded TIFF decoder. The recording of
+each OCR result preserves the physical frame even after a blank page.
+`python -m pytest -q tests/test_scan_pages.py tests/test_tiff_preview.py tests/test_visual_evidence_studio.py tests/test_omega_gauntlet_documents.py -k 'tiff or scan_pages or visual_page'` passed 14 with 38 deselected in 144.84 s.
+
+The first PDF checks failed 14/14. A preliminary parser then passed
+seven and rejected four legitimate inputs because it chose the first
+trailer-like text in the tail. Checking the last pointer and the exact
+cross-reference extent passed all 11 structure checks (14.09 s).
+Two more failures tested failure isolation at page 39 of 231 and
+explicit residual coverage at 923 pages. The multi-window control
+uses a deterministic decoder stub. The ordinary renderer tests use
+Poppler and Tesseract. Three synthetic raster tests place a duplicate
+word beneath a black, white or gray cover while another occurrence
+is recognized. The coverage and chain limits are recorded in
+[Original inspection](../docs/ORIGINAL_INSPECTION.md).
+`python -m pytest -q tests/test_pdf_chain.py tests/test_omega_gauntlet_documents.py tests/test_omega_gauntlet_finance.py tests/test_singularity_review_media.py tests/test_singularity_gauntlet_multimodal_forensics.py tests/test_bank_statements.py tests/test_discovery_compiler.py -k "pdf or trailer or revision_chain or vector_cover or broken_final_pointer or occluded or visible_text"`
+passed 35 with 135 deselected in 198.42 s. The refreshed graph reports
+410 modules, zero cycles and zero forbidden edges.

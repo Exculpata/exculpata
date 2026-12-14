@@ -13,10 +13,8 @@ import tempfile
 import threading
 
 from .local_tools import resolve_binary, safe_subprocess_env
-from .modules.discovery_review.tiff_preview import (
-    MAX_TIFF_BYTES, TiffPreviewError, _check_frame_bounds,
-    _open_tiff, _to_preview_mode,
-)
+from .tiff_codec import MAX_TIFF_BYTES, MAX_TIFF_FRAMES, TiffPreviewError
+from .tiff_pages import MissingFrame, frames
 from .workbench_assistant_vision import _load_verified_original_bytes
 
 VISUAL_MEDIA_TYPES = frozenset({"application/pdf", "image/png", "image/jpeg", "image/webp", "image/tiff"})
@@ -210,27 +208,15 @@ def _render_pdf_page(pdf_bytes: bytes, *, page: int, max_edge: int) -> tuple[byt
 
 
 def _render_tiff_page(raw: bytes, *, page: int, max_edge: int) -> tuple[bytes, int, int, int]:
-    Image, _ImageOps, _UnidentifiedImageError = _pillow()
     try:
-        image, frame_count, _ = _open_tiff(raw)
+        result, = frames(raw, page, maximum=MAX_TIFF_FRAMES, edge=max_edge, size=MAX_VISUAL_IMAGE_BYTES)
+    except MissingFrame as exc:
+        raise VisualEvidenceUnavailable(404, str(exc)) from exc
     except TiffPreviewError as exc:
         raise VisualEvidenceUnavailable(422, str(exc)) from exc
-    try:
-        if page > frame_count:
-            raise VisualEvidenceUnavailable(404, f"TIFF frame {page} is outside the {frame_count}-frame image.")
-        try:
-            if page > 1:
-                image.seek(page - 1)
-            _check_frame_bounds(image)
-            converted = _to_preview_mode(image)
-        except TiffPreviewError as exc:
-            raise VisualEvidenceUnavailable(422, str(exc)) from exc
-        except (Image.DecompressionBombError, OSError, ValueError, TypeError, EOFError, SyntaxError, KeyError) as exc:
-            raise VisualEvidenceUnavailable(422, "The requested TIFF frame could not be decoded safely.") from exc
-        payload, width, height = _encode_png_bounded(converted, max_edge=max_edge, Image=Image)
-        return payload, width, height, frame_count
-    finally:
-        image.close()
+    total, _, _, png = result
+    width, height = _parse_png_dimensions(png)
+    return png, width, height, total
 
 
 def _render_image_via_ffmpeg(raw: bytes, *, media_type: str, max_edge: int) -> tuple[bytes, int, int, int]:

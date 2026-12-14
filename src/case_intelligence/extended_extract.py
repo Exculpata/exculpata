@@ -13,11 +13,10 @@ from io import BytesIO, StringIO
 from pathlib import Path, PurePosixPath
 
 from .archive_parts import office_parts
+from .tiff_codec import MAX_IMAGE_DIMENSION, MAX_IMAGE_FRAMES, MAX_IMAGE_PIXELS, MAX_TIFF_BYTES
+from .tiff_pages import read_pages
 
 MAX_EXTRACTED_CHARS = 5_000_000
-MAX_IMAGE_FRAMES = 100
-MAX_IMAGE_DIMENSION = 30_000
-MAX_IMAGE_PIXELS = 100_000_000
 MAX_EMAIL_PARTS = 500
 MAX_EMAIL_BODY_BYTES = 10 * 1024 * 1024
 EMAIL_COVERAGE_NOTICE = (
@@ -64,10 +63,15 @@ def _bounded_text(value: str) -> str:
 
 
 def extract_image(path: Path, media_type: str) -> tuple[tuple[ExtractedSection, ...], int]:
+    if media_type == "image/tiff":
+        with path.open("rb") as stream:
+            pages = read_pages(stream.read(MAX_TIFF_BYTES + 1))
+        sections = tuple(ExtractedSection(page["page"], f"Frame {page['page']} · OCR", page["ocr"])
+                         for page in pages if "ocr" in page)
+        return sections, len(pages)
     expected = {
         "image/jpeg": {"JPEG", "JPG"},
         "image/png": {"PNG"},
-        "image/tiff": {"TIFF", "TIF"},
     }.get(media_type)
     if expected is None:
         raise ValueError("That image format is not supported.")
