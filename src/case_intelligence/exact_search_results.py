@@ -78,6 +78,7 @@ class ExactDocumentResult:
     explanation: ParsedQuery
     previews: tuple[dict[str, object], ...] = ()
     media_type: str = ""
+    family_parent: str = ""
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,7 @@ class ExactSearchPage:
     page_size: int
     fingerprint: str
     gaps: tuple[SearchGap, ...] = ()
+    family_gaps: tuple[str, ...] = ()
 
 
 class ExactPassageWindow:

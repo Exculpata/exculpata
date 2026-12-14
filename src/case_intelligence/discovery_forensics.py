@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 import struct
+from tempfile import TemporaryDirectory
 from zipfile import BadZipFile
 
 from .bank_statements import interests, statement
@@ -19,6 +20,8 @@ from .pdf_revisions import revision_review
 from .recording_forensics import DEMUX, align_streams, inspect_pcm, recording_review, table_alignment
 from .source_tables import PDFTable, table_rows
 from .tiff_pages import scan_review
+from .source_admission import scan_verified_upload
+from .upload_contracts import MAX_MEDIA_FILE_BYTES, MEDIA_TYPES
 
 __all__ = ["align_streams", "inspect_pcm", "inspect_artifact", "inspect_document", "materialize_child"]
 
@@ -77,7 +80,8 @@ def _inspect(name, raw, scanner, scan_required, max_depth, max_expanded_bytes, m
         raise ValueError("Original bytes and an explicit scan policy are required")
     digest = hashlib.sha256(raw).hexdigest()
     suffix = Path(name).suffix.casefold()
-    if len(raw) > MAX_INSPECT_BYTES or (suffix == ".eml" and len(raw) > MAX_MEMBER):
+    limit = MAX_MEDIA_FILE_BYTES if suffix in DEMUX else MAX_INSPECT_BYTES
+    if len(raw) > limit or (suffix == ".eml" and len(raw) > MAX_MEMBER):
         return _report(digest, occurrence, "inspection_size_limit")
     if scan_required and not scanned(raw, digest, scanner):
         return _report(digest, occurrence, "scan_unverified")
@@ -91,7 +95,7 @@ def _inspect(name, raw, scanner, scan_required, max_depth, max_expanded_bytes, m
                       max_depth=max_depth, max_expanded_bytes=max_expanded_bytes,
                       max_children=max_children, selected=selected)
         elif suffix in DEMUX:
-            recording_review(suffix, raw, findings, gaps)
+            report["tracks"] = recording_review(suffix, raw, findings, gaps)
         elif suffix in (".docx", ".pptx"):
             office_review(raw, suffix, report)
         elif suffix in (".xml", ".html", ".sqlite"):
@@ -105,8 +109,10 @@ def _inspect(name, raw, scanner, scan_required, max_depth, max_expanded_bytes, m
                 report["alignment"] = result
                 gaps.extend(result["gaps"])
                 for stream, (early, late) in result["offsets"].items():
+                    model = result.get("streams", {}).get(stream, {})
                     findings.append(dict(kind="clock_calibration", stream=stream,
-                                         minimum_offset_ms=early, maximum_offset_ms=late))
+                                         minimum_offset_ms=early, maximum_offset_ms=late,
+                                         **({"rate_ppm": model["exact_ppm"]} if model else {})))
         elif suffix == ".pdf":
             history = revision_review(raw)
             report["revisions"] = history["revisions"]
@@ -125,12 +131,42 @@ def _inspect(name, raw, scanner, scan_required, max_depth, max_expanded_bytes, m
             gaps.append("no_forensic_detector_for_this_format")
     except (ArithmeticError, AttributeError, BadZipFile, IndexError, KeyError, OSError, TypeError, ValueError, struct.error):
         gaps.append("inspection_incomplete")
+    return _finish(report)
+
+
+def _finish(report):
     for row in [report, *report["children"]]:
         for item in row["findings"]:
             item.update(sha256=row["sha256"], occurrence=row["occurrence"])
-    if report["status"] == "complete" and gaps:
+    if report["status"] == "complete" and report["gaps"]:
         report["status"] = "partial"
     return report
+
+
+def _stored_recording(store, source, size, digest, suffix, required, occurrence):
+    # Decode from a private, hash-verified copy. Never reopen the user-supplied
+    # path from a codec process or retain a full recording as Python bytes.
+    with TemporaryDirectory(prefix="exculpata-recording-") as temp:
+        path = Path(temp) / "recording"
+        store._copy_resumable_source(source, path, size, digest)
+        path.chmod(0o400)
+        if required:
+            try:
+                scan = scan_verified_upload(path, expected_digest=digest, maximum_bytes=size,
+                                            scan=store.malware_scanner.scan)
+                if scan.state != "clean":
+                    return _report(digest, occurrence, "scan_unverified")
+            except (OSError, ValueError, AttributeError, RuntimeError):
+                return _report(digest, occurrence, "scan_unverified")
+        with path.open("rb") as original:
+            if not _signature(suffix, original.read(1024)):
+                return _report(digest, occurrence, "unsupported_or_mismatched_type")
+        report = _report(digest, occurrence)
+        try:
+            report["tracks"] = recording_review(suffix, path, report["findings"], report["gaps"])
+        except (ArithmeticError, IndexError, KeyError, OSError, TypeError, ValueError, struct.error):
+            report["gaps"].append("recording_inspection_incomplete")
+        return _finish(report)
 
 
 def _document_report(store, doc, selected=None):
@@ -143,20 +179,26 @@ def _document_report(store, doc, selected=None):
 
     if doc.origin != "upload" or not digest:
         return unavailable("stored_original_required")
-    if doc.size > MAX_INSPECT_BYTES:
+    name, size = doc.display_name, doc.size
+    suffix = Path(name).suffix.casefold()
+    media = suffix in DEMUX and doc.media_type == MEDIA_TYPES.get(suffix)
+    if size > (MAX_MEDIA_FILE_BYTES if media else MAX_INSPECT_BYTES):
         return unavailable("inspection_size_limit")
     try:
         with store.mutation_guard():
             if store.get(doc_id) is not doc:
                 return unavailable("original_changed")
             source = store.source_path(doc_id, verify_digest=True)
-            raw = store._read_regular_file(source, MAX_INSPECT_BYTES)
-            if hashlib.sha256(raw).hexdigest() != digest:
-                return unavailable("original_changed")
-            name = doc.display_name
-            required = store._scan_required(Path(name).suffix.casefold())
-        report = _inspect(name, raw, store.malware_scanner, required, MAX_DEPTH, MAX_EXPANDED,
-                          MAX_CHILDREN, occurrence=occurrence, selected=selected)
+            required = store._scan_required(suffix)
+            if not media:
+                raw = store._read_regular_file(source, MAX_INSPECT_BYTES)
+                if hashlib.sha256(raw).hexdigest() != digest:
+                    return unavailable("original_changed")
+        if media:
+            report = _stored_recording(store, source, size, digest, suffix, required, occurrence)
+        else:
+            report = _inspect(name, raw, store.malware_scanner, required, MAX_DEPTH, MAX_EXPANDED,
+                              MAX_CHILDREN, occurrence=occurrence, selected=selected)
         with store.mutation_guard():
             current = store.get(doc_id)
             if current.version_id != version or current.digest != digest:

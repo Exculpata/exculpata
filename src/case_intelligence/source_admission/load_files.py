@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
-from case_intelligence.source_load_files import LoadFileError, iter_load_file_lines, parse_dat, parse_opt
+from case_intelligence.source_image_load_files.delimited import LoadFileError, iter_load_file_lines, parse_dat, parse_opt
 
 LOAD_FILE_SUFFIXES = frozenset({".dat", ".opt", ".lfp", ".dii"})
 LOAD_FILE_MEDIA_TYPE = "text/plain"

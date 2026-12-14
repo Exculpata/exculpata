@@ -7,7 +7,7 @@ from typing import Protocol, Sequence
 from .evidence_contracts import format_timestamp
 
 
-_MEDIA_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".opus", ".mp4", ".mov", ".webm"}
+_MEDIA_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".opus", ".mp4", ".mov", ".webm", ".mkv"}
 
 
 @dataclass(frozen=True)

@@ -10,9 +10,11 @@ from pathlib import PurePosixPath
 from .case_assistant_calculations import AssistantAccessError, AssistantToolError, SourceRef
 from .case_assistant_tools import MatterToolRuntime
 from .discovery_analysis import analyze_records
+from .evidence_timeline import narrative_candidate
 from .matter_authority import authorize_matter, require_scope
 from .production_delta import compare_productions, single_label
-from .production_summary import parse_load_file, parse_dat_load_file, _resolve_dat_rows
+from .production_links import family_links
+from .production_summary import parse_load_file, parse_dat_load_file, _resolve_dat_rows, verified_images
 from .trial_review_repository import review_inputs
 from .trial_theory import build_trial_review
 from .discovery_formats import ARCHIVE_MEDIA_TYPES, MOBILE_MEDIA_TYPES
@@ -49,14 +51,17 @@ def agenda_for(backend, matter_id):
     _, store, docs, _, basis = _inputs(backend, matter_id)
     tables = sorted(k for k, doc in docs.items() if PurePosixPath(doc.display_name).suffix.lower() in _TABLES)
     table_ids = frozenset(tables)
+    calibrations = {k for k in table_ids if is_calibration_document(store, docs[k])}
     artifacts = sorted(k for k, doc in docs.items() if PurePosixPath(doc.display_name).suffix.lower() in _INSPECT
                        or doc.media_type.startswith(("audio/", "video/"))
-                       or k in table_ids and (is_calibration_document(store, doc) or structured_candidate(doc)))
+                       or k in calibrations or k in table_ids and structured_candidate(doc))
     agenda = [("stress_test_theory", {}), ("compare_productions", {})]
-    observations = sorted(set(tables) | {k for k in artifacts if docs[k].media_type in MOBILE_MEDIA_TYPES.values()})
+    timed = {k for k, doc in docs.items() if calibrations and
+             (doc.media_type.startswith(("audio/", "video/")) or narrative_candidate(doc))}
+    observations = sorted(set(tables) | timed | {k for k in artifacts if docs[k].media_type in MOBILE_MEDIA_TYPES.values()})
     if observations:
         agenda.append(("solve_movement", {"document_ids": observations}))
-    financial = sorted(set(tables) | {k for k in artifacts if docs[k].media_type == "application/pdf"
+    financial = sorted((set(tables) - calibrations) | {k for k in artifacts if docs[k].media_type == "application/pdf"
                                       and structured_candidate(docs[k])})
     if financial:
         agenda.append(("reconcile_flows", {"document_ids": financial}))
@@ -64,7 +69,7 @@ def agenda_for(backend, matter_id):
     return basis, docs, agenda
 
 
-def _linked_labels(backend, mid, store, docs, order):
+def _linked_labels(backend, mid, store, docs, order, families):
     labels, gaps = defaultdict(list), []
     unresolved, unverified = set(), set()
     paths = defaultdict(list)
@@ -87,7 +92,7 @@ def _linked_labels(backend, mid, store, docs, order):
                 rows = parse_load_file(raw)
             else:
                 rows = _resolve_dat_rows([d for k,d in docs.items() if order[k] == order[key]],
-                                         parse_dat_load_file(path), doc)
+                                         parse_dat_load_file(path, images=verified_images(families, key)), doc)
             backend.verify_original(mid, key)
             for row in rows:
                 target = paths.get((order[key], row["path"]), ())
@@ -149,7 +154,10 @@ def _edges(backend, mid, docs):
 
 
 def _delta(backend, mid, store, docs, order, *, private=False):
-    labels, gaps = _linked_labels(backend, mid, store, docs, order)
+    families, problems = family_links(store, docs.values(), collections={k: stamp[1] for k, stamp in order.items()})
+    labels, gaps = _linked_labels(backend, mid, store, docs, order, families)
+    for issue in problems:
+        gaps.append(f"{issue['document_id']} {issue['sha256']} row {issue['row']} — {issue['reason']}")
     groups = defaultdict(list)
     for key, doc in docs.items():
         name = PurePosixPath(doc.display_name)
@@ -178,7 +186,7 @@ def _delta(backend, mid, store, docs, order, *, private=False):
     if len({stamp[0] for stamp in groups}) != len(groups):
         gaps.append("Collections share an intake time. Confirm their order before relying on the comparison.")
     latest = history[-1] if history else compare_productions([], [])
-    return {**latest, "history": history, "occurrences": prior, "gaps": gaps,
+    return {**latest, "history": history, "occurrences": prior, "families": families, "gaps": gaps,
             "notice": "Ordered by collection intake. Filename candidates are provisional. Unresolved ranges can cover apparent holes."}
 
 
@@ -240,6 +248,13 @@ def _appendix(items, docs):
         for f in artifact["findings"]:
             if "start_ms" in f and "end_ms" in f:
                 offer("Recording review", f"{f['kind'].replace('_', ' ')} · {f['start_ms']}–{f['end_ms']} ms. Check the original.", [artifact])
+    timeline = items["movement"].get("timeline", {})
+    anchors = {item["support"]: item for item in timeline.get("anchors", [])}
+    for item in timeline.get("events", []):
+        refs = [item] + [anchors[key] for key in item["clock_support"]]
+        note = " Check machine text and speaker separation." if item.get("asr") else ""
+        offer("Calibrated timeline", f"{item['kind'].replace('_', ' ')} · local {item['start_ms']}–{item['end_ms']} ms · "
+              f"shared start {item['master_start']} ms · shared end {item['master_end']} ms.{note}", refs)
     for statement in items["flows"].get("statements", []):
         for page in statement["pages"]:
             status = "reconciled" if statement["balanced"] else "discontinuity requires review"

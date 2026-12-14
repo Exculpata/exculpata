@@ -6,6 +6,8 @@ from collections import Counter
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 import math
+from pathlib import Path
+import tempfile
 import struct
 import re
 import time
@@ -104,13 +106,69 @@ def _word_key(value: str) -> str:
     return "".join(c for c in value.casefold() if c.isalnum())
 
 
-def _compare_page(raw: bytes, number: int, page, findings: list) -> None:
-    raster = decode("pdftoppm", [
-        "-f", str(number), "-l", str(number), "-gray", "-singlefile", "-scale-to", "1750", "-",
-    ], raw, limit=4_000_000)
+class _PageImages:
+    """Reuse the local renderer and recognizer for a bounded set of pages."""
+
+    def __init__(self, raw, first, last):
+        self.raw = raw
+        self.first = first
+        self.last = last
+        self.frames = None
+
+    def _batch(self):
+        count = self.last - self.first + 1
+        with tempfile.TemporaryDirectory(prefix="exculpata-pages-") as temp:
+            root = Path(temp).resolve()
+            if any(c in str(root) for c in "\r\n"):
+                raise ValueError("Invalid staging root")
+            # These names are generated entirely by Poppler inside a private
+            # empty directory. No reference from the PDF becomes an input path.
+            decode("pdftoppm", [
+                "-f", str(self.first), "-l", str(self.last), "-gray", "-scale-to", "1750",
+                "-", str(root / "page"),
+            ], self.raw, limit=4_000_000)
+            paths = {}
+            for path in root.iterdir():
+                match = re.fullmatch(r"page-([0-9]{1,9})\.pgm", path.name)
+                if not match or path.is_symlink() or not path.is_file() or path.stat().st_size > 4_000_000:
+                    raise ValueError("Unverified raster")
+                number = int(match[1])
+                if number in paths:
+                    raise ValueError("Duplicate raster")
+                paths[number] = path
+            numbers = range(self.first, self.last + 1)
+            if set(paths) != set(numbers):
+                raise ValueError("Incomplete image sequence")
+            listing = root / "pages.txt"
+            listing.write_text("".join(f"{paths[n]}\n" for n in numbers), encoding="utf-8")
+            readings = decode("tesseract", [str(listing), "stdout", "--psm", "6"],
+                              None, limit=count * 1_000_000).split(b"\f")
+            if len(readings) != count or any(len(text) > 1_000_000 for text in readings):
+                raise ValueError("Unverified recognition sequence")
+            return {n: (paths[n].read_bytes(), text) for n, text in zip(numbers, readings, strict=True)}
+
+    def read(self, number):
+        if self.frames is None:
+            self.frames = {}
+            if self.first != self.last:
+                try:
+                    self.frames = self._batch()
+                except (ValueError, OSError):
+                    # Failing a batch does not certify or discard any page.
+                    pass
+        if number in self.frames:
+            return self.frames.pop(number)
+        raster = decode("pdftoppm", [
+            "-f", str(number), "-l", str(number), "-gray", "-singlefile", "-scale-to", "1750", "-",
+        ], self.raw, limit=4_000_000)
+        return raster, decode("tesseract", ["stdin", "stdout", "--psm", "6"], raster, limit=1_000_000)
+
+
+def _compare_page(raw, number: int, page, findings: list) -> None:
+    images = _PageImages(raw, number, number) if isinstance(raw, bytes) else raw
+    raster, rendered = images.read(number)
     width, height, pixels = pgm_pixels(raster)
     # Count missing words locally. Never repeat possibly concealed words in reports.
-    rendered = decode("tesseract", ["stdin", "stdout", "--psm", "6"], raster, limit=1_000_000)
     recognized = Counter(_word_key(word) for word in rendered.decode().split())
     page_width, page_height = float(page.get("width")), float(page.get("height"))
     if not all(math.isfinite(value) and value > 0 for value in (page_width, page_height)):
@@ -223,6 +281,8 @@ def pdf_review(raw: bytes, findings: list, gaps: list, *, total=None, collect=No
             _pdf_clock(root, findings, gaps)
             clock_seen = True
         for number, page in enumerate(pages, first):
+            if (number - first) % 6 == 0:
+                images = _PageImages(raw, number, min(first + len(pages) - 1, number + 5))
             if time.monotonic() >= deadline:
                 return False
             readable = False
@@ -233,7 +293,7 @@ def pdf_review(raw: bytes, findings: list, gaps: list, *, total=None, collect=No
             else:
                 try:
                     start = len(findings)
-                    _compare_page(raw, number, page, findings)
+                    _compare_page(images, number, page, findings)
                     inspected += 1
                     compared += 1
                     readable = start == len(findings)

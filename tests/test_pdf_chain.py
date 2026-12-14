@@ -156,3 +156,22 @@ def test_admission_bound_is_accounted_for_even_if_first_page_is_blank(monkeypatc
     assert coverage["inspected_pages"] == 500 and coverage["capped_pages"] == 423
     assert coverage["total_pages"] == 923 and "pdf_page_budget_from_501" in gaps
     assert "page_1_no_native_text" in gaps and "page_500_no_native_text" in gaps
+
+
+def test_real_batch_keeps_the_empty_and_covered_frames(monkeypatch):
+    from case_intelligence.forensic_process_helper import decode
+
+    calls = []
+    def observed(binary, *args, **kwargs):
+        calls.append(binary)
+        return decode(binary, *args, **kwargs)
+
+    monkeypatch.setattr(document_forensics, "decode", observed)
+    raw = document([["Early witness"], ["Obscured phrase"], [""], ["Late witness"]], cover=2)
+    findings, gaps = [], []
+    coverage = document_forensics.pdf_review(raw, findings, gaps, total=4)
+    assert coverage["compared_pages"] == 3 and coverage["inspected_pages"] == 4
+    assert "page_3_no_native_text" in gaps
+    assert [r["page"] for r in findings if r["kind"] == "obscured_text"] == [2]
+    assert "Obscured" not in json.dumps(findings)
+    assert calls.count("pdftoppm") == calls.count("tesseract") == 1

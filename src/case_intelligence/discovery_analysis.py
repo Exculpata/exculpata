@@ -9,6 +9,7 @@ from .artifact_inspection import get_artifact_report
 from .case_assistant_calculations import AssistantToolError, SourceRef
 from .case_assistant_ledger import recheck_solver_sources, verified_solver_spans
 from .case_assistant_verification import is_directive
+from .evidence_timeline import compile_timeline
 from .flow_ledger import ownership_bounds, reconcile_flows, trace_funds
 from .movement_solver import solve_movement
 from .upload_contracts import MOBILE_MEDIA_TYPES
@@ -69,7 +70,10 @@ def analyze_records(backend, matter_id, name, docs, scope, *, wait):
     recheck_solver_sources(backend, matter_id, backend.actor_id, ids)
     financial = name == "reconcile_flows"
     reports, legacy, refs, gaps = [], [], [], []
+    timeline, placed = (None, set()) if financial else compile_timeline(backend, matter_id, docs, refs, wait=wait)
     for key in ids:
+        if key in placed:
+            continue
         doc = docs[key]
         suffix = PurePosixPath(doc.display_name).suffix.casefold()
         if suffix in {".csv", ".tsv", ".xlsx", ".pdf", *MOBILE_MEDIA_TYPES}:
@@ -93,6 +97,9 @@ def analyze_records(backend, matter_id, name, docs, scope, *, wait):
         _financial(result, reports)
     else:
         result = solve_movement(spans, observations=reports)
+        if timeline is not None:
+            result["timeline"] = timeline
+            gaps.extend(timeline["gaps"])
     result["gaps"].extend(gaps)
     refs.extend({key: span[key] for key in SourceRef.__annotations__} for span in spans)
     result.update(source_refs=refs, spans=spans)

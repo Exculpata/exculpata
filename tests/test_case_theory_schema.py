@@ -127,11 +127,15 @@ def test_upgrade_from_0005_and_clean_dump_restore(db, isolated_theory_dsn):
     assert db.execute("SELECT max(version) FROM review_schema_migration").fetchone() == (5,)
     sources = rows(db, "review_chunk")
     with postgres_cursor(db) as cursor:  # upgrade the populated synthetic version 5 database with packaged migrations.
-        assert apply_postgres_migrations(cursor) == tuple(range(1, 9))
-        assert apply_postgres_migrations(cursor) == tuple(range(1, 9))
-    assert db.execute("SELECT max(version) FROM review_schema_migration").fetchone() == (8,)
+        assert apply_postgres_migrations(cursor) == tuple(range(1, 10))
+        assert apply_postgres_migrations(cursor) == tuple(range(1, 10))
+    assert db.execute("SELECT max(version) FROM review_schema_migration").fetchone() == (9,)
     operator = Path(__file__).resolve().parents[1] / "migrations/postgresql"
-    assert not list(operator.glob("0009*.sql")) and not any(p.name.startswith("0009") for p in MIGRATIONS.iterdir())
+    assert not list(operator.glob("0010*.sql")) and not any(p.name.startswith("0010") for p in MIGRATIONS.iterdir())
+    media = "0009_searchable_discovery.sql"
+    assert [p.name for p in operator.glob("0009*.sql")] == [media]
+    assert [p.name for p in MIGRATIONS.iterdir() if p.name.startswith("0009")] == [media]
+    assert (operator / media).read_bytes() == MIGRATIONS.joinpath(media).read_bytes()
     exact = "0008_verified_exact.sql"
     assert [p.name for p in operator.glob("0008*.sql")] == [exact]
     assert [p.name for p in MIGRATIONS.iterdir() if p.name.startswith("0008")] == [exact]

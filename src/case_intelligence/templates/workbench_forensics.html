@@ -105,7 +105,13 @@
     {% if report.alignment %}
     <section aria-labelledby="anchors">
       <h2 id="anchors">Clock anchors</h2>
-      <p>Add the interval of permissible offsets above to the corresponding stream time to place it on the shared clock. Check each supplied anchor before comparing recordings. A conflicting stream has no accepted offset.</p>
+      {% if report.alignment.max_ppm is defined %}
+      <p>Each clock may drift by up to {{ report.alignment.max_ppm }} parts per million.
+        The offset applies at local time zero. The allowed rate and offset depend on one another.</p>
+      {% else %}
+      <p>Add the interval of permissible offsets above to the corresponding stream time to place it on the shared clock.</p>
+      {% endif %}
+      <p>Check each supplied anchor before comparing recordings. A conflicting stream has no accepted offset.</p>
       <ol>{% for anchor in report.alignment.anchors %}
         <li>{{ anchor.support }} · {{ anchor.stream }} · {{ anchor.local_ms }} ms local, {{ anchor.master_ms }} ms on the shared clock ± {{ anchor.uncertainty_ms }} ms</li>
       {% endfor %}</ol>
@@ -138,6 +144,21 @@
     {% endif %}
     <section aria-labelledby="gaps">
       <h2 id="gaps">Coverage</h2>
+      {% if report.tracks %}
+      <p>Track numbers start at zero. Each audio track is measured at 8 kHz in 10 ms windows.
+        Video coverage refers to packet timing. Times use the recording clock.
+        A difference in track duration does not establish a loss of synchronization.</p>
+      <table>
+        <thead><tr><th>Track</th><th>Format</th><th>Timed packets</th><th>Inspected</th></tr></thead>
+        <tbody>{% for track in report.tracks %}<tr>
+          <th scope="row">{{ track.index }} · {{ track.type }}</th>
+          <td>{{ track.codec }}{% if track.channels %} · {{ track.channels }} ch · {{ track.sample_rate }} Hz{% endif %}</td>
+          <td>{{ track.timed_packets }} of {{ track.packets }}</td>
+          <td>{{ track.inspected_ms }} ms{% if track.start_ms is not none %}
+            <br>Packet extent {{ track.start_ms }}–{{ track.end_ms }} ms{% endif %}</td>
+        </tr>{% endfor %}</tbody>
+      </table>
+      {% endif %}
       {% if report.coverage and report.coverage.inspected_pages is defined %}
       <p>Inspected {{ report.coverage.inspected_pages }} pages.
         {% if report.coverage.total_pages is not none %}The file has {{ report.coverage.total_pages }} pages.{% else %}The total is unverified.{% endif %}
@@ -146,7 +167,7 @@
       </p>
       {% endif %}
       {% if report.gaps %}<ul>{% for gap in report.gaps %}<li>{{ gap|replace('_', ' ') }}</li>{% endfor %}</ul>{% endif %}
-      <p>Inspection checks this upload only. Member inventory does not search member contents. PDF comparison uses page windows and reports unreadable or uninspected pages. Signal analysis checks the first audio track of recordings up to 10 minutes, at 8 kHz. Times are in milliseconds on the recording clock. A clean check cannot establish completeness or authenticity.</p>
+      <p>Inspection checks this upload only. Member inventory does not search member contents. PDF comparison uses page windows and reports unreadable or uninspected pages. A clean check cannot establish completeness or authenticity.</p>
     </section>
   </article>
 </main>

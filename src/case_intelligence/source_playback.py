@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from .local_tools import resolve_binary, safe_subprocess_env
+from .media_formats import local_options, validate_movie
 from .upload_contracts import UploadProblem
 
 
@@ -116,19 +117,22 @@ def _probe_media(source: Path, media_type: str) -> _MediaProbe:
     """Return bounded technical media facts and a conservative browser decision."""
 
     environment = safe_subprocess_env()
+    options = local_options(media_type)
     try:
+        if "mov" in options:
+            validate_movie(source)
         completed = subprocess.run(
             [
                 resolve_binary("ffprobe") or "/usr/bin/ffprobe",
                 "-v", "error", "-show_entries",
                 "format=duration:stream=codec_type,codec_name,pix_fmt",
-                "-of", "json", "--",
+                "-of", "json", *options, "--",
                 str(source),
             ],
             capture_output=True, check=False,
             timeout=30, env=environment,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         raise UploadProblem("That recording could not be inspected safely.") from exc
     if completed.returncode != 0 or len(completed.stdout) > 256 * 1024:
         raise UploadProblem("That file is not readable audio or video media.")

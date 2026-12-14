@@ -1,32 +1,44 @@
 """Run a fixed local decoder with bounded time, address space and private output."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 
 
 @contextmanager
-def media_input(demux: str, raw: bytes):
-    """Share one private, seekable copy across the MOV probe and decodes."""
-    if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024**2:
+def media_input(demux: str, raw: bytes | Path):
+    """A seekable, private MOV copy. Every other format uses only standard input."""
+    from .media_formats import input_options
+    from .upload_contracts import MAX_MEDIA_FILE_BYTES
+
+    if isinstance(raw, Path):
+        info = raw.lstat()
+        if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o400
+                or stat.S_IMODE(raw.parent.lstat().st_mode) != 0o700
+                or not 0 < info.st_size <= MAX_MEDIA_FILE_BYTES):
+            raise ValueError("Recording outside private staging")
+    elif not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_MEDIA_FILE_BYTES:
         raise ValueError("Recording outside inspection budget")
     if demux != "mov":
-        yield ["-protocol_whitelist", "pipe", "-f", demux, "-i", "pipe:0"], raw
+        yield [*input_options(demux, "pipe"), "-i", "pipe:0"], raw
         return
-    with tempfile.TemporaryDirectory(prefix="exculpata-media-") as directory:
-        source = Path(directory) / "input"
-        with source.open("xb") as staged:
-            staged.write(raw)
-            os.fchmod(staged.fileno(), 0o400)
-        yield [
-            "-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0",
-            "-use_absolute_path", "0", "-i", str(source),
-        ], None
+    with ExitStack() as scope:
+        if isinstance(raw, Path):
+            source = raw
+        else:
+            directory = scope.enter_context(tempfile.TemporaryDirectory(prefix="exculpata-media-"))
+            source = Path(directory) / "input"
+            with source.open("xb") as staged:
+                staged.write(raw)
+                os.fchmod(staged.fileno(), 0o400)
+        yield [*input_options("mov", "file"), "-i", str(source)], None
 
 
 def pgm_pixels(raster: bytes) -> tuple[int, int, memoryview]:
@@ -40,31 +52,91 @@ def pgm_pixels(raster: bytes) -> tuple[int, int, memoryview]:
     return width, height, pixels
 
 
-def decode(binary: str, args: list[str], data: bytes | None, *, limit: int, timeout: int = 15) -> bytes:
+def _drain(reader, consume, limit):
+    def chunks():
+        remaining = limit
+        while data := reader.read(min(65536, remaining + 1)):
+            remaining -= len(data)
+            if remaining < 0:
+                raise ValueError("Oversized media stream")
+            yield data
+
+    with reader:
+        source = chunks()
+        result = consume(source)
+        if next(source, None) is not None:
+            raise ValueError("Unconsumed media stream")
+        return result
+
+
+def _pipe(run, consume, limit):
+    # Keep subprocess.run in charge of timeout, child reaping and writes to
+    # standard input. Reading in parallel keeps the pipe bounded both ways.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        read_fd, write_fd = os.pipe()
+        with os.fdopen(read_fd, "rb") as reader:
+            with os.fdopen(write_fd, "wb") as writer:
+                future = pool.submit(_drain, reader, consume, limit)
+                process = run(writer)
+            return process, future.result()
+
+
+def decode(binary: str, args: list[str], data: bytes | Path | None, *, limit: int,
+           timeout: int = 15, consume=None):
     from .local_tools import resolve_binary, safe_subprocess_env
 
     exe = resolve_binary(binary)
-    if not exe or not 1 <= limit <= 64 * 1024**2:
+    media = binary in {"ffmpeg", "ffprobe"}
+    if not exe or type(limit) is not int or limit < 1:
         raise ValueError("Local decoder unavailable")
-    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as diagnostics:
-        try:
-            process = subprocess.run(
-                [sys.executable, "-I", "-S", __file__, str(limit + 1), exe, *args],
-                input=data, stdin=subprocess.DEVNULL if data is None else None,
-                stdout=output, stderr=diagnostics, timeout=timeout, env=safe_subprocess_env(),
+    if consume is not None:
+        if not media or limit > 12 * 3600 * 8000 * 2 * 8 or not callable(consume):
+            raise ValueError("Unsupported decoder stream")
+        file_limit = 65537
+    else:
+        if limit > 64 * 1024**2:
+            raise ValueError("Output exceeds local decoder limit")
+        file_limit = limit + 1
+    with ExitStack() as stack:
+        diagnostics = stack.enter_context(tempfile.TemporaryFile())
+        stdin = subprocess.DEVNULL if data is None else None
+        if isinstance(data, Path):
+            if not media:
+                raise ValueError("Unsupported decoder input")
+            fd = os.open(data, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+            stdin = stack.enter_context(os.fdopen(fd, "rb"))
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("Invalid staged recording")
+            data = None
+
+        def run(output):
+            return subprocess.run(
+                [sys.executable, "-I", "-S", __file__, str(file_limit), exe, *args],
+                input=data, stdin=stdin, stdout=output, stderr=diagnostics,
+                timeout=timeout, env=safe_subprocess_env(),
             )
+
+        try:
+            if consume is None:
+                output = stack.enter_context(tempfile.TemporaryFile())
+                process = run(output)
+                if output.tell() > limit:
+                    raise ValueError("Oversized decoder result")
+                output.seek(0)
+                result = output.read(limit)
+            else:
+                process, result = _pipe(run, consume, limit)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ValueError("Local decoder unavailable") from exc
-        if process.returncode or output.tell() > limit:
-            raise ValueError("Incomplete or oversized decoder result")
-        if binary in {"ffmpeg", "ffprobe"}:
+        if process.returncode:
+            raise ValueError("Incomplete decoder result")
+        if media:
             # ffprobe can log truncated input at error level and still exit zero.
             diagnostics.seek(0)
             log = diagnostics.read(65537)
             if len(log) > 65536 or re.search(rb"\[(?:error|fatal|panic)\]", log):
                 raise ValueError("Media decoder reported an error")
-        output.seek(0)
-        return output.read(limit)
+        return result
 
 
 def _limited_exec(args: list[str]) -> int:

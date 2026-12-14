@@ -115,7 +115,7 @@ TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
     _tool_spec("compare_productions", "Check for changed labels, missing ranges, partial deliveries and identical bytes in tagged discovery.", {"document_ids": _DOCUMENTS}),
     _tool_spec("inspect_artifact", "Inspect a verified original for document or recording anomalies and inventory nested attachments. Leads only.",
                {"document_id": {"type": "string", "minLength": 1}}, ("document_id",)),
-    _tool_spec("solve_movement", "Check structured movement and communication observations with explicit clock and speed bounds. Never infer identity.",
+    _tool_spec("solve_movement", "Check structured movement and communication observations. Select recordings, calibration tables and reports together for an uncertainty timeline. Never infer identity.",
                {"document_ids": _DOCUMENTS}, ("document_ids",)),
     _tool_spec("reconcile_flows", "Trace linked wire confirmations and ownership through tagged discovery tables, with calculation dependencies.",
                {"document_ids": _DOCUMENTS}, ("document_ids",)),

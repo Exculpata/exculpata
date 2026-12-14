@@ -74,7 +74,8 @@ EXTENDED_SOURCE_SUFFIXES = {
 AUDIO_MEDIA_TYPES = {
     ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg",
 }
-VIDEO_MEDIA_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
+VIDEO_MEDIA_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+                     ".mkv": "video/x-matroska"}
 MEDIA_TYPES = {**AUDIO_MEDIA_TYPES, **VIDEO_MEDIA_TYPES}
 _ALLOWED = {**DOCUMENT_MEDIA_TYPES, **MEDIA_TYPES, **ARCHIVE_MEDIA_TYPES}
 _MEDIA_TYPE_ALIASES = {
@@ -96,6 +97,7 @@ _MEDIA_TYPE_ALIASES = {
     ".mp4": {"video/mp4", "audio/mp4"},
     ".mov": {"video/quicktime"},
     ".webm": {"video/webm", "audio/webm"},
+    ".mkv": {"", "video/x-matroska", "audio/x-matroska", "application/octet-stream"},
     ".jpg": {"", "image/jpeg", "image/pjpeg"},
     ".jpeg": {"", "image/jpeg", "image/pjpeg"},
     ".png": {"", "image/png"},

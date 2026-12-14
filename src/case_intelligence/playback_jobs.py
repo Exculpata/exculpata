@@ -9,6 +9,7 @@ import uuid
 from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, Sequence
+from .media_formats import local_options
 from .playback_process_helper import PlaybackChild, PlaybackProtectionUnavailable, PROTECTION_MESSAGE
 from .upload_contracts import UploadProblem, PlaybackChildStuck, is_media_type
 from .pilot_records import PilotUnit, PilotDocument
@@ -149,7 +150,11 @@ class PlaybackMixin:
                     document.playback_message = _processing_playback_message(method)
                     self._save((document_id,))
                 try:
-                    process = child.start(build_command(method, source, temporary, maximum_output_bytes))
+                    command = build_command(method, source, temporary, maximum_output_bytes)
+                    if "-i" in command:
+                        position = command.index("-i")
+                        command[position:position] = local_options(source_media_type)
+                    process = child.start(command)
                     while process.poll() is None:
                         if cancelled():
                             child.stop()

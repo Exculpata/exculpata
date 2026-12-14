@@ -66,6 +66,11 @@
     {% if results.exclusions %}<div class="find-coverage-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></svg><div>
       <p>Some sources couldn't be searched yet.</p>
       <span>{% for reason, count in results.exclusions.items() %}{{ count }} {{ 'still preparing or need attention' if reason == 'Not ready' else 'have incomplete page coverage and were left out' if reason == 'Incomplete page coverage' else 'outside the selected scope' if reason == 'Outside search scope' else 'have no readable text' }}{% if not loop.last %} · {% endif %}{% endfor %}. <a href="/matters/{{ matter.slug }}/setup?view=list">Review sources</a></span>
+      {% if results.family_gaps %}
+        <details><summary>Review unresolved production links</summary>
+          <ul>{% for gap in results.family_gaps %}<li>{{ gap }}</li>{% endfor %}</ul>
+        </details>
+      {% endif %}
       {% if results.gaps %}<details><summary>Check each source left out</summary><ul>{% for gap in results.gaps %}<li>{{ gap.source_name }} · {{ gap.reason }}</li>{% endfor %}</ul></details>{% endif %}
     </div></div>{% endif %}
     {% for item in results.items %}
@@ -73,6 +78,7 @@
       <div class="find-document-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/></svg></div>
       <div class="find-document-content">
         <div class="find-document-title"><h3><a class="find-open-source" href="/matters/{{ matter.slug }}/sources/{{ item.source_token }}?entity_return_to={{ search_return|urlencode }}">{{ item.source_name }}</a></h3></div>
+        {% if item.family_parent %}<p>Attachment family · {{ item.family_parent }}</p>{% endif %}
         {% if item.passages %}
           {{ preview(item, previews[item.document_id][0]) }}
           {% if item.matching_unit_count > 1 %}<details class="find-more-passages"><summary>More places in this source <span>{{ item.matching_unit_count }} matching {% if item.media_type.startswith("audio/") or item.media_type.startswith("video/") %}transcript passages{% else %}pages or sections{% endif %}</span></summary>

@@ -12,7 +12,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from case_intelligence import pilot_uploads, production_summary as summary
+from case_intelligence import production_summary as summary, upload_admission
 from case_intelligence.bates_gaps import BatesDocument, compute_bates_gaps
 from case_intelligence.generation import UnavailableGenerator
 from case_intelligence.timeline_exports import md_inline
@@ -32,7 +32,7 @@ def production_client(tmp_path_factory):
         patch.setenv('CASE_INTELLIGENCE_STORAGE_RESERVE_GIB', '0')
         patch.setenv('CASE_INTELLIGENCE_OCR_MODE', 'disabled')
         serial = count(1)
-        patch.setattr(pilot_uploads, 'uuid', SimpleNamespace(uuid4=lambda: UUID(int=next(serial))))
+        patch.setattr(upload_admission, 'uuid', SimpleNamespace(uuid4=lambda: UUID(int=next(serial))))
         with TestClient(create_workbench_app(tmp_path_factory.mktemp('production'), auth_mode='test',
                                             generator=UnavailableGenerator(), malware_scanner=CleanScanner())) as client:
             yield client

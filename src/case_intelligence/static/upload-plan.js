@@ -598,7 +598,7 @@ const createUploadPlan = ({
     files.forEach((file) => {
       const path = file.webkitRelativePath || file.name;
       const suffix = file.name.toLocaleLowerCase().split(".").pop();
-      const mediaSuffixes = ["wav", "mp3", "m4a", "ogg", "opus", "mp4", "mov", "webm"];
+      const mediaSuffixes = ["wav", "mp3", "m4a", "ogg", "opus", "mp4", "mov", "webm", "mkv"];
       const reviewSuffixes = ["pdf", "docx", "txt", "jpg", "jpeg", "png", "tif", "tiff", "eml", "csv", "tsv", "xlsx", "dat", "opt", "lfp", "dii", "zip", "tar", "gz", "bz2", "mbox", "xml", "html", "sqlite", "pptx"];
       if (![...reviewSuffixes, ...mediaSuffixes].includes(suffix)) throw new Error(`${file.name} is not a supported review source.`);
       if (!file.size) throw new Error(`${file.name} is empty.`);

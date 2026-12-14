@@ -309,7 +309,7 @@ class TranscriptionV2Client:
         return {
             "audio/wav": ".wav", "audio/mpeg": ".mp3", "audio/mp4": ".m4a",
             "audio/ogg": ".ogg", "video/mp4": ".mp4",
-            "video/quicktime": ".mov", "video/webm": ".webm",
+            "video/quicktime": ".mov", "video/webm": ".webm", "video/x-matroska": ".mkv",
         }.get(media_type, ".media")
 
     def submit(self, owner: str, source: Path, media_type: str, source_sha256: str) -> Mapping[str, object]:

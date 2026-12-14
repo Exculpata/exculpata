@@ -1242,3 +1242,89 @@ is recognized. The coverage and chain limits are recorded in
 `python -m pytest -q tests/test_pdf_chain.py tests/test_omega_gauntlet_documents.py tests/test_omega_gauntlet_finance.py tests/test_singularity_review_media.py tests/test_singularity_gauntlet_multimodal_forensics.py tests/test_bank_statements.py tests/test_discovery_compiler.py -k "pdf or trailer or revision_chain or vector_cover or broken_final_pointer or occluded or visible_text"`
 passed 35 with 135 deselected in 198.42 s. The refreshed graph reports
 410 modules, zero cycles and zero forbidden edges.
+
+### Real long-document drill, nested families and recording clocks
+
+The starting point for these regressions is
+`7bd789bfee338d206b4ea82c7041d75d7e642edf`. The PDF volume drill
+uses the same generated 240 pages, with SHA-256
+`bbf6105af6d954b55ae24ae24a55e92d8d7d0432e28468b09109f6f25a9f65c7`.
+The first run stopped after 154 comparisons in 424.14 s (77.83 MiB peak).
+The report named the first omitted page and the other 86 pages remained
+unexamined. It missed the obscured words on page 231. A three-page test
+then exposed three separate renderer and OCR launches. Six-page batches
+now use private raster files, explicit output page counts, geometry checks
+and individual-page fallback. No comparison deadline was raised.
+The repeated run inspected and compared all 240 in 160.53 s at 91.46 MiB
+peak with zero unreadable or capped pages. The single obscured-text lead
+points to page 231. The underlying text is absent. A separate missing
+timestamp warning remains. The reproducible command is
+`PYTHONPATH=src:. python -m tests.omega_inspection_drill pdf`.
+
+The original 22 family cases all failed before the join. The first green
+run of `python -m pytest -q tests/test_production_families.py` took 42.47 s.
+Five additional failures (38.47 s) exposed a document intruding on a
+declared range, a missing image companion and an image-only path mapping.
+The interval sweep handles declared and undeclared documents without
+expanding potentially enormous numeric spans. A complete relationship
+requires a compatible index and unique current members. Discovery-only
+roles apply to the Assistant, dossier and family search. Production
+summary export preserves the selected load file and its physical row
+citations. Two old fixture patches now target the modules that own UUID
+assignment and recording probes after the upload split. The first patch
+was independently reproduced as an AttributeError on summary setup.
+No assertion or frozen file was changed to accommodate the split.
+
+In the existing PostgreSQL tests, both canonical-format projections raised
+`review_document_media_type_check` violations (11.61 s). Migration 0009
+adds Matroska, PPTX, XML, HTML and SQLite for both original identity tables.
+Existing source-only archives continue to have no searchable body.
+`python -m pytest -q tests/test_review_bench_v2_postgres.py tests/test_case_theory_schema.py tests/test_postgres_fresh_schema.py -k 'media_types_and_zero_timestamp or every_canonical_document or upgrade_from or applied_stale_schema'`
+passed 4, deselected 34 in 35.51 s, including repeat upgrade and pg_dump
+restore. The version and byte-parity checks include the new migration.
+
+The streaming PCM controls initially failed 19 times. The detector
+stores 10 ms power values in a private scratch file, finds the exact
+median of active windows in four radix passes and keeps zero and low
+nonzero runs distinct. The focused controls passed 26 tests in 15.88 s.
+The 14 new stream and intake controls all failed first (20.77 s).
+`python -m pytest -q tests/test_recording_streams.py tests/test_omega_gauntlet_recordings.py tests/test_singularity_review_media.py tests/test_singularity_gauntlet_multimodal_forensics.py -k 'recording or movie or camera or decoder or clock or pcm or raster or splice or truncated_media or emergency_audio or leading_audio or priming or corrupt_packet or error_diagnostic'`
+passed 47 with 25 deselected in 144.39 s. Preflight, playback arguments
+and the stream consumer checks passed 33 with 28 deselected in 333.75 s.
+The preflight voice detector remains a limited intake hint. Original
+inspection measures each admitted track independently. It keeps the
+decoder address-space and CPU limits and rejects unread output, corrupt
+flags, overlong stderr or level-tagged decoder errors.
+
+`PYTHONPATH=src:. python -m tests.omega_inspection_drill media` exercised
+a real 232,118,080-byte Matroska through resumable admission, digest checks,
+synthetic clean scanner and private read-only decoder staging. SHA-256
+`50848f76d11e5fb3c4822d8f190a5f041c85824a2353151a954bb4b25b270c67`.
+Two PCM tracks of 56,250 packets each and one 14,400-packet FFV1 video
+all measured 7,200,000 ms. Exactly one digital silence on track 1 from
+7,193,000 through 7,196,000 ms, with video track 2 active, zero gaps.
+Elapsed 167.37 s including intake, 152.77 s inspection, 78.37 MiB peak
+for the parent and largest child by Linux getrusage. The generation time
+is separate. This measures the signal and packet passes. It does not
+certify the visual contents, identify a speaker or determine a cause.
+
+The first 23 clock cases failed. An independent enumeration of all pairwise
+constraint intersections checked the joint rational envelope across 180
+seeded populations. An erroneous synthetic CSV placed an offset in the
+absolute master timestamp field. The solver correctly refused that pair.
+The regression retains the incompatible pair and adds the intended
+absolute-time example. The selected calibration tests then passed 36 with
+39 deselected in 25.81 s. Eight cross-modal tests initially failed because
+the passage solver treated a recording and narrative as whole ledger
+tables. Three further prompt-override controls failed. A stored search
+passage cannot stand in for a saved transcript, even with a valid local
+excerpt digest. `python -m pytest -q tests/test_evidence_timeline.py`
+passed 12 in 208.16 s. The shared movement tool and dossier verify native
+report text, transcript job and revisions, scope and original digests.
+[Original inspection](../docs/ORIGINAL_INSPECTION.md) records the clock
+convention, coverage assumptions, detector limits and remaining ambiguity.
+
+The expanded family, missing-companion and member-identity suite passed
+30 in 100.33 s. `python -m pytest -q tests/test_import_boundaries.py tests/test_transaction_boundaries.py tests/test_db_access_ratchet.py tests/test_authority_contract.py`
+passed 49 in 226.25 s. The import census measured 417 modules with zero
+forbidden edges and zero cycles. `make fixture-check` checked 746 sources.

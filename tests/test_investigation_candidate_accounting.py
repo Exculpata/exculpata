@@ -31,7 +31,7 @@ def cedar(tmp_path, monkeypatch):
     # The supported Linux gate provides /usr/bin media tools. For local developer
     # runs, inspect these same WAV bytes with the installed executable instead.
     if not Path("/usr/bin/ffprobe").is_file():
-        from case_intelligence import media_preflight, pilot_uploads
+        from case_intelligence import media_preflight, source_playback
         executables = {f"/usr/bin/{name}": shutil.which(name) for name in ("ffprobe", "ffmpeg")}
         assert all(executables.values()), "Install media tools to inspect the generated fixture"
         def command_for(command):
@@ -41,7 +41,7 @@ def cedar(tmp_path, monkeypatch):
         def popen(command, *args, **kwargs):
             return subprocess.Popen(command_for(command), *args, **kwargs)
         shim = SimpleNamespace(**{**vars(subprocess), "run": run, "Popen": popen})
-        monkeypatch.setattr(pilot_uploads, "subprocess", shim)
+        monkeypatch.setattr(source_playback, "subprocess", shim)
         monkeypatch.setattr(media_preflight, "subprocess", shim)
     app = create_workbench_app(
         tmp_path / "runtime", generator=CedarGenerator(), auth_mode="test",
