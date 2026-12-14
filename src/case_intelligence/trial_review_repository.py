@@ -1,6 +1,8 @@
 """Projection and revision-checked edits on the application's authorized SQLite connection."""
 import json
 
+from .matter_memory import event_roles, reviewed_mentions
+
 
 class TrialConflict(ValueError):
     """Either the displayed sources or another reviewer's changes need a fresh read."""
@@ -22,13 +24,32 @@ def review_inputs(connection, matter_id, document_ids):
             "SELECT a.account_id, a.assertion_id, a.document_id, a.source_version_id, "
             "a.source_name, a.location, a.unit_number, a.chunk_id, a.excerpt_digest, "
             "a.excerpt, a.support_token, a.stance, a.attributed_to, "
-            "r.title, r.sort_date, r.revision FROM workbench_assertion_account a "
+            "r.title, r.sort_date, r.revision, r.status FROM workbench_assertion_account a "
             "JOIN workbench_assertion r ON r.matter_id=a.matter_id AND r.assertion_id=a.assertion_id "
             "WHERE a.matter_id=? AND r.record_type='event' AND r.status<>'dismissed' "
             "ORDER BY a.assertion_id, a.account_id",
             (matter_id,))
         if row["document_id"] in origins
     ]
+    # Store role inputs once per event, not once per account. The complete
+    # snapshot participates in the dossier fingerprint and pre-save recheck.
+    seen = set()
+    for link in links:
+        key = link["assertion_id"]
+        if key in seen or link["status"] != "confirmed":
+            continue
+        seen.add(key)
+        roles = event_roles(connection, matter_id, key)
+        for role in roles:
+            mentions = [dict(row) for row in connection.execute(
+                "SELECT * FROM workbench_entity_mention WHERE matter_id=? AND entity_id=? "
+                "ORDER BY mention_id", (matter_id, role["entity_id"]))]
+            refs = reviewed_mentions(mentions)
+            if document_ids is not None and (not refs or len(refs) != len(mentions) or
+                                            any(r["document_id"] not in origins for r in refs)):
+                role["identity_state"] = "outside selection"
+            role["references"] = refs
+        link["roles"] = roles
     return origins, links
 
 

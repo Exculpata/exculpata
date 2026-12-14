@@ -1,7 +1,9 @@
 """Sanitized verification diagnostics, canonical reference matching, and lossless date/time grounding."""
 from __future__ import annotations
 
+import csv
 from datetime import date
+import io
 from decimal import Decimal, InvalidOperation
 import logging
 import re
@@ -33,11 +35,15 @@ WORKBENCH_RECEIPT_DROP_REASONS: tuple[str, ...] = (
     "unresolved_premise_projection",
 )
 
+# Thousands may have one to three leading digits and full groups of three.
+# Repeated delimiters, dates and clocks must never join adjacent cells.
+_INTEGER = r"(?:\d{1,3}(?:,\d{3})+|\d+)"
+_DECIMAL = rf"(?:{_INTEGER}(?:\.\d+)?|\.\d+)"
 NUMBER_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:-\s*[$€£]?(?:\d[\d,.]*|\.\d+)(?:[eE][+-]?\d+)?|(?:\d[\d,./:-]*|\.\d+)(?:[eE][+-]?\d+)?)\b"
+    rf"(?<![A-Za-z0-9_.])(?:-\s*[$€£]?{_DECIMAL}|\d+(?:[/:.-]\d+)+|{_DECIMAL})(?:[eE][+-]?\d+)?\b"
 )
 _ACCOUNTING_NEG_RE = re.compile(
-    r"\(\s*(?:[$€£]\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*\.\d{2}))\s*\)"
+    rf"\(\s*(?:[$€£]\s*({_INTEGER}(?:\.\d+)?)|({_INTEGER}\.\d{{2}}))\s*\)"
 )
 _ISO_DT_PARTS_RE = re.compile(
     r"(?<![A-Za-z0-9_])(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:Z|[+-]\d{2}:?\d{2})?(?![A-Za-z0-9_])"
@@ -340,10 +346,31 @@ def is_directive(text: str) -> bool:
     return bool(_DIRECTIVE.search(text))
 
 
-_FINANCIAL_INTEGER = re.compile(r"(?i)\b(?:shares|amount|debit|credit|balance)\s*[:=]?\s*\((\d[\d,]*)\)")
+_FINANCIAL_INTEGER = re.compile(rf"(?i)\b(?:shares|amount|debit|credit|balance)\s*[:=]?\s*\(({_INTEGER})\)")
 
 
-def extract_nums(text: str) -> set[str]:
+def extract_nums(text: str, *, source_name: str = "") -> set[str]:
+    """Parse raw CSV fields before interpreting group separators in a cited amount."""
+    if source_name.casefold().endswith(".csv"):
+        # The delimited importer also emits already-decoded, numbered rows.
+        # Strip Row/column ordinals per line so mixed excerpts never leak them.
+        lines = [line for line in text.splitlines() if line]
+        values: set[str] = set()
+        raw_lines: list[str] = []
+        for line in lines:
+            if re.match(r"Row [0-9]+: [0-9]+: ", line):
+                for cell in re.split(r" \| [0-9]+: ", line.split(": ", 2)[2]):
+                    values.update(extract_nums(cell))
+            else:
+                raw_lines.append(line)
+        if raw_lines:
+            try:
+                for row in csv.reader(io.StringIO("\n".join(raw_lines), newline=""), strict=True):
+                    for field in row:
+                        values.update(extract_nums(field))
+            except csv.Error:
+                return set()
+        return values
     signed = _FINANCIAL_INTEGER.sub(lambda m: " -" + m[1], text)
     signed = _ACCOUNTING_NEG_RE.sub(lambda m: " -" + (m[1] or m[2]), signed)
     nums = {norm_num(m.group()) for m in NUMBER_RE.finditer(signed)}

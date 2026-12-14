@@ -555,11 +555,11 @@ def run_workspace_search_step(
 
 
 def assistant_max_turns(client: object | None = None) -> int:
-    """Return bounded investigative turn budget (18 default for hosted cloud APIs, 12 for local)."""
+    """Allow up to forty turns. Preserve local and hosted defaults until the operator opts in."""
     raw = os.getenv("CASE_INTELLIGENCE_ASSISTANT_MAX_TURNS", "").strip()
     if raw:
         try:
-            return min(max(int(raw), 4), 32)
+            return min(max(int(raw), 4), 40)
         except ValueError:
             pass
     return 18 if getattr(client, "schema_server", "") in {"openai", "anthropic", "gemini"} else 12

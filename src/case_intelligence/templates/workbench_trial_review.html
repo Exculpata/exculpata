@@ -32,6 +32,17 @@
     </ol>
     <p>Only accounts linked by a reviewer and tagged as a discovery production can support an element. Unlinked sources stay outside this comparison.</p>
   </details>
+  {% if trial.confirmed_roles %}
+  <details><summary>Reviewer-confirmed event roles ({{ trial.confirmed_roles|length }})</summary>
+    <p>These labels reflect team decisions. Check each account separately before identifying its speaker.</p>
+    <ul>{% for record in trial.confirmed_roles %}
+      <li><strong>{{ record.event_title }}</strong> · {{ record.role }} · {{ record.display_name }}
+        {% if record.aliases %} (aliases · {{ record.aliases|join(', ') }}){% endif %}
+        {% for token in record.support_tokens %} · <a href="{{ root }}?support={{ token }}#support-pane">Mention {{ loop.index }}</a>{% endfor %}
+      </li>
+    {% endfor %}</ul>
+  </details>
+  {% endif %}
   {% if trial.gaps %}<details open><summary>Coverage and unresolved items</summary><ul>{% for gap in trial.gaps %}<li>{{ gap }}</li>{% endfor %}</ul></details>{% endif %}
   <section class="trial-section" aria-labelledby="elements"><h2 id="elements">Elements and proof gaps</h2>
   {% for row in trial.matrix %}

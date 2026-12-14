@@ -987,6 +987,16 @@
                   "run": "4301cc061ac2743df236219d4fbecf8dce374b1309f0b322bc7094d898cfa29a"
                 },
                 {
+                  "env": {
+                    "CASE_INTELLIGENCE_STORAGE_RESERVE_GIB": "0",
+                    "CASE_INTELLIGENCE_TEST_MODE": "1",
+                    "OMP_THREAD_LIMIT": "1"
+                  },
+                  "if": "${{ needs.change-scope.outputs.docs_only != 'true' && matrix.shard == 0 }}",
+                  "name": "Run all pinned synthetic defense workflows through the Case Assistant",
+                  "run": "d8d05b61e1d8bdb1b4b65e311fab6218ae142ac9d5729c4ff66e8757cc666def"
+                },
+                {
                   "if": "${{ needs.change-scope.outputs.docs_only != 'true' && matrix.shard == 0 }}",
                   "name": "Verify application shard collection",
                   "run": "1cf6ea5f6197a270368d597520ef0349a7466857bbf4729fe8d1e8ad780892da",
@@ -1031,7 +1041,7 @@
                   "with": {
                     "if-no-files-found": "warn",
                     "name": "application-results-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}",
-                    "path": "${{ runner.temp }}/application-results.xml\n${{ runner.temp }}/application-workers/*.json\n",
+                    "path": "${{ runner.temp }}/application-results.xml\n${{ runner.temp }}/application-workers/*.json\n${{ runner.temp }}/defense-v3-artifacts/scorecard.json\n${{ runner.temp }}/defense-v3-artifacts/scorecard.md\n",
                     "retention-days": 5
                   }
                 }
@@ -1744,6 +1754,11 @@
               {
                 "expected": null,
                 "name": "Verify fixture ownership",
+                "unavailable": null
+              },
+              {
+                "expected": null,
+                "name": "Run all pinned synthetic defense workflows through the Case Assistant",
                 "unavailable": null
               },
               {
@@ -2563,6 +2578,10 @@
             },
             {
               "state": "RUN",
+              "step": "Run all pinned synthetic defense workflows through the Case Assistant"
+            },
+            {
+              "state": "RUN",
               "step": "Verify application shard collection"
             },
             {
@@ -2655,6 +2674,10 @@
             {
               "state": "RUN",
               "step": "Verify fixture ownership"
+            },
+            {
+              "state": "SKIP",
+              "step": "Run all pinned synthetic defense workflows through the Case Assistant"
             },
             {
               "state": "SKIP",
@@ -3221,6 +3244,10 @@
             },
             {
               "state": "RUN",
+              "step": "Run all pinned synthetic defense workflows through the Case Assistant"
+            },
+            {
+              "state": "RUN",
               "step": "Verify application shard collection"
             },
             {
@@ -3313,6 +3340,10 @@
             {
               "state": "RUN",
               "step": "Verify fixture ownership"
+            },
+            {
+              "state": "SKIP",
+              "step": "Run all pinned synthetic defense workflows through the Case Assistant"
             },
             {
               "state": "SKIP",
@@ -3879,6 +3910,10 @@
             },
             {
               "state": "SKIP",
+              "step": "Run all pinned synthetic defense workflows through the Case Assistant"
+            },
+            {
+              "state": "SKIP",
               "step": "Verify application shard collection"
             },
             {
@@ -3971,6 +4006,10 @@
             {
               "state": "SKIP",
               "step": "Verify fixture ownership"
+            },
+            {
+              "state": "SKIP",
+              "step": "Run all pinned synthetic defense workflows through the Case Assistant"
             },
             {
               "state": "SKIP",

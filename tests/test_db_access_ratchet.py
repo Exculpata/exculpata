@@ -138,3 +138,60 @@ def test_counts_only_calls_to_fetchall_attributes(source, count):
 def test_invalid_source_cannot_silently_pass():
     with pytest.raises(SyntaxError):
         _fetchall_count("cursor.fetchall(")
+
+
+_LEGACY_EXECUTE_ITERATION_ALLOWLIST = frozenset({
+    "src/case_intelligence/answer_context_repository.py",
+    "src/case_intelligence/appearance.py",
+    "src/case_intelligence/assertion_repository.py",
+    "src/case_intelligence/case_lifecycle_guards.py",
+    "src/case_intelligence/entity_repository.py",
+    "src/case_intelligence/full_text_synthesis_repository.py",
+    "src/case_intelligence/local_accounts.py",
+    "src/case_intelligence/local_login_devices.py",
+    "src/case_intelligence/matter_archive.py",
+    "src/case_intelligence/matter_archive_schema.py",
+    "src/case_intelligence/matter_context_exports.py",
+    "src/case_intelligence/matter_context_repository.py",
+    "src/case_intelligence/modules/discovery_review/codes.py",
+    "src/case_intelligence/modules/discovery_review/identifiers.py",
+    "src/case_intelligence/modules/discovery_review/production/repository.py",
+    "src/case_intelligence/modules/discovery_review/stored_index/repository.py",
+    "src/case_intelligence/pilot_source_changes.py",
+    "src/case_intelligence/source_roles.py",
+    "src/case_intelligence/sqlite_store.py",
+    "src/case_intelligence/store/catalog.py",
+    "src/case_intelligence/store/matters.py",
+    "src/case_intelligence/store/model_grants.py",
+    "src/case_intelligence/text_review_repository.py",
+    "src/case_intelligence/trial_dossier.py",
+    "src/case_intelligence/trial_review_repository.py",
+    "src/case_intelligence/witness_inconsistency.py",
+    "src/case_intelligence/workbench_index.py",
+    "src/case_intelligence/workspace_store.py",
+})
+
+
+def _raw_execute_iteration_count(source: str) -> int:
+    return sum(
+        1 for node in ast.walk(ast.parse(source))
+        if isinstance(node, (ast.For, ast.comprehension))
+        and isinstance(node.iter, ast.Call)
+        and isinstance(node.iter.func, ast.Attribute)
+        and node.iter.func.attr == "execute"
+    )
+
+
+def test_no_new_raw_execute_cursor_iterations():
+    offenders = []
+    for source_root in (ROOT / "src", ROOT / "services/transcription/src"):
+        for path in sorted(source_root.rglob("*.py")):
+            rel = path.relative_to(ROOT).as_posix()
+            count = _raw_execute_iteration_count(path.read_text(encoding="utf-8"))
+            if count and rel not in _LEGACY_EXECUTE_ITERATION_ALLOWLIST:
+                offenders.append(
+                    f"{rel}: has {count} raw .execute(...) cursor iteration(s); use case_intelligence.sqlite_store.read_rows()."
+                )
+    assert not offenders, "\n".join(offenders)
+    assert _raw_execute_iteration_count("for r in conn.execute('SELECT 1'): pass") == 1
+    assert _raw_execute_iteration_count("[r for r in read_rows(conn, 'SELECT 1')]") == 0

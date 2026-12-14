@@ -1,0 +1,48 @@
+{% macro memory_page(offset, label) %}
+<a href="{{ root }}/dossier?memory_revision={{ memory.revision }}&amp;memory_offset={{ offset }}{% for key in memory.included %}&amp;memory={{ key }}{% endfor %}#memory">{{ label }}</a>
+{% endmacro %}
+<details id="memory" class="matter-memory" {% if memory %}open{% endif %}>
+  <summary>Matter memory</summary>
+  <p>Choose saved work to inspect here. This view leaves your records and Assistant settings unchanged.
+     Check saved references against current originals. Reviewer notes, aliases and machine suggestions are context only.</p>
+  <form method="get" action="{{ root }}/dossier#memory">
+    <fieldset><legend>Sections to include</legend>
+      {% for key,label in memory_sections.items() %}
+      <label><input type="checkbox" name="memory" value="{{ key }}" {% if memory and key in memory.included %}checked{% endif %}> {{ label }}</label>
+      {% endfor %}
+    </fieldset>
+    {% if memory %}<input type="hidden" name="memory_revision" value="{{ memory.revision }}">{% endif %}
+    <button class="button button-secondary" type="submit">Review selection</button>
+    {% if memory %}<a href="{{ root }}/dossier#memory">Clear selection and refresh</a>{% endif %}
+  </form>
+  {% if memory %}
+    <p>Saved work revision <code>{{ memory.revision }}</code></p>
+    {% for key in memory.included %}
+      {% set records = [memory.purpose] if key == 'purpose' else memory[key] %}
+      <section>
+        <h3>{{ memory_sections[key] }} · {{ records|length }} shown of {{ memory.totals[key] }}</h3>
+        {% for row in records %}
+          <article>
+            <p><strong>{{ row.title or row.display_name or row.objective or row.kind or row.origin or memory_sections[key] }}</strong>
+              {% if row.status %} · {{ row.status|replace('_',' ') }}{% endif %}
+              {% if row.classification %} · {{ row.classification }}{% endif %}</p>
+            {% if row.aliases %}<p>Aliases · {{ row.aliases|join(', ') }}</p>{% endif %}
+            <p>{{ row.background or row.body or row.statement or row.text or row.human_note or (row.claim.text if row.claim else '') }}</p>
+            {% for role in row.roles %}<p>{{ role.role }} · {{ role.display_name or role.identity_state }}</p>{% endfor %}
+            {% for ref in row.mentions or row.accounts or row.references or [] %}
+              <p>{{ ref.attributed_to or ref.origin }}{% if ref.stance %} · {{ ref.stance }}{% endif %}
+                {% if ref.review_status %} · {{ ref.review_status|replace('_',' ') }}{% endif %}
+                · <a href="{{ root }}?support={{ ref.support_token|urlencode }}#support-pane">{{ ref.source_name }} · {{ ref.location }}</a>
+              </p>
+            {% endfor %}
+            <details><summary>Saved record and provenance</summary><pre>{{ row|tojson(indent=2) }}</pre></details>
+          </article>
+        {% else %}<p>No records in this window.</p>{% endfor %}
+      </section>
+    {% else %}<p>No sections selected.</p>{% endfor %}
+    <nav aria-label="Saved work pages">
+      {% if memory.offset %}{{ memory_page([0, memory.offset - 10]|max, 'Previous page') }}{% endif %}
+      {% if memory.next_offset != none %}{{ memory_page(memory.next_offset, 'Next page') }}{% endif %}
+    </nav>
+  {% endif %}
+</details>

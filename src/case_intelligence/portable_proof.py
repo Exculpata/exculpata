@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import re
 import secrets
 import stat
@@ -139,12 +140,17 @@ def _calculation(row, by_id):
         actual = _time_delta(op, values)
     else:
         actual = _numeric(op, list(map(_number, values)))
+    _check_result(actual, precision, row["result"])
+    return deps
+
+
+def _check_result(actual, precision, result):
+    _require(type(precision) is int and -1 <= precision <= 12)
     if precision >= 0:
         scale = 10 ** precision
         rounded = math.floor(abs(actual) * scale + Fraction(1, 2))
         actual = Fraction(rounded if actual >= 0 else -rounded, scale)
-    _require(actual == _number(row["result"]))
-    return deps
+    _require(actual == _number(result))
 
 
 def _numeric(op, values):
@@ -219,7 +225,7 @@ def _label_gap(row, by_id):
     for edge in (before, after):
         _require(set(edge) == {"source", "label", "basis", "load_sha256"})
         _require(by_id[edge["source"]]["kind"] == "original")
-        _require((edge["basis"] == "filename candidate" and not edge["load_sha256"])
+        _require((edge["basis"] == "filename candidate" and edge["load_sha256"] == "")
                  or (edge["basis"] == "load file" and _HEX.fullmatch(edge["load_sha256"])))
     labels = [before["label"], row["first"], row["last"], after["label"]]
     _require(all(type(text) is str and len(text) <= 66 and text.isprintable() for text in labels))
@@ -493,13 +499,17 @@ def _verify_proof(proof, originals, expected_root):
             _require(node.hex() == root)
     for row in rows:
         if row["kind"] == "original":
-            file = originals[row["id"]]
-            if isinstance(file, bytes):
-                digest = _hash(file).hex()
-            else:
-                _require(isinstance(file, Path) and not file.is_symlink() and file.is_file())
-                with file.open("rb") as stream:
+            if isinstance(originals, zipfile.ZipFile):
+                with originals.open(row["path"], "r") as stream:
                     digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            else:
+                file = originals[row["id"]]
+                if isinstance(file, bytes):
+                    digest = _hash(file).hex()
+                else:
+                    _require(isinstance(file, Path) and not file.is_symlink() and file.is_file())
+                    with file.open("rb") as stream:
+                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
             _require(digest == row["sha256"])
 
 
@@ -534,6 +544,29 @@ def binder_commitment(manifest):
     return _hash(canonical({**metadata, "files": files})).hex()
 
 
+def _verify_saved_answers(files, manifest):
+    evidence = {k: v for k, v in manifest.items() if k not in ("total_bytes", "total_files", "evidence_sha256")}
+    entries = evidence["files"] = [e for e in manifest["files"] if e["path"] not in (INDEX_MEMBER, PROOF_MEMBER)]
+    _require(_hash(canonical(evidence)).hex() == manifest["evidence_sha256"])
+    originals = {}
+    for item in entries:
+        if item["path"].startswith("originals/"):
+            key = item["document_id"]
+            _require(key not in originals)
+            originals[key] = (item["source_version_id"], item["sha256"])
+    saved = [e for e in entries if e["path"].startswith("proofs/")]
+    _require(type(manifest["proof_count"]) is int and len(saved) == manifest["proof_count"])
+    for entry in saved:
+        answer = _read(files[entry["path"]])
+        _require(answer.get("schema") == "exculpata.proof.v1" and answer["matter_id"] == manifest["matter_id"])
+        chain = bytes(32)
+        for key in sorted(answer.keys() - {"root_sha256"}):
+            chain = _hash(chain + canonical([key, answer[key]]))
+        _require(chain.hex() == entry["root_sha256"] == answer["root_sha256"])
+        for source in answer["inventory"] + answer["spans"]:
+            _require(originals[source["document_id"]] == (source["source_version_id"], source["original_sha256"]))
+
+
 def _verify_binder(files, proof):
     manifest = _read(files[MANIFEST_MEMBER])
     _require(manifest["schema"] == "exculpata-courtroom-binder-v4")
@@ -552,10 +585,19 @@ def _verify_binder(files, proof):
     total = 0
     for row in entries:
         member = files[row["path"]]
-        _require(_size(member) == row["bytes"])
+        _require(type(row["bytes"]) is int and _size(member) == row["bytes"])
         total += row["bytes"]
         _require(_hash(_bytes(member)).hex() == row["sha256"])
     _require(total == manifest["total_bytes"])
+    _verify_saved_answers(files, manifest)
+    # A presentation label and a Merkle leaf cannot disagree about which
+    # version of an original supplied the bytes.
+    by_path = {entry["path"]: entry for entry in entries}
+    for row in proof["records"]:
+        if row["kind"] == "original":
+            entry = by_path[row["path"]]
+            _require((entry["document_id"], entry["source_version_id"], entry["sha256"], entry["media_type"]) ==
+                     (row["id"], row["version"], row["sha256"], row["media_type"]))
 
 
 _VERIFIER = "verify_exculpata_proof.py"
@@ -564,10 +606,12 @@ _MAX_DIRECTORY = 16 * 1024**2
 _END = struct.Struct("<4s4H2IH")
 
 
-def _verify_members(files, expected_root, selective):
+def _verify_members(files, expected_root, selective, *, check_verifier=True):
     _require(_HEX.fullmatch(expected_root))
     _require(sum(_size(member) for member in files.values()) <= _MAX_BYTES)
-    _require(_bytes(files[_VERIFIER]) == Path(__file__).read_bytes())
+    _require(_VERIFIER in files and _size(files[_VERIFIER]) > 0)
+    if check_verifier:
+        _require(_bytes(files[_VERIFIER]) == Path(__file__).read_bytes())
     proof = _read(files[PROOF_MEMBER])
     originals = {r["id"]: files[r["path"]] for r in proof["records"] if r["kind"] == "original"}
     if "paths" in proof:
@@ -709,6 +753,165 @@ def disclosure_zip(full, selected, read):
     return output.getvalue()
 
 
+_SECTIONS = ("exhibits", "calculations", "chapters", "gaps")
+_SUPPLEMENT = "exculpata.binder-supplement.v1-to-v2"
+_RESERVED = {"__proto__", "prototype", "constructor"}
+
+
+def _check_inventory(inventory):
+    _require(type(inventory) is dict and set(inventory) == set(_SECTIONS))
+    for rows in inventory.values():
+        _require(type(rows) is dict and len(rows) <= 100_000)
+        for key, digest in rows.items():
+            _require(type(key) is str and key not in _RESERVED and _ID.fullmatch(key))
+            _require(type(digest) is str and _HEX.fullmatch(digest))
+
+
+def _commit(value):
+    return _hash(canonical(value)).hex()
+
+
+def _inventory_commit(inventory):
+    # Integer-looking object keys have a different enumeration order in JS.
+    return _commit([[key, sorted(inventory[key].items())] for key in _SECTIONS])
+
+
+def supplement_receipt(before, after, *, previous_root=None, root=None):
+    """Recompute the exact directed change set. Only full exports supply trusted roots."""
+    _check_inventory(before)
+    _check_inventory(after)
+    changes = {}
+    for section in _SECTIONS:
+        old, new = before[section], after[section]
+        changes[section] = dict(added=sorted(new.keys() - old.keys()),
+                                removed=sorted(old.keys() - new.keys()),
+                                changed=sorted(k for k in old.keys() & new.keys() if old[k] != new[k]))
+    result = dict(schema=_SUPPLEMENT, previous_sha256=_inventory_commit(before),
+                  current_sha256=_inventory_commit(after), changes=changes)
+    if previous_root is not None or root is not None:
+        _require(type(previous_root) is str and type(root) is str and previous_root != root
+                 and _HEX.fullmatch(previous_root) and _HEX.fullmatch(root))
+        result.update(previous_root=previous_root, root=root)
+    result["sha256"] = _commit(result)
+    return result
+
+
+def verify_supplement(receipt, before, after, *, previous_root=None, root=None):
+    """A digest in the receipt is never accepted as an independent trust anchor."""
+    try:
+        expected = supplement_receipt(before, after, previous_root=previous_root, root=root)
+        return type(receipt) is dict and receipt == expected and canonical(receipt) == canonical(expected)
+    except _INVALID:
+        return False
+
+
+def _inventory(manifest, records, files):
+    inventory = {section: {} for section in _SECTIONS}
+
+    def put(section, key, value):
+        _require(key not in inventory[section])
+        inventory[section][key] = _commit(value)
+
+    def gaps(origin, values):
+        _require(type(values) is list)
+        counts = {}
+        for item in values:
+            key = _commit([origin, item])
+            counts[key] = counts.get(key, 0) + 1
+            put("gaps", f"gap-{key}-{counts[key]}", item)
+
+    gaps("solver", manifest["solver_gaps"])
+    omitted = manifest["omitted_proof_count"]
+    _require(type(omitted) is int and omitted >= 0)
+    if omitted:
+        put("gaps", "answer-omissions", omitted)
+    for slide_number, slide in enumerate(manifest["deck"], 1):
+        prefix = f"deck-{slide_number}"
+        if "clock" in slide:
+            clock = slide["clock"]
+            receipt = clock["receipt"]
+            if receipt is None:
+                put("gaps", prefix + "-clock", clock)
+            else:
+                _require(receipt["operation"] == "seconds_between")
+                elapsed = _time_delta(receipt["operation"], [item["value"] for item in receipt["inputs"]])
+                _check_result(elapsed, receipt["precision"], receipt["result"])
+                put("calculations", prefix + "-clock", clock)
+        for panel_number, panel in enumerate(slide["panels"], 1):
+            if panel.get("fallback"):
+                put("gaps", f"{prefix}-panel-{panel_number}", panel["fallback"])
+    for entry in manifest["files"]:
+        path = entry["path"]
+        if path.startswith("originals/"):
+            key = entry["document_id"]
+            put("exhibits", key, [entry, manifest["source_roles"].get(key)])
+        if path.startswith("proofs/"):
+            saved = _read(files[path])
+            _require(re.fullmatch(r"proofs/[0-9]+\.json", path))
+            prefix = "answer-" + PurePosixPath(path).stem
+            for row in saved["receipts"]:
+                put("calculations", prefix + "-" + row["receipt_id"], row)
+            gaps(prefix, saved["gaps"])
+    for chapter in manifest["chapters"]:
+        put("chapters", chapter["chapter_id"], chapter)
+    for record in records:
+        if record["kind"] == "label_gap":
+            put("gaps", record["id"], record)
+        elif record["kind"] in {"calculation", "unsat", "interest", "trace", "calibration", "affine"}:
+            put("calculations", record["id"], record)
+    _check_inventory(inventory)
+    return inventory
+
+
+def _comparison_input(source, root, *, check_verifier=True):
+    if isinstance(source, (str, Path)) and Path(source).is_dir():
+        # Freeze the bytes used by verification and inventory extraction together.
+        entries = _folder_members(Path(source))
+        _require(sum(_size(member) for member in entries.values()) <= _MAX_BYTES)
+        files = {key: _bytes(member) for key, member in entries.items()}
+    else:
+        files = _zip_files(source)
+    proof = _verify_members(files, root, False, check_verifier=check_verifier)
+    _require("seed" in proof and "paths" not in proof)
+    manifest = _read(files[MANIFEST_MEMBER])
+    matter, scope = manifest["matter_id"], manifest["scope"]
+    _require(type(matter) is str and matter and scope in {"all", "cited"})
+    return (matter, scope), _inventory(manifest, proof["records"], files)
+
+
+def compare_binders(previous, current, *, previous_root, root):
+    """Independently verify two full ZIPs or folders before comparing their saved work."""
+    try:
+        _require(previous_root != root)
+        older, before = _comparison_input(previous, previous_root, check_verifier=False)
+        later, after = _comparison_input(current, root, check_verifier=True)
+        _require(older == later)
+        return supplement_receipt(before, after, previous_root=previous_root, root=root)
+    except _INVALID as exc:
+        raise ValueError("The two private binders could not be compared.") from exc
+
+
+def _compare_cli(args):
+    _require(args.diff and args.previous and args.previous_root)
+    _require(not (args.select or args.output or args.selective))
+    for source in (args.previous, args.source):
+        _require(not source.is_dir() or not args.diff.resolve().is_relative_to(source.resolve()))
+    receipt = compare_binders(args.previous, args.source, previous_root=args.previous_root, root=args.root)
+    expected = canonical(receipt)
+    path = args.diff
+    if path.exists():
+        _require(not path.is_symlink() and path.is_file() and path.stat().st_size == len(expected)
+                 and path.read_bytes() == expected)
+    else:
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+            _require(stream.write(expected) == len(expected))
+    print("Supplement verified against both independently supplied roots.")
+    for key, changes in receipt["changes"].items():
+        print(key, " ".join(f"{kind}={len(values)}" for kind, values in changes.items()))
+    print("Receipt SHA-256", receipt["sha256"])
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="unopened ZIP or extracted folder")
@@ -717,8 +920,13 @@ def main():
     parser.add_argument("--select", action="append",
                         help="open this record and its supporting originals under the retained private binder root")
     parser.add_argument("--output", type=Path, help="new selective ZIP outside the folder")
+    parser.add_argument("--previous", type=Path, help="earlier private binder ZIP or folder")
+    parser.add_argument("--previous-root", help="independently retained Merkle root of the earlier binder")
+    parser.add_argument("--diff", type=Path, help="write a new canonical comparison receipt or verify an existing one")
     args = parser.parse_args()
     try:
+        if any(v is not None for v in (args.previous, args.previous_root, args.diff)):
+            return _compare_cli(args)
         folder = args.source.is_dir()
         files = _folder_members(args.source) if folder else _zip_files(args.source)
         proof = _verify_members(files, args.root, args.selective)

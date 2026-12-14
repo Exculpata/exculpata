@@ -30,7 +30,7 @@ from .generation_errors import GenerationUnavailable
 from .generation_matter import generation_matter_scope
 from .generator_schema import openai_assistant_api
 from .proof_bundle import pack_proof
-from .matter_knowledge import MatterKnowledgeService
+from .matter_memory import assertion_context, entity_context, reviewed_mentions
 from .retrieval_candidates import Candidate
 from .store_records import WorkspaceProblem
 from .workbench_assistant_search import email_attachment_manifest, hybrid_search_discovery, read_email_attachment_source
@@ -437,30 +437,57 @@ class WorkbenchToolBackend:
                 pages.append(SourcePage(page_key, wc.location, unit.text, doc.version_id, unit.excerpt_digest))
             return SourceReadResult(doc.document_id, doc.display_name, total_pages, tuple(pages))
 
-    def _paginate_knowledge_bucket(
-        self, service: MatterKnowledgeService, matter_id: str, bucket: str, *, offset: int, limit: int,
-    ) -> tuple[list[Mapping[str, object]], int]:
-        """Traverse MatterKnowledgeService pages until offset + limit items are collected."""
-        target = offset + limit
-        collected: list[Mapping[str, object]] = []
-        total = 0
-        page_num = 1
-        total_pages = 1
-        while page_num <= total_pages and len(collected) < target:
-            kwargs = {"entity_page": page_num, "assertion_page": 1} if bucket == "entities" else {
-                "entity_page": 1, "assertion_page": page_num,
-            }
-            page = service.page(matter_id, self.actor_id, **kwargs)
-            part = page.get(bucket) or {}
-            items = list(part.get("items") or ())
-            if page_num == 1:
-                total = int(part.get("total", len(items)))
-                total_pages = max(1, int(part.get("pages", 1)))
-            if not items:
-                break
-            collected.extend(items)
-            page_num += 1
-        return collected[offset:offset + limit], max(total, len(collected))
+    def _knowledge_rows(self, matter, bucket, document_ids, offset, limit, *, matches=None):
+        # Never turn context into a SourceRef. Only inspection of the original
+        # may populate the Assistant's citation ledger.
+        mid, workspace = matter.matter_id, self.bench.workspace
+        service = self.bench.assertion_service(matter)
+        scoped = document_ids is not None
+        allowed_notes = None if self.allowed_notebook_items is None else {
+            getattr(n, "item_id", "") or getattr(n, "notebook_item_id", "") for n in self.allowed_notebook_items}
+        items, total, verified = [], 0, set()
+        with service.entities.source_guard(), workspace.entity_repository().reading(mid, self.actor_id) as entities:
+            records = (entity_context(entities, mid, confirmed_only=scoped) if bucket == "entities"
+                       else assertion_context(service.repository, mid))
+            for row in records:
+                if matches is not None and not matches(row):
+                    continue
+                if row.get("notebook_item_id") and allowed_notes is not None and row["notebook_item_id"] not in allowed_notes:
+                    continue
+                refs = row["mentions"] if bucket == "entities" else row["accounts"]
+                ids = {r["document_id"] for r in refs}
+                if scoped:
+                    if not ids or not ids <= document_ids or row["status"] != "confirmed":
+                        continue
+                    if bucket == "entities" and reviewed_mentions(refs) != refs:
+                        continue
+                    if service.entities.validate_references(refs) != frozenset(range(len(refs))):
+                        continue
+                total += 1
+                if total <= offset or len(items) >= limit:
+                    continue
+                if scoped:
+                    for doc_id in sorted(ids - verified):
+                        self.verify_original(mid, doc_id)
+                        verified.add(doc_id)
+                common = dict(evidence=False, origin=row["origin"], status=row["status"],
+                              revision=row["revision"], source_document_ids=sorted(ids))
+                if bucket == "entities":
+                    items.append(dict(common, entity_id=row["entity_id"], name=row["display_name"],
+                                      type=row["entity_type"], aliases=row["aliases"]))
+                else:
+                    # Scoped identity names are available through the independently
+                    # checked entity projection, never inferred from an account.
+                    roles = [dict(role=r["role"], entity_id=r["entity_id"], identity_state=r["identity_state"])
+                             for r in row["roles"]]
+                    items.append(dict(common, assertion_id=row["assertion_id"], title=row["title"],
+                                      type=row["record_type"], summary=row["statement"], date=row["raw_date"],
+                                      date_uncertainty=row["date_uncertainty"], roles=roles,
+                                      accounts=[dict(stance=r["stance"], attributed_to=r["attributed_to"],
+                                                     document_id=r["document_id"]) for r in refs]))
+        if not self.authorize(mid, self.actor_id):
+            raise AssistantAccessError("Matter access denied.")
+        return items, total
 
     def _notebook_section_rows(
         self, matter_id: str, *, limit: int, offset: int = 0, document_ids: frozenset[str] | None,
@@ -509,7 +536,8 @@ class WorkbenchToolBackend:
                 "item_id": item_id,
                 "type": getattr(n, "item_type", "note"),
                 "title": getattr(n, "title", ""),
-                "body": str(getattr(n, "body", ""))[:600],
+                "body": str(getattr(n, "body", "")), "evidence": False,
+                "origin": getattr(n, "origin", "notebook"),
                 "status": getattr(n, "status", "confirmed"),
                 "date_label": getattr(n, "date_label", ""),
             }
@@ -553,58 +581,15 @@ class WorkbenchToolBackend:
             output["timeline_omitted"] = tl_omitted
             output["timeline_has_more"] = tl_has_more
             any_has_more = any_has_more or tl_has_more
-        if section in {"all", "entities", "assertions"}:
-            if document_ids is not None:
-                if section in {"all", "entities"}:
-                    output["entities"] = []
-                    output["entities_total"] = 0
-                    output["entities_omitted"] = 0
-                    output["entities_has_more"] = False
-                if section in {"all", "assertions"}:
-                    output["assertions"] = []
-                    output["assertions_total"] = 0
-                    output["assertions_omitted"] = 0
-                    output["assertions_has_more"] = False
-            else:
-                try:
-                    service = MatterKnowledgeService(self.bench.assertion_service(matter))
-                except Exception:
-                    service = None
-                if section in {"all", "entities"}:
-                    ent_items, ent_total = (
-                        self._paginate_knowledge_bucket(service, matter_id, "entities", offset=offset, limit=limit)
-                        if service is not None else ([], 0)
-                    )
-                    output["entities"] = [
-                        {"name": e.get("display_name") or e.get("canonical_name"), "type": e.get("entity_type"), "status": e.get("status")}
-                        for e in ent_items
-                    ]
-                    ent_omitted = max(0, ent_total - (offset + len(ent_items)))
-                    ent_has_more = ent_omitted > 0
-                    output["entities_total"] = ent_total
-                    output["entities_omitted"] = ent_omitted
-                    output["entities_has_more"] = ent_has_more
-                    any_has_more = any_has_more or ent_has_more
-                if section in {"all", "assertions"}:
-                    asn_items, asn_total = (
-                        self._paginate_knowledge_bucket(service, matter_id, "assertions", offset=offset, limit=limit)
-                        if service is not None else ([], 0)
-                    )
-                    output["assertions"] = [
-                        {
-                            "title": a.get("title"),
-                            "summary": a.get("statement") or a.get("summary"),
-                            "date": a.get("raw_date") or a.get("date_label"),
-                            "status": a.get("status"),
-                        }
-                        for a in asn_items
-                    ]
-                    asn_omitted = max(0, asn_total - (offset + len(asn_items)))
-                    asn_has_more = asn_omitted > 0
-                    output["assertions_total"] = asn_total
-                    output["assertions_omitted"] = asn_omitted
-                    output["assertions_has_more"] = asn_has_more
-                    any_has_more = any_has_more or asn_has_more
+        for bucket in ("entities", "assertions"):
+            if section in {"all", bucket}:
+                rows, total = self._knowledge_rows(matter, bucket, document_ids, offset, limit)
+                omitted = max(0, total - offset - len(rows))
+                output[bucket] = rows
+                output[bucket + "_total"] = total
+                output[bucket + "_omitted"] = omitted
+                output[bucket + "_has_more"] = bool(omitted)
+                any_has_more = any_has_more or bool(omitted)
         if section in {"all", "purpose"}:
             if document_ids is not None:
                 output["purpose"] = None
@@ -614,7 +599,7 @@ class WorkbenchToolBackend:
                     "objective": str(purpose_record.get("objective") or ""),
                     "background": str(purpose_record.get("background") or ""),
                     "revision": int(purpose_record.get("revision") or 0),
-                    "reviewer_context_only": True,
+                    "reviewer_context_only": True, "evidence": False,
                 }
         output["has_more"] = any_has_more
         output["next_offset"] = (offset + limit) if any_has_more else None
@@ -1088,9 +1073,11 @@ def _result_to_answer(
 
     allowed_nums: set[str] = set()
     for wc in used_citations:
-        allowed_nums.update(_extract_nums(str(getattr(wc, "excerpt", "") or "")))
-    for txt in (result.inspected_texts or {}).values():
-        allowed_nums.update(_extract_nums(str(txt or "")))
+        allowed_nums.update(_extract_nums(str(getattr(wc, "excerpt", "") or ""),
+                                           source_name=str(getattr(wc, "source_name", "") or "")))
+    names = {ref.document_id: ref.source_name for ref in result.citations}
+    for key, txt in (result.inspected_texts or {}).items():
+        allowed_nums.update(_extract_nums(str(txt or ""), source_name=names.get(key[0], "")))
     for r in receipt_rows:
         allowed_nums.update(_extract_nums(str(r.get("result", ""))))
     verified_competing: list[str] = []

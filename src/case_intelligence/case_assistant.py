@@ -10,6 +10,7 @@ import time
 from types import MappingProxyType
 from typing import Callable, Mapping, Protocol, Sequence
 
+from .assistant_context import InvestigationContext, _compact_tool_messages
 from .case_assistant_tools import (
     ALLOWED_TOOLS, AssistantAccessError, AssistantToolError, CalculationReceipt,
     MatterToolRuntime, SourceRef, ToolCallRecord, ollama_tool_schemas, openai_tool_schemas,
@@ -30,6 +31,7 @@ from .case_assistant_verification import (
     time_input_grounded,
 )
 from .generation import DEFAULT_TIMEOUT_SECONDS, _bounded_assistant_request, _validate_endpoint
+from .generation_matter import _evaluation_request_options
 from .generation_errors import GenerationUnavailable
 from .generator_schema import ToolRequestRefused, openai_response_format, openai_wire_dialect
 
@@ -154,6 +156,7 @@ class AssistantInvestigationResult:
     omitted_by_reason: Mapping[str, int] = MappingProxyType({})
     receipts_dropped_by_reason: Mapping[str, int] = MappingProxyType({})
     proof_bundle: dict | None = None
+    working_state: Mapping[str, object] = MappingProxyType({})
 
 class AssistantModelClient(Protocol):
     def complete_turn(self, messages: Sequence[Mapping[str, object]], *, tools: Sequence[Mapping[str, object]]) -> AssistantTurn: ...
@@ -347,6 +350,7 @@ class OpenAIAssistantClient(_BaseAssistantClient):
         response = _bounded_assistant_request(
             f"{self.endpoint}/v1/chat/completions", payload, timeout=self.timeout,
             payload_validator=validate_assistant_tool_payload, headers=self._headers, opener=self._opener,
+            **_evaluation_request_options(self),
         )
         choices = response.get("choices")
         message = choices[0].get("message") if isinstance(choices, list) and choices and isinstance(choices[0], dict) else None
@@ -392,6 +396,7 @@ class OllamaAssistantClient(_BaseAssistantClient):
         response = _bounded_assistant_request(
             f"{self.endpoint}/api/chat", payload, timeout=self.timeout,
             payload_validator=validate_assistant_tool_payload, headers=self._headers, opener=self._opener,
+            **_evaluation_request_options(self),
         )
         message = response.get("message")
         if not isinstance(message, dict):
@@ -544,6 +549,7 @@ class AnthropicAssistantClient(_BaseAssistantClient):
             payload_validator=validate_assistant_tool_payload,
             headers=self._headers,
             opener=self._opener,
+            **_evaluation_request_options(self),
         )
         blocks_out = response.get("content")
         if not isinstance(blocks_out, list):
@@ -698,6 +704,7 @@ class GeminiAssistantClient(_BaseAssistantClient):
             payload_validator=validate_assistant_tool_payload,
             headers=self._headers,
             opener=self._opener,
+            **_evaluation_request_options(self),
         )
         candidates = response.get("candidates")
         first = candidates[0] if isinstance(candidates, list) and candidates and isinstance(candidates[0], Mapping) else None
@@ -796,7 +803,7 @@ def _grounded_receipts(
                         break
                     text_val = evidence_text(_inspected_text_for(inspected_texts, resolved))
                     ref_texts.append(text_val)
-                    ref_nums.update(_extract_nums(text_val))
+                    ref_nums.update(_extract_nums(text_val, source_name=resolved.source_name))
                 if drop_reason:
                     break
                 if receipt.operation in {"minutes_between", "seconds_between"}:
@@ -899,7 +906,7 @@ def verify_assistant_answer(
             if raw_text and not ref_text:
                 return None, "unresolved_source_ref"
             cite_texts.append(ref_text)
-            allowed_nums.update(_extract_nums(ref_text))
+            allowed_nums.update(_extract_nums(ref_text, source_name=ref.source_name))
         for cid in (raw_calcs or ()):
             receipt = receipts.get(str(cid))
             if receipt is None:
@@ -1075,95 +1082,6 @@ _TOOL_STAGE_LABELS: Mapping[str, str] = {
     "inspect_page_image": "Inspecting digest-verified original page image...",
 }
 
-_COMPACT_SCALAR_KEYS = (
-    "document_id", "source_name", "bates", "found", "entity_id",
-    "total", "count", "omitted", "has_more", "missing_reference_count", "unavailable_count",
-    "scoped_coverage_incomplete", "upstream_not_shown", "upstream_omitted", "excluded_unavailable_count",
-)
-
-
-def _compact_tool_payload(tool_name: str, raw_content: str) -> str:
-    """Deterministically summarize an older tool response while preserving identifiers and receipts."""
-    try:
-        parsed = json.loads(raw_content)
-    except (json.JSONDecodeError, TypeError):
-        return json.dumps({"compacted": True, "tool": tool_name, "preview": raw_content[:240]}, ensure_ascii=False)
-    if not isinstance(parsed, Mapping):
-        return json.dumps({"compacted": True, "tool": tool_name, "preview": str(parsed)[:240]}, ensure_ascii=False)
-    stub: dict[str, object] = {"compacted": True, "tool": tool_name}
-    for key in _COMPACT_SCALAR_KEYS:
-        if key in parsed and isinstance(parsed[key], (str, int, float, bool)):
-            stub[key] = parsed[key]
-    calc = parsed.get("calculation")
-    if isinstance(calc, Mapping):
-        stub["calculation"] = {
-            k: calc[k] for k in ("receipt_id", "operation", "expression", "result", "unit") if k in calc
-        }
-    elif "receipt_id" in parsed:
-        for k in ("receipt_id", "operation", "expression", "result", "unit"):
-            if k in parsed and isinstance(parsed[k], (str, int, float)):
-                stub[k] = parsed[k]
-    groups = parsed.get("groups")
-    if isinstance(groups, Sequence) and not isinstance(groups, (str, bytes)):
-        compact_groups: list[dict[str, object]] = []
-        for grp in groups:
-            if not isinstance(grp, Mapping):
-                continue
-            g_entry: dict[str, object] = {}
-            for gk in ("group", "key", "label", "count"):
-                if gk in grp and isinstance(grp[gk], (str, int, float)):
-                    g_entry[gk] = grp[gk]
-            g_calc = grp.get("calculation")
-            if isinstance(g_calc, Mapping):
-                g_entry["calculation"] = {
-                    k: g_calc[k] for k in ("receipt_id", "operation", "result", "unit") if k in g_calc
-                }
-            if g_entry:
-                compact_groups.append(g_entry)
-        if compact_groups:
-            stub["groups"] = compact_groups
-    refs: list[dict[str, object]] = []
-    for bucket in ("source_refs", "hits", "pages", "sources"):
-        items = parsed.get(bucket)
-        if not isinstance(items, Sequence) or isinstance(items, (str, bytes)):
-            continue
-        for item in items:
-            if not isinstance(item, Mapping) or len(refs) >= 12:
-                break
-            entry = {
-                k: item[k]
-                for k in ("document_id", "source_name", "location", "source_version_id")
-                if item.get(k)
-            }
-            if entry:
-                refs.append(entry)
-    if refs:
-        stub["refs"] = refs
-    return json.dumps(stub, ensure_ascii=False)
-
-
-def _compact_tool_messages(
-    messages: Sequence[Mapping[str, object]],
-    *,
-    keep_recent_tool_turns: int = 4,
-    char_budget: int = 120_000,
-) -> list[dict[str, object]]:
-    """Compact older role='tool' messages when total message volume exceeds char_budget."""
-    total_chars = sum(len(str(m.get("content") or "")) for m in messages)
-    if total_chars <= char_budget:
-        return [dict(m) for m in messages]
-    tool_indices = [i for i, m in enumerate(messages) if str(m.get("role") or "") == "tool"]
-    keep_set = set(tool_indices[-max(0, int(keep_recent_tool_turns)) :]) if keep_recent_tool_turns > 0 else set()
-    out: list[dict[str, object]] = []
-    for idx, msg in enumerate(messages):
-        copied = dict(msg)
-        if str(copied.get("role") or "") == "tool" and idx not in keep_set:
-            copied.pop("_image_attachment", None)
-            copied["content"] = _compact_tool_payload(str(copied.get("name") or ""), str(copied.get("content") or ""))
-        out.append(copied)
-    return out
-
-
 class CaseAssistant:
     """Single investigative assistant driving matter-scoped discovery tools."""
 
@@ -1193,6 +1111,7 @@ class CaseAssistant:
         if result.get("layers"):
             review["layers"] = [{k: v for k, v in layer.items() if k != "text"} for layer in result["layers"]]
         if name == "stress_test_theory":
+            review["confirmed_roles"] = result.get("confirmed_roles", [])
             review["issues"] = result["stress"]["leads"]
             review["outlines"] = [dict(chapter_id=c["chapter_id"], witness=c["witness"], topics=c["topics"],
                                        questions=[dict(question=q["question"], anchor=q["anchor"]["support_token"])
@@ -1203,7 +1122,7 @@ class CaseAssistant:
 
     def investigate(
         self, question: str, runtime: MatterToolRuntime, *, history: Sequence[tuple[str, str]] = (),
-        max_turns: int = 12, stage_callback: Callable[[str, str], None] | None = None,
+        max_turns: int = 40, stage_callback: Callable[[str, str], None] | None = None,
         cancelled: Callable[[], bool] | None = None,
     ) -> AssistantInvestigationResult:
         started, q = time.monotonic(), " ".join((question or "").split()).strip()
@@ -1211,16 +1130,29 @@ class CaseAssistant:
         messages: list[dict[str, object]] = [{"role": "system", "content": _SYSTEM_PROMPT},
                                              *({"role": r, "content": c} for r, c in history[-12:]),
                                              {"role": "user", "content": q}]
-        inspected_texts: dict[tuple[str, str, str], str] = {}
-        visual_inspected_refs: dict[tuple[str, str, str], str] = {}
-        unavailable: list[dict[str, object]] = []
-        unavailable_count = 0
+        context = InvestigationContext(runtime)
+        inspected_texts, visual_inspected_refs = context.texts, context.visual
+
+        def working_state():
+            refs = runtime.inspected_refs
+            receipts = _grounded_receipts(runtime.receipts, *_index_inspected_refs(refs), inspected_texts)
+            return context.snapshot(refs, receipts)
+
+        def complete(tools):
+            context.authorize()
+            if cancelled and cancelled():
+                raise RuntimeError("Assistant investigation cancelled.")
+            outgoing = _compact_tool_messages(messages, char_budget=self.compaction_char_budget, state=working_state)
+            context.authorize()
+            response = self.client.complete_turn(outgoing, tools=tools)
+            context.authorize()
+            return response
+
         turns_used, final_content, budget_exhausted = 0, "", False
         for turn_idx in range(1, max(1, int(max_turns)) + 1):
             if cancelled and cancelled(): raise RuntimeError("Assistant investigation cancelled.")
             if stage_callback: stage_callback("investigating", f"Assistant step {turn_idx}: planning next check...")
-            turn_messages = _compact_tool_messages(messages, char_budget=self.compaction_char_budget)
-            turns_used, turn = turn_idx, self.client.complete_turn(turn_messages, tools=self.tool_schemas)
+            turns_used, turn = turn_idx, complete(self.tool_schemas)
             if not turn.tool_calls:
                 final_content = turn.content; break
             assistant_msg: dict[str, object] = {
@@ -1248,16 +1180,12 @@ class CaseAssistant:
                     raise
                 except AssistantToolError as exc:
                     result = {"error": str(exc)}
-                if call.name in {"list_sources", "inspect_production"}:
-                    if result.get("unavailable_sources"):
-                        unavailable = list(result.get("unavailable_sources") or ())
-                    unavailable_count = max(unavailable_count, int(result.get("unavailable_count") or len(unavailable)))
-                elif call.name in {"reconcile_ledger", "solve_movement", "reconcile_flows", "stress_test_theory"}:
+                context.record(call.name, result)
+                if call.name in {"reconcile_ledger", "solve_movement", "reconcile_flows", "stress_test_theory"}:
                     for span in result.get("spans", ()):
                         key = (span["document_id"], span["location"], span["source_version_id"])
                         inspected_texts[key] = span["text"]
                 elif call.name == "search_discovery":
-                    unavailable_count = max(unavailable_count, int(result.get("excluded_unavailable_count") or 0))
                     for h in result.get("hits") or ():
                         key = (h["document_id"], h["location"], str(h.get("source_version_id") or ""))
                         inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + str(h.get("excerpt", ""))).strip()
@@ -1395,9 +1323,6 @@ class CaseAssistant:
                                 key = (doc_id, loc, ver)
                                 inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + excerpt).strip()
                 elif call.name == "audit_missing_references":
-                    if result.get("unavailable_sources"):
-                        unavailable = list(result.get("unavailable_sources") or ())
-                    unavailable_count = max(unavailable_count, int(result.get("unavailable_count") or len(unavailable)))
                     for entry in result.get("missing_references") or ():
                         if not isinstance(entry, Mapping):
                             continue
@@ -1412,7 +1337,6 @@ class CaseAssistant:
                                 key = (doc_id, loc, ver)
                                 inspected_texts[key] = (inspected_texts.get(key, "") + "\n" + cited_label).strip()
                 elif call.name == "cross_reference_entity":
-                    unavailable_count = max(unavailable_count, int(result.get("excluded_unavailable_count") or 0))
                     for hit in result.get("hits") or ():
                         if not isinstance(hit, Mapping):
                             continue
@@ -1449,9 +1373,7 @@ class CaseAssistant:
         else:
             budget_exhausted = True
             messages.append({"role": "user", "content": "Turn budget reached. Return the final JSON summary of verified findings and gaps now."})
-            final_content = self.client.complete_turn(
-                _compact_tool_messages(messages, char_budget=self.compaction_char_budget), tools=(),
-            ).content
+            final_content = complete(()).content
         def _parse_json_preview(text: str) -> dict[str, object] | None:
             stripped = (text or "").strip()
             if not stripped:
@@ -1477,18 +1399,16 @@ class CaseAssistant:
                     "{document_id, source_name, location, source_version_id} copied from tool outputs."
                 ),
             })
-            final_content = self.client.complete_turn(
-                _compact_tool_messages(messages, char_budget=self.compaction_char_budget), tools=(),
-            ).content
+            final_content = complete(()).content
         parsed = _parse_final_json(final_content)
         if stage_callback: stage_callback("verifying", "Verifying citations and calculation receipts...")
         result = verify_assistant_answer(
-            parsed, runtime, inspected_texts, unavailable,
+            parsed, runtime, inspected_texts, tuple(context.unavailable.values()),
             turns_used=turns_used, budget_exhausted=budget_exhausted, elapsed_ms=round((time.monotonic() - started) * 1_000),
-            unavailable_count=unavailable_count,
-            visual_inspected_refs=visual_inspected_refs,
+            unavailable_count=context.unavailable_count, visual_inspected_refs=visual_inspected_refs,
         )
         bind = getattr(runtime.backend, "bind_proof", None)
         if callable(bind):
-            return bind(runtime, result)
-        return result
+            result = bind(runtime, result)
+        state = context.snapshot(result.citations, result.receipts, proof=result.proof_bundle, exhausted=budget_exhausted)
+        return replace(result, working_state=state)

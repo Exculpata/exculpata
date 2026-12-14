@@ -58,17 +58,17 @@ from .pilot_records import (
 class RawUploadLimitMiddleware:
     """Bound raw bytes before multipart parsing. Stream handoffs to the file spool."""
 
-    def __init__(self, app, limit: int = MAX_RAW_REQUEST_BYTES) -> None:
+    def __init__(self, app, limit: int = MAX_RAW_REQUEST_BYTES, *, handoff_quota=None) -> None:
         self.app = app
-        self.limit = limit
+        self.limit, self.handoff_quota = limit, handoff_quota
 
     async def __call__(self, scope, receive, send) -> None:
         path = scope.get("path", "")
         limit = self.limit
         handoff = path == "/matters/restore-package"
         if handoff:
-            from .portable_matter import MAX_PACKAGE_BYTES
-            limit = MAX_PACKAGE_BYTES + 1024**2
+            from .portable_matter import MAX_PACKAGE_BYTES, upload_limit
+            limit = upload_limit(self.handoff_quota or MAX_PACKAGE_BYTES) + 1024**2
         bounded_upload = handoff or path == "/matters/pilot/uploads" or bool(
             re.fullmatch(r"/matters/m-[0-9a-f]{12}/uploads", path)
         )

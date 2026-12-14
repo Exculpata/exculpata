@@ -638,6 +638,16 @@ of receiver expressions in the filename test covers the consolidated receipt
 writers. The two comparisons still require equality of the complete inventories
 with and without structural context, including every repeated occurrence.
 
+A separate end-to-end measurement covers five additional file operations
+from document inspection and the multi-turn defense evaluation. It reads
+the fingerprinted question file, inspects the embedded ZIP notice, runs a
+synthetic case, reads both scorecards and checks the generated OCR page
+list against the raster in its private directory. The regression pins the
+five measured records together and inserts each observed name into a
+synthetic network assignment. Each assignment must produce a host finding.
+This adds no host permission. Sharing Office namespace constants also
+retires three duplicate XML namespace records.
+
 The contract also inventories Python scenario modules shared with API tests,
 the Cedar source generator and the deterministic response clients. Their
 synthetic input literals keep their original fingerprints where they moved.

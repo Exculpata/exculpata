@@ -365,9 +365,10 @@ def test_evidence_graph_and_inconsistencies_scope_citations_and_pagination(tmp_p
         scoped_knowledge = empty_scope_rt.invoke("get_case_knowledge", {}, call_id="sk1")
         assert scoped_knowledge["purpose"] is None
         scoped_graph = empty_scope_rt.invoke("get_evidence_graph", {"entity_id": zeta["entity_id"]}, call_id="sg1")
+        assert scoped_graph["found"] is False
         assert scoped_graph["neighborhood"]["records"] == []
         assert scoped_graph["neighborhood"]["scoped_to_document_ids"] is True
-        assert scoped_graph["neighborhood"]["total_records"] >= 1
+        assert "total_records" not in scoped_graph["neighborhood"]
         assert scoped_graph["source_refs"] == []
         scoped_incons = empty_scope_rt.invoke("list_witness_inconsistencies", {}, call_id="si1")
         assert scoped_incons["count"] == 0

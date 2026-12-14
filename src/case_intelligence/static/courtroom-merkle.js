@@ -102,6 +102,7 @@ const EvidenceTree = (() => {
       })));
     }
     check(hex(level.get(0n)) === root);
+    CourtroomReplay.validate(proof.records, manifest);
     return {openings, records: proof.records};
   }
   // The Merkle path authenticates the asset. A separate per-launch key
