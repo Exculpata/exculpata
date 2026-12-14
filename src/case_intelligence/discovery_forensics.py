@@ -6,15 +6,47 @@ from pathlib import Path
 import struct
 from zipfile import BadZipFile
 
+from .bank_statements import interests, statement
+from .carrier_records import carrier
+from .discovery_formats import ARCHIVE_MEDIA_TYPES
 from .container_evidence import (
     MAX_CHILDREN, MAX_DEPTH, MAX_EXPANDED, MAX_MEMBER, _signature, inventory, scanned,
 )
 from .document_forensics import image_review, pdf_review
+from .mobile_extract import mobile_records
 from .recording_forensics import DEMUX, align_streams, inspect_pcm, recording_review, table_alignment
+from .source_tables import PDFTable, table_rows
 
 __all__ = ["align_streams", "inspect_pcm", "inspect_artifact", "inspect_document", "materialize_child"]
 
 MAX_INSPECT_BYTES = 64 * 1024**2
+
+
+def _compile_rows(rows, report):
+    calls = carrier(rows, report["sha256"])
+    if calls is not None:
+        _events("carrier", calls, report)
+    positions = interests(rows, report["sha256"])
+    if positions is not None:
+        report["interests"] = positions
+        for gap in positions["gaps"]:
+            report["gaps"].append(f"ownership at page {gap['page']} row {gap['row']}: {gap['reason']}")
+    ledger = statement(rows, report["sha256"])
+    if ledger is None:
+        return positions is not None or calls is not None
+    report["statement"] = ledger
+    for page in ledger["pages"]:
+        report["findings"].append(dict(kind="statement_balance", **page))
+    for gap in ledger["gaps"]:
+        report["gaps"].append(f"accounting_discontinuity at page {gap['page']} row {gap['row']}: {gap['reason']}")
+    return True
+
+
+def _events(kind, records, report):
+    report[kind] = records
+    for gap in records["gaps"]:
+        report["gaps"].append(f"{kind} {gap.get('locator', 'row ' + str(gap['row']))}: {gap['reason']}")
+    report["findings"].append(dict(kind=f"{kind}_observations", count=len(records["events"])))
 
 
 def _report(digest: str, occurrence: str = "", issue: str = "") -> dict:
@@ -51,25 +83,29 @@ def _inspect(name, raw, scanner, scan_required, max_depth, max_expanded_bytes, m
     try:
         if not _signature(suffix, raw):
             return _report(digest, occurrence, "unsupported_or_mismatched_type")
-        if suffix in (".eml", ".zip", ".tar"):
+        if suffix == ".eml" or suffix in ARCHIVE_MEDIA_TYPES:
             inventory(suffix, raw, report, scanner=scanner, scan_required=scan_required,
                       max_depth=max_depth, max_expanded_bytes=max_expanded_bytes,
                       max_children=max_children, selected=selected)
         elif suffix in DEMUX:
             recording_review(suffix, raw, findings, gaps)
-        elif suffix in (".csv", ".tsv"):
-            result = table_alignment(suffix, raw, digest)
-            if result is None:
+        elif suffix in (".xml", ".html", ".sqlite"):
+            _events("mobile", mobile_records(suffix, raw, digest), report)
+        elif suffix in (".csv", ".tsv", ".xlsx"):
+            result = table_alignment(suffix, raw, digest) if suffix != ".xlsx" else None
+            if result is None and not _compile_rows(table_rows(suffix, raw), report):
                 report["status"] = "not_applicable"
-                gaps.append("no_explicit_stream_calibrations")
-            else:
+                gaps.append("no_explicit_stream_calibrations" if suffix != ".xlsx" else "no_recognized_tables")
+            elif result is not None:
                 report["alignment"] = result
                 gaps.extend(result["gaps"])
                 for stream, (early, late) in result["offsets"].items():
                     findings.append(dict(kind="clock_calibration", stream=stream,
                                          minimum_offset_ms=early, maximum_offset_ms=late))
         elif suffix == ".pdf":
-            pdf_review(raw, findings, gaps)
+            table = PDFTable()
+            pdf_review(raw, findings, gaps, collect=table)
+            _compile_rows(table.rows, report)
         elif suffix in (".jpg", ".jpeg", ".tif", ".tiff"):
             image_review(raw, findings, gaps)
         else:

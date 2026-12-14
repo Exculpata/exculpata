@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import re
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 _STAMP = re.compile(
@@ -130,3 +131,44 @@ def grounded_clock_values(text: str) -> Iterator[datetime]:
         literal = parse_iso_datetime(match.group())
         if literal is not None:
             yield literal
+
+
+def epoch_seconds(stamp: str, zone: str) -> int:
+    if not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:?[0-9]{2})?",
+        stamp,
+    ):
+        raise ValueError("need full ISO calendar date and whole seconds")
+    raw = parse_iso_datetime(stamp)
+    if raw is None:
+        raise ValueError("invalid timestamp or unknown offset")
+    if raw.tzinfo is None and not zone:
+        raise ValueError("missing time zone")
+    if zone:
+        if (
+            not re.fullmatch(r"[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*", zone)
+            or len(zone) > 128
+            or ("/" not in zone and zone != "UTC")
+        ):
+            raise ValueError("invalid zone")
+        try:
+            tz = ZoneInfo(zone)
+        except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+            raise ValueError("unknown time zone") from exc
+        if raw.tzinfo is not None:
+            if raw.astimezone(tz).replace(tzinfo=None) != datetime.fromisoformat(
+                stamp
+            ).replace(tzinfo=None):
+                raise ValueError("time zone disagrees with offset")
+        else:
+            candidates = {raw.replace(tzinfo=tz, fold=fold).astimezone(timezone.utc) for fold in (0, 1)}
+            valid = [
+                t for t in candidates if t.astimezone(tz).replace(tzinfo=None) == raw
+            ]
+            if not valid:
+                raise ValueError("nonexistent local time")
+            if len(valid) != 1:
+                raise ValueError("ambiguous local time")
+            raw = valid[0]
+    dt = raw - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return dt.days * 86400 + dt.seconds

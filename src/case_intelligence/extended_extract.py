@@ -5,14 +5,14 @@ import csv
 import os
 import re
 import subprocess
-import zipfile
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesParser
 from html.parser import HTMLParser
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path, PurePosixPath
-from xml.etree import ElementTree
+
+from .archive_parts import office_parts
 
 MAX_EXTRACTED_CHARS = 5_000_000
 MAX_IMAGE_FRAMES = 100
@@ -25,9 +25,6 @@ EMAIL_COVERAGE_NOTICE = (
     "searched; review any attachments separately."
 )
 MAX_TEXT_CONTAINER_BYTES = 25 * 1024 * 1024
-MAX_ARCHIVE_ENTRIES = 2_000
-MAX_ARCHIVE_EXPANDED_BYTES = 150 * 1024 * 1024
-MAX_ARCHIVE_MEMBER_BYTES = 40 * 1024 * 1024
 MAX_SHEETS = 200
 MAX_ROWS = 100_000
 MAX_CELLS = 2_000_000
@@ -656,66 +653,44 @@ def extract_delimited(path: Path, delimiter: str) -> tuple[ExtractedSection, ...
         raise ValueError("That delimited spreadsheet is malformed.") from exc
 
 
-def _safe_archive(archive: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
-    infos = archive.infolist()
-    if len(infos) > MAX_ARCHIVE_ENTRIES:
-        raise ValueError("The spreadsheet archive contains too many entries.")
-    total = 0
-    result: dict[str, zipfile.ZipInfo] = {}
-    for info in infos:
-        path = PurePosixPath(info.filename)
-        if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
-            raise ValueError("The spreadsheet archive contains an unsafe path.")
-        if info.flag_bits & 0x1 or info.file_size > MAX_ARCHIVE_MEMBER_BYTES:
-            raise ValueError("The spreadsheet archive is encrypted or too large.")
-        total += info.file_size
-        if total > MAX_ARCHIVE_EXPANDED_BYTES:
-            raise ValueError("The spreadsheet archive expands beyond the safe review limit.")
-        result[info.filename] = info
-    return result
+def column_index(name: str) -> int:
+    column = 0
+    for character in name.upper():
+        column = column * 26 + ord(character) - 64
+    if not 0 < column <= MAX_COLUMNS:
+        raise ValueError("Unsupported spreadsheet column")
+    return column - 1
 
 
-def _xml(archive: zipfile.ZipFile, members: dict[str, zipfile.ZipInfo], name: str):
-    info = members.get(name)
-    if info is None:
-        raise ValueError("The spreadsheet is missing required workbook data.")
-    try:
-        return ElementTree.fromstring(archive.read(info))
-    except (ElementTree.ParseError, OSError, RuntimeError) as exc:
-        raise ValueError("That spreadsheet is damaged or malformed.") from exc
-
-
-def _open_xlsx_sheets(path: Path):
-    """Yield (sheet_name, [(row_cells_dict, sheet_row), ...]) directly from XLSX XML."""
-    try:
-        archive = zipfile.ZipFile(path)
-    except (OSError, zipfile.BadZipFile) as exc:
-        raise ValueError("That XLSX is damaged or malformed.") from exc
-    with archive:
-        members = _safe_archive(archive)
-        if "xl/vbaProject.bin" in members:
-            raise ValueError("Macro-enabled spreadsheets are not accepted.")
+def xlsx_sheets(raw: bytes):
+    """Return sheet labels, cells and their physical worksheet row numbers."""
+    with office_parts(raw) as package:
+        members = package.members
         namespace = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
         relationships_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
         package_ns = "{http://schemas.openxmlformats.org/package/2006/relationships}"
         shared: list[str] = []
         if "xl/sharedStrings.xml" in members:
-            root = _xml(archive, members, "xl/sharedStrings.xml")
+            root = package.xml("xl/sharedStrings.xml")
             for item in root.findall(f"{namespace}si"):
                 shared.append(_cell_text("".join(item.itertext())))
                 if len(shared) > MAX_CELLS:
                     raise ValueError("The spreadsheet contains too many shared values.")
-        workbook = _xml(archive, members, "xl/workbook.xml")
-        relations = _xml(archive, members, "xl/_rels/workbook.xml.rels")
-        targets = {
-            relation.attrib.get("Id", ""): relation.attrib.get("Target", "")
-            for relation in relations.findall(f"{package_ns}Relationship")
-        }
+        workbook = package.xml("xl/workbook.xml")
+        relations = package.xml("xl/_rels/workbook.xml.rels")
+        targets = {}
+        for relation in relations.findall(f"{package_ns}Relationship"):
+            key = relation.get("Id", "")
+            if not key or key in targets or relation.get("TargetMode", "Internal") != "Internal":
+                raise ValueError("External or ambiguous workbook relationship.")
+            targets[key] = relation.get("Target", "")
         sheets = workbook.findall(f".//{namespace}sheet")
         if not sheets or len(sheets) > MAX_SHEETS:
             raise ValueError("The spreadsheet contains no sheets or too many sheets.")
         total_rows = 0
         total_cells = 0
+        total_chars = 0
+        labels, parts = set(), set()
         parsed_sheets: list[tuple[str, list[tuple[list[tuple[str, str]], int]]]] = []
         for sheet in sheets:
             label = _cell_text(sheet.attrib.get("name", "Sheet")) or "Sheet"
@@ -723,22 +698,36 @@ def _open_xlsx_sheets(path: Path):
             target = targets.get(relation_id, "")
             target_path = PurePosixPath("xl") / target
             normalized = target.lstrip("/") if target.startswith("/") else str(target_path)
-            if ".." in PurePosixPath(normalized).parts or normalized not in members:
+            if (".." in PurePosixPath(normalized).parts or normalized not in members
+                    or label.casefold() in labels or normalized in parts):
                 raise ValueError("The spreadsheet references an unsafe worksheet.")
-            root = _xml(archive, members, normalized)
+            labels.add(label.casefold())
+            parts.add(normalized)
+            root = package.xml(normalized)
+            if root.tag != f"{namespace}worksheet":
+                raise ValueError("Missing worksheet data.")
             sheet_rows: list[tuple[list[tuple[str, str]], int]] = []
             sheet_row = 0
-            for row in root.findall(f".//{namespace}row"):
-                sheet_row += 1
+            for row in root.findall(f"{namespace}sheetData/{namespace}row"):
+                current = row.get("r", str(sheet_row + 1))
+                if not re.fullmatch(r"[1-9][0-9]{0,6}", current) or not sheet_row < int(current) <= 1048576:
+                    raise ValueError("Invalid or duplicate worksheet row.")
+                sheet_row = int(current)
                 total_rows += 1
                 if total_rows > MAX_ROWS:
                     raise ValueError("The spreadsheet contains too many rows.")
                 cells: list[tuple[str, str]] = []
+                coordinates = set()
                 for cell in row.findall(f"{namespace}c"):
                     total_cells += 1
                     if total_cells > MAX_CELLS:
                         raise ValueError("The spreadsheet contains too many cells.")
-                    coordinate = cell.attrib.get("r", f"cell-{total_cells}")
+                    coordinate = cell.get("r", "").upper()
+                    match = re.fullmatch(r"([A-Z]{1,3})([1-9][0-9]{0,6})", coordinate)
+                    if not match or match[2] != current or coordinate in coordinates:
+                        raise ValueError("Invalid or inconsistent cell coordinate.")
+                    column_index(match[1])
+                    coordinates.add(coordinate)
                     cell_type = cell.attrib.get("t", "")
                     formula_node = cell.find(f"{namespace}f")
                     value_node = cell.find(f"{namespace}v")
@@ -764,14 +753,28 @@ def _open_xlsx_sheets(path: Path):
                     elif value_node is not None:
                         value = _cell_text(value_node.text)
                     if value:
+                        total_chars += len(value) + len(coordinate)
+                        if total_chars > MAX_EXTRACTED_CHARS:
+                            raise ValueError("The spreadsheet text exceeds the supported review limit.")
                         cells.append((coordinate, value))
                 sheet_rows.append((cells, sheet_row))
             parsed_sheets.append((label, sheet_rows))
         return parsed_sheets
 
 
-def extract_xlsx(path: Path) -> tuple[ExtractedSection, ...]:
-    parsed_sheets = _open_xlsx_sheets(path)
+def _spreadsheet_bytes(path: Path | BytesIO):
+    if isinstance(path, BytesIO):
+        raw = path.getvalue()
+    else:
+        with path.open("rb") as source:
+            raw = source.read(MAX_TEXT_CONTAINER_BYTES + 1)
+    if len(raw) > MAX_TEXT_CONTAINER_BYTES:
+        raise ValueError("The spreadsheet exceeds the supported review limit.")
+    return raw
+
+
+def extract_xlsx(path: Path | BytesIO) -> tuple[ExtractedSection, ...]:
+    parsed_sheets = xlsx_sheets(_spreadsheet_bytes(path))
     all_sections: list[ExtractedSection] = []
     total_chars = 0
     for label, sheet_rows in parsed_sheets:
@@ -810,9 +813,9 @@ def extract_xlsx(path: Path) -> tuple[ExtractedSection, ...]:
     return tuple(all_sections)
 
 
-def extract_xlsx_structured(path: Path, *, sheet: str = "") -> tuple[str, list[str], list[tuple[dict[str, str], int]], int]:
+def extract_xlsx_structured(path: Path | BytesIO, *, sheet: str = "") -> tuple[str, list[str], list[tuple[dict[str, str], int]], int]:
     """Return (sheet_name, headers, [(row_dict, sheet_row), ...], header_row) directly from XLSX XML without delimiter re-parsing."""
-    parsed_sheets = _open_xlsx_sheets(path)
+    parsed_sheets = xlsx_sheets(_spreadsheet_bytes(path))
     names = [label for label, _ in parsed_sheets]
     requested = sheet.strip()
     if requested:

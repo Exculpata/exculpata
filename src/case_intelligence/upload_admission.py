@@ -154,7 +154,8 @@ class UploadAdmissionMixin:
         if suffix not in _ALLOWED:
             raise UploadProblem(
                 "Supported sources are PDF, DOCX, UTF-8 TXT, JPEG, PNG, TIFF, "
-                "EML, ZIP, TAR, CSV, TSV, XLSX, DAT, OPT, LFP, DII, WAV, MP3, M4A, OGG, Opus, MP4, MOV, and WebM."
+                "EML, ZIP, TAR, compressed TAR, MBOX, XML, HTML and SQLite mobile exports, "
+                "CSV, TSV, XLSX, DAT, OPT, LFP, DII, WAV, MP3, M4A, OGG, Opus, MP4, MOV, and WebM."
             )
         key = normalized.rstrip(" .").casefold()
         return normalized, suffix, key

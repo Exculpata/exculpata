@@ -9,6 +9,7 @@ from pathlib import Path
 from .case_assistant_calculations import AssistantAccessError
 from .discovery_forensics import inspect_document
 from .recording_forensics import calibration_rows
+from .discovery_formats import ARCHIVE_MEDIA_TYPES, MOBILE_MEDIA_TYPES
 
 
 _MAX_PENDING = 10000
@@ -17,6 +18,25 @@ _MAX_CACHE_ITEMS = 512
 _MAX_WAIT = 30
 
 _TABLES = {"text/csv", "text/tab-separated-values"}
+_WORKBOOK = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def structured_candidate(doc, *, initial_only=False):
+    """Schedule possible structured evidence. Validate the original at inspection."""
+    if doc.media_type not in _TABLES | {_WORKBOOK, "application/pdf"}:
+        return False
+    try:
+        for unit in doc.iter_parsed_units():
+            text = unit.text.casefold()
+            if (("balance" in text and any(key in text for key in ("amount", "debit", "credit", "dr")))
+                    or all(key in text for key in ("owner", "issuer", "shares", "outstanding"))
+                    or "tower lat" in text and "tower lon" in text):
+                return True
+            if initial_only:
+                break
+        return False
+    except (OSError, ValueError, RuntimeError):
+        return False
 
 
 def _table_candidate(doc):
@@ -47,9 +67,10 @@ def is_calibration_document(store, doc):
 
 def _eligible(doc):
     return (doc.origin == "upload" and doc.digest and doc.state != "changed"
-            and (doc.media_type in _TABLES or doc.media_type.startswith(("audio/", "video/"))
-                 or doc.media_type in ("message/rfc822", "application/pdf", "image/jpeg", "image/tiff",
-                                       "application/zip", "application/x-tar")))
+            and (doc.media_type in _TABLES or doc.media_type == _WORKBOOK or doc.media_type in MOBILE_MEDIA_TYPES.values()
+                 or doc.media_type.startswith(("audio/", "video/"))
+                 or doc.media_type in ARCHIVE_MEDIA_TYPES.values()
+                 or doc.media_type in ("message/rfc822", "application/pdf", "image/jpeg", "image/tiff")))
 
 
 def _key(matter_id, doc):
@@ -114,7 +135,9 @@ class ArtifactInspection:
         if change.removed_document_ids:
             self._forget(matter_id, frozenset(change.removed_document_ids))
         for doc in change.upserted:
-            if _eligible(doc) and (doc.media_type not in _TABLES or (doc.state == "ready" and _table_candidate(doc))):
+            if _eligible(doc) and (doc.media_type not in _TABLES | {_WORKBOOK}
+                                   or doc.state == "ready" and (_table_candidate(doc)
+                                                                or structured_candidate(doc, initial_only=True))):
                 self._schedule(_key(matter_id, doc))
             elif doc.state == "changed":
                 self._forget(matter_id, {doc.document_id})

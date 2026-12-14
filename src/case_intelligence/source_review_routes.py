@@ -19,7 +19,8 @@ from .media_evidence import (
 from .evidence_contracts import format_timestamp
 from .source_admission import is_stored_load_file
 from . import transcript_search
-from .upload_contracts import EMAIL_MEDIA_TYPES, UploadProblem, is_media_type
+from .container_evidence import ARCHIVE_MEDIA_TYPES
+from .upload_contracts import EMAIL_MEDIA_TYPES, MOBILE_MEDIA_TYPES, UploadProblem, is_media_type
 from .store_records import WorkspaceProblem
 from .export_rendering import safe_file_stem
 
@@ -976,8 +977,10 @@ def install_source_review_routes(
             raise HTTPException(404, "Source not found") from exc
         if document.origin != "upload" or not document.stored_name:
             raise HTTPException(404, "The original is not stored in this workbench.")
-        if document.media_type in {"application/zip", "application/x-tar"}:
+        if document.media_type in ARCHIVE_MEDIA_TYPES.values():
             raise HTTPException(404, "Inspect archive members separately.")
+        if document.media_type in MOBILE_MEDIA_TYPES.values():
+            raise HTTPException(404, "Review the extracted events. Active originals have no inline preview.")
         if is_stored_load_file(document.origin, document.media_type, document.display_name):
             raise HTTPException(404, "Load files have no preview or direct download.")
         response_media_type = document.media_type

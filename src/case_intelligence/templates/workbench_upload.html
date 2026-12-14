@@ -11,7 +11,7 @@
   {% for picker in ('files', 'folder') %}
   <input id="source-{{ picker }}" class="visually-hidden" type="file" multiple
          {% if picker == 'files' %}name="files" required data-file-input aria-label="Choose files"{% else %}hidden disabled tabindex="-1" webkitdirectory directory data-folder-input aria-label="Choose a folder"{% endif %}
-         accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,.tif,.tiff,.eml,.csv,.tsv,.xlsx,.dat,.opt,.lfp,.dii,.wav,.mp3,.m4a,.ogg,.opus,.mp4,.mov,.webm,.zip,.tar,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,message/rfc822,text/plain,text/csv,text/tab-separated-values,image/*,audio/*,video/*">
+         accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,.tif,.tiff,.eml,.csv,.tsv,.xlsx,.dat,.opt,.lfp,.dii,.wav,.mp3,.m4a,.ogg,.opus,.mp4,.mov,.webm,.zip,.tar,.gz,.bz2,.mbox,.xml,.html,.sqlite,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,message/rfc822,text/plain,text/csv,text/tab-separated-values,image/*,audio/*,video/*">
   {% endfor %}
   <div class="upload-drop" data-upload-drop>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0-5 5m5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>

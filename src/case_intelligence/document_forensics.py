@@ -156,7 +156,7 @@ def _compare_page(raw: bytes, number: int, page, findings: list) -> None:
         findings.append(dict(kind="ocr_divergence", page=number, native_words=len(words), ocr_unmatched=missing))
 
 
-def pdf_review(raw: bytes, findings: list, gaps: list) -> None:
+def pdf_review(raw: bytes, findings: list, gaps: list, *, collect=None) -> None:
     # This XHTML is emitted by Poppler. Reject any internal entity declarations.
     result = decode("pdftotext", ["-bbox", "-l", str(_MAX_PAGES + 1), "-", "-"], raw, limit=4_000_000)
     if b"<!ENTITY" in result.upper():
@@ -182,11 +182,20 @@ def pdf_review(raw: bytes, findings: list, gaps: list) -> None:
     for number, page in enumerate(pages, 1):
         if number > _MAX_PAGES:
             gaps.append(f"pdf_page_budget_from_{number}")
+            if collect:
+                collect(number, None)
             break
         if page.find("word") is None:
             gaps.append(f"page_{number}_no_native_text")
+            if collect:
+                collect(number, None)
             continue
+        readable = False
         try:
+            start = len(findings)
             _compare_page(raw, number, page, findings)
+            readable = start == len(findings)
         except (ValueError, TypeError, OSError, ArithmeticError):
             gaps.append(f"page_{number}_comparison_unavailable")
+        if collect:
+            collect(number, page if readable else None)

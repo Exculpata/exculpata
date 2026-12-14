@@ -8,18 +8,17 @@ import json
 from pathlib import PurePosixPath
 
 from .case_assistant_calculations import AssistantAccessError, AssistantToolError, SourceRef
-from .case_assistant_ledger import recheck_solver_sources, verified_solver_spans
 from .case_assistant_tools import MatterToolRuntime
-from .flow_ledger import reconcile_flows
+from .discovery_analysis import analyze_records
 from .matter_authority import authorize_matter, require_scope
-from .movement_solver import solve_movement
 from .production_delta import compare_productions, single_label
 from .production_summary import parse_load_file, parse_dat_load_file, _resolve_dat_rows
 from .trial_review_repository import review_inputs
 from .trial_theory import build_trial_review
+from .discovery_formats import ARCHIVE_MEDIA_TYPES, MOBILE_MEDIA_TYPES
 
 _TABLES = {".csv", ".tsv", ".xlsx"}
-_INSPECT = {".zip", ".tar", ".eml", ".pdf", ".jpg", ".jpeg", ".tif", ".tiff"}
+_INSPECT = {".eml", ".pdf", ".jpg", ".jpeg", ".tif", ".tiff", *ARCHIVE_MEDIA_TYPES, *MOBILE_MEDIA_TYPES}
 
 
 def commitment(value):
@@ -46,15 +45,21 @@ def _inputs(backend, matter_id, selection=None):
 
 
 def agenda_for(backend, matter_id):
-    from .artifact_inspection import is_calibration_document
+    from .artifact_inspection import is_calibration_document, structured_candidate
     _, store, docs, _, basis = _inputs(backend, matter_id)
     tables = sorted(k for k, doc in docs.items() if PurePosixPath(doc.display_name).suffix.lower() in _TABLES)
     table_ids = frozenset(tables)
     artifacts = sorted(k for k, doc in docs.items() if PurePosixPath(doc.display_name).suffix.lower() in _INSPECT
-                       or doc.media_type.startswith(("audio/", "video/")) or (k in table_ids and is_calibration_document(store, doc)))
+                       or doc.media_type.startswith(("audio/", "video/"))
+                       or k in table_ids and (is_calibration_document(store, doc) or structured_candidate(doc)))
     agenda = [("stress_test_theory", {}), ("compare_productions", {})]
-    if tables:
-        agenda.extend((name, {"document_ids": tables}) for name in ("solve_movement", "reconcile_flows"))
+    observations = sorted(set(tables) | {k for k in artifacts if docs[k].media_type in MOBILE_MEDIA_TYPES.values()})
+    if observations:
+        agenda.append(("solve_movement", {"document_ids": observations}))
+    financial = sorted(set(tables) | {k for k in artifacts if docs[k].media_type == "application/pdf"
+                                      and structured_candidate(docs[k])})
+    if financial:
+        agenda.append(("reconcile_flows", {"document_ids": financial}))
     agenda.extend(("inspect_artifact", {"document_id": k}) for k in artifacts)
     return basis, docs, agenda
 
@@ -193,12 +198,7 @@ def analyze(backend, matter_id, name, *, document_ids, theory="", witness="", pr
         from .artifact_inspection import get_artifact_report
         result = get_artifact_report(backend, matter_id, next(iter(docs.values())), wait=wait)
     elif name in {"solve_movement", "reconcile_flows"}:
-        selected = sorted(docs)
-        spans = verified_solver_spans(backend, matter_id, backend.actor_id, selected, document_ids)
-        result = (solve_movement if name == "solve_movement" else reconcile_flows)(spans)
-        result["source_refs"] = [{k: row[k] for k in SourceRef.__annotations__} for row in spans]
-        result["spans"] = spans
-        recheck_solver_sources(backend, matter_id, backend.actor_id, selected)
+        result = analyze_records(backend, matter_id, name, docs, document_ids, wait=wait)
     else:
         raise AssistantToolError("Choose a supported review and original selection.")
     require_scope(scope, backend.bench.workspace, matter_id, backend.actor_id)
@@ -240,6 +240,12 @@ def _appendix(items, docs):
         for f in artifact["findings"]:
             if "start_ms" in f and "end_ms" in f:
                 offer("Recording review", f"{f['kind'].replace('_', ' ')} · {f['start_ms']}–{f['end_ms']} ms. Check the original.", [artifact])
+    for statement in items["flows"].get("statements", []):
+        for page in statement["pages"]:
+            status = "reconciled" if statement["balanced"] else "discontinuity requires review"
+            ref = dict(document_id=statement["document_id"], location=f"Page {page['page']}")
+            offer("Statement review", f"Opening balance {page['opening']}, closing balance {page['closing']} "
+                  f"{page['currency']} · {status}. Check the original.", [ref])
     for event in items["movement"].get("events", []):
         offer("Chronology", f"{event['subject']} · {event['channel']} · {event['timestamp']}", [event["ref"]])
     for proof in items["movement"].get("proofs", []):

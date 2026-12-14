@@ -1096,3 +1096,113 @@ still own rollback. The initial nine database checks passed in 27.25 s.
 The fixture checker rejected the instrumentation cursor's unscoped SQL
 delegation. The probe now spies on both real driver methods without
 implementing its own SQL entry point.
+
+### Search checkpoint and measurements still in progress
+
+The search tree at `5eab8b5f0850aafd651d1423757bf5ce6aa3f4d2` passed
+the 25 checksums from the three frozen manifests. The tree publication
+check and Ruff over the changed Python files passed. `make fixture-check`
+verified 729 sources. The instrumented real driver regression passed in
+10.74 s. `make test-postgres` passed 88 tests in 599.21 s, zero skipped,
+with the pre-existing learned-model deselection. The unchanged seed in
+`python scripts/omega-search-oracle.py --postgres --queries 10000`
+again produced zero mismatches, 72,816 matches and 38,763 spans in
+786.857 s with SHA-256
+`78494719444caa1cf713a0816cdc7ee5cc5a9761ce326fcd848a634e5b277e3f`.
+
+`python scripts/omega-search-oracle.py --postgres --queries 50 --updates 100`
+on the same committed tree used private overlay storage. With three
+application workers, publication, two admission drills and a rename
+scan overlapping it, SQLite p95 add / replace / remove was 15.279 /
+16.675 / 20.782 ms. PostgreSQL was 40.584 / 28.041 / 26.321 ms. The
+combined command correctly exited nonzero. The large drills continued
+in isolated source snapshots while work on discovery began. No latency
+or recovery claim follows from the query oracle alone.
+
+## Act 3 • discovery compilers
+
+Reran `pytest -q tests/test_omega_gauntlet_{finance,mobile,documents,recordings}.py`
+against the search checkpoint. All 115 failed in 211.49 s. For the next
+checks the goal is to recover what can be supported by physical
+coordinates and approved bytes, keeping every undecidable input separate
+from numerical premises and from human findings.
+
+### Workbook framing, running balances and conditional interests
+
+The initial bank, tracing and row-identity tests added 64 failures and
+one passing negative control. The force-ZIP64 member test failed under
+a classic directory while seven corrupted forms were rejected. The new
+shared ZIP reader checks directory and local lengths, bounded expansion,
+compression termination and CRC. The bounded XML parser refuses DTDs
+before processing entity replacements. Worksheet relationships, labels,
+row identities and cell addresses must be unambiguous. The selected ZIP,
+XLSX, review and assistant checks passed 43/43 (71.30 s).
+
+`pytest -q tests/test_bank_statements.py tests/test_omega_gauntlet_finance.py -k "not period_gap and not commingling and not tracing and not multihop"`
+passed 53/53 in 112.06 s. The complementary finance selection with
+`tests/test_trace_models.py` passed 43/43 in 37.66 s. Together they cover
+all 40 frozen finance checks. The ledger preserves reported and predicted
+balances separately. FIFO and LIFO expose consumed deposits, LIBR tracks
+successive low balances, and ownership paths report exact fractions plus
+outward decimal endpoints. All are conditional on the stated premises.
+The first import census for this work was 399 modules, zero forbidden
+edges and zero cycles.
+
+The complete isolated rename scan at the Act 2 checkpoint checked all
+607 exact source forms and passed. Five more tests initially failed on
+dated statement boundaries and ambiguous double signs. Six real-matter
+tests failed before wiring the compiler into the original inspection
+and existing reconcile tool. They exposed a reader that accepted files
+but no longer accepted already verified byte streams. The first complete
+rerun failed a seventh, existing test because a nonfinancial PDF
+introduced an extra review step. After checking for relevant headings
+in automatic scheduling, `pytest -q tests/test_discovery_compiler.py tests/test_trial_dossier.py tests/test_bank_statements.py tests/test_case_assistant_rich_tools.py`
+passed 53/53 in 196.37 s. Inspection still validates the original.
+
+### Regional travel, extraction status and clock attribution
+
+All 26 new tests in `test_region_orders.py` failed before the solver was
+added. They include 70 small generated disc populations compared to
+independent permutation enumeration in millimeters at ten meters per
+second. On each impossible schedule, deletion of any constraint from
+a reported core must destroy that negative cycle. The checks also cover
+antimeridian, pole, annulus, away-facing sectors, separated clusters
+and a nonadjacent conflict concealed by a large middle radius.
+The initial combined solver selection passed 81/81 in 62.56 s.
+
+The mobile framing checks added 17 failures and six passing hostile
+controls. The first full run passed 132 and failed one new test.
+Two synthetic worksheets shared their header in the test, adding the
+same columns twice. The compiler correctly refused the ambiguity.
+Independent inputs now test both successful sheet tracking and explicit
+refusal of overlapping field names. No generator bytes changed.
+`pytest -q tests/test_omega_gauntlet_mobile.py tests/test_mobile_compiler.py tests/test_region_orders.py tests/test_singularity_gauntlet_solvers.py tests/test_singularity_review_solvers.py tests/test_solver_integration.py`
+passed 134/134 in 91.61 s. Five live intake and tool tests failed on
+missing types and empty carrier projections, then passed in 78.77 s.
+Those include native proof replay, scope-bound review, exact search,
+denial of raw inline mobile files and refusal to propose automatic
+travel conclusions without stated time error and speed premises.
+
+The new formats use the already existing review and case assistant
+boundaries. A device export supplies no presumed human subject. The
+carrier grouping retains its reported line and does not join across
+unrelated records by name. Labelling a clock with a zone cannot establish
+that it was accurate.
+
+### Delivery archives and bounded expansion
+
+After the first ZIP changes, five of 17 new checks failed. The preflight
+omitted accepted suffixes, three new formats failed admission and the
+shared expansion budget did not cover nested framing. A separate
+red test found one terminating zero block was accepted as a complete
+TAR. The container reader now requires both end blocks, counts nested
+expansion (including compression framing), rejects ambiguous second
+streams and retains message bodies byte for byte including escaped
+mailbox lines. The file extension and the actual inspected structure
+must agree. A mailbox boundary must match a supported envelope line.
+An unresolved boundary is a coverage gap. There is no shell extraction.
+
+`python -m pytest -q tests/test_extended_containers.py tests/test_archive_parts.py tests/test_discovery_forensics.py tests/test_omega_gauntlet_documents.py tests/test_singularity_gauntlet_multimodal_forensics.py tests/test_singularity_review_media.py tests/test_lfp_dii_admission.py -k 'container or archive or zip or tar or mbox or member or lfp_dii_selection or expansion or mailbox'` passed 46, deselected 83 in 68.62 s.
+`node --check src/case_intelligence/static/upload-plan.js` passed.
+The import inventory is at 405 modules, zero cycles and zero forbidden
+edges. The parallel scale rehearsal is still in progress.

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from .malware_scan import MalwareScanner
+from .mobile_extract import mobile_sections
 from .source_admission import LOAD_FILE_COMPLETION_MESSAGE, is_stored_load_file
 from .upload_contracts import (
     MAX_FILES as MAX_FILES, MAX_FILE_BYTES, MAX_MEDIA_FILE_BYTES, MAX_UPLOAD_SESSION_ITEMS as MAX_UPLOAD_SESSION_ITEMS,
@@ -25,7 +26,8 @@ from .upload_contracts import (
     MAX_TEXT_LINES, MAX_TEXT_LINE_CHARS, MAX_TEXT_CHUNKS, TEXT_LINES_PER_CHUNK,
     PDF_TIMEOUT_SECONDS as PDF_TIMEOUT_SECONDS, MAX_PDF_PAGES as MAX_PDF_PAGES, MAX_PDF_PAGE_CHARS,
     MAX_PDF_TOTAL_CHARS, MAX_PDF_CHUNKS, MAX_OCR_PAGES, MAX_EXPANDED_OCR_PAGES, DOCX_MEDIA_TYPE, IMAGE_MEDIA_TYPES,
-    EMAIL_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES, AUDIO_MEDIA_TYPES as AUDIO_MEDIA_TYPES, VIDEO_MEDIA_TYPES as VIDEO_MEDIA_TYPES, UploadProblem,
+    EMAIL_MEDIA_TYPES, MOBILE_MEDIA_TYPES, SPREADSHEET_MEDIA_TYPES,
+    AUDIO_MEDIA_TYPES as AUDIO_MEDIA_TYPES, VIDEO_MEDIA_TYPES as VIDEO_MEDIA_TYPES, UploadProblem,
     is_media_type, media_kind as media_kind,
     maximum_file_bytes, canonical_media_type as canonical_media_type,
 )
@@ -303,11 +305,14 @@ class PilotStore(
             if progress is not None:
                 progress("Reading email", len(sections), len(sections))
             return
-        if document.media_type in SPREADSHEET_MEDIA_TYPES:
+        mobile = document.media_type in MOBILE_MEDIA_TYPES.values()
+        if mobile or document.media_type in SPREADSHEET_MEDIA_TYPES:
             from .extended_extract import extract_delimited, extract_xlsx
 
             try:
-                if document.media_type == "text/csv":
+                if mobile:
+                    sections, gaps = mobile_sections(source, Path(document.display_name).suffix.casefold())
+                elif document.media_type == "text/csv":
                     sections = extract_delimited(source, ",")
                 elif document.media_type == "text/tab-separated-values":
                     sections = extract_delimited(source, "\t")
@@ -327,11 +332,13 @@ class PilotStore(
             document.page_count = len(sections)
             document.state = "ready"
             document.message = (
+                f"Mobile export. {len(sections)} events, {gaps} review gaps. Inspect the original report."
+                if mobile else
                 f"Spreadsheet ready with {len(sections)} review section"
                 f"{'s' if len(sections) != 1 else ''}; formulas were not executed"
             )
             if progress is not None:
-                progress("Reading spreadsheet", len(sections), len(sections))
+                progress("Reading mobile export" if mobile else "Reading spreadsheet", len(sections), len(sections))
             return
         if document.media_type == "application/pdf":
             from .native_pdf import extract_pdf_pages
