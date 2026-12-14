@@ -290,7 +290,11 @@ class SourceSupport:
             return replace(result, items=tuple(items))
 
     def _exact_page(self, store, query, **options):
-        connection = self.postgres_connection if self.postgres_ready else None
+        connection = (
+            self.postgres_connection
+            if self.postgres_ready and type(self.postgres_connection).__module__.startswith("psycopg")
+            else None
+        )
         return exact_page(self.exact_search_backend, self.workspace, store, self.source_registry, query,
                           connection=connection, lock=self._postgres_lock if connection is not None else None,
                           **options)

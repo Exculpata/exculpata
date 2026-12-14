@@ -71,7 +71,7 @@
           <ul>{% for gap in results.family_gaps %}<li>{{ gap }}</li>{% endfor %}</ul>
         </details>
       {% endif %}
-      {% if results.gaps %}<details><summary>Check each source left out</summary><ul>{% for gap in results.gaps %}<li>{{ gap.source_name }} · {{ gap.reason }}</li>{% endfor %}</ul></details>{% endif %}
+      {% set visible_gaps = results.gaps | rejectattr('reason', 'equalto', 'excluded') | list %}{% if visible_gaps %}<details><summary>Check each source left out</summary><ul>{% for gap in visible_gaps %}<li>{{ gap.source_name }} · {{ gap.reason }}</li>{% endfor %}</ul></details>{% endif %}
     </div></div>{% endif %}
     {% for item in results.items %}
     <article class="find-document">

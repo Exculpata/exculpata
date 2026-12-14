@@ -153,7 +153,9 @@ def test_matroska_upload_inspection_binds_the_staged_original(tmp_path, monkeypa
                                follow_redirects=False)
         assert response.status_code == 303
         bench = client.app.state.workbench
-        store = bench.source_store(bench.matter(slug, ACTOR))
+        matter = bench.matter(slug, ACTOR)
+        bench.artifact_inspection.cancel_matter(matter.matter_id)
+        store = bench.source_store(matter)
         doc, = store.documents.values()
         assert doc.size == len(data)
         captured = []
