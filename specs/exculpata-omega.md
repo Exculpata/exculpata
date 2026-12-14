@@ -1630,3 +1630,40 @@ SHA-256 for the individual JSON receipts, including measured values:
 `make fixture-check` passed 753 sources. The first post-hardening
 2 GiB repeat with the source on the scale-test volume failed the
 protected capacity check before sealing. No storage override was added.
+
+### Post-transfer verification and scoped graph follow-up
+
+Re-ran the 2 GiB drill after the file identity checks with separate
+volumes for the original and the receiving workspace. The same protected
+capacity checks apply.
+
+```sh
+PYTHONPATH=src:. python -m tests.omega_handoff_drill --mib 2048 --source-root /dev/shm --receiving-root "$O"
+```
+
+At `5e3f9f5` the admitted and readmitted 2,147,483,692-byte original
+matched SHA-256 `1516d72d5ee73b083dc52f9a8fb4313e4bd794ab26849c759be407c0d6c66b98`.
+Package size 2,147,630,021 bytes, export 61.73 s, restore 95.34 s,
+total 241.47 s. Peak process RSS during export 110.676 MiB, full run
+111.941 MiB including largest child measured separately. The two-line
+receipt SHA-256 was `76d4a8e648dd4945dc8b000c4b3dd85309d20d86ea1b3f2445c700d11d5d6f57`.
+
+`python -m pytest -q tests/test_{assistant*,case_assistant*,defense_harness*,workbench_assistant*,report_compil*,trial_review*,matter_memory_projection}.py`
+exposed two graph consumers still calling the retired pagination method,
+3 failed and 415 passed in 470.62 s. The failures reproduced separately
+in 27.29 s. `python -m pytest -q tests/test_matter_memory_projection.py -k 'shared_alias or scoped_graph'`
+added two red cases (17.32 s). Both tools now use the same identity
+projection. Only exact, unambiguous names or aliases resolve without an
+explicit ID. Literal search remains possible without identity expansion.
+A selected-source traversal retains omission counts and strips hidden
+roles, out-of-scope identity labels and mixed narratives. Whole-matter
+saved context can include unconfirmed identities with status and origin,
+without granting them evidence status. These five regressions and the
+other projection tests passed together, 10 in 62.87 s.
+
+```sh
+python -m pytest -q tests/test_matter_memory_projection.py \
+ tests/test_defense_harness_phase1.py::test_evidence_graph_and_inconsistencies_scope_citations_and_pagination \
+ tests/test_defense_harness_phase2.py::test_phase2_tools_and_issue_633_coverage_regressions \
+ tests/test_defense_harness_phase2.py::test_cross_reference_entity_encodes_punctuated_and_operator_aliases_as_literals
+```

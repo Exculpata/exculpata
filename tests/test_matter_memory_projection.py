@@ -134,3 +134,27 @@ def test_empty_selection_and_exact_pagination_do_not_silently_enable_other_memor
                 project_memory(workspace, key, ACTOR, include=bad)
         with pytest.raises(ValueError):
             project_memory(workspace, key, ACTOR, include={"candidates"}, exclude={"candidates"})
+
+
+def test_shared_alias_cannot_pick_the_first_identity_or_expand_other_names(linked):
+    _, backend, matter, (_, call, *_) = linked
+    mid, actor = matter.matter_id, backend.actor_id
+    for name in ("Elm June", "Elm July"):
+        backend.bench.entity_service(matter).create(mid, actor, display_name=name, aliases="Juniper",
+                                                     status="confirmed", support=call.support_token)
+    runtime = MatterToolRuntime(mid, actor, backend)
+    for tool in ("get_evidence_graph", "cross_reference_entity"):
+        value = runtime.invoke(tool, {"name_query": "Juniper"})
+        assert not value["entity_id"] and value["gaps"]
+        assert "Elm June" not in str(value) and "Elm July" not in str(value)
+
+
+def test_scoped_graph_does_not_republish_hidden_identity_fields_or_unrelated_turns(linked):
+    _, backend, matter, _ = linked
+    row, _, _ = _confirmed(linked)
+    runtime = MatterToolRuntime(matter.matter_id, backend.actor_id, backend, allowed_document_ids=frozenset())
+    graph = runtime.invoke("get_evidence_graph", {"entity_id": row["entity_id"]})
+    assert not graph["neighborhood"]["records"]
+    assert "Rae Vale" not in str(graph) and "R. Vale" not in str(graph)
+    refs = runtime.invoke("cross_reference_entity", {"entity_id": row["entity_id"]})
+    assert not refs["terms_searched"] and not refs["source_refs"]

@@ -97,7 +97,8 @@ Budget space for the upload spool, a private ciphertext copy, the
 decrypted working archive, readmitted originals and derived data.
 Export also needs private staging and encrypted output space. Keep
 workspace and temporary storage private. In a synthetic single-original
-2 GiB transfer the largest process used 111.758 MiB RSS. This measures
+2 GiB transfer the largest process used 111.758 MiB RSS. A repeat after
+file identity checks peaked at 111.941 MiB. This measures
 application export and readmission. Large inventories, metadata,
 concurrent requests, file cache, scanners, legacy scrypt and other
 external processes have separate costs. No universal 128 MiB guarantee

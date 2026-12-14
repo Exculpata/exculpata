@@ -109,7 +109,7 @@ tools, cross-matter reads, unauthorized actors, and dynamic code execution fail 
 | `list_sources` | Enumerate matter sources, produced Bates or Team IDs (including interior Bates numbers and overlapping ranges via `bates` or `query`), status, and unreadable/failed files so record gaps are surfaced honestly. |
 | `search_discovery` | Search authorized passages. Exact queries use the same [verified grammar](EXACT_SEARCH_RESULTS.md) as Find sources, including wildcard, proximity, field, case and produced Bates controls. |
 | `read_source` | Read exact original source spans by `document_id` or directly by produced Bates label/range or Team ID (`bates`), mapping exact page offsets when a produced Bates span matches the document's page count and disclosing document-level fallback otherwise. |
-| `get_case_knowledge` | Read saved reviewer-confirmed case memory (case theory, entities, assertions, timelines) for the matter. |
+| `get_case_knowledge` | Read permitted notes, saved identities, assertions and timelines with review status. Use them as context only. |
 | `calculate` | Execute exact `Decimal` and calendar-date operations (`sum`, `subtract`, `multiply`, `divide`, `percent`, `days_between`, `running_balance`) with zero `eval`/`exec`, returning a source-cited `CalculationReceipt`. Division by zero and `NaN` fail closed. |
 | `reconcile_ledger` | Join dated ledger entries from selected sources by account, asset and date. Inspect each balance, percentage, receipt and missing period together. |
 | `query_table` | Filter, sort (`sort_by`/`sort_order`), group (`group_by`), and compute exact `Decimal` column aggregates (`count`, `sum`, `min`, `max`, `avg`) with per-group `CalculationReceipt`s over structured CSV/TSV/spreadsheet tables. |
@@ -220,8 +220,21 @@ decides whether a finding is supported.
 
 ## Reviewer-gated case-memory proposals
 
-The assistant can read confirmed matter memory via `get_case_knowledge` and emit
-cited inline proposal cards for four case-memory categories:
+The assistant can read saved matter context via `get_case_knowledge`.
+An unrestricted read can include identities awaiting review. Check
+origin and status. With selected sources, identity and assertion context
+requires a confirmed record with current support entirely inside the
+selection. Extracted mentions must have been reviewed. Neither an alias
+nor an assertion is an original citation.
+
+Use an explicit identity ID or a single matching full name or alias
+for graph and cross-reference requests. Names match without regard to
+case. If several identities share a name, the Assistant reports ambiguity.
+A literal search can still find that name without expanding any aliases.
+A scoped graph omits mixed narratives and role names, filters accounts
+and keeps counts of omissions.
+
+The assistant can emit cited inline proposals in four categories.
 
 - `case_theory`
 - `contradiction`

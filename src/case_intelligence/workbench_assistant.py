@@ -431,7 +431,7 @@ class WorkbenchToolBackend:
                 pages.append(SourcePage(page_key, wc.location, unit.text, doc.version_id, unit.excerpt_digest))
             return SourceReadResult(doc.document_id, doc.display_name, total_pages, tuple(pages))
 
-    def _knowledge_rows(self, matter, bucket, document_ids, offset, limit):
+    def _knowledge_rows(self, matter, bucket, document_ids, offset, limit, *, matches=None):
         # Never turn context into a SourceRef. Only inspection of the original
         # may populate the Assistant's citation ledger.
         mid, workspace = matter.matter_id, self.bench.workspace
@@ -444,6 +444,8 @@ class WorkbenchToolBackend:
             records = (entity_context(entities, mid, confirmed_only=scoped) if bucket == "entities"
                        else assertion_context(service.repository, mid))
             for row in records:
+                if matches is not None and not matches(row):
+                    continue
                 if row.get("notebook_item_id") and allowed_notes is not None and row["notebook_item_id"] not in allowed_notes:
                     continue
                 refs = row["mentions"] if bucket == "entities" else row["accounts"]
