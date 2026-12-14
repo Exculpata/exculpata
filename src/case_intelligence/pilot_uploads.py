@@ -158,6 +158,10 @@ class PilotStore(
         self.media_file_limit = int(media_file_limit)
         self.upload_session_limit = int(upload_session_limit)
         self._on_change = on_change
+        self._pending_catalog: PilotStoreChange | None = None
+        self._pending_catalog_failed = False
+        self._publishing_catalog = False
+        self._retrying_catalog = False
         # Counts committed registry changes so derived views can tell when to rebuild.
         self.revision = 0
         self.malware_scanner = malware_scanner
@@ -251,6 +255,9 @@ class PilotStore(
             raise UploadProblem("This source snapshot is read-only.", 409)
         if self._write_check is not None:
             self._write_check()
+        if self._publishing_catalog:
+            raise RuntimeError("Source mutation during catalog publication")
+        self.retry_catalog()
 
     def maximum_file_bytes(self, suffix: str) -> int:
         return maximum_file_bytes(
@@ -258,14 +265,6 @@ class PilotStore(
             document_limit=self.document_file_limit,
             media_limit=self.media_file_limit,
         )
-
-    @staticmethod
-    def _fsync_directory(path: Path) -> None:
-        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
 
     @staticmethod
     def _digest_text(text: str) -> str:

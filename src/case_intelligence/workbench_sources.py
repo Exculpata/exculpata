@@ -84,9 +84,25 @@ class SourceLibrary:
         )
 
     def _apply_source_store_change(
-        self, matter: MatterRecord, change: PilotStoreChange
+        self,
+        matter: MatterRecord,
+        change: PilotStoreChange,
+        *,
+        reconcile_organizations: bool = False,
     ) -> None:
         if change.upserted:
+            if reconcile_organizations:
+                self.workspace.reconcile_source_organizations(
+                    matter.matter_id,
+                    tuple(
+                        (
+                            document.document_id,
+                            document.origin,
+                            document.relative_path or document.display_name,
+                        )
+                        for document in change.upserted
+                    ),
+                )
             self.workspace.upsert_source_catalog(
                 matter.matter_id,
                 tuple(

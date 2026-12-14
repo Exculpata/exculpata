@@ -9,7 +9,7 @@ from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from .case_lifecycle_support import (cleanup_archives, idle,
+from .case_lifecycle_support import (cleanup_archives, flush_pending_catalog, idle,
     install_archive, source_lock, verified_archive)
 from .matter_archive import build_matter_archive
 from .store_records import WorkspaceProblem
@@ -124,6 +124,7 @@ def register_case_lifecycle_routes(app, *, bench, identity, templates, auth_cont
                     bench.artifact_inspection.cancel_matter(matter.matter_id)
                 with source_lock(bench, matter.matter_id):
                     idle(bench, matter.matter_id)
+                    flush_pending_catalog(bench, matter.matter_id)
                     current_authority = refresh_owner(request, slug, context)
                     bench.workspace.case_lifecycle.begin_exit(slug, context.principal_id, mode=mode,
                         session_id=session_id(current_authority), administrator_override=(current_authority.is_administrator and matter.owner_id != current_authority.principal_id))

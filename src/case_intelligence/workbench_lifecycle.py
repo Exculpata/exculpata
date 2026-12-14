@@ -135,6 +135,11 @@ class MatterLifecycle:
     def retention_for_date(self, *args, **kwargs):
         raise WorkspaceProblem("Review dates no longer authorize deletion. Use the check-in controls.")
 
+    def _install_lifecycle_catalog_hooks(self) -> None:
+        from .case_lifecycle_support import flush_pending_catalog, has_pending_catalog
+        self.workspace._flush_pending_catalog = lambda matter_id: flush_pending_catalog(self, matter_id)
+        self.workspace._has_pending_catalog = lambda matter_id: has_pending_catalog(self, matter_id)
+
     def source_store(self, matter: MatterRecord) -> PilotStore:
         from .case_lifecycle_support import source_store
         return source_store(self, matter)
