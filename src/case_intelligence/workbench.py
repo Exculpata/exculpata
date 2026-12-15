@@ -16,13 +16,18 @@ import os
 import socket
 import threading
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace as dataclass_replace
+import inspect
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
 
 import anyio
 import uvicorn
 from fastapi import FastAPI, Request
+from fastapi.datastructures import DefaultPlaceholder
+from fastapi.params import Body as FastApiBody, Depends as FastApiDepends, Param as FastApiParam
 from fastapi.responses import FileResponse, Response
+from fastapi.routing import APIRoute, request_response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -573,6 +578,289 @@ def _local_login_client_key(
         return peer
 
 
+_ROUTE_BLUEPRINT_LOCK = threading.Lock()
+_ROUTE_BLUEPRINT_CACHE: dict[tuple[Any, ...], _RouteBlueprint] = {}
+_MAX_ROUTE_BLUEPRINTS = 1024
+
+
+@dataclass(frozen=True, slots=True)
+class _RouteBlueprint:
+    name: str
+    path_regex: Any
+    path_format: str
+    param_convertors: dict[str, Any]
+    methods: frozenset[str]
+    unique_id: str
+    status_code: int | None
+    description: str
+    response_fields: dict[Any, Any]
+    dependant: Any
+    body_field: Any
+    embed_body_fields: bool
+    is_sse_stream: bool
+    is_json_stream: bool
+    stream_item_type: Any
+    response_model: Any
+    response_field: Any
+    stream_item_field: Any
+    response_class: Any
+    generate_unique_id_function: Any
+    strict_content_type: Any
+    dep_codes: tuple[Any, ...]
+
+
+def _hashable_option(value: Any) -> tuple[bool, Any]:
+    if isinstance(value, DefaultPlaceholder):
+        ok, inner = _hashable_option(value.value)
+        return (ok, ("_DefaultPlaceholder", inner)) if ok else (False, None)
+    try:
+        hash(value)
+    except TypeError:
+        return False, None
+    return True, value
+
+
+def _fingerprint_param_default(value: Any, live_param_deps: list[Callable[..., Any]]) -> tuple[bool, Any]:
+    if isinstance(value, FastApiDepends):
+        dep = value.dependency
+        if not inspect.isfunction(dep) or hasattr(dep, "__wrapped__"):
+            return False, None
+        live_param_deps.append(dep)
+        return True, ("Depends", dep.__code__, value.use_cache)
+    if isinstance(value, (FastApiParam, FastApiBody)):
+        try:
+            default_sig = ("_empty_list",) if isinstance(value.default, list) and not value.default else value.default
+            meta = tuple(
+                (type(item), tuple(sorted(item.__dict__.items()))) if hasattr(item, "__dict__") else item
+                for item in value.metadata
+            )
+            key = (
+                type(value),
+                default_sig,
+                value.default_factory,
+                value.alias,
+                value.title,
+                value.description,
+                value.deprecated,
+                getattr(value, "in_", None),
+                getattr(value, "media_type", None),
+                getattr(value, "embed", None),
+                getattr(value, "include_in_schema", None),
+                meta,
+            )
+            hash(key)
+        except TypeError:
+            return False, None
+        return True, key
+    return _hashable_option((type(value), value))
+
+
+def _build_route_cache_key(
+    path: str,
+    endpoint: Any,
+    kwargs: dict[str, Any],
+) -> tuple[tuple[Any, ...] | None, list[Callable[..., Any]]]:
+    if not inspect.isfunction(endpoint) or hasattr(endpoint, "__wrapped__"):
+        return None, []
+    if kwargs.get("callbacks") or kwargs.get("responses"):
+        return None, []
+    try:
+        annotations_sig = tuple(sorted(endpoint.__annotations__.items()))
+        hash(annotations_sig)
+    except TypeError:
+        return None, []
+
+    live_param_deps: list[Callable[..., Any]] = []
+    defaults_sig: list[Any] = []
+    for default in endpoint.__defaults__ or ():
+        ok, fp = _fingerprint_param_default(default, live_param_deps)
+        if not ok:
+            return None, []
+        defaults_sig.append(fp)
+
+    kwdefaults_sig: list[tuple[str, Any]] = []
+    kwdefaults = endpoint.__kwdefaults__ or {}
+    if kwdefaults:
+        code = endpoint.__code__
+        kw_names = code.co_varnames[code.co_argcount : code.co_argcount + code.co_kwonlyargcount]
+        for param_name in kw_names:
+            if param_name in kwdefaults:
+                ok, fp = _fingerprint_param_default(kwdefaults[param_name], live_param_deps)
+                if not ok:
+                    return None, []
+                kwdefaults_sig.append((param_name, fp))
+
+    live_route_deps: list[Callable[..., Any]] = []
+    route_deps_sig: list[Any] = []
+    for dep_item in kwargs.get("dependencies") or ():
+        if not isinstance(dep_item, FastApiDepends):
+            return None, []
+        dep_fn = dep_item.dependency
+        if not inspect.isfunction(dep_fn) or hasattr(dep_fn, "__wrapped__"):
+            return None, []
+        live_route_deps.append(dep_fn)
+        route_deps_sig.append((dep_fn.__code__, dep_item.use_cache))
+
+    methods = kwargs.get("methods")
+    methods_sig = tuple(sorted(method.upper() for method in (methods or ["GET"])))
+
+    option_names = (
+        "response_model",
+        "status_code",
+        "name",
+        "operation_id",
+        "response_model_include",
+        "response_model_exclude",
+        "response_model_by_alias",
+        "response_model_exclude_unset",
+        "response_model_exclude_defaults",
+        "response_model_exclude_none",
+        "include_in_schema",
+        "response_class",
+        "generate_unique_id_function",
+        "strict_content_type",
+    )
+    options_sig: list[Any] = []
+    for opt_name in option_names:
+        if opt_name in kwargs:
+            ok, hashed = _hashable_option(kwargs[opt_name])
+            if not ok:
+                return None, []
+            options_sig.append((opt_name, hashed))
+
+    cache_key = (
+        path,
+        endpoint.__code__,
+        endpoint.__name__,
+        methods_sig,
+        annotations_sig,
+        tuple(defaults_sig),
+        tuple(kwdefaults_sig),
+        tuple(route_deps_sig),
+        tuple(options_sig),
+    )
+    # FastAPI places route-level dependencies before parameter-level dependencies.
+    return cache_key, [*live_route_deps, *live_param_deps]
+
+
+class _CachedSchemaAPIRoute(APIRoute):
+    """Reuse immutable FastAPI/Pydantic parameter schemas across workbench app instances.
+
+    Every route instance binds fresh closures (endpoint and dependencies),
+    dependency_overrides_provider, and ASGI request handler so no mutable state
+    ever crosses between workbench instances. Any unhashable, nested-dependency,
+    or unrecognized route shape fails closed to ``super().__init__``.
+    """
+
+    def __init__(self, path: str, endpoint: Callable[..., Any], **kwargs: Any) -> None:
+        cache_key, live_deps = _build_route_cache_key(path, endpoint, kwargs)
+        if cache_key is None:
+            super().__init__(path, endpoint, **kwargs)
+            return
+
+        with _ROUTE_BLUEPRINT_LOCK:
+            blueprint = _ROUTE_BLUEPRINT_CACHE.get(cache_key)
+
+        if blueprint is not None and (
+            len(live_deps) == len(blueprint.dep_codes)
+            and all(dep.__code__ is code for dep, code in zip(live_deps, blueprint.dep_codes, strict=True))
+        ):
+            self.path = path
+            self.endpoint = endpoint
+            self.stream_item_type = blueprint.stream_item_type
+            self.summary = kwargs.get("summary")
+            self.response_description = kwargs.get("response_description", "Successful Response")
+            self.deprecated = kwargs.get("deprecated")
+            self.operation_id = kwargs.get("operation_id")
+            self.response_model_include = kwargs.get("response_model_include")
+            self.response_model_exclude = kwargs.get("response_model_exclude")
+            self.response_model_by_alias = kwargs.get("response_model_by_alias", True)
+            self.response_model_exclude_unset = kwargs.get("response_model_exclude_unset", False)
+            self.response_model_exclude_defaults = kwargs.get("response_model_exclude_defaults", False)
+            self.response_model_exclude_none = kwargs.get("response_model_exclude_none", False)
+            self.include_in_schema = kwargs.get("include_in_schema", True)
+            self.response_class = blueprint.response_class
+            self.dependency_overrides_provider = kwargs.get("dependency_overrides_provider")
+            self.callbacks = kwargs.get("callbacks")
+            self.openapi_extra = kwargs.get("openapi_extra")
+            self.generate_unique_id_function = blueprint.generate_unique_id_function
+            self.strict_content_type = blueprint.strict_content_type
+            self.tags = list(kwargs.get("tags") or [])
+            self.responses = dict(kwargs.get("responses") or {})
+            self.name = blueprint.name
+            self.path_regex = blueprint.path_regex
+            self.path_format = blueprint.path_format
+            self.param_convertors = blueprint.param_convertors
+            self.methods = set(blueprint.methods)
+            self.unique_id = blueprint.unique_id
+            self.status_code = blueprint.status_code
+            self.dependencies = list(kwargs.get("dependencies") or [])
+            explicit_description = kwargs.get("description")
+            self.description = (
+                explicit_description.split("\f")[0].strip()
+                if explicit_description
+                else blueprint.description
+            )
+            self.response_fields = dict(blueprint.response_fields)
+            rebound_deps = [
+                dataclass_replace(sub_dep, call=live_dep)
+                for sub_dep, live_dep in zip(blueprint.dependant.dependencies, live_deps, strict=True)
+            ]
+            self.dependant = dataclass_replace(
+                blueprint.dependant,
+                call=endpoint,
+                dependencies=rebound_deps,
+            )
+            self.body_field = blueprint.body_field
+            self._embed_body_fields = blueprint.embed_body_fields
+            self.is_sse_stream = blueprint.is_sse_stream
+            self.is_json_stream = blueprint.is_json_stream
+            self.response_model = blueprint.response_model
+            self.response_field = blueprint.response_field
+            self.stream_item_field = blueprint.stream_item_field
+            self.app = request_response(self.get_route_handler())
+            return
+
+        super().__init__(path, endpoint, **kwargs)
+        # Only cache when compiled dependant matches depth <= 1 and exact live dependency order.
+        sub_deps = self.dependant.dependencies
+        if (
+            len(sub_deps) == len(live_deps)
+            and all(not sub.dependencies and sub.call is live for sub, live in zip(sub_deps, live_deps, strict=True))
+        ):
+            new_blueprint = _RouteBlueprint(
+                name=self.name,
+                path_regex=self.path_regex,
+                path_format=self.path_format,
+                param_convertors=self.param_convertors,
+                methods=frozenset(self.methods),
+                unique_id=self.unique_id,
+                status_code=self.status_code,
+                description=self.description,
+                response_fields=dict(self.response_fields),
+                dependant=dataclass_replace(
+                    self.dependant,
+                    call=None,
+                    dependencies=[dataclass_replace(sub, call=None) for sub in sub_deps],
+                ),
+                body_field=self.body_field,
+                embed_body_fields=self._embed_body_fields,
+                is_sse_stream=self.is_sse_stream,
+                is_json_stream=self.is_json_stream,
+                stream_item_type=self.stream_item_type,
+                response_model=self.response_model,
+                response_field=self.response_field,
+                stream_item_field=self.stream_item_field,
+                response_class=self.response_class,
+                generate_unique_id_function=self.generate_unique_id_function,
+                strict_content_type=self.strict_content_type,
+                dep_codes=tuple(live.__code__ for live in live_deps),
+            )
+            with _ROUTE_BLUEPRINT_LOCK:
+                if len(_ROUTE_BLUEPRINT_CACHE) < _MAX_ROUTE_BLUEPRINTS:
+                    _ROUTE_BLUEPRINT_CACHE[cache_key] = new_blueprint
+
+
 def create_workbench_app(
     runtime_dir: Path | None = None,
     *,
@@ -648,6 +936,7 @@ def create_workbench_app(
         bench.close()
 
     app = FastAPI(title=PRODUCT_NAME, description=PRODUCT_DESCRIPTION, lifespan=lifespan)
+    app.router.route_class = _CachedSchemaAPIRoute
     app.add_middleware(RawUploadLimitMiddleware, handoff_quota=bench.storage_policy.matter_quota_bytes)
     app.state.workbench = bench
     try:
