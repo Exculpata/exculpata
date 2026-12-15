@@ -110,6 +110,83 @@ from .store.research_attempts import ResearchAttemptMixin
 from .store.review import ReviewStoreMixin
 
 
+from functools import cache
+
+_WORKSPACE_SCHEMA_EPOCH = 56
+_WORKSPACE_SCHEMA_MOD = 100_000
+
+_BASE_SQLITE_MIGRATIONS = (
+    "migrations/sqlite/0002_milestone_a_workbench.sql",
+    "migrations/sqlite/0003_scalable_ingestion.sql",
+    "migrations/sqlite/0004_durable_answer_jobs.sql",
+    "migrations/sqlite/0005_identity_membership_audit.sql",
+    "migrations/sqlite/0006_oidc_auth_transactions.sql",
+    "migrations/sqlite/0007_matter_lifecycle.sql",
+    "migrations/sqlite/0008_conversation_organization.sql",
+    "migrations/sqlite/0009_source_library.sql",
+    "migrations/sqlite/0010_matter_notebook.sql",
+    "migrations/sqlite/0011_matter_media.sql",
+    "migrations/sqlite/0012_matter_media_purge_repair.sql",
+    "migrations/sqlite/0013_media_transcript_summary.sql",
+    "migrations/sqlite/0014_source_catalog.sql",
+    "migrations/sqlite/0015_matter_review_analysis.sql",
+    "migrations/sqlite/0016_report_builder.sql",
+    "migrations/sqlite/0017_matter_retention_and_preferences.sql",
+    "migrations/sqlite/0018_review_cockpit.sql",
+    "migrations/sqlite/0019_fair_ingest_scheduling.sql",
+    "migrations/sqlite/0020_processing_awareness.sql",
+    "migrations/sqlite/0021_research_and_full_review.sql",
+    "migrations/sqlite/0022_session_application_roles.sql",
+    "migrations/sqlite/0023_review_conversation_continuity.sql",
+    "migrations/sqlite/0024_review_source_content_basis.sql",
+    "migrations/sqlite/0025_intake_receipts.sql",
+    "migrations/sqlite/0026_source_byte_matches.sql",
+    "migrations/sqlite/0027_report_compilation.sql",
+    "migrations/sqlite/0028_full_text_review.sql",
+    "migrations/sqlite/0029_report_compilation_basis.sql",
+    "migrations/sqlite/0030_full_text_review_limits.sql",
+    "migrations/sqlite/0031_team_groups.sql",
+    "migrations/sqlite/0032_entity_workspace.sql",
+)
+
+_LATER_SQLITE_MIGRATIONS = (
+    "0034_evidence_assertions.sql",
+    "0035_matter_context_selection.sql",
+    "0036_answer_context.sql",
+    "0037_automatic_entity_discovery.sql",
+    "0038_matter_purpose.sql",
+    "0044_witness_inconsistency.sql",
+    "0045_discovery_review_view.sql",
+    "0046_discovery_review_identifier.sql",
+    "0047_discovery_identifier_case_uniqueness.sql",
+    "0048_discovery_review_codes.sql",
+    "0049_discovery_review_index.sql",
+    "0050_discovery_dat_opt.sql",
+    "0051_external_model_grants.sql",
+)
+
+
+def _schema_stamp(schema_version: int) -> int:
+    return _WORKSPACE_SCHEMA_EPOCH * _WORKSPACE_SCHEMA_MOD + (schema_version % _WORKSPACE_SCHEMA_MOD)
+
+
+@cache
+def _migration_statements(path: str) -> tuple[str, ...]:
+    source = resources.files("case_intelligence").joinpath(path).read_text(encoding="utf-8")
+    statements: list[str] = []
+    statement = ""
+    for line in source.splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            stripped = statement.strip()
+            if stripped and stripped.upper() != "PRAGMA FOREIGN_KEYS = ON;":
+                statements.append(stripped)
+            statement = ""
+    if statement.strip():
+        raise RuntimeError(f"Incomplete migration {path}.")
+    return tuple(statements)
+
+
 class WorkspaceStore(
     RecordDecoderMixin, MatterStoreMixin, AdmissionStoreMixin, ResearchStoreMixin, ResearchAttemptMixin,
     ReviewStoreMixin,
@@ -159,55 +236,50 @@ class WorkspaceStore(
         self.connection.execute("PRAGMA synchronous = FULL")
         self.connection.execute("PRAGMA busy_timeout = 5000")
         self.connection.execute("PRAGMA foreign_keys = ON")
-        case_policy_exists = self.connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='workbench_case_policy'"
-        ).fetchone() is not None
-        if case_policy_exists:
-            # Upgrade writer fences before old idempotent backfills encounter
-            # the previous writer version. No workers or recovery have started.
-            from .case_lifecycle_migration import migrate_case_lifecycle
-            migrate_case_lifecycle(self.connection)
-        for name in (
-            "migrations/sqlite/0002_milestone_a_workbench.sql",
-            "migrations/sqlite/0003_scalable_ingestion.sql",
-            "migrations/sqlite/0004_durable_answer_jobs.sql",
-            "migrations/sqlite/0005_identity_membership_audit.sql",
-            "migrations/sqlite/0006_oidc_auth_transactions.sql",
-            "migrations/sqlite/0007_matter_lifecycle.sql",
-            "migrations/sqlite/0008_conversation_organization.sql",
-            "migrations/sqlite/0009_source_library.sql",
-            "migrations/sqlite/0010_matter_notebook.sql",
-            "migrations/sqlite/0011_matter_media.sql",
-            "migrations/sqlite/0012_matter_media_purge_repair.sql",
-            "migrations/sqlite/0013_media_transcript_summary.sql",
-            "migrations/sqlite/0014_source_catalog.sql",
-            "migrations/sqlite/0015_matter_review_analysis.sql",
-            "migrations/sqlite/0016_report_builder.sql",
-            "migrations/sqlite/0017_matter_retention_and_preferences.sql",
-            "migrations/sqlite/0018_review_cockpit.sql",
-            "migrations/sqlite/0019_fair_ingest_scheduling.sql",
-            "migrations/sqlite/0020_processing_awareness.sql",
-            "migrations/sqlite/0021_research_and_full_review.sql",
-            "migrations/sqlite/0022_session_application_roles.sql",
-            "migrations/sqlite/0023_review_conversation_continuity.sql",
-            "migrations/sqlite/0024_review_source_content_basis.sql",
-            "migrations/sqlite/0025_intake_receipts.sql",
-            "migrations/sqlite/0026_source_byte_matches.sql",
-            "migrations/sqlite/0027_report_compilation.sql",
-            "migrations/sqlite/0028_full_text_review.sql",
-            "migrations/sqlite/0029_report_compilation_basis.sql",
-            "migrations/sqlite/0030_full_text_review_limits.sql",
-            "migrations/sqlite/0031_team_groups.sql",
-            "migrations/sqlite/0032_entity_workspace.sql",
-        ):
-            # The original organization backfill uses INSERT OR IGNORE, which
-            # runs BEFORE INSERT fences even for an already existing row.
-            if case_policy_exists and name.endswith("0008_conversation_organization.sql"):
-                continue
-            migration = resources.files("case_intelligence").joinpath(name).read_text(encoding="utf-8")
-            self.connection.executescript(migration)
+        self.connection.execute("PRAGMA temp_store = MEMORY")
+        self.connection.execute("PRAGMA cache_size = -32768")
+        self.connection.execute("PRAGMA mmap_size = 268435456")
+
+        schema_version = int(self.connection.execute("PRAGMA schema_version").fetchone()[0])
+        user_version = int(self.connection.execute("PRAGMA user_version").fetchone()[0])
+        if schema_version > 0 and user_version == _schema_stamp(schema_version):
+            # SQLite auto-increments schema_version on any DDL; a matching stamp
+            # proves all migrations and triggers are intact. Retain O(1) data checks.
+            if self.connection.execute(
+                "SELECT 1 FROM workbench_case_policy WHERE policy_version NOT IN (1,2) LIMIT 1"
+            ).fetchone():
+                raise RuntimeError("Unsupported case lifecycle policy version.")
+        else:
+            self._run_migrations()
+
+        from .case_lifecycle import CaseLifecycleRepository
+        self.case_lifecycle = CaseLifecycleRepository(self)
+        from .full_text_review_budget import backfill_legacy_ledgers
+        backfill_legacy_ledgers(self)
+        self._fail_legacy_active_reviews()
+
+    def _run_migrations(self) -> None:
+        from .appearance import migrate_appearance
+        from .case_lifecycle_guards import install_content_guards
+        from .case_lifecycle_migration import migrate_case_lifecycle
+        from .source_roles import migrate_source_roles
+
         with self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
+            case_policy_exists = self.connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='workbench_case_policy'"
+            ).fetchone() is not None
+            if case_policy_exists:
+                # Upgrade writer fences before old idempotent backfills encounter
+                # the previous writer version. No workers or recovery have started.
+                migrate_case_lifecycle(self.connection)
+            for name in _BASE_SQLITE_MIGRATIONS:
+                # The original organization backfill uses INSERT OR IGNORE, which
+                # runs BEFORE INSERT fences even for an already existing row.
+                if case_policy_exists and name.endswith("0008_conversation_organization.sql"):
+                    continue
+                for statement in _migration_statements(name):
+                    self.connection.execute(statement)
             report_section_columns = {
                 str(row[1]) for row in self.connection.execute("PRAGMA table_info(workbench_report_section)")
             }
@@ -215,97 +287,81 @@ class WorkspaceStore(
                 self.connection.execute(
                     "ALTER TABLE workbench_report_section ADD COLUMN compilation_basis TEXT NOT NULL DEFAULT ''"
                 )
-        if 'extractor_version' not in {row[1] for row in self.connection.execute('PRAGMA table_info(workbench_entity)')}:
-            migration = resources.files("case_intelligence").joinpath("migrations/sqlite/0033_entity_discovery.sql").read_text(encoding="utf-8")
-            self.connection.executescript('BEGIN IMMEDIATE;\n' + migration + '\nCOMMIT;')
-        for name in ('0034_evidence_assertions.sql', '0035_matter_context_selection.sql',
-                     '0036_answer_context.sql', '0037_automatic_entity_discovery.sql', '0038_matter_purpose.sql',
-                     '0044_witness_inconsistency.sql', '0045_discovery_review_view.sql',
-                     '0046_discovery_review_identifier.sql', '0047_discovery_identifier_case_uniqueness.sql',
-                     '0048_discovery_review_codes.sql',
-                     '0049_discovery_review_index.sql',
-                     '0050_discovery_dat_opt.sql', '0051_external_model_grants.sql'):
-            migration = resources.files("case_intelligence").joinpath("migrations/sqlite/" + name).read_text(encoding="utf-8")
-            try:
-                self.connection.executescript('BEGIN IMMEDIATE;\n' + migration + '\nCOMMIT;')
-            except sqlite3.DatabaseError as exc:
-                self.connection.rollback()
-                if name == '0047_discovery_identifier_case_uniqueness.sql':
-                    rows = list(self.connection.execute(
-                        "SELECT matter_id,identifier FROM workbench_discovery_identifier"))
-                    counts = {}
-                    for matter_id, value in rows:
-                        key = (matter_id, value.casefold())
-                        counts[key] = counts.get(key, 0) + 1
-                    invalid = [(matter_id, value) for matter_id, value in rows
-                               if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,19}[0-9]{1,12}", value) is None or counts[(matter_id, value.casefold())] > 1]
-                    raise RuntimeError(f"Team ID upgrade refused; resolve conflicting or unsupported values: {invalid!r}") from exc
-                raise
-        with self.connection:
-            self.connection.execute("BEGIN IMMEDIATE")
+            if "extractor_version" not in {
+                row[1] for row in self.connection.execute("PRAGMA table_info(workbench_entity)")
+            }:
+                for statement in _migration_statements("migrations/sqlite/0033_entity_discovery.sql"):
+                    self.connection.execute(statement)
+            for name in _LATER_SQLITE_MIGRATIONS:
+                try:
+                    for statement in _migration_statements("migrations/sqlite/" + name):
+                        self.connection.execute(statement)
+                except sqlite3.DatabaseError as exc:
+                    if self.connection.in_transaction:
+                        self.connection.rollback()
+                    if name == "0047_discovery_identifier_case_uniqueness.sql":
+                        rows = list(self.connection.execute(
+                            "SELECT matter_id,identifier FROM workbench_discovery_identifier"
+                        ))
+                        counts: dict[tuple[str, str], int] = {}
+                        for matter_id, value in rows:
+                            key = (matter_id, value.casefold())
+                            counts[key] = counts.get(key, 0) + 1
+                        invalid = [
+                            (matter_id, value)
+                            for matter_id, value in rows
+                            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,19}[0-9]{1,12}", value) is None
+                            or counts[(matter_id, value.casefold())] > 1
+                        ]
+                        raise RuntimeError(
+                            f"Team ID upgrade refused; resolve conflicting or unsupported values: {invalid!r}"
+                        ) from exc
+                    raise
             needs_speech_grants = self.connection.execute(
                 "SELECT 1 FROM sqlite_schema WHERE name IN "
                 "('workbench_matter_model_grant','workbench_model_destination') "
-                "AND instr(sql, ?) = 0 LIMIT 1", ("'transcription'",),
+                "AND instr(sql, ?) = 0 LIMIT 1",
+                ("'transcription'",),
             ).fetchone()
-            pending_migrations = []
+            pending_migrations: list[str] = []
             if needs_speech_grants:
-                speech_grants = resources.files("case_intelligence").joinpath(
-                    "migrations/sqlite/0052_speech_model_grants.sql").read_text(encoding="utf-8")
-                pending_migrations.append(("speech model grants", speech_grants))
-            production_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(workbench_discovery_production)")}
+                pending_migrations.append("migrations/sqlite/0052_speech_model_grants.sql")
+            production_columns = {
+                row[1] for row in self.connection.execute("PRAGMA table_info(workbench_discovery_production)")
+            }
             if "profile_positions_json" not in production_columns:
-                dat_profile = resources.files("case_intelligence").joinpath(
-                    "migrations/sqlite/0053_intake_dat_profile.sql").read_text(encoding="utf-8")
-                pending_migrations.append(("intake DAT profile", dat_profile))
-            if not self.connection.execute("SELECT 1 FROM sqlite_schema WHERE name='workbench_review_sweep'").fetchone():
-                pending_migrations.append(("review sweep", resources.files("case_intelligence").joinpath(
-                    "migrations/sqlite/0056_review_sweep.sql").read_text(encoding="utf-8")))
-            for name, migration in pending_migrations:
-                statement = ""
-                for line in migration.splitlines(keepends=True):
-                    statement += line
-                    if sqlite3.complete_statement(statement):
-                        self.connection.execute(statement)
-                        statement = ""
-                if statement.strip():
-                    raise RuntimeError(f"Incomplete migration {name}.")
+                pending_migrations.append("migrations/sqlite/0053_intake_dat_profile.sql")
+            if not self.connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='workbench_review_sweep'"
+            ).fetchone():
+                pending_migrations.append("migrations/sqlite/0056_review_sweep.sql")
+            for path in pending_migrations:
+                for statement in _migration_statements(path):
+                    self.connection.execute(statement)
             if pending_migrations and case_policy_exists:
-                from .case_lifecycle_guards import install_content_guards
                 install_content_guards(self.connection)
-            media_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(workbench_media_job)")}
+            media_columns = {
+                row[1] for row in self.connection.execute("PRAGMA table_info(workbench_media_job)")
+            }
             if "dispatch_kind" not in media_columns:
                 self.connection.execute(
                     "ALTER TABLE workbench_media_job ADD COLUMN dispatch_kind TEXT DEFAULT 'private' "
                     "CHECK(dispatch_kind IN ('private', 'api'))"
                 )
-        from .appearance import migrate_appearance
-        migrate_appearance(self.connection)
-        from .source_roles import migrate_source_roles
-        migrate_source_roles(self.connection)
-        from .case_lifecycle_migration import migrate_case_lifecycle
-        from .case_lifecycle import CaseLifecycleRepository
-        migrate_case_lifecycle(self.connection)
-        self.case_lifecycle = CaseLifecycleRepository(self)
-        from .full_text_review_budget import backfill_legacy_ledgers
-        backfill_legacy_ledgers(self)
-        session_columns = {
-            str(row[1])
-            for row in self.connection.execute("PRAGMA table_info(workbench_session)")
-        }
-        if "application_roles" not in session_columns:
-            with self.connection:
+            migrate_appearance(self.connection)
+            migrate_source_roles(self.connection)
+            migrate_case_lifecycle(self.connection)
+            session_columns = {
+                str(row[1]) for row in self.connection.execute("PRAGMA table_info(workbench_session)")
+            }
+            if "application_roles" not in session_columns:
                 self.connection.execute(
                     "ALTER TABLE workbench_session ADD COLUMN application_roles "
                     "TEXT NOT NULL DEFAULT '[]'"
                 )
-        research_columns = {
-            str(row[1])
-            for row in self.connection.execute(
-                "PRAGMA table_info(workbench_research_job)"
-            )
-        }
-        with self.connection:
+            research_columns = {
+                str(row[1]) for row in self.connection.execute("PRAGMA table_info(workbench_research_job)")
+            }
             if "conversation_id" not in research_columns:
                 self.connection.execute(
                     "ALTER TABLE workbench_research_job ADD COLUMN conversation_id TEXT"
@@ -318,19 +374,12 @@ class WorkspaceStore(
                 "CREATE INDEX IF NOT EXISTS workbench_research_job_conversation_idx "
                 "ON workbench_research_job(matter_id,conversation_id,created_at DESC,job_id)"
             )
-        catalog_columns = {
-            str(row[1])
-            for row in self.connection.execute(
-                "PRAGMA table_info(workbench_source_catalog)"
-            )
-        }
-        decision_columns = {
-            str(row[1])
-            for row in self.connection.execute(
-                "PRAGMA table_info(workbench_review_decision)"
-            )
-        }
-        with self.connection:
+            catalog_columns = {
+                str(row[1]) for row in self.connection.execute("PRAGMA table_info(workbench_source_catalog)")
+            }
+            decision_columns = {
+                str(row[1]) for row in self.connection.execute("PRAGMA table_info(workbench_review_decision)")
+            }
             if "content_basis_digest" not in catalog_columns:
                 self.connection.execute(
                     "ALTER TABLE workbench_source_catalog ADD COLUMN "
@@ -343,18 +392,27 @@ class WorkspaceStore(
                     "source_basis_digest TEXT NOT NULL DEFAULT '' "
                     "CHECK (source_basis_digest='' OR length(source_basis_digest)=64)"
                 )
-            # Any queued or running snapshot without a trustworthy same-version
-            # content basis must not resume. Fail it durably and require a fresh
-            # frozen population. Completed historical runs remain available.
+            final_schema_version = int(self.connection.execute("PRAGMA schema_version").fetchone()[0])
+            self.connection.execute(f"PRAGMA user_version = {_schema_stamp(final_schema_version)}")
+
+    def _fail_legacy_active_reviews(self) -> None:
+        # Any queued or running snapshot without a trustworthy same-version
+        # content basis must not resume. Fail it durably and require a fresh
+        # frozen population. Completed historical runs remain available.
+        legacy_query = (
+            "SELECT run.run_id,run.reviewed_count,run.snapshot_count "
+            "FROM workbench_review_run run WHERE run.state IN ('queued','running') "
+            "AND EXISTS (SELECT 1 FROM workbench_review_decision decision "
+            "WHERE decision.run_id=run.run_id "
+            "AND decision.source_basis_digest='') AND run.matter_id IN ("
+            "SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active')"
+        )
+        if self.connection.execute(legacy_query + " LIMIT 1").fetchone() is None:
+            return
+        with self.connection:
+            self.connection.execute("BEGIN IMMEDIATE")
             migration_now = self._now()
-            legacy_active = self._rows(
-                "SELECT run.run_id,run.reviewed_count,run.snapshot_count "
-                "FROM workbench_review_run run WHERE run.state IN ('queued','running') "
-                "AND EXISTS (SELECT 1 FROM workbench_review_decision decision "
-                "WHERE decision.run_id=run.run_id "
-                "AND decision.source_basis_digest='') AND run.matter_id IN ("
-                "SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active')"
-            )
+            legacy_active = self._rows(legacy_query)
             legacy_message = (
                 "This saved source check predates exact source-content tracking. "
                 "Start a new source check to freeze the current sources."

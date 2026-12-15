@@ -169,9 +169,18 @@ def charge_call_locked(db, run_id):
 def backfill_legacy_ledgers(workspace):
     """Preserve 0028 outcomes while refusing automatic unbudgeted legacy resume."""
     db = workspace.connection
+    pending_sql = (
+        "SELECT t.run_id FROM workbench_text_review t "
+        "LEFT JOIN workbench_text_review_budget b USING(run_id) "
+        "WHERE b.run_id IS NULL AND t.run_id IN ("
+        "SELECT run_id FROM workbench_review_run WHERE matter_id IN ("
+        "SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active'))"
+    )
+    if db.execute(pending_sql + " LIMIT 1").fetchone() is None:
+        return
     with db:
         db.execute("BEGIN IMMEDIATE")
-        rows = read_rows(db, "SELECT t.run_id FROM workbench_text_review t LEFT JOIN workbench_text_review_budget b USING(run_id) WHERE b.run_id IS NULL AND t.run_id IN (SELECT run_id FROM workbench_review_run WHERE matter_id IN (SELECT matter_id FROM workbench_matter_lifecycle WHERE state='active'))")
+        rows = read_rows(db, pending_sql)
         for row in rows:
             run_id = row[0]
             # Strip only duplicated source text. Preserve each stored locator,

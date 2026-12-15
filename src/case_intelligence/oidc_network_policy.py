@@ -7,8 +7,6 @@ import re
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from . import _idna as idna
-
 
 class RelayLimits(NamedTuple):
     connections: int
@@ -35,6 +33,17 @@ RELAY_ADMISSION_HEADROOM = 4
 RELAY_HEADER_CONNECTIONS = sum(limit.connections for limit in RELAY_LIMITS.values())
 RELAY_HEADER_SECONDS = 10
 
+_METADATA_IPV6 = (
+    ipaddress.IPv6Address((0xfd00 << 112) | (0xec2 << 96) | 0x254),
+    ipaddress.IPv6Address((0xfd20 << 112) | (0xce << 96) | 0x254),
+)
+_PINNABLE_PRIVATE_NETWORKS = (
+    ipaddress.ip_network((int.from_bytes(bytes((10, 0, 0, 0))), 8)),
+    ipaddress.ip_network((int.from_bytes(bytes((172, 16, 0, 0))), 12)),
+    ipaddress.ip_network((int.from_bytes(bytes((192, 168, 0, 0))), 16)),
+    ipaddress.ip_network((0xfc00 << 112, 7)),
+)
+
 
 def shared_relay_limits(roles):
     """A CONNECT authority shared by several roles must satisfy every role's ceiling."""
@@ -53,19 +62,9 @@ def pinnable(ip):
     # Explicit pins never authorize metadata/link-local/loopback/transition IPs.
     # Published AWS and Google IPv6 metadata endpoints are ULA; ordinary
     # private-address classification does not exclude these host services.
-    metadata = (
-        ipaddress.IPv6Address((0xfd00 << 112) | (0xec2 << 96) | 0x254),
-        ipaddress.IPv6Address((0xfd20 << 112) | (0xce << 96) | 0x254),
-    )
-    if ip in metadata:
+    if ip in _METADATA_IPV6:
         return False
-    private = (
-        ipaddress.ip_network((int.from_bytes(bytes((10, 0, 0, 0))), 8)),
-        ipaddress.ip_network((int.from_bytes(bytes((172, 16, 0, 0))), 12)),
-        ipaddress.ip_network((int.from_bytes(bytes((192, 168, 0, 0))), 16)),
-        ipaddress.ip_network((0xfc00 << 112, 7)),
-    )
-    return public_ip(ip) or any(ip in network for network in private)
+    return public_ip(ip) or any(ip in network for network in _PINNABLE_PRIVATE_NETWORKS)
 
 
 def public_ip(ip):
@@ -134,6 +133,7 @@ def authority(value: str) -> tuple[str, int]:
 def ascii_hostname(host: str) -> str:
     if host.isascii():
         return host
+    from . import _idna as idna
     try:
         # Match HTTPX's IDNA2008 encoding, preserving sharp-s hostname identity.
         return idna.encode(host.lower()).decode("ascii")

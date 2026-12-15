@@ -39,10 +39,18 @@ def install_content_guards(connection):
     """
     tables = [row[0] for row in connection.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'workbench_%'")]
+    existing_triggers = {row[0] for row in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'case_fence_%'")}
     for table in tables:
         if not re.fullmatch('workbench_[a-z0-9_]+', table):
             raise RuntimeError('Unexpected content table identity.')
         if table in _UNFENCED:
+            continue
+        if (
+            f'case_fence_{table}_insert' in existing_triggers
+            and f'case_fence_{table}_delete' in existing_triggers
+            and f'case_fence_{table}_update' in existing_triggers
+        ):
             continue
         columns = {row[1] for row in connection.execute(f'PRAGMA table_info("{table}")')}
         if 'matter_id' in columns:
