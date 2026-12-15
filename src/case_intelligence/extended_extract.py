@@ -491,6 +491,71 @@ def _extract_attachment_bytes(filename: str, media_type: str, raw: bytes) -> tup
     raise ValueError("Unsupported attachment format.")
 
 
+def _header_params_strictly_simple(value: str | None) -> bool:
+    if not value:
+        return True
+    if "*" in value or "\\" in value or "(" in value or ")" in value or "=?" in value:
+        return False
+    # Split on ';' outside quotes: if quotes are unbalanced or any param has
+    # unquoted spaces/specials, fail closed to policy.default.
+    if value.count('"') % 2 != 0:
+        return False
+    parts = value.split(";")
+    if not parts[0].strip() or any(ch.isspace() for ch in parts[0].strip()):
+        return False
+    for param in parts[1:]:
+        stripped = param.strip()
+        if not stripped:
+            continue
+        if "=" not in stripped:
+            return False
+        key, val = stripped.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if not key or not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+            return False
+        if val.startswith('"'):
+            if not (len(val) >= 2 and val.endswith('"') and val.count('"') == 2):
+                return False
+        elif not re.fullmatch(r"[A-Za-z0-9._+-]+", val):
+            return False
+    return True
+
+
+def _compat32_safe_for_attachments(message) -> bool:
+    stack = [message]
+    seen = 0
+    while stack:
+        part = stack.pop()
+        seen += 1
+        if seen > MAX_EMAIL_PARTS:
+            return False
+        if part.defects:
+            return False
+        media_type = (part.get_content_type() or "").casefold()
+        if media_type in {"multipart/related", "multipart/report"}:
+            return False
+        for header_name in ("Content-Type", "Content-Disposition"):
+            headers = part.get_all(header_name) or ()
+            if len(headers) > 1:
+                return False
+            for raw_hdr in headers:
+                if not _header_params_strictly_simple(" ".join(str(raw_hdr).split())):
+                    return False
+        if part.is_multipart():
+            stack.extend(part.get_payload())
+    return True
+
+
+def _parse_email_bytes(raw: bytes):
+    use_compat32 = raw.isascii() and b"=?" not in raw and b"*=" not in raw
+    if use_compat32:
+        message = BytesParser(policy=policy.compat32).parsebytes(raw)
+        if _compat32_safe_for_attachments(message):
+            return message
+    return BytesParser(policy=policy.default).parsebytes(raw)
+
+
 def extract_email_attachments(path: Path) -> EmailAttachmentExtraction:
     """Extract named document attachments separately from parent email text.
 
@@ -502,7 +567,7 @@ def extract_email_attachments(path: Path) -> EmailAttachmentExtraction:
         raise ValueError("The email exceeds the supported review limit.")
     raw = path.read_bytes()
     try:
-        message = BytesParser(policy=policy.default).parsebytes(raw)
+        message = _parse_email_bytes(raw)
     except Exception as exc:
         raise ValueError("That email is damaged or malformed.") from exc
     pending_check = [message]
