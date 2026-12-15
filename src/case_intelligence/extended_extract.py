@@ -501,8 +501,13 @@ def extract_email_attachments(path: Path) -> EmailAttachmentExtraction:
     if path.stat().st_size > MAX_TEXT_CONTAINER_BYTES:
         raise ValueError("The email exceeds the supported review limit.")
     raw = path.read_bytes()
+    email_policy = (
+        policy.compat32
+        if raw.isascii() and b"=?" not in raw and b"*=" not in raw
+        else policy.default
+    )
     try:
-        message = BytesParser(policy=policy.default).parsebytes(raw)
+        message = BytesParser(policy=email_policy).parsebytes(raw)
     except Exception as exc:
         raise ValueError("That email is damaged or malformed.") from exc
     pending_check = [message]
