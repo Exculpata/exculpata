@@ -128,3 +128,20 @@ def test_inplace_units_file_update_invalidates_incremental_chunk_cache(tmp_path)
             assert hit.leads[0].document_id == doc1.document_id
             assert stale.outcome == "no_hits_in_searched_material"
 
+        # Direct build_matter_search_index(..., reuse_chunks=...) also compares _doc_signature(store, doc).
+        from case_intelligence.matter_search import build_matter_search_index
+
+        base_idx = build_matter_search_index("m1", store, fingerprint="direct-v1")
+        try:
+            rebuilt_idx = build_matter_search_index(
+                "m1", store, fingerprint="direct-v2", reuse_chunks=base_idx._doc_chunks
+            )
+            try:
+                assert rebuilt_idx.searched_source_count == base_idx.searched_source_count == 2
+                assert len(rebuilt_idx.passages) == len(base_idx.passages)
+            finally:
+                rebuilt_idx.close()
+        finally:
+            base_idx.close()
+
+

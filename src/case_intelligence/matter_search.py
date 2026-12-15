@@ -783,7 +783,7 @@ def build_matter_search_index(
         ]
         for doc in docs:
             cached = reuse_chunks.get(doc.document_id) if reuse_chunks else None
-            if cached is not None and cached.signature == _doc_signature(doc):
+            if cached is not None and cached.signature == _doc_signature(store, doc):
                 ordered_chunks.append(cached)
             else:
                 ordered_chunks.append(_index_single_document(matter_id, store, doc))
