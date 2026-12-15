@@ -133,6 +133,17 @@ class EntityRepository:
     def snippet(excerpt, name, radius=90):
         """A short window around the first occurrence, as (before, match, after)."""
         text = ' '.join(excerpt.split())
+        needle = ' '.join(name.split()).casefold()
+        if not needle:
+            return (text[:2 * radius] + ('…' if len(text) > 2 * radius else ''), '', '')
+        if text.isascii() and needle.isascii():
+            found = text.lower().find(needle)
+            if found < 0:
+                return (text[:2 * radius] + ('…' if len(text) > 2 * radius else ''), '', '')
+            at, end_match = found, found + len(needle)
+            start, end = max(0, at - radius), min(len(text), end_match + radius)
+            return (('…' if start else '') + text[start:at], text[at:end_match],
+                    text[end_match:end] + ('…' if end < len(text) else ''))
         # Case-folding can change length (ß -> ss), so match in the folded text
         # and map positions back to the original characters.
         folded, origin = [], []
@@ -140,8 +151,7 @@ class EntityRepository:
             for part in char.casefold():
                 folded.append(part)
                 origin.append(index)
-        needle = ' '.join(name.split()).casefold()
-        found = ''.join(folded).find(needle) if needle else -1
+        found = ''.join(folded).find(needle)
         if found < 0:
             return (text[:2 * radius] + ('…' if len(text) > 2 * radius else ''), '', '')
         at, end_match = origin[found], origin[found + len(needle) - 1] + 1

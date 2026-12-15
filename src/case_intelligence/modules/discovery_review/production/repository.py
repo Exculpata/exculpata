@@ -273,6 +273,13 @@ class ProductionRepository:
             return cursor
         return CountedCursor(cursor, budget, 1 + statement.upper().count(' JOIN '))
 
+    def executemany(self, statement, parameters_seq):
+        cursor = self.db.connection.executemany(statement, parameters_seq)
+        budget = self.budget()
+        if budget is not None and cursor.rowcount >= 0:
+            budget.charge(cursor.rowcount, credit=not cursor.rowcount)
+        return cursor
+
     def retarget(self, matter_id, attempt_id, target):
         with self.transaction():
             self.execute('UPDATE workbench_discovery_production SET target=? WHERE matter_id=? AND attempt_id=?',
@@ -409,6 +416,23 @@ class ProductionRepository:
         with self.transaction():
             attempt = self.require_building(matter_id, attempt_id)
             accepted = rejected = 0
+            # Prefetch existing fingerprints per target table in one range query
+            # instead of issuing 2*N per-row SELECT/INSERT statements.
+            ordinals_by_table: dict[str, list[int]] = {}
+            for _event, category, ordinal, raw, _fingerprint in prepared:
+                if raw[0] not in {"header", "file_failure"}:
+                    table = TABLES[category]
+                    ordinals_by_table.setdefault(table, []).append(ordinal)
+            existing_by_table: dict[str, dict[int, str]] = {}
+            for table, ordinals in ordinals_by_table.items():
+                low, high = min(ordinals), max(ordinals)
+                rows = result_rows(self.execute(
+                    "SELECT ordinal,raw_fingerprint FROM " + table
+                    + " WHERE matter_id=? AND attempt_id=? AND ordinal>=? AND ordinal<=?",
+                    (matter_id, attempt_id, low, high),
+                ))
+                existing_by_table[table] = {int(row["ordinal"]): row["raw_fingerprint"] for row in rows}
+            pending_inserts: dict[str, list[tuple[object, ...]]] = {}
             for event, category, ordinal, raw, fingerprint in prepared:
                 kind, line, headers, cells, diagnostics, optional = raw
                 if event_value(event, "source_format", attempt["source_format"]) != attempt["source_format"]:
@@ -435,20 +459,25 @@ class ProductionRepository:
                     attempt["file_failure"] = failure
                     continue
                 table = TABLES[category]
-                old = self.execute(
-                    "SELECT raw_fingerprint FROM " + table + " WHERE matter_id=? AND attempt_id=? AND ordinal=?",
-                    (matter_id, attempt_id, ordinal)).fetchone()
-                if old is not None:
-                    if old[0] != fingerprint:
+                known = existing_by_table[table]
+                old_fp = known.get(ordinal)
+                if old_fp is not None:
+                    if old_fp != fingerprint:
                         raise ProductionConflict("An immutable production record changed on replay.")
                     continue
-                self.execute(
-                    "INSERT INTO " + table + " (matter_id,attempt_id,ordinal,kind,line,headers_json,cells_json,"
-                    "diagnostics_json,optional_values_json,raw_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (matter_id, attempt_id, ordinal, *raw, fingerprint))
+                known[ordinal] = fingerprint
+                pending_inserts.setdefault(table, []).append(
+                    (matter_id, attempt_id, ordinal, *raw, fingerprint)
+                )
                 inserted += 1
                 accepted += kind == "accepted"
                 rejected += kind == "rejected"
+            for table, rows_to_write in pending_inserts.items():
+                self.executemany(
+                    "INSERT INTO " + table + " (matter_id,attempt_id,ordinal,kind,line,headers_json,cells_json,"
+                    "diagnostics_json,optional_values_json,raw_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    rows_to_write,
+                )
             self.execute(
                 "UPDATE workbench_discovery_production SET accepted_count=accepted_count+?,"
                 "rejected_count=rejected_count+?,updated_at=? WHERE matter_id=? AND attempt_id=?",
