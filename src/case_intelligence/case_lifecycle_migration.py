@@ -7,9 +7,7 @@ import sqlite3
 from .case_lifecycle_guards import install_content_guards
 
 
-@cache
-def _cached_statements(path: str, label: str) -> tuple[str, ...]:
-    source = resources.files('case_intelligence').joinpath(path).read_text(encoding='utf-8')
+def _split_statements(source: str, label: str) -> tuple[str, ...]:
     statements: list[str] = []
     statement = ''
     for line in source.splitlines(keepends=True):
@@ -21,6 +19,30 @@ def _cached_statements(path: str, label: str) -> tuple[str, ...]:
     if statement.strip():
         raise RuntimeError(f'Incomplete {label}.')
     return tuple(statements)
+
+
+@cache
+def _case_lifecycle_migrations() -> dict[str, tuple[str, ...]]:
+    return {
+        '0040': _split_statements(
+            resources.files('case_intelligence').joinpath(
+                'migrations/sqlite/0040_case_lifecycle.sql'
+            ).read_text(encoding='utf-8'),
+            'case lifecycle migration',
+        ),
+        '0041': _split_statements(
+            resources.files('case_intelligence').joinpath(
+                'migrations/sqlite/0041_case_exit_authority.sql'
+            ).read_text(encoding='utf-8'),
+            'exit authority migration',
+        ),
+        '0042': _split_statements(
+            resources.files('case_intelligence').joinpath(
+                'migrations/sqlite/0042_case_oidc_authorization.sql'
+            ).read_text(encoding='utf-8'),
+            'case OIDC authorization migration',
+        ),
+    }
 
 
 def migrate_case_lifecycle(connection: sqlite3.Connection) -> None:
@@ -47,9 +69,7 @@ def migrate_case_lifecycle(connection: sqlite3.Connection) -> None:
             migrate_oidc_authorization(connection)
             install_content_guards(connection)
             return
-        statements = _cached_statements(
-            'migrations/sqlite/0040_case_lifecycle.sql', 'case lifecycle migration'
-        )
+        statements = _case_lifecycle_migrations()['0040']
         original_rename_mode = connection.execute('PRAGMA legacy_alter_table').fetchone()[0]
         try:
             for statement in statements:
@@ -65,14 +85,10 @@ def migrate_exit_authority(connection):
     if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
                           "AND name='workbench_case_purge_authority'").fetchone():
         return
-    for statement in _cached_statements(
-        'migrations/sqlite/0041_case_exit_authority.sql', 'exit authority migration'
-    ):
+    for statement in _case_lifecycle_migrations()['0041']:
         connection.execute(statement)
 
 
 def migrate_oidc_authorization(connection):
-    for statement in _cached_statements(
-        'migrations/sqlite/0042_case_oidc_authorization.sql', 'case OIDC authorization migration'
-    ):
+    for statement in _case_lifecycle_migrations()['0042']:
         connection.execute(statement)

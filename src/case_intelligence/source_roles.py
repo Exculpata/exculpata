@@ -9,9 +9,16 @@ from .store_records import WorkspaceProblem
 
 
 @cache
-def _source_role_migration_statements(path: str) -> tuple[str, ...]:
-    sql = resources.files('case_intelligence').joinpath(path).read_text()
-    return tuple(statement for statement in sql.split(';') if statement.strip())
+def _source_role_migrations() -> dict[str, tuple[str, ...]]:
+    loaded: dict[str, tuple[str, ...]] = {}
+    for name in (
+        'migrations/sqlite/0039_source_roles.sql',
+        'migrations/sqlite/0054_trial_roles.sql',
+        'migrations/sqlite/0055_trial_review.sql',
+    ):
+        sql = resources.files('case_intelligence').joinpath(name).read_text(encoding='utf-8')
+        loaded[name] = tuple(statement for statement in sql.split(';') if statement.strip())
+    return loaded
 
 
 SOURCE_ROLE_LABELS = {
@@ -45,8 +52,9 @@ def migrate_source_roles(connection):
             migrations.append('migrations/sqlite/0054_trial_roles.sql')
         if not connection.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workbench_trial_review'").fetchone():
             migrations.append('migrations/sqlite/0055_trial_review.sql')
+        statements_by_path = _source_role_migrations()
         for path in migrations:
-            for statement in _source_role_migration_statements(path):
+            for statement in statements_by_path[path]:
                 connection.execute(statement)
         if migrations and connection.execute(
             "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workbench_case_policy'"
