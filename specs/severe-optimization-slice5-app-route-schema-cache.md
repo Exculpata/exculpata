@@ -4,14 +4,15 @@
 
 - **Goal (restated in our own words):** Eliminate the redundant per-instance Pydantic `TypeAdapter` and `Dependant` recompilation inside `create_workbench_app()` so warm workbench instantiation drops from ~830 ms to < 100 ms (~10x–20x faster) while preserving strict per-app runtime isolation, CSRF/authority dependency bindings, `dependency_overrides`, and OpenAPI parity (`docs/IDEAL.md` A1–A3, L1–L3, E1–E4). User-visible outcome: restarting the workbench server, spawning isolated test apps, and running local verification workflows become dramatically faster with zero behavioral changes.
 - **Expected files to touch:**
+  - `src/case_intelligence/app_context.py`
   - `src/case_intelligence/workbench.py`
   - `tests/test_workbench_app_startup_optimization.py`
 - **Acceptance check:**
   - `create_workbench_app_warm_ms` drops from ~939 ms (`main`) / ~829 ms (after Slice 1) to ~114 ms (>= 7x–8x faster, >= 225 cached route blueprints).
   - Two concurrently created `create_workbench_app()` instances against separate runtime directories maintain complete isolation across routes, CSRF dependencies, matters, and `dependency_overrides`.
-  - OpenAPI schemas generated from cached and uncached `create_workbench_app()` builds match identically.
-  - Routes with nested `Depends`, mutable/unhashable defaults, or non-function endpoints fail closed and fall back to standard `APIRoute.__init__`.
-  - `make compile`, `make fixture-check`, `make network-contract`, `scripts/rename_contract_check.py`, `ruff check`, and workbench HTTP/auth/CSRF/lifecycle/import-boundary tests all pass.
+  - OpenAPI schemas generated from cached and genuinely uncached `create_workbench_app()` builds match identically.
+  - Routes with `Security`, nested `Depends`, closure-bearing options, unsupported `FieldInfo` attributes, or non-empty mutable defaults fail closed and fall back to standard `APIRoute.__init__`.
+  - `make compile`, `make fixture-check`, `make network-contract`, `scripts/rename_contract_check.py`, `ruff check`, `test_source_size_ratchet.py`, and workbench HTTP/auth/CSRF/lifecycle/import-boundary tests all pass.
 - **Issue link:** User-directed multi-slice optimization campaign Wave 2 (aligned with `VISION.md` and `docs/IDEAL.md`).
 
 ## Problem
@@ -28,13 +29,13 @@
 
 ## Approach
 
-1. Attach a fail-closed `_CachedSchemaAPIRoute(APIRoute)` subclass to `app.router.route_class` inside `create_workbench_app()`.
-2. Key an immutable, lock-guarded, bounded `_RouteBlueprint` cache by `(path, endpoint.__code__, endpoint.__name__, sorted_methods, annotations_sig, defaults_sig, kwdefaults_sig, route_deps_sig, scalar_route_options)`.
+1. Define a fail-closed `CachedSchemaAPIRoute(APIRoute)` subclass in `src/case_intelligence/app_context.py` (keeping `workbench.py` within its 1,040-line composition-root ratchet) and attach it to `app.router.route_class` inside `create_workbench_app()`.
+2. Key an immutable, lock-guarded, bounded `_RouteBlueprint` cache by `(path, endpoint_signature, sorted_methods, route_dependencies_signatures, scalar_route_options)`, including typed defaults (`(type(val), val)`), Pydantic metadata value tuples, `Header.convert_underscores`, `Depends.scope`, and each dependency callable's own signature/annotations/defaults.
 3. Cache ONLY routes where:
-   - `endpoint` is a plain function (`inspect.isfunction`),
-   - all annotations, non-`Depends` defaults, and scalar options are strictly hashable and immutable (mutable defaults like `Form(default=[])` fail closed and bypass the cache),
-   - every `Depends` callable is a plain function and the compiled `Dependant` tree has depth <= 1 with exact positional correspondence to `(route_dependencies, param_dependencies)`.
-4. On a cache hit, copy immutable compiled `ModelField`s (`body_field`, `response_field`, `response_fields`, `stream_item_field`) and regex path matchers, shallow-clone `Dependant` and its direct child `Dependant`s via `dataclasses.replace(..., call=live_callable)` bound strictly to the **new** app's closures, bind fresh `dependency_overrides_provider`, and build a fresh ASGI handler via `request_response(self.get_route_handler())`.
+   - `endpoint` and all `Depends` callables are plain unwrapped functions with `type(dep) is Depends` (rejecting `Security` and custom subclasses),
+   - all annotations, defaults, and scalar options are strictly hashable and non-closure-bearing (with a private `_EMPTY_LIST` sentinel for Pydantic v2 `Form(default=[])`, while non-empty mutable defaults and unsupported `FieldInfo` attributes like `validation_alias`/`json_schema_extra`/`examples` fail closed),
+   - the compiled `Dependant` tree has depth <= 1 with exact positional correspondence to `(route_dependencies, param_dependencies)`.
+4. On a cache hit, copy immutable compiled `ModelField`s and path regexes, preserve docstring-derived default `description` separately from per-route overrides, shallow-clone `param_convertors` and `Dependant` (and its direct child `Dependant`s + param lists) bound strictly to the **new** app's closures, bind fresh `dependency_overrides_provider`, and build a fresh ASGI handler via `request_response(self.get_route_handler())`.
 
 ## What It Could Break
 
