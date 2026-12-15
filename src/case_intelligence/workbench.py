@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .app_context import query_url as _query_url
+from .app_context import CachedSchemaAPIRoute as _CachedSchemaAPIRoute, query_url as _query_url
 from .request_authority import _MatterResponseSendLeaseMiddleware as _MatterResponseSendLeaseMiddleware
 
 from case_intelligence.legacy_names import LEGACY_ENV_PREFIX
@@ -648,6 +648,7 @@ def create_workbench_app(
         bench.close()
 
     app = FastAPI(title=PRODUCT_NAME, description=PRODUCT_DESCRIPTION, lifespan=lifespan)
+    app.router.route_class = _CachedSchemaAPIRoute
     app.add_middleware(RawUploadLimitMiddleware, handoff_quota=bench.storage_policy.matter_quota_bytes)
     app.state.workbench = bench
     try:
