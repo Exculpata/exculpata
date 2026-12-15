@@ -237,11 +237,6 @@ def _parse_table_sections(
         raise AssistantToolError(str(exc)) from exc
 
 
-def _parse_table_rows(text: str) -> tuple[list[str], list[dict[str, str]]]:
-    cols, tagged = _parse_table_sections([("Line 1", "", text)])
-    return cols, [row for row, _, _ in tagged]
-
-
 def _sort_table_rows(
     matched: list[tuple[dict[str, str], str, str]], sort_by: str, sort_order: str,
 ) -> list[tuple[dict[str, str], str, str]]:
