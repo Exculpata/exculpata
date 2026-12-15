@@ -140,6 +140,12 @@ _ANAPHORIC_PRONOUN_RE = re.compile(
 )
 
 
+_HAS_DIGIT_RE = re.compile(r"\d")
+_MONTH_HINT_RE = re.compile(rf"\b(?:{_MONTH_NAME_PATTERN})\b", re.IGNORECASE)
+_ISO_DATE_EXACT_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_MONEY_DECIMAL_EXACT_RE = re.compile(r"\d+\.\d{2}")
+
+
 def _validated_iso_date(year: int, month: int, day: int) -> str | None:
     if not (1000 <= year <= 2999):
         return None
@@ -160,17 +166,20 @@ def _expand_two_digit_year(raw_year: str) -> int:
 def iter_canonical_date_matches(text: str) -> tuple[tuple[int, int, str], ...]:
     """Return non-overlapping (start, end, YYYY-MM-DD) date spans found in text."""
     source = text or ""
+    if not source or not _HAS_DIGIT_RE.search(source):
+        return ()
+    has_dash = "-" in source
+    has_slash = "/" in source
+    has_month = _MONTH_HINT_RE.search(source) is not None
+    if not (has_dash or has_slash or has_month):
+        return ()
     candidates: list[tuple[int, int, str]] = []
-    for match in _ISO_DATE_RE.finditer(source):
-        iso = _validated_iso_date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
-        if iso:
-            candidates.append((match.start(), match.end(), iso))
-    for match in _ISO_SLASH_DATE_RE.finditer(source):
-        iso = _validated_iso_date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
-        if iso:
-            candidates.append((match.start(), match.end(), iso))
-    for pattern in (_SLASH_DATE_RE, _US_DASH_DATE_RE):
-        for match in pattern.finditer(source):
+    if has_dash:
+        for match in _ISO_DATE_RE.finditer(source):
+            iso = _validated_iso_date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+            if iso:
+                candidates.append((match.start(), match.end(), iso))
+        for match in _US_DASH_DATE_RE.finditer(source):
             first, second = int(match.group(1)), int(match.group(2))
             year = _expand_two_digit_year(match.group(3))
             if 1 <= first <= 12:
@@ -182,27 +191,50 @@ def iter_canonical_date_matches(text: str) -> tuple[tuple[int, int, str], ...]:
             iso = _validated_iso_date(year, mo, day)
             if iso:
                 candidates.append((match.start(), match.end(), iso))
-    for match in _MDY_RE.finditer(source):
-        mo = _MONTH_MAP.get(match.group(1).casefold())
-        if mo:
-            iso = _validated_iso_date(int(match.group(3)), mo, int(match.group(2)))
+    if has_slash:
+        for match in _ISO_SLASH_DATE_RE.finditer(source):
+            iso = _validated_iso_date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
             if iso:
                 candidates.append((match.start(), match.end(), iso))
-    for match in _DMY_RE.finditer(source):
-        mo = _MONTH_MAP.get(match.group(2).casefold())
-        if mo:
-            iso = _validated_iso_date(int(match.group(3)), mo, int(match.group(1)))
+        for match in _SLASH_DATE_RE.finditer(source):
+            first, second = int(match.group(1)), int(match.group(2))
+            year = _expand_two_digit_year(match.group(3))
+            if 1 <= first <= 12:
+                mo, day = first, second
+            elif 13 <= first <= 31 and 1 <= second <= 12:
+                day, mo = first, second
+            else:
+                continue
+            iso = _validated_iso_date(year, mo, day)
             if iso:
                 candidates.append((match.start(), match.end(), iso))
-    for match in _DMY_SEP_RE.finditer(source):
-        mo = _MONTH_MAP.get(match.group(2).casefold())
-        if mo:
-            iso = _validated_iso_date(
-                _expand_two_digit_year(match.group(3)), mo, int(match.group(1))
-            )
-            if iso:
-                candidates.append((match.start(), match.end(), iso))
+    if has_month:
+        for match in _MDY_RE.finditer(source):
+            mo = _MONTH_MAP.get(match.group(1).casefold())
+            if mo:
+                iso = _validated_iso_date(int(match.group(3)), mo, int(match.group(2)))
+                if iso:
+                    candidates.append((match.start(), match.end(), iso))
+        for match in _DMY_RE.finditer(source):
+            mo = _MONTH_MAP.get(match.group(2).casefold())
+            if mo:
+                iso = _validated_iso_date(int(match.group(3)), mo, int(match.group(1)))
+                if iso:
+                    candidates.append((match.start(), match.end(), iso))
+        if has_dash or has_slash:
+            for match in _DMY_SEP_RE.finditer(source):
+                mo = _MONTH_MAP.get(match.group(2).casefold())
+                if mo:
+                    iso = _validated_iso_date(
+                        _expand_two_digit_year(match.group(3)), mo, int(match.group(1))
+                    )
+                    if iso:
+                        candidates.append((match.start(), match.end(), iso))
 
+    if not candidates:
+        return ()
+    if len(candidates) == 1:
+        return (candidates[0],)
     candidates.sort(key=lambda item: (item[0], -(item[1] - item[0])))
     selected: list[tuple[int, int, str]] = []
     last_end = -1
@@ -214,10 +246,7 @@ def iter_canonical_date_matches(text: str) -> tuple[tuple[int, int, str], ...]:
     return tuple(selected)
 
 
-def strip_canonical_dates(text: str) -> str:
-    """Replace recognized date spans with spaces while preserving non-date tokens."""
-    source = text or ""
-    matches = iter_canonical_date_matches(source)
+def _mask_spans(source: str, matches: tuple[tuple[int, int, str], ...]) -> str:
     if not matches:
         return source
     parts: list[str] = []
@@ -230,47 +259,70 @@ def strip_canonical_dates(text: str) -> str:
     return "".join(parts)
 
 
+def strip_canonical_dates(text: str) -> str:
+    """Replace recognized date spans with spaces while preserving non-date tokens."""
+    source = text or ""
+    matches = iter_canonical_date_matches(source)
+    return _mask_spans(source, matches)
+
+
 def extract_canonical_amounts(text: str) -> frozenset[str]:
+    source = text or ""
+    if not source or not _HAS_DIGIT_RE.search(source):
+        return frozenset()
     found: set[str] = set()
-    for match in _MONEY_RE.finditer(text or ""):
-        whole = match.group(1) or match.group(3) or match.group(5)
+    for match in _MONEY_RE.finditer(source):
+        g1 = match.group(1)
+        if g1 is not None:
+            whole, frac = g1, match.group(2)
+        else:
+            g3 = match.group(3)
+            if g3 is not None:
+                whole, frac = g3, match.group(4)
+            else:
+                whole, frac = match.group(5), match.group(6)
         if not whole:
             continue
-        if match.group(1) is not None:
-            frac = match.group(2)
-        elif match.group(3) is not None:
-            frac = match.group(4)
-        else:
-            frac = match.group(6)
-        raw = whole.replace(",", "") + ("." + frac if frac else "")
-        try:
-            dec = Decimal(raw).quantize(Decimal("0.01"))
-        except InvalidOperation:
-            continue
-        if dec >= Decimal("1.00") or (match.group(1) is not None and dec >= Decimal("0.00")):
-            found.add(f"{dec:.2f}")
+        whole_int = int(whole.replace(",", "")) if "," in whole else int(whole)
+        if whole_int >= 1 or g1 is not None:
+            cents = (int(frac) * 10 if len(frac) == 1 else int(frac)) if frac else 0
+            found.add(f"{whole_int}.{cents:02d}")
     return frozenset(found)
 
 
-def extract_canonical_ids(text: str) -> frozenset[str]:
-    masked = strip_canonical_dates(_ISO_TIMESTAMP_RE.sub(" ", text or ""))
+def _extract_ids_from_masked(masked: str) -> frozenset[str]:
     found: set[str] = set()
     for match in _ID_RE.finditer(masked):
         token = match.group(0).casefold()
         # Exclude plain ISO dates (YYYY-MM-DD) from generic identifiers.
-        if _ISO_DATE_RE.fullmatch(token):
+        if "-" in token and _ISO_DATE_RE.fullmatch(token):
             continue
         found.add(token)
     return frozenset(found)
 
 
+def extract_canonical_ids(text: str) -> frozenset[str]:
+    source = text or ""
+    if not source or not _HAS_DIGIT_RE.search(source):
+        return frozenset()
+    no_ts = _ISO_TIMESTAMP_RE.sub(" ", source) if (":" in source and "-" in source) else source
+    masked = strip_canonical_dates(no_ts)
+    return _extract_ids_from_masked(masked)
+
+
 def extract_canonical_dates(text: str) -> frozenset[str]:
-    return frozenset(iso for _start, _end, iso in iter_canonical_date_matches(text))
+    matches = iter_canonical_date_matches(text)
+    if not matches:
+        return frozenset()
+    return frozenset(iso for _start, _end, iso in matches)
 
 
 def extract_canonical_times(text: str) -> frozenset[str]:
+    source = text or ""
+    if not source or ":" not in source:
+        return frozenset()
     found: set[str] = set()
-    for match in _CLOCK_RE.finditer(text or ""):
+    for match in _CLOCK_RE.finditer(source):
         hh, mm = int(match.group(1)), int(match.group(2))
         ampm = (match.group(3) or "").replace(".", "").casefold()
         if ampm == "pm" and hh < 12:
@@ -280,6 +332,26 @@ def extract_canonical_times(text: str) -> frozenset[str]:
         if 0 <= hh <= 23 and 0 <= mm <= 59:
             found.add(f"{hh:02d}:{mm:02d}")
     return frozenset(found)
+
+
+def extract_canonical_anchors(
+    text: str,
+) -> tuple[frozenset[str], frozenset[str], frozenset[str], frozenset[str]]:
+    """Extract (amounts, ids, dates, times) in a single date-scan pass."""
+    source = text or ""
+    if not source or not _HAS_DIGIT_RE.search(source):
+        return (frozenset(), frozenset(), frozenset(), frozenset())
+    amounts = extract_canonical_amounts(source)
+    times = extract_canonical_times(source)
+    date_matches = iter_canonical_date_matches(source)
+    dates = frozenset(iso for _start, _end, iso in date_matches) if date_matches else frozenset()
+    if ":" in source and "-" in source:
+        no_ts = _ISO_TIMESTAMP_RE.sub(" ", source)
+        masked = _mask_spans(source, date_matches) if no_ts == source else strip_canonical_dates(no_ts)
+    else:
+        masked = _mask_spans(source, date_matches)
+    ids = _extract_ids_from_masked(masked)
+    return amounts, ids, dates, times
 
 
 def substantive_tokens(text: str) -> tuple[str, ...]:
@@ -482,6 +554,8 @@ def short_excerpt(
     query: str,
     exact_targets: Sequence[str],
     limit: int = MAX_EXCERPT_SNIPPET_CHARS,
+    *,
+    query_terms: Sequence[str] | None = None,
 ) -> str:
     """Return a concise excerpt centered on the strongest exact key or query-term hit."""
     cleaned = " ".join((text or "").split()).strip()
@@ -493,7 +567,7 @@ def short_excerpt(
     for target in exact_targets:
         if not target:
             continue
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", target):
+        if _ISO_DATE_EXACT_RE.fullmatch(target):
             if date_matches is None:
                 date_matches = iter_canonical_date_matches(cleaned)
             for d_start, _d_end, d_iso in date_matches:
@@ -504,7 +578,7 @@ def short_excerpt(
                 break
         # Match raw or comma-formatted dollar amounts and exact IDs
         candidates = [target.casefold()]
-        if re.fullmatch(r"\d+\.\d{2}", target):
+        if _MONEY_DECIMAL_EXACT_RE.fullmatch(target):
             whole, frac = target.split(".")
             with_commas = f"{int(whole):,}"
             candidates.extend((
@@ -522,7 +596,11 @@ def short_excerpt(
         if hit_pos is not None:
             break
     if hit_pos is None:
-        q_terms = sorted(set(substantive_tokens(strip_canonical_dates(query))), key=lambda t: -len(t))
+        q_terms = (
+            query_terms
+            if query_terms is not None
+            else sorted(set(substantive_tokens(strip_canonical_dates(query))), key=lambda t: -len(t))
+        )
         for term in q_terms:
             pos = lowered.find(term)
             if pos >= 0:
@@ -553,6 +631,9 @@ def default_find_hint(
     passage_exact_ids: Iterable[str],
     passage_text: str,
     query: str,
+    *,
+    query_terms: Sequence[str] | None = None,
+    query_dates: frozenset[str] | None = None,
 ) -> str:
     if passage_find_hint:
         return passage_find_hint
@@ -561,10 +642,15 @@ def default_find_hint(
     for ident in sorted(passage_exact_ids):
         if ident in q_lower and ident in t_lower:
             return ident
-    for term in sorted(set(substantive_tokens(strip_canonical_dates(query))), key=lambda t: -len(t)):
+    terms = (
+        query_terms
+        if query_terms is not None
+        else sorted(set(substantive_tokens(strip_canonical_dates(query))), key=lambda t: -len(t))
+    )
+    for term in terms:
         if term in t_lower:
             return term
-    q_dates = extract_canonical_dates(query)
+    q_dates = query_dates if query_dates is not None else extract_canonical_dates(query)
     if q_dates:
         for d_start, d_end, d_iso in iter_canonical_date_matches(passage_text):
             if d_iso in q_dates:

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from itertools import pairwise
-from collections import Counter
 from dataclasses import dataclass
 import hashlib
 import logging
@@ -24,10 +23,7 @@ from .matter_search_query import (
     all_query_tokens,
     decompose_query,
     default_find_hint,
-    extract_canonical_amounts,
-    extract_canonical_dates,
-    extract_canonical_ids,
-    extract_canonical_times,
+    extract_canonical_anchors,
     fts_query_tokens,
     query_proper_nouns,
     short_excerpt,
@@ -52,6 +48,7 @@ _ROW_PREFIX_RE = re.compile(r"^Row\s+(\d+):\s*(.*)$")
 _CSV_CELL_RE = re.compile(r"^(\d+):\s*(.*)$")
 _XLSX_CELL_RE = re.compile(r"^([A-Za-z]+)\d+:\s*(.*)$")
 _SHEET_LABEL_RE = re.compile(r"^(.+?),\s*rows\s+\d+[–-]\d+$", re.IGNORECASE)
+_EXACT_SIGNAL_TYPES = frozenset({"exact_id", "exact_amount", "exact_date", "exact_time"})
 
 
 @dataclass(frozen=True)
@@ -298,6 +295,7 @@ def _make_passage(
 ) -> IndexedPassage:
     meta_text = f"{doc.display_name} {location} {attachment_name}".replace("_", " ")
     anchor_text = f"{text}\n{meta_text}"
+    exact_amounts, exact_ids, exact_dates, exact_times = extract_canonical_anchors(anchor_text)
     return IndexedPassage(
         passage_key=passage_key,
         dedupe_key=dedupe_key,
@@ -315,10 +313,10 @@ def _make_passage(
         location=location,
         text=text,
         raw_text=raw_text or text,
-        exact_amounts=extract_canonical_amounts(anchor_text),
-        exact_ids=extract_canonical_ids(anchor_text),
-        exact_dates=extract_canonical_dates(anchor_text),
-        exact_times=extract_canonical_times(anchor_text),
+        exact_amounts=exact_amounts,
+        exact_ids=exact_ids,
+        exact_dates=exact_dates,
+        exact_times=exact_times,
         attachment_name=attachment_name,
         attachment_part_index=attachment_part_index,
         row_number=row_number,
@@ -328,6 +326,8 @@ def _make_passage(
 
 
 def _exact_keys_blob(passage: IndexedPassage) -> str:
+    if not (passage.exact_amounts or passage.exact_ids or passage.exact_dates or passage.exact_times):
+        return ""
     parts = [
         *(f"amt_{a.replace('.', '_')}" for a in sorted(passage.exact_amounts)),
         *(f"id_{i.replace('-', '_')}" for i in sorted(passage.exact_ids)),
@@ -335,6 +335,243 @@ def _exact_keys_blob(passage: IndexedPassage) -> str:
         *(f"tm_{t.replace(':', '_')}" for t in sorted(passage.exact_times)),
     ]
     return " ".join(parts)
+
+
+@dataclass(frozen=True, slots=True)
+class _DocIndexChunk:
+    signature: tuple[str, str, str, str, int]
+    document_id: str
+    display_name_cf: str
+    searched: bool
+    passages: tuple[IndexedPassage, ...]
+    passage_tokens: tuple[frozenset[str], ...]
+    passage_bigrams: tuple[frozenset[tuple[str, str]], ...]
+    exact_keys: tuple[str, ...]
+    unsearched: tuple[UnsearchedItem, ...]
+    truncated: tuple[str, ...]
+    extracted_attachments: int
+    indexed_rows: int
+
+
+def _doc_signature(doc: PilotDocument) -> tuple[str, str, str, str, int]:
+    return (doc.version_id, doc.state, doc.units_file, doc.stored_name, len(doc.units))
+
+
+def _index_single_document(
+    matter_id: str,
+    store: PilotStore,
+    doc: PilotDocument,
+) -> _DocIndexChunk:
+    sig = _doc_signature(doc)
+    name_cf = doc.display_name.casefold()
+    if doc.state != "ready":
+        return _DocIndexChunk(
+            signature=sig,
+            document_id=doc.document_id,
+            display_name_cf=name_cf,
+            searched=False,
+            passages=(),
+            passage_tokens=(),
+            passage_bigrams=(),
+            exact_keys=(),
+            unsearched=(
+                UnsearchedItem(
+                    source_name=doc.display_name,
+                    kind="unreadable_source",
+                    reason=doc.message or f"Source state is {doc.state}; cannot be searched.",
+                    document_id=doc.document_id,
+                ),
+            ),
+            truncated=(),
+            extracted_attachments=0,
+            indexed_rows=0,
+        )
+    units = doc.parsed_units()
+    if not units:
+        return _DocIndexChunk(
+            signature=sig,
+            document_id=doc.document_id,
+            display_name_cf=name_cf,
+            searched=False,
+            passages=(),
+            passage_tokens=(),
+            passage_bigrams=(),
+            exact_keys=(),
+            unsearched=(
+                UnsearchedItem(
+                    source_name=doc.display_name,
+                    kind="no_extracted_text",
+                    reason=doc.message or "No searchable text was extracted from this source.",
+                    document_id=doc.document_id,
+                ),
+            ),
+            truncated=(),
+            extracted_attachments=0,
+            indexed_rows=0,
+        )
+
+    passages: list[IndexedPassage] = []
+    unsearched: list[UnsearchedItem] = []
+    truncated: list[str] = []
+    extracted_attachments = 0
+    indexed_rows = 0
+    action_token = store.action_token(doc)
+    ev_kind = "transcript" if is_media_type(doc.media_type) else "document"
+
+    if doc.media_type in SPREADSHEET_MEDIA_TYPES:
+        is_xlsx = "spreadsheetml" in doc.media_type or name_cf.endswith(".xlsx")
+        headers_by_sheet: dict[str, dict[str, str]] = {}
+        doc_rows = 0
+        row_cap_hit = False
+        for ordinal, unit in enumerate(units, 1):
+            sheet_name, parsed_rows = _parse_tabular_unit_rows(
+                unit.text, unit.location, headers_by_sheet, is_xlsx=is_xlsx,
+            )
+            if not parsed_rows:
+                pkey = f"{doc.document_id}:u{ordinal}"
+                passages.append(_make_passage(
+                    passage_key=pkey, dedupe_key=pkey, matter_id=matter_id,
+                    doc=doc, action_token=action_token, unit_ordinal=ordinal,
+                    page_number=unit.number, line_start=unit.line_start, line_end=unit.line_end,
+                    excerpt_digest=unit.excerpt_digest, evidence_kind=ev_kind,
+                    location=unit.location, text=unit.text,
+                ))
+                continue
+            for row_num, row_text, hint in parsed_rows:
+                if doc_rows >= MAX_INDEXED_ROWS_PER_SOURCE:
+                    row_cap_hit = True
+                    break
+                doc_rows += 1
+                indexed_rows += 1
+                loc = f"{sheet_name}, Row {row_num}"
+                pkey = f"{doc.document_id}:u{ordinal}:r{row_num}"
+                passages.append(_make_passage(
+                    passage_key=pkey, dedupe_key=pkey, matter_id=matter_id,
+                    doc=doc, action_token=action_token, unit_ordinal=ordinal,
+                    page_number=unit.number, line_start=unit.line_start, line_end=unit.line_end,
+                    excerpt_digest=unit.excerpt_digest, evidence_kind=ev_kind,
+                    location=loc, text=row_text, raw_text=row_text,
+                    row_number=row_num, sheet_name=sheet_name, find_hint=hint,
+                ))
+            if row_cap_hit:
+                break
+        if row_cap_hit:
+            truncated.append(
+                f"{doc.display_name}: indexed first {MAX_INDEXED_ROWS_PER_SOURCE:,} rows; later rows were cut off."
+            )
+    else:
+        for ordinal, unit in enumerate(units, 1):
+            loc = unit.location
+            base_dedupe = f"{doc.document_id}:u{ordinal}"
+            windows = _split_long_text(unit.text)
+            for w_idx, window_text in enumerate(windows):
+                pkey = f"{base_dedupe}:w{w_idx}" if len(windows) > 1 else base_dedupe
+                passages.append(_make_passage(
+                    passage_key=pkey, dedupe_key=base_dedupe, matter_id=matter_id,
+                    doc=doc, action_token=action_token, unit_ordinal=ordinal,
+                    page_number=unit.number, line_start=unit.line_start, line_end=unit.line_end,
+                    excerpt_digest=unit.excerpt_digest, evidence_kind=ev_kind,
+                    location=loc, text=window_text, raw_text=unit.text,
+                ))
+
+        if doc.media_type in EMAIL_MEDIA_TYPES and doc.stored_name:
+            try:
+                verified_path = store.source_path(doc.document_id, verify_digest=True)
+            except Exception:
+                verified_path = None
+            if verified_path is not None and verified_path.is_file():
+                try:
+                    att_extraction = extract_email_attachments(verified_path)
+                except ValueError as exc:
+                    unsearched.append(
+                        UnsearchedItem(
+                            source_name=doc.display_name,
+                            kind="email_attachment_error",
+                            reason=f"Email attachment inspection failed: {exc}",
+                            document_id=doc.document_id,
+                        )
+                    )
+                else:
+                    first_unit = units[0]
+                    for att in att_extraction.attachments:
+                        extracted_attachments += 1
+                        att_suffix = PurePosixPath(att.filename.replace("\\", "/")).suffix.casefold()
+                        is_att_table = att_suffix in {".csv", ".tsv", ".xlsx"}
+                        att_headers: dict[str, dict[str, str]] = {}
+                        for sec_idx, sec in enumerate(att.sections, 1):
+                            if is_att_table:
+                                s_name, parsed_rows = _parse_tabular_unit_rows(
+                                    sec.text, sec.label, att_headers, is_xlsx=(att_suffix == ".xlsx"),
+                                )
+                                if parsed_rows:
+                                    for row_num, row_text, hint in parsed_rows[:MAX_INDEXED_ROWS_PER_SOURCE]:
+                                        indexed_rows += 1
+                                        loc = f"Attachment: {att.filename} · {s_name}, Row {row_num}"
+                                        pkey = f"{doc.document_id}:att:p{att.part_index}:{att.filename}:s{sec_idx}:{s_name}:r{row_num}"
+                                        att_digest = hashlib.sha256(row_text.encode("utf-8")).hexdigest()
+                                        passages.append(_make_passage(
+                                            passage_key=pkey, dedupe_key=pkey, matter_id=matter_id,
+                                            doc=doc, action_token=action_token, unit_ordinal=1,
+                                            page_number=first_unit.number,
+                                            line_start=None, line_end=None,
+                                            excerpt_digest=att_digest,
+                                            evidence_kind="document",
+                                            location=loc, text=row_text, raw_text=row_text,
+                                            attachment_name=att.filename,
+                                            attachment_part_index=att.part_index,
+                                            row_number=row_num,
+                                            sheet_name=s_name, find_hint=hint,
+                                        ))
+                                    continue
+                            loc = f"Attachment: {att.filename} · {sec.label}"
+                            base_att = f"{doc.document_id}:att:p{att.part_index}:{att.filename}:s{sec_idx}:{sec.number}"
+                            att_sec_digest = hashlib.sha256(sec.text.encode("utf-8")).hexdigest()
+                            for w_idx, window_text in enumerate(_split_long_text(sec.text)):
+                                pkey = f"{base_att}:w{w_idx}"
+                                passages.append(_make_passage(
+                                    passage_key=pkey, dedupe_key=base_att, matter_id=matter_id,
+                                    doc=doc, action_token=action_token, unit_ordinal=1,
+                                    page_number=first_unit.number,
+                                    line_start=None, line_end=None,
+                                    excerpt_digest=att_sec_digest,
+                                    evidence_kind="document",
+                                    location=loc, text=window_text, raw_text=sec.text,
+                                    attachment_name=att.filename,
+                                    attachment_part_index=att.part_index,
+                                ))
+                    for un in att_extraction.unsearched:
+                        unsearched.append(
+                            UnsearchedItem(
+                                source_name=f"{doc.display_name} ▸ {un.filename}",
+                                kind="unsearched_attachment",
+                                reason=un.reason,
+                                document_id=doc.document_id,
+                            )
+                        )
+
+    p_tokens: list[frozenset[str]] = []
+    p_bigrams: list[frozenset[tuple[str, str]]] = []
+    e_keys: list[str] = []
+    for passage in passages:
+        toks = all_query_tokens(f"{passage.source_name} {passage.location} {passage.text}")
+        p_tokens.append(frozenset(toks))
+        p_bigrams.append(frozenset(pairwise(toks)))
+        e_keys.append(_exact_keys_blob(passage))
+
+    return _DocIndexChunk(
+        signature=sig,
+        document_id=doc.document_id,
+        display_name_cf=name_cf,
+        searched=True,
+        passages=tuple(passages),
+        passage_tokens=tuple(p_tokens),
+        passage_bigrams=tuple(p_bigrams),
+        exact_keys=tuple(e_keys),
+        unsearched=tuple(unsearched),
+        truncated=tuple(truncated),
+        extracted_attachments=extracted_attachments,
+        indexed_rows=indexed_rows,
+    )
 
 
 class _MatterSearchIndex:
@@ -351,9 +588,16 @@ class _MatterSearchIndex:
         indexed_row_count: int,
         unsearched_items: tuple[UnsearchedItem, ...],
         truncated_items: tuple[str, ...],
+        *,
+        scope_tag: str = "all",
+        doc_chunks: dict[str, _DocIndexChunk] | None = None,
+        precomputed_tokens: list[frozenset[str]] | None = None,
+        precomputed_bigrams: list[frozenset[tuple[str, str]]] | None = None,
+        precomputed_exact_keys: list[str] | None = None,
     ) -> None:
         self.matter_id = matter_id
         self.fingerprint = fingerprint
+        self.scope_tag = scope_tag
         self.passages = passages
         self.searched_source_count = searched_source_count
         self.total_source_count = total_source_count
@@ -361,6 +605,7 @@ class _MatterSearchIndex:
         self.indexed_row_count = indexed_row_count
         self.unsearched_items = unsearched_items
         self.truncated_items = truncated_items
+        self._doc_chunks: dict[str, _DocIndexChunk] = doc_chunks if doc_chunks is not None else {}
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.execute(
@@ -368,7 +613,7 @@ class _MatterSearchIndex:
             "idx UNINDEXED, dedupe_key UNINDEXED, source_name, location, text, exact_keys, "
             "tokenize='porter unicode61')"
         )
-        self._doc_freq: Counter[str] = Counter()
+        self._token_postings: dict[str, set[int]] = {}
         self._passage_tokens: list[frozenset[str]] = []
         self._passage_bigrams: list[frozenset[tuple[str, str]]] = []
         self._amount_postings: dict[str, list[int]] = {}
@@ -382,41 +627,134 @@ class _MatterSearchIndex:
         self._retired: bool = False
         self._closed: bool = False
 
-        rows_to_insert = []
-        for idx, passage in enumerate(passages):
-            rows_to_insert.append((
-                idx,
-                passage.dedupe_key,
-                passage.source_name,
-                passage.location,
-                passage.text,
-                _exact_keys_blob(passage),
-            ))
-            toks = all_query_tokens(f"{passage.source_name} {passage.location} {passage.text}")
-            tset = frozenset(toks)
-            self._passage_tokens.append(tset)
-            self._passage_bigrams.append(frozenset(pairwise(toks)))
-            for tok in tset:
-                self._doc_freq[tok] += 1
-            for amt in passage.exact_amounts:
-                self._amount_postings.setdefault(amt, []).append(idx)
-            for ident in passage.exact_ids:
-                self._id_postings.setdefault(ident, []).append(idx)
-            for dt in passage.exact_dates:
-                self._date_postings.setdefault(dt, []).append(idx)
-            for tm in passage.exact_times:
-                self._time_postings.setdefault(tm, []).append(idx)
-        self._conn.executemany(
-            "INSERT INTO passages_fts(idx, dedupe_key, source_name, location, text, exact_keys) VALUES (?, ?, ?, ?, ?, ?)",
-            rows_to_insert,
+        self._ingest_passages(
+            passages,
+            start_idx=0,
+            precomputed_tokens=precomputed_tokens,
+            precomputed_bigrams=precomputed_bigrams,
+            precomputed_exact_keys=precomputed_exact_keys,
         )
         self._n_passages = max(len(passages), 1)
         self._n_sources = max(searched_source_count, 1)
         self._term_stats_cache: dict[str, tuple[frozenset[int], int]] = {}
         self._literal_stats_cache: dict[str, tuple[frozenset[int], int]] = {}
 
+    def _ingest_passages(
+        self,
+        new_passages: tuple[IndexedPassage, ...] | list[IndexedPassage],
+        *,
+        start_idx: int,
+        precomputed_tokens: list[frozenset[str]] | tuple[frozenset[str], ...] | None = None,
+        precomputed_bigrams: list[frozenset[tuple[str, str]]] | tuple[frozenset[tuple[str, str]], ...] | None = None,
+        precomputed_exact_keys: list[str] | tuple[str, ...] | None = None,
+    ) -> None:
+        if not new_passages:
+            return
+        rows_to_insert = []
+        token_postings = self._token_postings
+        amount_postings = self._amount_postings
+        id_postings = self._id_postings
+        date_postings = self._date_postings
+        time_postings = self._time_postings
+        has_pre = (
+            precomputed_tokens is not None
+            and precomputed_bigrams is not None
+            and precomputed_exact_keys is not None
+        )
+        for offset, passage in enumerate(new_passages):
+            idx = start_idx + offset
+            if has_pre:
+                tset = precomputed_tokens[offset]
+                bset = precomputed_bigrams[offset]
+                ekey = precomputed_exact_keys[offset]
+            else:
+                toks = all_query_tokens(f"{passage.source_name} {passage.location} {passage.text}")
+                tset = frozenset(toks)
+                bset = frozenset(pairwise(toks))
+                ekey = _exact_keys_blob(passage)
+            rows_to_insert.append((
+                idx,
+                passage.dedupe_key,
+                passage.source_name,
+                passage.location,
+                passage.text,
+                ekey,
+            ))
+            self._passage_tokens.append(tset)
+            self._passage_bigrams.append(bset)
+            for tok in tset:
+                post = token_postings.get(tok)
+                if post is None:
+                    token_postings[tok] = {idx}
+                else:
+                    post.add(idx)
+            for amt in passage.exact_amounts:
+                amount_postings.setdefault(amt, []).append(idx)
+            for ident in passage.exact_ids:
+                id_postings.setdefault(ident, []).append(idx)
+            for dt in passage.exact_dates:
+                date_postings.setdefault(dt, []).append(idx)
+            for tm in passage.exact_times:
+                time_postings.setdefault(tm, []).append(idx)
+        self._conn.executemany(
+            "INSERT INTO passages_fts(idx, dedupe_key, source_name, location, text, exact_keys) VALUES (?, ?, ?, ?, ?, ?)",
+            rows_to_insert,
+        )
+
+    def try_claim_idle(self) -> bool:
+        """Exclusively claim an unreferenced index for copy-safe incremental append."""
+        with self._state_lock:
+            return self._refcount == 0 and not self._retired and not self._closed
+
+    def append_chunks(self, new_fingerprint: str, chunks: list[_DocIndexChunk]) -> None:
+        """Append new document chunks to an exclusively claimed idle index."""
+        added_passages: list[IndexedPassage] = []
+        added_tokens: list[frozenset[str]] = []
+        added_bigrams: list[frozenset[tuple[str, str]]] = []
+        added_exact_keys: list[str] = []
+        added_unsearched: list[UnsearchedItem] = []
+        added_truncated: list[str] = []
+        for chunk in chunks:
+            self._doc_chunks[chunk.document_id] = chunk
+            self.total_source_count += 1
+            if chunk.searched:
+                self.searched_source_count += 1
+            self.extracted_attachment_count += chunk.extracted_attachments
+            self.indexed_row_count += chunk.indexed_rows
+            if chunk.passages:
+                added_passages.extend(chunk.passages)
+                added_tokens.extend(chunk.passage_tokens)
+                added_bigrams.extend(chunk.passage_bigrams)
+                added_exact_keys.extend(chunk.exact_keys)
+            if chunk.unsearched:
+                added_unsearched.extend(chunk.unsearched)
+            if chunk.truncated:
+                added_truncated.extend(chunk.truncated)
+        with self._lock:
+            start_idx = len(self.passages)
+            if added_passages:
+                self._ingest_passages(
+                    added_passages,
+                    start_idx=start_idx,
+                    precomputed_tokens=added_tokens,
+                    precomputed_bigrams=added_bigrams,
+                    precomputed_exact_keys=added_exact_keys,
+                )
+                self.passages = (*self.passages, *added_passages)
+            if added_unsearched:
+                self.unsearched_items = (*self.unsearched_items, *added_unsearched)
+            if added_truncated:
+                self.truncated_items = (*self.truncated_items, *added_truncated)
+            self.fingerprint = new_fingerprint
+            self._n_passages = max(len(self.passages), 1)
+            self._n_sources = max(self.searched_source_count, 1)
+            self._term_stats_cache.clear()
+            self._literal_stats_cache.clear()
+            self._embeddings = None
+            self._embeddings_key = ""
+
     def idf(self, term: str) -> float:
-        df = self._doc_freq.get(term, 0)
+        df = len(self._token_postings.get(term, ()))
         return math.log((self._n_passages + 1.0) / (df + 0.5)) + 1.0
 
     def term_stats(self, term: str) -> tuple[frozenset[int], int]:
@@ -452,13 +790,25 @@ class _MatterSearchIndex:
         if not parts:
             result: tuple[frozenset[int], int] = (frozenset(), 0)
         elif len(parts) == 1:
-            tok = parts[0]
-            idxs = frozenset(i for i, ptoks in enumerate(self._passage_tokens) if tok in ptoks)
-            result = (idxs, len({self.passages[i].document_id for i in idxs}))
+            post = self._token_postings.get(parts[0])
+            if not post:
+                result = (frozenset(), 0)
+            else:
+                idxs = frozenset(post)
+                result = (idxs, len({self.passages[i].document_id for i in idxs}))
         else:
-            req = frozenset(parts)
-            idxs = frozenset(i for i, ptoks in enumerate(self._passage_tokens) if req.issubset(ptoks))
-            result = (idxs, len({self.passages[i].document_id for i in idxs}))
+            sets = [self._token_postings.get(part) for part in parts]
+            if any(s is None for s in sets):
+                result = (frozenset(), 0)
+            else:
+                sets.sort(key=len)
+                common = set(sets[0])
+                for s in sets[1:]:
+                    common.intersection_update(s)
+                    if not common:
+                        break
+                idxs = frozenset(common)
+                result = (idxs, len({self.passages[i].document_id for i in idxs}))
         if len(self._literal_stats_cache) < 2048:
             self._literal_stats_cache[term] = result
         return result
@@ -570,199 +920,81 @@ class _MatterSearchIndex:
         self.retire()
 
 
-def build_matter_search_index(
+def _assemble_index_from_chunks(
     matter_id: str,
-    store: PilotStore,
-    *,
-    document_ids: frozenset[str] | None = None,
-    fingerprint: str = "",
+    fingerprint: str,
+    scope_tag: str,
+    ordered_chunks: list[_DocIndexChunk],
 ) -> _MatterSearchIndex:
-    """Build a matter-scoped, structure-preserving in-memory search index from PilotStore."""
     passages: list[IndexedPassage] = []
+    p_tokens: list[frozenset[str]] = []
+    p_bigrams: list[frozenset[tuple[str, str]]] = []
+    e_keys: list[str] = []
     unsearched: list[UnsearchedItem] = []
     truncated: list[str] = []
     searched_sources = 0
     extracted_attachments = 0
     indexed_rows = 0
+    doc_chunks: dict[str, _DocIndexChunk] = {}
 
-    with store._lock:
-        docs = [
-            doc
-            for doc in sorted(store.documents.values(), key=lambda d: (d.display_name.casefold(), d.document_id))
-            if document_ids is None or doc.document_id in document_ids
-        ]
-        total_sources = len(docs)
-        for doc in docs:
-            if doc.state != "ready":
-                unsearched.append(
-                    UnsearchedItem(
-                        source_name=doc.display_name,
-                        kind="unreadable_source",
-                        reason=doc.message or f"Source state is {doc.state}; cannot be searched.",
-                        document_id=doc.document_id,
-                    )
-                )
-                continue
-            units = doc.parsed_units()
-            if not units:
-                unsearched.append(
-                    UnsearchedItem(
-                        source_name=doc.display_name,
-                        kind="no_extracted_text",
-                        reason=doc.message or "No searchable text was extracted from this source.",
-                        document_id=doc.document_id,
-                    )
-                )
-                continue
+    for chunk in ordered_chunks:
+        doc_chunks[chunk.document_id] = chunk
+        if chunk.searched:
             searched_sources += 1
-            action_token = store.action_token(doc)
-            ev_kind = "transcript" if is_media_type(doc.media_type) else "document"
-
-            if doc.media_type in SPREADSHEET_MEDIA_TYPES:
-                is_xlsx = "spreadsheetml" in doc.media_type or doc.display_name.casefold().endswith(".xlsx")
-                headers_by_sheet: dict[str, dict[str, str]] = {}
-                doc_rows = 0
-                row_cap_hit = False
-                for ordinal, unit in enumerate(units, 1):
-                    sheet_name, parsed_rows = _parse_tabular_unit_rows(
-                        unit.text, unit.location, headers_by_sheet, is_xlsx=is_xlsx,
-                    )
-                    if not parsed_rows:
-                        pkey = f"{doc.document_id}:u{ordinal}"
-                        passages.append(_make_passage(
-                            passage_key=pkey, dedupe_key=pkey, matter_id=matter_id,
-                            doc=doc, action_token=action_token, unit_ordinal=ordinal,
-                            page_number=unit.number, line_start=unit.line_start, line_end=unit.line_end,
-                            excerpt_digest=unit.excerpt_digest, evidence_kind=ev_kind,
-                            location=unit.location, text=unit.text,
-                        ))
-                        continue
-                    for row_num, row_text, hint in parsed_rows:
-                        if doc_rows >= MAX_INDEXED_ROWS_PER_SOURCE:
-                            row_cap_hit = True
-                            break
-                        doc_rows += 1
-                        indexed_rows += 1
-                        loc = f"{sheet_name}, Row {row_num}"
-                        pkey = f"{doc.document_id}:u{ordinal}:r{row_num}"
-                        passages.append(_make_passage(
-                            passage_key=pkey, dedupe_key=pkey, matter_id=matter_id,
-                            doc=doc, action_token=action_token, unit_ordinal=ordinal,
-                            page_number=unit.number, line_start=unit.line_start, line_end=unit.line_end,
-                            excerpt_digest=unit.excerpt_digest, evidence_kind=ev_kind,
-                            location=loc, text=row_text, raw_text=row_text,
-                            row_number=row_num, sheet_name=sheet_name, find_hint=hint,
-                        ))
-                    if row_cap_hit:
-                        break
-                if row_cap_hit:
-                    truncated.append(
-                        f"{doc.display_name}: indexed first {MAX_INDEXED_ROWS_PER_SOURCE:,} rows; later rows were cut off."
-                    )
-                continue
-
-            # Regular documents (TXT, PDF, DOCX, EML, transcripts, OCR images)
-            for ordinal, unit in enumerate(units, 1):
-                loc = unit.location
-                base_dedupe = f"{doc.document_id}:u{ordinal}"
-                windows = _split_long_text(unit.text)
-                for w_idx, window_text in enumerate(windows):
-                    pkey = f"{base_dedupe}:w{w_idx}" if len(windows) > 1 else base_dedupe
-                    passages.append(_make_passage(
-                        passage_key=pkey, dedupe_key=base_dedupe, matter_id=matter_id,
-                        doc=doc, action_token=action_token, unit_ordinal=ordinal,
-                        page_number=unit.number, line_start=unit.line_start, line_end=unit.line_end,
-                        excerpt_digest=unit.excerpt_digest, evidence_kind=ev_kind,
-                        location=loc, text=window_text, raw_text=unit.text,
-                    ))
-
-            # For .eml files, separately index named document attachments and report unsearched attachments
-            if doc.media_type in EMAIL_MEDIA_TYPES and doc.stored_name:
-                try:
-                    verified_path = store.source_path(doc.document_id, verify_digest=True)
-                except Exception:
-                    verified_path = None
-                if verified_path is not None and verified_path.is_file():
-                    try:
-                        att_extraction = extract_email_attachments(verified_path)
-                    except ValueError as exc:
-                        unsearched.append(
-                            UnsearchedItem(
-                                source_name=doc.display_name,
-                                kind="email_attachment_error",
-                                reason=f"Email attachment inspection failed: {exc}",
-                                document_id=doc.document_id,
-                            )
-                        )
-                    else:
-                        first_unit = units[0]
-                        for att in att_extraction.attachments:
-                            extracted_attachments += 1
-                            att_suffix = PurePosixPath(att.filename.replace("\\", "/")).suffix.casefold()
-                            is_att_table = att_suffix in {".csv", ".tsv", ".xlsx"}
-                            att_headers: dict[str, dict[str, str]] = {}
-                            for sec_idx, sec in enumerate(att.sections, 1):
-                                if is_att_table:
-                                    s_name, parsed_rows = _parse_tabular_unit_rows(
-                                        sec.text, sec.label, att_headers, is_xlsx=(att_suffix == ".xlsx"),
-                                    )
-                                    if parsed_rows:
-                                        for row_num, row_text, hint in parsed_rows[:MAX_INDEXED_ROWS_PER_SOURCE]:
-                                            indexed_rows += 1
-                                            loc = f"Attachment: {att.filename} · {s_name}, Row {row_num}"
-                                            pkey = f"{doc.document_id}:att:p{att.part_index}:{att.filename}:s{sec_idx}:{s_name}:r{row_num}"
-                                            att_digest = hashlib.sha256(row_text.encode("utf-8")).hexdigest()
-                                            passages.append(_make_passage(
-                                                passage_key=pkey, dedupe_key=pkey, matter_id=matter_id,
-                                                doc=doc, action_token=action_token, unit_ordinal=1,
-                                                page_number=first_unit.number,
-                                                line_start=None, line_end=None,
-                                                excerpt_digest=att_digest,
-                                                evidence_kind="document",
-                                                location=loc, text=row_text, raw_text=row_text,
-                                                attachment_name=att.filename,
-                                                attachment_part_index=att.part_index,
-                                                row_number=row_num,
-                                                sheet_name=s_name, find_hint=hint,
-                                            ))
-                                        continue
-                                loc = f"Attachment: {att.filename} · {sec.label}"
-                                base_att = f"{doc.document_id}:att:p{att.part_index}:{att.filename}:s{sec_idx}:{sec.number}"
-                                att_sec_digest = hashlib.sha256(sec.text.encode("utf-8")).hexdigest()
-                                for w_idx, window_text in enumerate(_split_long_text(sec.text)):
-                                    pkey = f"{base_att}:w{w_idx}"
-                                    passages.append(_make_passage(
-                                        passage_key=pkey, dedupe_key=base_att, matter_id=matter_id,
-                                        doc=doc, action_token=action_token, unit_ordinal=1,
-                                        page_number=first_unit.number,
-                                        line_start=None, line_end=None,
-                                        excerpt_digest=att_sec_digest,
-                                        evidence_kind="document",
-                                        location=loc, text=window_text, raw_text=sec.text,
-                                        attachment_name=att.filename,
-                                        attachment_part_index=att.part_index,
-                                    ))
-                        for un in att_extraction.unsearched:
-                            unsearched.append(
-                                UnsearchedItem(
-                                    source_name=f"{doc.display_name} ▸ {un.filename}",
-                                    kind="unsearched_attachment",
-                                    reason=un.reason,
-                                    document_id=doc.document_id,
-                                )
-                            )
+        extracted_attachments += chunk.extracted_attachments
+        indexed_rows += chunk.indexed_rows
+        if chunk.passages:
+            passages.extend(chunk.passages)
+            p_tokens.extend(chunk.passage_tokens)
+            p_bigrams.extend(chunk.passage_bigrams)
+            e_keys.extend(chunk.exact_keys)
+        if chunk.unsearched:
+            unsearched.extend(chunk.unsearched)
+        if chunk.truncated:
+            truncated.extend(chunk.truncated)
 
     return _MatterSearchIndex(
         matter_id=matter_id,
         fingerprint=fingerprint,
         passages=tuple(passages),
         searched_source_count=searched_sources,
-        total_source_count=total_sources,
+        total_source_count=len(ordered_chunks),
         extracted_attachment_count=extracted_attachments,
         indexed_row_count=indexed_rows,
         unsearched_items=tuple(unsearched),
         truncated_items=tuple(truncated),
+        scope_tag=scope_tag,
+        doc_chunks=doc_chunks,
+        precomputed_tokens=p_tokens,
+        precomputed_bigrams=p_bigrams,
+        precomputed_exact_keys=e_keys,
     )
+
+
+def build_matter_search_index(
+    matter_id: str,
+    store: PilotStore,
+    *,
+    document_ids: frozenset[str] | None = None,
+    fingerprint: str = "",
+    scope_tag: str = "all",
+    reuse_chunks: dict[str, _DocIndexChunk] | None = None,
+) -> _MatterSearchIndex:
+    """Build a matter-scoped, structure-preserving in-memory search index from PilotStore."""
+    ordered_chunks: list[_DocIndexChunk] = []
+    with store._lock:
+        docs = [
+            doc
+            for doc in sorted(store.documents.values(), key=lambda d: (d.display_name.casefold(), d.document_id))
+            if document_ids is None or doc.document_id in document_ids
+        ]
+        for doc in docs:
+            cached = reuse_chunks.get(doc.document_id) if reuse_chunks else None
+            if cached is not None and cached.signature == _doc_signature(doc):
+                ordered_chunks.append(cached)
+            else:
+                ordered_chunks.append(_index_single_document(matter_id, store, doc))
+    return _assemble_index_from_chunks(matter_id, fingerprint, scope_tag, ordered_chunks)
 
 
 class MatterSearchService:
@@ -791,12 +1023,63 @@ class MatterSearchService:
                 )
             fingerprint = hashlib.sha256("|".join(parts).encode()).hexdigest()[:24]
         cache_key = (matter_id, f"{fingerprint}:{scope_tag}")
+        prev_key: tuple[str, str] | None = None
+        prev_index: _MatterSearchIndex | None = None
+        prev_chunks: dict[str, _DocIndexChunk] | None = None
         with self._lock:
             existing = self._cache.get(cache_key)
             if existing is not None:
                 existing.acquire()
                 return existing
-        built = build_matter_search_index(matter_id, store, document_ids=document_ids, fingerprint=fingerprint)
+            for k, idx in self._cache.items():
+                if k[0] == matter_id and idx.scope_tag == scope_tag:
+                    prev_key = k
+                    prev_index = idx
+                    prev_chunks = dict(idx._doc_chunks)
+                    break
+
+        if prev_index is not None and prev_chunks is not None:
+            added_chunks: list[_DocIndexChunk] = []
+            ordered_chunks: list[_DocIndexChunk] = []
+            seen_ids: set[str] = set()
+            has_modified = False
+            with store._lock:
+                docs = [
+                    doc
+                    for doc in sorted(store.documents.values(), key=lambda d: (d.display_name.casefold(), d.document_id))
+                    if document_ids is None or doc.document_id in document_ids
+                ]
+                for doc in docs:
+                    seen_ids.add(doc.document_id)
+                    cached = prev_chunks.get(doc.document_id)
+                    if cached is not None and cached.signature == _doc_signature(doc):
+                        ordered_chunks.append(cached)
+                    else:
+                        chunk = _index_single_document(matter_id, store, doc)
+                        ordered_chunks.append(chunk)
+                        if cached is None:
+                            added_chunks.append(chunk)
+                        else:
+                            has_modified = True
+            has_removed = len(prev_chunks) != len(seen_ids) - len(added_chunks)
+            if not has_modified and not has_removed and added_chunks:
+                with self._lock:
+                    existing = self._cache.get(cache_key)
+                    if existing is not None:
+                        existing.acquire()
+                        return existing
+                    if prev_key is not None and self._cache.get(prev_key) is prev_index and prev_index.try_claim_idle():
+                        self._cache.pop(prev_key, None)
+                        prev_index.append_chunks(fingerprint, added_chunks)
+                        prev_index.acquire()
+                        self._cache[cache_key] = prev_index
+                        return prev_index
+            built = _assemble_index_from_chunks(matter_id, fingerprint, scope_tag, ordered_chunks)
+        else:
+            built = build_matter_search_index(
+                matter_id, store, document_ids=document_ids, fingerprint=fingerprint, scope_tag=scope_tag,
+            )
+
         with self._lock:
             existing = self._cache.get(cache_key)
             if existing is not None:
@@ -831,10 +1114,7 @@ class MatterSearchService:
         q_tokens = all_query_tokens(query_non_date)
         q_sub = substantive_tokens(query_non_date)
         q_sub_set = set(q_sub)
-        q_amounts = extract_canonical_amounts(query)
-        q_ids = extract_canonical_ids(query)
-        q_dates = extract_canonical_dates(query)
-        q_times = extract_canonical_times(query)
+        q_amounts, q_ids, q_dates, q_times = extract_canonical_anchors(query)
         q_proper = query_proper_nouns(query)
         q_bigrams = frozenset(pairwise(q_tokens))
 
@@ -875,6 +1155,7 @@ class MatterSearchService:
             cand_indices = set(bm25_map) | exact_idxs
             term_postings: dict[str, frozenset[int]] = {}
             term_src_df: dict[str, int] = {}
+            term_idf: dict[str, float] = {}
             for term in q_sub_set:
                 p_idxs, s_df = (
                     index.literal_term_stats(term)
@@ -883,21 +1164,27 @@ class MatterSearchService:
                 )
                 term_postings[term] = p_idxs
                 term_src_df[term] = s_df
-            total_src_idf = sum(index.source_idf(t, term_src_df[t]) for t in q_sub_set) or 1.0
+                term_idf[term] = index.source_idf(term, s_df)
+            total_src_idf = sum(term_idf.values()) or 1.0
             gate_sub_set = {
                 t for t in q_sub_set
                 if not (t in QUERY_INSTRUCTION_TERMS and term_src_df[t] == 0)
             } or q_sub_set
-            gate_total_idf = sum(index.source_idf(t, term_src_df[t]) for t in gate_sub_set) or 1.0
+            gate_total_idf = sum(term_idf[t] for t in gate_sub_set) or 1.0
             q_proper_in_corpus = {p for p in q_proper if index.literal_term_stats(p)[1] > 0}
+            passage_tokens = index._passage_tokens
+            passage_bigrams = index._passage_bigrams
+            n_sources_small = index._n_sources < 4
+            distinctive_terms = {t for t in gate_sub_set if n_sources_small or term_idf[t] >= 2.2}
 
             for idx in cand_indices:
-                ptoks = index._passage_tokens[idx]
-                matched_sub = {t for t in q_sub_set if idx in term_postings[t]}
-                matched_idf = sum(index.source_idf(t, term_src_df[t]) for t in matched_sub)
+                matched_idf = 0.0
+                for t in q_sub_set:
+                    if idx in term_postings[t]:
+                        matched_idf += term_idf[t]
                 idf_coverage = matched_idf / total_src_idf
                 bm25_norm = bm25_map.get(idx, 0.0) / max_bm25
-                bigram_hits = len(q_bigrams.intersection(index._passage_bigrams[idx]))
+                bigram_hits = len(q_bigrams.intersection(passage_bigrams[idx])) if q_bigrams else 0
                 sig = signals.setdefault(idx, set())
 
                 if idx in bm25_map:
@@ -906,7 +1193,7 @@ class MatterSearchService:
                 lex_score = (
                     0.45 * bm25_norm
                     + 0.55 * idf_coverage
-                    + 0.14 * min(bigram_hits, 4)
+                    + 0.14 * (bigram_hits if bigram_hits < 4 else 4)
                 )
                 if "exact_id" in sig:
                     lex_score += 2.2
@@ -916,8 +1203,10 @@ class MatterSearchService:
                     lex_score += 1.6
                 if "exact_time" in sig:
                     lex_score += 0.45
-                if q_proper and q_proper.intersection(ptoks):
-                    lex_score += 0.35 * len(q_proper.intersection(ptoks))
+                if q_proper:
+                    proper_hits = q_proper.intersection(passage_tokens[idx])
+                    if proper_hits:
+                        lex_score += 0.35 * len(proper_hits)
                 lex_hits[idx] = lex_score
 
             # Query-level honest no-hit gate: reject queries whose concrete anchors/entities
@@ -927,33 +1216,40 @@ class MatterSearchService:
                 best_distinctive = 0
                 best_matched_count = 0
                 any_exact_hit = False
+                any_exact_id_hit = False
+                any_exact_amt_hit = False
+                any_exact_date_hit = False
                 any_non_generic_hit = False
                 for idx in lex_hits:
-                    sig_i = signals.get(idx, ())
-                    if sig_i & {"exact_id", "exact_amount", "exact_date", "exact_time"}:
-                        any_exact_hit = True
-                    matched_i = {t for t in gate_sub_set if idx in term_postings[t]}
-                    if matched_i:
-                        src_cov_i = (
-                            sum(index.source_idf(t, term_src_df[t]) for t in matched_i)
-                            / gate_total_idf
-                        )
+                    sig_i = signals.get(idx)
+                    if sig_i:
+                        if not any_exact_hit and (sig_i & _EXACT_SIGNAL_TYPES):
+                            any_exact_hit = True
+                        if not any_exact_id_hit and "exact_id" in sig_i:
+                            any_exact_id_hit = True
+                        if not any_exact_amt_hit and "exact_amount" in sig_i:
+                            any_exact_amt_hit = True
+                        if not any_exact_date_hit and "exact_date" in sig_i:
+                            any_exact_date_hit = True
+                    matched_count = 0
+                    matched_gate_idf = 0.0
+                    dist_i = 0
+                    for t in gate_sub_set:
+                        if idx in term_postings[t]:
+                            matched_count += 1
+                            matched_gate_idf += term_idf[t]
+                            if t in distinctive_terms:
+                                dist_i += 1
+                            if not any_non_generic_hit and t not in GENERIC_RECORD_TERMS:
+                                any_non_generic_hit = True
+                    if matched_count:
+                        src_cov_i = matched_gate_idf / gate_total_idf
                         if src_cov_i > best_src_cov:
                             best_src_cov = src_cov_i
-                        if len(matched_i) > best_matched_count:
-                            best_matched_count = len(matched_i)
-                        dist_i = sum(
-                            1
-                            for t in matched_i
-                            if index._n_sources < 4 or index.source_idf(t, term_src_df[t]) >= 2.2
-                        )
+                        if matched_count > best_matched_count:
+                            best_matched_count = matched_count
                         if dist_i > best_distinctive:
                             best_distinctive = dist_i
-                        if any(t not in GENERIC_RECORD_TERMS for t in matched_i):
-                            any_non_generic_hit = True
-                any_exact_id_hit = any("exact_id" in signals.get(i, ()) for i in lex_hits)
-                any_exact_amt_hit = any("exact_amount" in signals.get(i, ()) for i in lex_hits)
-                any_exact_date_hit = any("exact_date" in signals.get(i, ()) for i in lex_hits)
                 any_strong_exact_hit = any_exact_id_hit or any_exact_amt_hit
                 any_proper_hit = bool(q_proper_in_corpus)
                 has_absent_specific_term = any(
@@ -1008,6 +1304,8 @@ class MatterSearchService:
             doc_vecs = index.ensure_embeddings(embedder, embedder_key or type(embedder).__name__)
             q_vec = embedder.embed([query])[0]
             semantic_active = True
+            sims_arr = None
+            sims: list[float] = []
             try:
                 import numpy as np
 
@@ -1016,15 +1314,13 @@ class MatterSearchService:
                 if q_norm > 1e-12:
                     qv = qv / q_norm
                     sims_arr = doc_vecs @ qv
-                    sims = [float(x) for x in sims_arr]
                 else:
-                    sims = [0.0 for _ in range(len(index.passages))]
+                    sims_arr = np.zeros(len(index.passages), dtype=np.float32)
             except Exception:
                 q_vals = [float(v) for v in q_vec]
                 q_norm = math.sqrt(sum(v * v for v in q_vals))
                 if q_norm > 1e-12:
                     q_unit = [v / q_norm for v in q_vals]
-                    sims = []
                     for row in doc_vecs:
                         r_vals = [float(v) for v in row]
                         r_norm = math.sqrt(sum(v * v for v in r_vals))
@@ -1034,18 +1330,42 @@ class MatterSearchService:
                             sims.append(0.0)
                 else:
                     sims = [0.0 for _ in range(len(index.passages))]
-            if sims:
+            if sims_arr is not None and len(sims_arr) > 0:
+                n_sims = int(len(sims_arr))
+                small_pop = n_sims < 8
+                mean_sim = float(sims_arr.mean())
+                std_sim = float(sims_arr.std()) or 1e-6
+                floor = 0.74 if small_pop else max(0.72, mean_sim + 1.65 * std_sim)
+                cand = [int(i) for i in np.flatnonzero(sims_arr >= floor)]
+                cand.sort(key=lambda i: -float(sims_arr[i]))
+                sem_dedupe_seen: set[str] = set()
+                for idx in cand:
+                    sim = float(sims_arr[idx])
+                    z = (sim - mean_sim) / std_sim
+                    if not ((small_pop and sim >= 0.74) or (not small_pop and sim >= 0.72 and z >= 1.65)):
+                        break
+                    dkey = index.passages[idx].dedupe_key
+                    if dkey in sem_dedupe_seen:
+                        continue
+                    if len(sem_dedupe_seen) >= 120:
+                        sem_capped = True
+                        break
+                    sem_dedupe_seen.add(dkey)
+                    sem_hits[idx] = sim
+                    sem_z_scores[idx] = z
+                    signals.setdefault(idx, set()).add("semantic")
+            elif sims:
                 small_pop = len(sims) < 8
                 mean_sim = sum(sims) / len(sims)
                 var_sim = sum((s - mean_sim) ** 2 for s in sims) / max(len(sims), 1)
                 std_sim = math.sqrt(var_sim) or 1e-6
-                # Deduplicate overlapping windows by dedupe_key before capping at 120 distinct units
-                # so one multi-window unit cannot crowd out other matching sources.
-                sem_dedupe_seen: set[str] = set()
-                for idx in sorted(range(len(sims)), key=lambda i: -sims[i]):
+                floor = 0.74 if small_pop else max(0.72, mean_sim + 1.65 * std_sim)
+                cand = [i for i, s in enumerate(sims) if s >= floor]
+                cand.sort(key=lambda i: -sims[i])
+                sem_dedupe_seen = set()
+                for idx in cand:
                     sim = sims[idx]
                     z = (sim - mean_sim) / std_sim
-                    # Calibrated semantic relevance: population z-score for larger matters, direct cosine floor when n < 8
                     if not ((small_pop and sim >= 0.74) or (not small_pop and sim >= 0.72 and z >= 1.65)):
                         break
                     dkey = index.passages[idx].dedupe_key
@@ -1248,6 +1568,7 @@ class MatterSearchService:
                 "Semantic candidate pool reached the 120-unit per-subquery limit; lower-ranked matches were cut off."
             )
 
+        lead_query_cache: dict[str, tuple[tuple[str, ...], list[str], frozenset[str]]] = {}
         leads: list[SearchLead] = []
         for idx, sc in ranked_pairs:
             if len(leads) >= budget.max_results:
@@ -1256,13 +1577,24 @@ class MatterSearchService:
             if p.matter_id != matter_id:
                 raise PermissionError("Matter search isolation boundary violation.")
             lead_query = " ".join(matched_subqueries.get(idx) or (cleaned_query,))
-            lead_exact_targets = tuple((
-                *sorted(extract_canonical_ids(lead_query)),
-                *sorted(extract_canonical_amounts(lead_query)),
-                *sorted(extract_canonical_dates(lead_query)),
-                *sorted(extract_canonical_times(lead_query)),
-            ))
-            snippet = short_excerpt(p.text, lead_query, lead_exact_targets)
+            cached_lq = lead_query_cache.get(lead_query)
+            if cached_lq is None:
+                lq_amounts, lq_ids, lq_dates, lq_times = extract_canonical_anchors(lead_query)
+                lead_exact_targets = tuple((
+                    *sorted(lq_ids),
+                    *sorted(lq_amounts),
+                    *sorted(lq_dates),
+                    *sorted(lq_times),
+                ))
+                lead_q_terms = sorted(
+                    set(substantive_tokens(strip_canonical_dates(lead_query))),
+                    key=lambda t: -len(t),
+                )
+                cached_lq = (lead_exact_targets, lead_q_terms, lq_dates)
+                lead_query_cache[lead_query] = cached_lq
+            else:
+                lead_exact_targets, lead_q_terms, lq_dates = cached_lq
+            snippet = short_excerpt(p.text, lead_query, lead_exact_targets, query_terms=lead_q_terms)
             lead = SearchLead(
                 rank=len(leads) + 1,
                 document_id=p.document_id,
@@ -1284,7 +1616,14 @@ class MatterSearchService:
                 attachment_part_index=p.attachment_part_index,
                 row_number=p.row_number,
                 sheet_name=p.sheet_name,
-                find_hint=default_find_hint(p.find_hint, p.exact_ids, p.text, lead_query),
+                find_hint=default_find_hint(
+                    p.find_hint,
+                    p.exact_ids,
+                    p.text,
+                    lead_query,
+                    query_terms=lead_q_terms,
+                    query_dates=lq_dates,
+                ),
                 full_text=p.text,
             )
             if enrich_lead is not None:
