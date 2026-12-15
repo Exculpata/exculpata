@@ -110,3 +110,72 @@ def test_intake_receipts_batched_append_handles_replay_and_conflict(tmp_path):
                 malware_scan_mode="disabled",
                 scanner_ready=True,
             )
+
+
+def test_production_repository_batched_append_replay_conflict_and_sparse_budget(tmp_path):
+    from case_intelligence.modules import ModuleDatabase
+    from case_intelligence.modules.discovery_review.production.repository import (
+        ProductionConflict,
+        ProductionRepository,
+        SourceIdentity,
+    )
+    from case_intelligence.modules.discovery_review.stored_index.models import Budget
+    from case_intelligence.source_load_files import RecordEvent
+
+    with closing(WorkspaceStore(tmp_path / "workbench.sqlite")) as store:
+        actor = store.upsert_principal("preview", "synthetic-reviewer", "Reviewer", "reviewer")
+        matter = store.create_matter("Synthetic Production Batch", "", actor.principal_id)
+        repo = ProductionRepository(ModuleDatabase(store.connection, store._lock))
+        source = SourceIdentity(
+            document_id="doc-prod-001",
+            version_id="ver-001",
+            digest="a" * 64,
+            name="prod.dat",
+            relative_path="prod/prod.dat",
+            source_format="dat",
+            root_key="root-001",
+        )
+        attempt_id = repo.begin_attempt(
+            matter.matter_id,
+            source,
+            parser_revision="rev-1",
+            definition_digest="b" * 64,
+            target=f"generated-target:{matter.matter_id}",
+        )
+        headers = ("BATES", "TEXT")
+
+        def make_event(ordinal: int, text: str | None = None) -> RecordEvent:
+            return RecordEvent(
+                "accepted",
+                "document",
+                "dat",
+                ordinal,
+                ordinal + 1,
+                headers,
+                (f"HARB-{ordinal:06d}", text or f"Synthetic payload {ordinal}"),
+            )
+
+        # Seed 300 rows in two valid batches (<= 256 per batch).
+        assert repo.append_events(matter.matter_id, attempt_id, [make_event(i) for i in range(1, 201)]) == 200
+        assert repo.append_events(matter.matter_id, attempt_id, [make_event(i) for i in range(201, 301)]) == 100
+
+        # Intra-batch duplicate replay inserts once; intra-batch conflicting duplicate rolls back atomically.
+        assert repo.append_events(matter.matter_id, attempt_id, [make_event(301), make_event(301)]) == 1
+        with pytest.raises(ProductionConflict):
+            repo.append_events(
+                matter.matter_id,
+                attempt_id,
+                [make_event(302), make_event(302, "Conflicting synthetic payload")],
+            )
+        assert repo.attempt(matter.matter_id, attempt_id)["counts"]["accepted"] == 301
+
+        # Cross-batch sparse replay [ordinal=1, ordinal=300] must stay strictly within Budget(256, 240).
+        budget = Budget(256, 240)
+        with repo.counted(budget):
+            assert repo.append_events(matter.matter_id, attempt_id, [make_event(1), make_event(300)]) == 0
+        assert budget.work < 20
+
+        # Mutating an existing ordinal on replay must fail closed.
+        with pytest.raises(ProductionConflict):
+            repo.append_events(matter.matter_id, attempt_id, [make_event(300, "Tampered replay")])
+

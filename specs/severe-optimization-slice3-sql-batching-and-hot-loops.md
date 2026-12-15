@@ -32,7 +32,7 @@ Per-row queries and non-ASCII-only character loops were written for simplicity o
 ## Approach
 
 1. **`intake_receipts.py`:** Prefetch `SELECT ordinal, descriptor_digest FROM workbench_intake_item WHERE receipt_id=? AND matter_id=? AND ordinal>=? AND ordinal<?` once via `read_rows`, then check `existing_by_ordinal.get(ordinal)` in $O(1)$ per item.
-2. **`modules/discovery_review/production/repository.py`:** Prefetch existing `(ordinal, raw_fingerprint)` per affected category table in one range query (`ordinal BETWEEN min_ord AND max_ord`), track newly accepted ordinals in the same dict for intra-batch replay checks, and flush inserts per table with `executemany`.
+2. **`modules/discovery_review/production/repository.py`:** Validate event `source_format` up front, prefetch existing `(ordinal, raw_fingerprint)` per affected category table with an explicit bounded `ordinal IN (?,?,...)` query (`<= 256` ordinals, safe for sparse batches under `Budget(256, 240)`), track newly accepted ordinals in the same dict for intra-batch replay checks, and flush inserts per table with budget-accounted `self.executemany`.
 3. **`exact_search.py`:** For any `normalized.isascii()` string, iterate `ASCII_WORDS.finditer(normalized)` (or `ASCII_WORDS.findall` when `budget_check is None`) with periodic `budget_check()` calls every 1,024 tokens, matching `exact_terms.word_ranges`.
 4. **`entity_repository.py`:** Short-circuit `snippet()` when `text.isascii()` using `text.lower().find(needle)` directly, preserving identical `(before, match, after)` slicing.
 
