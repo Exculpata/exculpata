@@ -1,4 +1,6 @@
 """Persist independent mode and accent choices, including the legacy theme upgrade."""
+from contextlib import nullcontext
+from functools import cache
 from importlib import resources
 
 from .store_records import PrincipalPreferenceRecord
@@ -6,15 +8,21 @@ from .store_records import PrincipalPreferenceRecord
 CHOICES = {"theme": ("dark", "light"), "accent": ("cyan", "green", "amber")}
 
 
+@cache
+def _appearance_migration_statements() -> tuple[str, ...]:
+    sql = resources.files("case_intelligence").joinpath("migrations/sqlite/0043_appearance_accents.sql").read_text()
+    return tuple(statement for statement in sql.split(";") if statement.strip())
+
+
 def migrate_appearance(connection):
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
+    outer_tx = connection.in_transaction
+    with nullcontext() if outer_tx else connection:
+        if not outer_tx:
+            connection.execute("BEGIN IMMEDIATE")
         columns = {row[1] for row in connection.execute("PRAGMA table_info(workbench_principal_preference)")}
         if "accent" not in columns:
-            sql = resources.files("case_intelligence").joinpath("migrations/sqlite/0043_appearance_accents.sql").read_text()
-            for statement in sql.split(";"):
-                if statement.strip():
-                    connection.execute(statement)
+            for statement in _appearance_migration_statements():
+                connection.execute(statement)
 
 
 def read_preference(workspace, principal_id):

@@ -1,9 +1,24 @@
 """Explicit trial origins are separate from general search and model settings."""
+from contextlib import nullcontext
+from functools import cache
 import json
 from importlib import resources
 
 from .case_lifecycle_guards import install_content_guards
 from .store_records import WorkspaceProblem
+
+
+@cache
+def _source_role_migrations() -> dict[str, tuple[str, ...]]:
+    loaded: dict[str, tuple[str, ...]] = {}
+    for name in (
+        'migrations/sqlite/0039_source_roles.sql',
+        'migrations/sqlite/0054_trial_roles.sql',
+        'migrations/sqlite/0055_trial_review.sql',
+    ):
+        sql = resources.files('case_intelligence').joinpath(name).read_text(encoding='utf-8')
+        loaded[name] = tuple(statement for statement in sql.split(';') if statement.strip())
+    return loaded
 
 
 SOURCE_ROLE_LABELS = {
@@ -22,23 +37,25 @@ class SourceRoleConflict(WorkspaceProblem):
 
 def migrate_source_roles(connection):
     # Serialize detection and all additive columns across concurrent openers.
-    with connection:
-        connection.execute('BEGIN IMMEDIATE')
+    outer_tx = connection.in_transaction
+    with nullcontext() if outer_tx else connection:
+        if not outer_tx:
+            connection.execute('BEGIN IMMEDIATE')
         columns = {row[1] for row in connection.execute('PRAGMA table_info(workbench_source_organization)')}
         migrations = []
         if 'source_role' not in columns:
-            migrations.append(resources.files('case_intelligence').joinpath('migrations/sqlite/0039_source_roles.sql').read_text())
+            migrations.append('migrations/sqlite/0039_source_roles.sql')
         current = connection.execute(
             "SELECT sql FROM sqlite_schema WHERE type='table' AND name='workbench_source_organization'"
         ).fetchone()
         if "'charging_document'" not in current[0]:
-            migrations.append(resources.files('case_intelligence').joinpath('migrations/sqlite/0054_trial_roles.sql').read_text())
+            migrations.append('migrations/sqlite/0054_trial_roles.sql')
         if not connection.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workbench_trial_review'").fetchone():
-            migrations.append(resources.files('case_intelligence').joinpath('migrations/sqlite/0055_trial_review.sql').read_text())
-        for sql in migrations:
-            for statement in sql.split(';'):
-                if statement.strip():
-                    connection.execute(statement)
+            migrations.append('migrations/sqlite/0055_trial_review.sql')
+        statements_by_path = _source_role_migrations()
+        for path in migrations:
+            for statement in statements_by_path[path]:
+                connection.execute(statement)
         if migrations and connection.execute(
             "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workbench_case_policy'"
         ).fetchone():
