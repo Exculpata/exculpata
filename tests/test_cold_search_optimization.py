@@ -157,3 +157,122 @@ def test_extract_email_attachments_compat32_fast_path_and_fallbacks(tmp_path):
     )
     with pytest.raises(ValueError, match="damaged or malformed"):
         extract_email_attachments(bad_path)
+
+
+def test_money_extractor_no_phantom_csv_amounts():
+    csv_samples = [
+        ("2035-03-14,$12.50,250,widget", frozenset({"12.50"})),
+        ("2035-03-15,1250.00,100,bolt", frozenset({"1250.00"})),
+        ("USD 45.25,100,extra", frozenset({"45.25"})),
+        ("$12.50,000,ledger", frozenset({"12.50"})),
+        ("Row 1: $12.50,250 and $1,200.00,300", frozenset({"12.50", "1200.00"})),
+    ]
+    for sample, expected in csv_samples:
+        assert _ref_amounts(sample) == expected
+        assert extract_canonical_amounts(sample) == expected
+        amounts, _, _, _ = extract_canonical_anchors(sample)
+        assert amounts == expected
+
+
+def test_extract_email_attachments_matches_policy_default_on_tricky_mime(tmp_path):
+    from email import policy as email_policy
+    from email.parser import BytesParser
+    from unittest import mock
+
+    cases: list[tuple[str, bytes]] = [
+        (
+            "multipart_related.eml",
+            b"From: sender@example.test\r\n"
+            b"MIME-Version: 1.0\r\n"
+            b'Content-Type: multipart/related; boundary="REL"; start="<root@example.test>"\r\n\r\n'
+            b"--REL\r\n"
+            b"Content-Type: text/html; charset=utf-8\r\n"
+            b"Content-ID: <root@example.test>\r\n\r\n"
+            b"<p>Root body</p>\r\n"
+            b"--REL\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            b"Content-Disposition: attachment; filename=notes.txt\r\n\r\n"
+            b"Related note REF-4401.\r\n"
+            b"--REL--\r\n",
+        ),
+        (
+            "unquoted_spaces_and_parens.eml",
+            b"From: sender@example.test\r\n"
+            b"MIME-Version: 1.0\r\n"
+            b'Content-Type: multipart/mixed; boundary="SP"\r\n\r\n'
+            b"--SP\r\n"
+            b"Content-Type: text/plain\r\n\r\n"
+            b"Body\r\n"
+            b"--SP\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            b"Content-Disposition: attachment; filename=quarterly report.txt\r\n\r\n"
+            b"Report A REF-4402.\r\n"
+            b"--SP\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            b"Content-Disposition: attachment; filename=report(1).txt\r\n\r\n"
+            b"Report B REF-4403.\r\n"
+            b"--SP--\r\n",
+        ),
+        (
+            "rfc2231_spaced_star.eml",
+            b"From: sender@example.test\r\n"
+            b"MIME-Version: 1.0\r\n"
+            b'Content-Type: multipart/mixed; boundary="R2231"\r\n\r\n'
+            b"--R2231\r\n"
+            b"Content-Type: text/plain\r\n\r\n"
+            b"Body\r\n"
+            b"--R2231\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            b"Content-Disposition: attachment; filename* = utf-8''r%C3%A9sum%C3%A9.txt\r\n\r\n"
+            b"Resume text REF-4404.\r\n"
+            b"--R2231--\r\n",
+        ),
+        (
+            "malformed_quotes.eml",
+            b"From: sender@example.test\r\n"
+            b"MIME-Version: 1.0\r\n"
+            b'Content-Type: multipart/mixed; boundary="MQ"\r\n\r\n'
+            b"--MQ\r\n"
+            b"Content-Type: text/plain\r\n\r\n"
+            b"Body\r\n"
+            b"--MQ\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            b'Content-Disposition: attachment; filename="unterminated.txt\r\n\r\n'
+            b"Malformed quote A REF-4405.\r\n"
+            b"--MQ\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            b'Content-Disposition: attachment; filename="foo\\"\r\n\r\n'
+            b"Malformed quote B REF-4406.\r\n"
+            b"--MQ--\r\n",
+        ),
+        (
+            "duplicate_headers.eml",
+            b"From: sender@example.test\r\n"
+            b"MIME-Version: 1.0\r\n"
+            b'Content-Type: multipart/mixed; boundary="DH"\r\n\r\n'
+            b"--DH\r\n"
+            b"Content-Type: text/plain\r\n\r\n"
+            b"Body\r\n"
+            b"--DH\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            b'Content-Disposition: attachment; filename="first.txt"\r\n'
+            b'Content-Disposition: attachment; filename="second.txt"\r\n\r\n'
+            b"Duplicate header content REF-4407.\r\n"
+            b"--DH--\r\n",
+        ),
+    ]
+
+    for name, raw in cases:
+        eml_path = tmp_path / name
+        eml_path.write_bytes(raw)
+        actual = extract_email_attachments(eml_path)
+        with mock.patch(
+            "case_intelligence.extended_extract._parse_email_bytes",
+            side_effect=lambda data: BytesParser(policy=email_policy.default).parsebytes(data),
+        ):
+            baseline = extract_email_attachments(eml_path)
+        assert [(a.part_index, a.filename, a.media_type, [s.text for s in a.sections]) for a in actual.attachments] == [
+            (a.part_index, a.filename, a.media_type, [s.text for s in a.sections]) for a in baseline.attachments
+        ], name
+        assert actual.unsearched == baseline.unsearched, name
+

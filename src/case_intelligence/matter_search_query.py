@@ -1,6 +1,7 @@
 """Pure-stdlib query parsing, canonical anchor extraction, compound splitting, and snippet formatting."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date as _CalendarDate
 from decimal import Decimal, InvalidOperation
 import re
@@ -80,11 +81,11 @@ _MONEY_RE = re.compile(
     r"|\b(\d{4,})\.(\d{2})\b",
     re.IGNORECASE,
 )
-_MONEY_PREFIX_RE = re.compile(
+_MONEY_RE_FAST = re.compile(
     r"(?:\$\s*|\b[Uu][Ss][Dd]\s*)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\b"
+    r"|\b(\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?\b"
+    r"|\b(\d{4,})\.(\d{2})\b"
 )
-_MONEY_COMMA_RE = re.compile(r"\b(\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?\b")
-_MONEY_PLAIN_DEC_RE = re.compile(r"\b(\d{4,})\.(\d{2})\b")
 _ID_RE = re.compile(
     r"\b(?=[A-Za-z0-9-]{4,}\b)(?=[A-Za-z0-9-]*[A-Za-z])(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b"
     r"|\b(?=[A-Z0-9]{5,}\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]+\b"
@@ -318,24 +319,22 @@ def extract_canonical_amounts(text: str, *, _ascii_lower: str | None = None) -> 
     if not _HAS_DIGIT_RE.search(source):
         return frozenset()
     found: set[str] = set()
-    if has_dollar or has_usd:
-        for match in _MONEY_PREFIX_RE.finditer(source):
-            whole, frac = match.group(1), match.group(2)
-            whole_int = int(whole.replace(",", "")) if "," in whole else int(whole)
+    for match in _MONEY_RE_FAST.finditer(source):
+        g1 = match.group(1)
+        if g1 is not None:
+            whole, frac = g1, match.group(2)
+        else:
+            g3 = match.group(3)
+            if g3 is not None:
+                whole, frac = g3, match.group(4)
+            else:
+                whole, frac = match.group(5), match.group(6)
+        if not whole:
+            continue
+        whole_int = int(whole.replace(",", "")) if "," in whole else int(whole)
+        if whole_int >= 1 or g1 is not None:
             cents = (int(frac) * 10 if len(frac) == 1 else int(frac)) if frac else 0
             found.add(f"{whole_int}.{cents:02d}")
-    if has_comma:
-        for match in _MONEY_COMMA_RE.finditer(source):
-            whole, frac = match.group(1), match.group(2)
-            whole_int = int(whole.replace(",", ""))
-            if whole_int >= 1:
-                cents = (int(frac) * 10 if len(frac) == 1 else int(frac)) if frac else 0
-                found.add(f"{whole_int}.{cents:02d}")
-    if has_dot:
-        for match in _MONEY_PLAIN_DEC_RE.finditer(source):
-            whole_int = int(match.group(1))
-            if whole_int >= 1:
-                found.add(f"{whole_int}.{int(match.group(2)):02d}")
     return frozenset(found)
 
 
@@ -718,3 +717,305 @@ def default_find_hint(
             if d_iso in q_dates:
                 return passage_text[d_start:d_end]
     return ""
+
+
+MAX_PARAGRAPH_CHARS = 780
+PARAGRAPH_OVERLAP_CHARS = 120
+DEFAULT_MAX_RESULTS = 25
+DEFAULT_MAX_SECONDS = 5.0
+
+_ROW_PREFIX_RE = re.compile(r"^Row\s+(\d+):\s*(.*)$")
+_CSV_CELL_RE = re.compile(r"^(\d+):\s*(.*)$")
+_XLSX_CELL_RE = re.compile(r"^([A-Za-z]+)\d+:\s*(.*)$")
+_SHEET_LABEL_RE = re.compile(r"^(.+?),\s*rows\s+\d+[–-]\d+$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class SearchBudget:
+    max_subqueries: int = DEFAULT_MAX_SUBQUERIES
+    max_results: int = DEFAULT_MAX_RESULTS
+    max_seconds: float = DEFAULT_MAX_SECONDS
+
+
+@dataclass(frozen=True)
+class IndexedPassage:
+    passage_key: str
+    dedupe_key: str
+    matter_id: str
+    document_id: str
+    source_version_id: str
+    source_name: str
+    action_token: str
+    unit_ordinal: int
+    page_number: int
+    line_start: int | None
+    line_end: int | None
+    excerpt_digest: str
+    evidence_kind: str
+    location: str
+    text: str
+    raw_text: str
+    exact_amounts: frozenset[str]
+    exact_ids: frozenset[str]
+    exact_dates: frozenset[str]
+    exact_times: frozenset[str]
+    attachment_name: str = ""
+    attachment_part_index: int = 0
+    row_number: int | None = None
+    sheet_name: str = ""
+    find_hint: str = ""
+
+
+@dataclass(frozen=True)
+class UnsearchedItem:
+    source_name: str
+    kind: str
+    reason: str
+    document_id: str = ""
+
+
+@dataclass(frozen=True)
+class SubqueryRecord:
+    query: str
+    kind: str
+    hit_count: int
+    elapsed_ms: float
+
+
+@dataclass(frozen=True)
+class SearchLead:
+    rank: int
+    document_id: str
+    source_version_id: str
+    source_name: str
+    location: str
+    excerpt: str
+    score: float
+    matched_signals: tuple[str, ...]
+    matched_subqueries: tuple[str, ...]
+    unit_ordinal: int
+    page_number: int
+    line_start: int | None
+    line_end: int | None
+    excerpt_digest: str
+    evidence_kind: str
+    action_token: str
+    attachment_name: str = ""
+    attachment_part_index: int = 0
+    row_number: int | None = None
+    sheet_name: str = ""
+    find_hint: str = ""
+    support_token: str = ""
+    open_href: str = ""
+    support_href: str = ""
+    bates_label: str = ""
+    full_text: str = ""
+
+
+@dataclass(frozen=True)
+class SearchCoverage:
+    searched_source_count: int
+    total_source_count: int
+    searched_passage_count: int
+    extracted_attachment_count: int
+    indexed_row_count: int
+    unsearched_items: tuple[UnsearchedItem, ...]
+    truncated_items: tuple[str, ...]
+    subqueries_executed: int
+    subquery_budget: int
+    results_returned: int
+    total_candidate_matches: int
+    results_capped: bool
+    time_budget_hit: bool
+    retrieval_mode: str
+    semantic_active: bool
+
+
+@dataclass(frozen=True)
+class MatterSearchResult:
+    matter_id: str
+    query: str
+    outcome: str  # "leads_found" | "no_hits_in_searched_material"
+    notice: str
+    leads: tuple[SearchLead, ...]
+    subqueries: tuple[SubqueryRecord, ...]
+    coverage: SearchCoverage
+    elapsed_ms: float
+    pool_keys: tuple[tuple[str, str, str], ...] = ()  # diagnostic (source_name, location, text_prefix)
+    unmatched_clauses: tuple[str, ...] = ()
+    unsearched_clauses: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _SingleQueryOutcome:
+    scores: dict[int, float]
+    signals: dict[int, set[str]]
+    semantic_active: bool
+    fts_capped: bool
+    sem_capped: bool
+
+
+def _split_long_text(text: str) -> tuple[str, ...]:
+    stripped = (text or "").strip()
+    if len(stripped) <= MAX_PARAGRAPH_CHARS + 180:
+        return (stripped,) if stripped else ()
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", stripped) if p.strip()]
+    if len(paragraphs) <= 1:
+        lines = [ln for ln in stripped.splitlines() if ln.strip()]
+        windows: list[str] = []
+        buf: list[str] = []
+        size = 0
+        for ln in lines:
+            if buf and size + len(ln) + 1 > MAX_PARAGRAPH_CHARS:
+                windows.append("\n".join(buf))
+                carry = buf[-2:] if len(buf) >= 2 else buf[-1:]
+                buf = list(carry)
+                size = sum(len(x) + 1 for x in buf)
+            buf.append(ln)
+            size += len(ln) + 1
+        if buf:
+            windows.append("\n".join(buf))
+        return tuple(windows) or (stripped,)
+    windows = []
+    buf = []
+    size = 0
+    for para in paragraphs:
+        if len(para) > MAX_PARAGRAPH_CHARS + 180:
+            if buf:
+                windows.append("\n\n".join(buf))
+                buf, size = [], 0
+            step = max(200, MAX_PARAGRAPH_CHARS - PARAGRAPH_OVERLAP_CHARS)
+            for start in range(0, len(para), step):
+                chunk = para[start : start + MAX_PARAGRAPH_CHARS].strip()
+                if chunk:
+                    windows.append(chunk)
+                if start + MAX_PARAGRAPH_CHARS >= len(para):
+                    break
+            continue
+        if buf and size + len(para) + 2 > MAX_PARAGRAPH_CHARS:
+            windows.append("\n\n".join(buf))
+            buf = [buf[-1]] if len(buf[-1]) <= 240 else []
+            size = sum(len(x) + 2 for x in buf)
+        buf.append(para)
+        size += len(para) + 2
+    if buf:
+        windows.append("\n\n".join(buf))
+    return tuple(windows) or (stripped,)
+
+
+def _parse_tabular_unit_rows(
+    unit_text: str,
+    location_label: str,
+    headers_by_sheet: dict[str, dict[str, str]],
+    *,
+    is_xlsx: bool,
+) -> tuple[str, list[tuple[int, str, str]]]:
+    """Parse individual rows from an extracted CSV/TSV/XLSX unit and attach column headers."""
+    sheet_match = _SHEET_LABEL_RE.match((location_label or "").strip())
+    sheet_name = sheet_match.group(1).strip() if sheet_match else "Table"
+    headers = headers_by_sheet.setdefault(sheet_name, {})
+    rows_out: list[tuple[int, str, str]] = []
+    for raw_line in (unit_text or "").splitlines():
+        m = _ROW_PREFIX_RE.match(raw_line.strip())
+        if not m:
+            continue
+        row_num = int(m.group(1))
+        body = m.group(2).strip()
+        if not body:
+            continue
+        cells: list[tuple[str, str]] = []
+        for piece in body.split(" | "):
+            cell_re = _XLSX_CELL_RE if is_xlsx else _CSV_CELL_RE
+            cm = cell_re.match(piece.strip())
+            if cm:
+                cells.append((cm.group(1).upper() if is_xlsx else cm.group(1), cm.group(2).strip()))
+            elif piece.strip():
+                cells.append((str(len(cells) + 1), piece.strip()))
+        if not cells:
+            continue
+        if not headers:
+            for col_key, col_val in cells:
+                if col_val:
+                    headers[col_key] = col_val
+            row_text = f"{sheet_name} Row {row_num} (headers): " + " | ".join(v for _, v in cells if v)
+            rows_out.append((row_num, row_text, f"Row {row_num}:"))
+            continue
+        formatted_cells = []
+        for col_key, col_val in cells:
+            col_name = headers.get(col_key, col_key)
+            formatted_cells.append(f"{col_name}: {col_val}")
+        row_text = f"{sheet_name} Row {row_num}: " + " | ".join(formatted_cells)
+        rows_out.append((row_num, row_text, f"Row {row_num}:"))
+    return sheet_name, rows_out
+
+
+def _exact_keys_blob(passage: IndexedPassage) -> str:
+    if not (passage.exact_amounts or passage.exact_ids or passage.exact_dates or passage.exact_times):
+        return ""
+    parts = [
+        *(f"amt_{a.replace('.', '_')}" for a in sorted(passage.exact_amounts)),
+        *(f"id_{i.replace('-', '_')}" for i in sorted(passage.exact_ids)),
+        *(f"dt_{d.replace('-', '_')}" for d in sorted(passage.exact_dates)),
+        *(f"tm_{t.replace(':', '_')}" for t in sorted(passage.exact_times)),
+    ]
+    return " ".join(parts)
+
+
+NO_HITS_NOTICE = "No hits in the searched material. This does not establish that the record contains no evidence."
+
+
+@dataclass(frozen=True, slots=True)
+class _DocIndexChunk:
+    signature: tuple[object, ...]
+    document_id: str
+    display_name_cf: str
+    searched: bool
+    passages: tuple[IndexedPassage, ...]
+    passage_tokens: tuple[frozenset[str], ...]
+    passage_bigrams: tuple[frozenset[tuple[str, str]], ...]
+    exact_keys: tuple[str, ...]
+    unsearched: tuple[UnsearchedItem, ...]
+    truncated: tuple[str, ...]
+    extracted_attachments: int
+    indexed_rows: int
+
+
+def _format_search_notice(
+    *,
+    lead_count: int,
+    effective_subquery_budget: int,
+    budget_skipped_clauses: tuple[str, ...],
+    time_skipped_clauses: tuple[str, ...],
+    unmatched_clauses: tuple[str, ...],
+    unsearched_clauses: tuple[str, ...],
+) -> str:
+    reason_parts: list[str] = []
+    if budget_skipped_clauses:
+        reason_parts.append(f"search step limit ({effective_subquery_budget}) reached")
+    if time_skipped_clauses:
+        reason_parts.append("time budget reached")
+    reason_label = " and ".join(reason_parts) or "search limit reached"
+    if not lead_count:
+        if not unsearched_clauses:
+            return NO_HITS_NOTICE
+        notice_parts = [NO_HITS_NOTICE]
+        if unmatched_clauses:
+            missing_list = "; ".join(f'"{clause}"' for clause in unmatched_clauses)
+            notice_parts.append(f"Searched with no match: {missing_list}.")
+        skipped_list = "; ".join(f'"{clause}"' for clause in unsearched_clauses)
+        notice_parts.append(f"Not searched ({reason_label}): {skipped_list}.")
+        return " ".join(notice_parts)
+    notice_parts = [
+        f"Showing {lead_count} ranked lead{'s' if lead_count != 1 else ''} for direct review (not verified findings)."
+    ]
+    if unmatched_clauses:
+        missing_list = "; ".join(f'"{clause}"' for clause in unmatched_clauses)
+        notice_parts.append(
+            f"No match in the searched material for: {missing_list} "
+            "(this does not establish that the record contains no evidence)."
+        )
+    if unsearched_clauses:
+        skipped_list = "; ".join(f'"{clause}"' for clause in unsearched_clauses)
+        notice_parts.append(f"Not searched ({reason_label}): {skipped_list}.")
+    return " ".join(notice_parts)
+

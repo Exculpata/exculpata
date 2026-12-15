@@ -87,3 +87,44 @@ def test_incremental_append_and_remove_match_fresh_full_rebuild(tmp_path):
         fresh_after_del = MatterSearchService().search("m1", store, "Northwind Logistics Dock 5", budget=SearchBudget())
         assert inc_after_del.outcome == fresh_after_del.outcome == "no_hits_in_searched_material"
         assert inc_after_del.coverage.searched_source_count == fresh_after_del.coverage.searched_source_count == 3
+
+
+def test_inplace_units_file_update_invalidates_incremental_chunk_cache(tmp_path):
+    import json
+    import os
+
+    with closing(PilotStore(tmp_path / "matter", malware_scanner=CleanScanner())) as store:
+        doc1, _ = store.store_stream(
+            "transcript_a.txt",
+            "text/plain",
+            io.BytesIO(b"Harborline original marker ALPHA-901."),
+        )
+        store.store_stream(
+            "memo_b.txt",
+            "text/plain",
+            io.BytesIO(b"Unrelated witness note at Pier 3."),
+        )
+        assert doc1.units_file
+
+        explicit_svc = MatterSearchService()
+        default_svc = MatterSearchService()
+        assert explicit_svc.search("m1", store, "ALPHA-901", fingerprint="v1").outcome == "leads_found"
+        assert default_svc.search("m1", store, "ALPHA-901").outcome == "leads_found"
+
+        # Mutate the derived units JSON in place while keeping doc.version_id and doc.units_file identical.
+        units_path = store.derived / doc1.units_file
+        payload = json.loads(units_path.read_text(encoding="utf-8"))
+        assert isinstance(payload, dict) and payload.get("units")
+        payload["units"][0]["text"] = "Harborline revised marker BETA-9022."
+        units_path.write_text(json.dumps(payload), encoding="utf-8")
+        st = units_path.stat()
+        os.utime(units_path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+
+        # Both an explicit fingerprint bump and default fingerprint must re-index doc1.
+        for svc, fp in ((explicit_svc, "v2"), (default_svc, "")):
+            hit = svc.search("m1", store, "BETA-9022", fingerprint=fp)
+            stale = svc.search("m1", store, "ALPHA-901", fingerprint=fp)
+            assert hit.outcome == "leads_found"
+            assert hit.leads[0].document_id == doc1.document_id
+            assert stale.outcome == "no_hits_in_searched_material"
+

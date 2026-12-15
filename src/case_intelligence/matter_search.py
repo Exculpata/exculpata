@@ -2,12 +2,10 @@
 from __future__ import annotations
 
 from itertools import pairwise
-from dataclasses import dataclass
 import hashlib
 import logging
 import math
 from pathlib import PurePosixPath
-import re
 import sqlite3
 import threading
 import time
@@ -15,11 +13,29 @@ from typing import Callable
 
 from .extended_extract import extract_email_attachments
 from .matter_search_query import (
-    DEFAULT_MAX_SUBQUERIES,
+    DEFAULT_MAX_RESULTS as DEFAULT_MAX_RESULTS,
+    DEFAULT_MAX_SECONDS as DEFAULT_MAX_SECONDS,
+    DEFAULT_MAX_SUBQUERIES as DEFAULT_MAX_SUBQUERIES,
     GENERIC_RECORD_TERMS,
+    IndexedPassage as IndexedPassage,
     MAX_EXCERPT_SNIPPET_CHARS as MAX_EXCERPT_SNIPPET_CHARS,
+    MAX_PARAGRAPH_CHARS as MAX_PARAGRAPH_CHARS,
+    MatterSearchResult as MatterSearchResult,
+    NO_HITS_NOTICE as NO_HITS_NOTICE,
     NON_DISTINGUISHING_MODIFIERS,
+    PARAGRAPH_OVERLAP_CHARS as PARAGRAPH_OVERLAP_CHARS,
     QUERY_INSTRUCTION_TERMS,
+    SearchBudget as SearchBudget,
+    SearchCoverage as SearchCoverage,
+    SearchLead as SearchLead,
+    SubqueryRecord as SubqueryRecord,
+    UnsearchedItem as UnsearchedItem,
+    _DocIndexChunk,
+    _SingleQueryOutcome,
+    _exact_keys_blob,
+    _format_search_notice,
+    _parse_tabular_unit_rows,
+    _split_long_text,
     all_query_tokens,
     decompose_query,
     default_find_hint,
@@ -38,237 +54,7 @@ from .pilot_uploads import PilotStore
 LOGGER = logging.getLogger(__name__)
 
 MAX_INDEXED_ROWS_PER_SOURCE = 20_000
-MAX_PARAGRAPH_CHARS = 780
-PARAGRAPH_OVERLAP_CHARS = 120
-DEFAULT_MAX_RESULTS = 25
-DEFAULT_MAX_SECONDS = 5.0
-NO_HITS_NOTICE = "No hits in the searched material. This does not establish that the record contains no evidence."
-
-_ROW_PREFIX_RE = re.compile(r"^Row\s+(\d+):\s*(.*)$")
-_CSV_CELL_RE = re.compile(r"^(\d+):\s*(.*)$")
-_XLSX_CELL_RE = re.compile(r"^([A-Za-z]+)\d+:\s*(.*)$")
-_SHEET_LABEL_RE = re.compile(r"^(.+?),\s*rows\s+\d+[–-]\d+$", re.IGNORECASE)
 _EXACT_SIGNAL_TYPES = frozenset({"exact_id", "exact_amount", "exact_date", "exact_time"})
-
-
-@dataclass(frozen=True)
-class SearchBudget:
-    max_subqueries: int = DEFAULT_MAX_SUBQUERIES
-    max_results: int = DEFAULT_MAX_RESULTS
-    max_seconds: float = DEFAULT_MAX_SECONDS
-
-
-@dataclass(frozen=True)
-class IndexedPassage:
-    passage_key: str
-    dedupe_key: str
-    matter_id: str
-    document_id: str
-    source_version_id: str
-    source_name: str
-    action_token: str
-    unit_ordinal: int
-    page_number: int
-    line_start: int | None
-    line_end: int | None
-    excerpt_digest: str
-    evidence_kind: str
-    location: str
-    text: str
-    raw_text: str
-    exact_amounts: frozenset[str]
-    exact_ids: frozenset[str]
-    exact_dates: frozenset[str]
-    exact_times: frozenset[str]
-    attachment_name: str = ""
-    attachment_part_index: int = 0
-    row_number: int | None = None
-    sheet_name: str = ""
-    find_hint: str = ""
-
-
-@dataclass(frozen=True)
-class UnsearchedItem:
-    source_name: str
-    kind: str
-    reason: str
-    document_id: str = ""
-
-
-@dataclass(frozen=True)
-class SubqueryRecord:
-    query: str
-    kind: str
-    hit_count: int
-    elapsed_ms: float
-
-
-@dataclass(frozen=True)
-class SearchLead:
-    rank: int
-    document_id: str
-    source_version_id: str
-    source_name: str
-    location: str
-    excerpt: str
-    score: float
-    matched_signals: tuple[str, ...]
-    matched_subqueries: tuple[str, ...]
-    unit_ordinal: int
-    page_number: int
-    line_start: int | None
-    line_end: int | None
-    excerpt_digest: str
-    evidence_kind: str
-    action_token: str
-    attachment_name: str = ""
-    attachment_part_index: int = 0
-    row_number: int | None = None
-    sheet_name: str = ""
-    find_hint: str = ""
-    support_token: str = ""
-    open_href: str = ""
-    support_href: str = ""
-    bates_label: str = ""
-    full_text: str = ""
-
-
-@dataclass(frozen=True)
-class SearchCoverage:
-    searched_source_count: int
-    total_source_count: int
-    searched_passage_count: int
-    extracted_attachment_count: int
-    indexed_row_count: int
-    unsearched_items: tuple[UnsearchedItem, ...]
-    truncated_items: tuple[str, ...]
-    subqueries_executed: int
-    subquery_budget: int
-    results_returned: int
-    total_candidate_matches: int
-    results_capped: bool
-    time_budget_hit: bool
-    retrieval_mode: str
-    semantic_active: bool
-
-
-@dataclass(frozen=True)
-class MatterSearchResult:
-    matter_id: str
-    query: str
-    outcome: str  # "leads_found" | "no_hits_in_searched_material"
-    notice: str
-    leads: tuple[SearchLead, ...]
-    subqueries: tuple[SubqueryRecord, ...]
-    coverage: SearchCoverage
-    elapsed_ms: float
-    pool_keys: tuple[tuple[str, str, str], ...] = ()  # diagnostic (source_name, location, text_prefix)
-    unmatched_clauses: tuple[str, ...] = ()
-    unsearched_clauses: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class _SingleQueryOutcome:
-    scores: dict[int, float]
-    signals: dict[int, set[str]]
-    semantic_active: bool
-    fts_capped: bool
-    sem_capped: bool
-
-
-def _split_long_text(text: str) -> tuple[str, ...]:
-    stripped = (text or "").strip()
-    if len(stripped) <= MAX_PARAGRAPH_CHARS + 180:
-        return (stripped,) if stripped else ()
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", stripped) if p.strip()]
-    if len(paragraphs) <= 1:
-        # Fall back to line-grouped overlapping windows.
-        lines = [ln for ln in stripped.splitlines() if ln.strip()]
-        windows: list[str] = []
-        buf: list[str] = []
-        size = 0
-        for ln in lines:
-            if buf and size + len(ln) + 1 > MAX_PARAGRAPH_CHARS:
-                windows.append("\n".join(buf))
-                carry = buf[-2:] if len(buf) >= 2 else buf[-1:]
-                buf = list(carry)
-                size = sum(len(x) + 1 for x in buf)
-            buf.append(ln)
-            size += len(ln) + 1
-        if buf:
-            windows.append("\n".join(buf))
-        return tuple(windows) or (stripped,)
-    windows = []
-    buf = []
-    size = 0
-    for para in paragraphs:
-        if len(para) > MAX_PARAGRAPH_CHARS + 180:
-            if buf:
-                windows.append("\n\n".join(buf))
-                buf, size = [], 0
-            step = max(200, MAX_PARAGRAPH_CHARS - PARAGRAPH_OVERLAP_CHARS)
-            for start in range(0, len(para), step):
-                chunk = para[start : start + MAX_PARAGRAPH_CHARS].strip()
-                if chunk:
-                    windows.append(chunk)
-                if start + MAX_PARAGRAPH_CHARS >= len(para):
-                    break
-            continue
-        if buf and size + len(para) + 2 > MAX_PARAGRAPH_CHARS:
-            windows.append("\n\n".join(buf))
-            buf = [buf[-1]] if len(buf[-1]) <= 240 else []
-            size = sum(len(x) + 2 for x in buf)
-        buf.append(para)
-        size += len(para) + 2
-    if buf:
-        windows.append("\n\n".join(buf))
-    return tuple(windows) or (stripped,)
-
-
-def _parse_tabular_unit_rows(
-    unit_text: str,
-    location_label: str,
-    headers_by_sheet: dict[str, dict[str, str]],
-    *,
-    is_xlsx: bool,
-) -> tuple[str, list[tuple[int, str, str]]]:
-    """Parse individual rows from an extracted CSV/TSV/XLSX unit and attach column headers."""
-    sheet_match = _SHEET_LABEL_RE.match((location_label or "").strip())
-    sheet_name = sheet_match.group(1).strip() if sheet_match else "Table"
-    headers = headers_by_sheet.setdefault(sheet_name, {})
-    rows_out: list[tuple[int, str, str]] = []
-    for raw_line in (unit_text or "").splitlines():
-        m = _ROW_PREFIX_RE.match(raw_line.strip())
-        if not m:
-            continue
-        row_num = int(m.group(1))
-        body = m.group(2).strip()
-        if not body:
-            continue
-        cells: list[tuple[str, str]] = []
-        for piece in body.split(" | "):
-            cell_re = _XLSX_CELL_RE if is_xlsx else _CSV_CELL_RE
-            cm = cell_re.match(piece.strip())
-            if cm:
-                cells.append((cm.group(1).upper() if is_xlsx else cm.group(1), cm.group(2).strip()))
-            elif piece.strip():
-                cells.append((str(len(cells) + 1), piece.strip()))
-        if not cells:
-            continue
-        if not headers:
-            for col_key, col_val in cells:
-                if col_val:
-                    headers[col_key] = col_val
-            row_text = f"{sheet_name} Row {row_num} (headers): " + " | ".join(v for _, v in cells if v)
-            rows_out.append((row_num, row_text, f"Row {row_num}:"))
-            continue
-        formatted_cells = []
-        for col_key, col_val in cells:
-            col_name = headers.get(col_key, col_key)
-            formatted_cells.append(f"{col_name}: {col_val}")
-        row_text = f"{sheet_name} Row {row_num}: " + " | ".join(formatted_cells)
-        rows_out.append((row_num, row_text, f"Row {row_num}:"))
-    return sheet_name, rows_out
 
 
 def _make_passage(
@@ -325,36 +111,43 @@ def _make_passage(
     )
 
 
-def _exact_keys_blob(passage: IndexedPassage) -> str:
-    if not (passage.exact_amounts or passage.exact_ids or passage.exact_dates or passage.exact_times):
-        return ""
-    parts = [
-        *(f"amt_{a.replace('.', '_')}" for a in sorted(passage.exact_amounts)),
-        *(f"id_{i.replace('-', '_')}" for i in sorted(passage.exact_ids)),
-        *(f"dt_{d.replace('-', '_')}" for d in sorted(passage.exact_dates)),
-        *(f"tm_{t.replace(':', '_')}" for t in sorted(passage.exact_times)),
-    ]
-    return " ".join(parts)
+def _path_stat_sig(path) -> tuple[int, int, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns)
 
 
-@dataclass(frozen=True, slots=True)
-class _DocIndexChunk:
-    signature: tuple[str, str, str, str, int]
-    document_id: str
-    display_name_cf: str
-    searched: bool
-    passages: tuple[IndexedPassage, ...]
-    passage_tokens: tuple[frozenset[str], ...]
-    passage_bigrams: tuple[frozenset[tuple[str, str]], ...]
-    exact_keys: tuple[str, ...]
-    unsearched: tuple[UnsearchedItem, ...]
-    truncated: tuple[str, ...]
-    extracted_attachments: int
-    indexed_rows: int
-
-
-def _doc_signature(doc: PilotDocument) -> tuple[str, str, str, str, int]:
-    return (doc.version_id, doc.state, doc.units_file, doc.stored_name, len(doc.units))
+def _doc_signature(store: PilotStore, doc: PilotDocument) -> tuple[object, ...]:
+    units_stat = _path_stat_sig(store.derived / doc.units_file) if doc.units_file else None
+    source_stat = (
+        _path_stat_sig(store.files / doc.stored_name)
+        if doc.media_type in EMAIL_MEDIA_TYPES and doc.stored_name
+        else None
+    )
+    inline_units_digest = ""
+    if doc.units:
+        hasher = hashlib.sha256()
+        for unit in doc.units:
+            hasher.update(str(unit).encode("utf-8"))
+            hasher.update(b"\0")
+        inline_units_digest = hasher.hexdigest()
+    return (
+        doc.version_id,
+        doc.state,
+        doc.units_file,
+        units_stat,
+        doc.stored_name,
+        source_stat,
+        doc.display_name,
+        doc.message,
+        doc.media_type,
+        doc.digest,
+        getattr(doc, "transcript_index_basis", ""),
+        len(doc.units),
+        inline_units_digest,
+    )
 
 
 def _index_single_document(
@@ -362,7 +155,7 @@ def _index_single_document(
     store: PilotStore,
     doc: PilotDocument,
 ) -> _DocIndexChunk:
-    sig = _doc_signature(doc)
+    sig = _doc_signature(store, doc)
     name_cf = doc.display_name.casefold()
     if doc.state != "ready":
         return _DocIndexChunk(
@@ -1017,7 +810,7 @@ class MatterSearchService:
         if not fingerprint:
             with store._lock:
                 parts = sorted(
-                    f"{d.document_id}:{d.version_id}:{d.state}:{len(d.units)}"
+                    f"{d.document_id}:{_doc_signature(store, d)!r}"
                     for d in store.documents.values()
                     if document_ids is None or d.document_id in document_ids
                 )
@@ -1052,7 +845,7 @@ class MatterSearchService:
                 for doc in docs:
                     seen_ids.add(doc.document_id)
                     cached = prev_chunks.get(doc.document_id)
-                    if cached is not None and cached.signature == _doc_signature(doc):
+                    if cached is not None and cached.signature == _doc_signature(store, doc):
                         ordered_chunks.append(cached)
                     else:
                         chunk = _index_single_document(matter_id, store, doc)
@@ -1063,6 +856,7 @@ class MatterSearchService:
                             has_modified = True
             has_removed = len(prev_chunks) != len(seen_ids) - len(added_chunks)
             if not has_modified and not has_removed and added_chunks:
+                claimed_index: _MatterSearchIndex | None = None
                 with self._lock:
                     existing = self._cache.get(cache_key)
                     if existing is not None:
@@ -1070,10 +864,22 @@ class MatterSearchService:
                         return existing
                     if prev_key is not None and self._cache.get(prev_key) is prev_index and prev_index.try_claim_idle():
                         self._cache.pop(prev_key, None)
-                        prev_index.append_chunks(fingerprint, added_chunks)
-                        prev_index.acquire()
-                        self._cache[cache_key] = prev_index
-                        return prev_index
+                        claimed_index = prev_index
+                if claimed_index is not None:
+                    try:
+                        claimed_index.append_chunks(fingerprint, added_chunks)
+                    except BaseException:
+                        claimed_index.retire()
+                        raise
+                    with self._lock:
+                        existing = self._cache.get(cache_key)
+                        if existing is not None:
+                            existing.acquire()
+                            claimed_index.retire()
+                            return existing
+                        claimed_index.acquire()
+                        self._cache[cache_key] = claimed_index
+                    return claimed_index
             built = _assemble_index_from_chunks(matter_id, fingerprint, scope_tag, ordered_chunks)
         else:
             built = build_matter_search_index(
@@ -1635,37 +1441,14 @@ class MatterSearchService:
 
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
         outcome = "leads_found" if leads else "no_hits_in_searched_material"
-        reason_parts: list[str] = []
-        if budget_skipped_clauses:
-            reason_parts.append(f"search step limit ({effective_subquery_budget}) reached")
-        if time_skipped_clauses:
-            reason_parts.append("time budget reached")
-        reason_label = " and ".join(reason_parts) or "search limit reached"
-        if not leads:
-            if not unsearched_clauses:
-                notice = NO_HITS_NOTICE
-            else:
-                notice_parts = [NO_HITS_NOTICE]
-                if unmatched_clauses:
-                    missing_list = "; ".join(f'"{clause}"' for clause in unmatched_clauses)
-                    notice_parts.append(f"Searched with no match: {missing_list}.")
-                skipped_list = "; ".join(f'"{clause}"' for clause in unsearched_clauses)
-                notice_parts.append(f"Not searched ({reason_label}): {skipped_list}.")
-                notice = " ".join(notice_parts)
-        else:
-            notice_parts = [
-                f"Showing {len(leads)} ranked lead{'s' if len(leads) != 1 else ''} for direct review (not verified findings)."
-            ]
-            if unmatched_clauses:
-                missing_list = "; ".join(f'"{clause}"' for clause in unmatched_clauses)
-                notice_parts.append(
-                    f"No match in the searched material for: {missing_list} "
-                    "(this does not establish that the record contains no evidence)."
-                )
-            if unsearched_clauses:
-                skipped_list = "; ".join(f'"{clause}"' for clause in unsearched_clauses)
-                notice_parts.append(f"Not searched ({reason_label}): {skipped_list}.")
-            notice = " ".join(notice_parts)
+        notice = _format_search_notice(
+            lead_count=len(leads),
+            effective_subquery_budget=effective_subquery_budget,
+            budget_skipped_clauses=budget_skipped_clauses,
+            time_skipped_clauses=time_skipped_clauses,
+            unmatched_clauses=unmatched_clauses,
+            unsearched_clauses=unsearched_clauses,
+        )
         coverage = SearchCoverage(
             searched_source_count=index.searched_source_count,
             total_source_count=index.total_source_count,

@@ -40,9 +40,9 @@ Baseline `cProfile` on `main` (commit `b6121ba`, 250 synthetic docs / 2,300 pass
    - Build `_token_postings: dict[str, set[int]]` once during indexing so `literal_term_stats` is $O(1)$ / $O(|postings|)$ instead of $O(N_{\text{passages}})$.
    - Cache `term_idf` in `_score_single_query`, memoize `lead_query` anchor/term tuples once per unique `lead_query` in `_search_with_index`, and filter semantic candidates above cosine threshold before sorting.
 3. **Per-document chunk caching & copy-safe incremental delta updates (`matter_search.py`):**
-   - Track per-document `(version_id, state, units_file, stored_name)` signatures and pre-extracted `IndexedPassage` + token/bigram/exact-key bundles inside `_MatterSearchIndex`.
+   - Track full per-document `_doc_signature(store, doc)` (including `version_id`, `state`, `units_file` + `stat()`, `.eml` source `stat()`, `display_name`, `message`, `media_type`, `digest`, `transcript_index_basis`, and inline `doc.units` SHA-256 digest) and pre-extracted `IndexedPassage` + token/bigram/exact-key bundles inside `_MatterSearchIndex`.
    - When the matter fingerprint changes, reuse all unchanged documents' pre-extracted bundles and only extract/parse added or changed documents.
-   - If the previous index has zero active readers (`refcount == 0`), apply the FTS5 + posting delta in place under lock before activating it; if any reader is active (`refcount > 0`), retire the old index and build a fresh `_MatterSearchIndex` from the reused cached bundles (preserving strict reader snapshot isolation).
+   - If the previous index has zero active readers (`refcount == 0`) and only new documents were added, remove it from `_cache` under lock, apply the FTS5 + posting delta off-lock (retiring on failure), and re-publish under lock; if any reader is active (`refcount > 0`) or documents changed/removed, retire the old index and build a fresh `_MatterSearchIndex` from the reused cached bundles (preserving strict reader snapshot isolation).
 
 ## What It Could Break
 

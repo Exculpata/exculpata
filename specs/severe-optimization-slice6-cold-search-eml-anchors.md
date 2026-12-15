@@ -34,10 +34,10 @@ Pure-Python RFC header parsing (`email.policy.default`) and unspecialized `re.IG
 ## Approach
 
 1. **ASCII `policy.compat32` fast path in `extract_email_attachments` (`extended_extract.py`):**
-   - For pure-ASCII `.eml` payloads without RFC-2047 encoded words (`b"=?" not in raw and raw.isascii()`), parse with `BytesParser(policy=policy.compat32).parsebytes(raw)`, preserving full MIME structural defect checking (`part.defects`), `multipart/related`, `multipart/report`, and attachment boundary rules while bypassing `email.headerregistry`.
-   - Any email containing `=?` or non-ASCII bytes falls back to `BytesParser(policy=policy.default)` verbatim.
+   - For pure-ASCII `.eml` payloads without RFC-2047 encoded words (`b"=?" not in raw and raw.isascii()`), parse with `BytesParser(policy=policy.compat32).parsebytes(raw)`, verify `_compat32_safe_for_attachments(message)` (rejecting `multipart/related`, `multipart/report`, duplicate `Content-Type`/`Content-Disposition` headers, `*`, `\`, `(`, `)`, unquoted spaces/specials, or unbalanced quotes), and preserve full MIME structural defect checking (`part.defects`) and attachment boundary rules while bypassing `email.headerregistry`.
+   - Any email containing `=?`, non-ASCII bytes, or non-simple MIME parameters falls back to `BytesParser(policy=policy.default)` verbatim.
 2. **Lookahead-free, trigger-gated, case-sensitive anchor extractors (`matter_search_query.py`):**
-   - Split `_MONEY_RE` into trigger-gated case-sensitive patterns (`$`/`usd`, `,`, `.`) with exact parity.
+   - Gate `_MONEY_RE_FAST` on trigger characters (`$`, `u`/`U`, `,`, `.`) and run a single left-to-right alternation without global `re.IGNORECASE` so decimal+comma CSV boundaries (e.g., `$12.50,250`) match left-to-right with zero phantom amounts.
    - Replace the 6-lookahead `_ID_RE` with a zero-lookahead regex `\b(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+|[A-Z0-9]{5,})\b` plus C-level `isalpha()`/`isdigit()` checks.
    - Replace `re.IGNORECASE` on `_CLOCK_RE` with `[aApP]\.?[mM]\.?` and fast-skip passages lacking `\d:[0-5]\d`.
    - Combine dash-date and slash-date passes into single regex passes and run case-sensitive lowercase month matching on `source.lower()`.
@@ -45,8 +45,8 @@ Pure-Python RFC header parsing (`email.policy.default`) and unspecialized `re.IG
 
 ## What It Could Break
 
-- **MIME defect detection or RFC-2047/RFC-2231 filenames in `.eml` files:** Protected by falling back to `policy.default` whenever `b"=?" in raw`, `b"*="` in raw, or `not raw.isascii()`, plus regression tests for malformed/encoded emails.
-- **Anchor extraction edge cases** (e.g., `$0.50`, `USD 1,234.5`, `A-12`, `FOO-BAR1`, `2035-04-12T14:30`, `14:05 pm`, `12-Jan-35`): Protected by differential tests comparing every edge case against the exact original patterns.
+- **MIME defect detection, RFC-2047/RFC-2231 filenames, or tricky parameter quoting in `.eml` files:** Protected by falling back to `policy.default` whenever `b"=?" in raw`, `not raw.isascii()`, or `_compat32_safe_for_attachments(message)` returns `False`, plus differential regression tests against `policy.default`.
+- **Anchor extraction edge cases** (e.g., `$0.50`, `USD 1,234.5`, CSV `$12.50,250`, `A-12`, `FOO-BAR1`, `2035-04-12T14:30`, `14:05 pm`, `12-Jan-35`): Protected by differential tests comparing every edge case against the exact original patterns.
 
 ## Proof / Test
 
