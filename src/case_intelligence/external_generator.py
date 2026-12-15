@@ -225,10 +225,6 @@ def host_is_local(hostname: str) -> bool:
     return bool(addresses) and all(_office_address(address) for address in addresses)
 
 
-def destination_block_reason(hostname: str, *, remote_confirmed: bool) -> str:
-    return _destination_reason(addresses_for(hostname), remote_confirmed=remote_confirmed)
-
-
 def _destination_reason(addresses, *, remote_confirmed):
     if not addresses:
         return "The answer server name did not resolve. The request was not sent."

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-from io import StringIO
 import json
 import re
 from struct import Struct
@@ -13,7 +12,7 @@ import zlib
 
 from .exact_candidates import UNIVERSE
 from .exact_search import ParsedQuery, matching_spans
-from .exact_terms import FIELDS, bates_number, canonical, word_ranges
+from .exact_terms import ASCII_WORDS, FIELDS, bates_number, canonical, word_ranges
 
 _POSTING_VERSION = "exculpata-positions-v3"
 _DIGEST = re.compile("[0-9a-f]{64}")
@@ -150,29 +149,40 @@ class Posting:
     @classmethod
     def build(cls, source: Source) -> Posting:
         raw = bytearray()
-        folded = StringIO()
-        folded.write(UNIVERSE)
+        parts: list[str] = [UNIVERSE]
         searchable = False
+        pack_interval = _INTERVAL.pack
         for text in source.units:
             header = len(raw)
             if header + _COUNT.size > MAX_POSTING_BYTES:
                 raise ValueError("Source exceeds the positional storage budget")
             raw.extend(_COUNT.pack(0))
-            folded.write("\n ")
+            parts.append("\n ")
             count = 0
-            for word, start, end in _positions(text):
-                if len(raw) + _INTERVAL.size > MAX_POSTING_BYTES or end >= 2 ** 32:
-                    raise ValueError("Source exceeds the positional storage budget")
-                raw.extend(_INTERVAL.pack(start, end))
-                folded.write(canonical(word))
-                folded.write(" ")
-                count += 1
+            if text.isascii():
+                lowered = text.lower()
+                for match in ASCII_WORDS.finditer(lowered):
+                    start, end = match.span()
+                    if len(raw) + _INTERVAL.size > MAX_POSTING_BYTES or end >= 2 ** 32:
+                        raise ValueError("Source exceeds the positional storage budget")
+                    raw.extend(pack_interval(start, end))
+                    parts.append(match.group(0))
+                    parts.append(" ")
+                    count += 1
+            else:
+                for word, start, end in _positions(text):
+                    if len(raw) + _INTERVAL.size > MAX_POSTING_BYTES or end >= 2 ** 32:
+                        raise ValueError("Source exceeds the positional storage budget")
+                    raw.extend(pack_interval(start, end))
+                    parts.append(canonical(word))
+                    parts.append(" ")
+                    count += 1
             _COUNT.pack_into(raw, header, count)
             searchable |= bool(count)
         state = source.state
         if state == "ready" and not searchable:
             state = "unsearchable" if source.units else "unextracted"
-        body = folded.getvalue()
+        body = "".join(parts)
         data = zlib.compress(raw, level=1)
         return cls(state, body, data, cls.checksum(source.address, state, body, data))
 
