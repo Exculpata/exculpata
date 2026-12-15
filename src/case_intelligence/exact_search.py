@@ -49,12 +49,20 @@ def tokenize_text(text: str, *, budget_check: Callable[[], None] | None = None) 
     A phrase is consecutive tokens within one extracted unit, never across units.
     """
     normalized = _normalize_text(text)
-    # One budget interval at most. ASCII has neither combining marks nor
-    # normalization changes, so only internal joiners need special treatment.
-    if len(normalized) <= 4096 and normalized.isascii():
-        if normalized and budget_check is not None:
-            budget_check()
-        return tuple(ASCII_WORDS.findall(normalized))
+    if normalized.isascii():
+        if not normalized:
+            return ()
+        if budget_check is None or len(normalized) <= 4096:
+            if budget_check is not None:
+                budget_check()
+            return tuple(ASCII_WORDS.findall(normalized))
+        budget_check()
+        result: list[str] = []
+        for ordinal, match in enumerate(ASCII_WORDS.finditer(normalized), 1):
+            result.append(match.group(0))
+            if ordinal % 1024 == 0:
+                budget_check()
+        return tuple(result)
     words: list[str] = []
     word: list[str] = []
     for index, char in enumerate(normalized):

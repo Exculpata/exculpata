@@ -252,15 +252,21 @@ class IntakeReceipts:
             if start + len(files) > receipt['selected_count']:
                 raise WorkspaceProblem('This receipt batch exceeds the confirmed selection.')
             eligible = set(json.loads(receipt['eligible_indexes_json']))
+            existing_by_ordinal = {
+                int(row['ordinal']): row['descriptor_digest']
+                for row in read_rows(
+                    self.connection,
+                    'SELECT ordinal,descriptor_digest FROM workbench_intake_item '
+                    'WHERE receipt_id=? AND matter_id=? AND ordinal>=? AND ordinal<?',
+                    (receipt_id, matter_id, start, start + len(files)),
+                )
+            }
             pending, profiles = [], []
             for offset, (raw, result, digest) in enumerate(zip(files, evaluated['items'], digests, strict=True)):
                 ordinal = start + offset
-                existing = self.connection.execute(
-                    'SELECT descriptor_digest FROM workbench_intake_item WHERE receipt_id=? AND matter_id=? AND ordinal=?',
-                    (receipt_id, matter_id, ordinal),
-                ).fetchone()
-                if existing is not None:
-                    if existing['descriptor_digest'] != digest:
+                existing_digest = existing_by_ordinal.get(ordinal)
+                if existing_digest is not None:
+                    if existing_digest != digest:
                         raise WorkspaceProblem('A saved selection entry changed. Review the files again.')
                     continue
                 if receipt['state'] != 'recording':

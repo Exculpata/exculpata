@@ -273,6 +273,13 @@ class ProductionRepository:
             return cursor
         return CountedCursor(cursor, budget, 1 + statement.upper().count(' JOIN '))
 
+    def executemany(self, statement, parameters_seq):
+        cursor = self.db.connection.executemany(statement, parameters_seq)
+        budget = self.budget()
+        if budget is not None and cursor.rowcount >= 0:
+            budget.charge(cursor.rowcount, credit=not cursor.rowcount)
+        return cursor
+
     def retarget(self, matter_id, attempt_id, target):
         with self.transaction():
             self.execute('UPDATE workbench_discovery_production SET target=? WHERE matter_id=? AND attempt_id=?',
@@ -409,54 +416,63 @@ class ProductionRepository:
         with self.transaction():
             attempt = self.require_building(matter_id, attempt_id)
             accepted = rejected = 0
-            for event, category, ordinal, raw, fingerprint in prepared:
-                kind, line, headers, cells, diagnostics, optional = raw
+            ordinals_by_table: dict[str, set[int]] = {}
+            for event, category, ordinal, raw, _fingerprint in prepared:
                 if event_value(event, "source_format", attempt["source_format"]) != attempt["source_format"]:
                     raise ProductionConflict("The event format differs from its admitted source.")
+                if raw[0] not in {"header", "file_failure"}:
+                    ordinals_by_table.setdefault(TABLES[category], set()).add(ordinal)
+            existing_by_table: dict[str, dict[int, str]] = {}
+            for table, ordinals in ordinals_by_table.items():
+                unique_ordinals = sorted(ordinals)
+                placeholders = ",".join("?" * len(unique_ordinals))
+                rows = result_rows(self.execute(
+                    f"SELECT ordinal,raw_fingerprint FROM {table} WHERE matter_id=? AND attempt_id=? AND ordinal IN ({placeholders})",
+                    (matter_id, attempt_id, *unique_ordinals),
+                ))
+                existing_by_table[table] = {int(row["ordinal"]): row["raw_fingerprint"] for row in rows}
+            pending_inserts: dict[str, list[tuple[object, ...]]] = {}
+            for _event, category, ordinal, raw, fingerprint in prepared:
+                kind, line, headers, _cells, diagnostics, _optional = raw
                 if kind == "header":
                     if attempt["headers_json"] not in {"[]", headers}:
                         raise ProductionConflict("The source header changed within an immutable attempt.")
-                    self.execute(
-                        "UPDATE workbench_discovery_production SET headers_json=? WHERE matter_id=? AND attempt_id=?",
-                        (headers, matter_id, attempt_id))
+                    self.execute("UPDATE workbench_discovery_production SET headers_json=? WHERE matter_id=? AND attempt_id=?", (headers, matter_id, attempt_id))
                     attempt["headers_json"] = headers
                     if json.loads(diagnostics):
                         failure = merge_failure(attempt["file_failure"], "header", [line, json.loads(diagnostics)])
-                        self.execute(
-                            "UPDATE workbench_discovery_production SET file_failure=? WHERE matter_id=? AND attempt_id=?",
-                            (failure, matter_id, attempt_id))
+                        self.execute("UPDATE workbench_discovery_production SET file_failure=? WHERE matter_id=? AND attempt_id=?", (failure, matter_id, attempt_id))
                         attempt["file_failure"] = failure
                     continue
                 if kind == "file_failure":
                     failure = merge_failure(attempt["file_failure"], "file", [ordinal, line, json.loads(diagnostics)])
-                    self.execute(
-                        "UPDATE workbench_discovery_production SET file_failure=? WHERE matter_id=? AND attempt_id=?",
-                        (failure, matter_id, attempt_id))
+                    self.execute("UPDATE workbench_discovery_production SET file_failure=? WHERE matter_id=? AND attempt_id=?", (failure, matter_id, attempt_id))
                     attempt["file_failure"] = failure
                     continue
                 table = TABLES[category]
-                old = self.execute(
-                    "SELECT raw_fingerprint FROM " + table + " WHERE matter_id=? AND attempt_id=? AND ordinal=?",
-                    (matter_id, attempt_id, ordinal)).fetchone()
-                if old is not None:
-                    if old[0] != fingerprint:
+                known = existing_by_table[table]
+                old_fp = known.get(ordinal)
+                if old_fp is not None:
+                    if old_fp != fingerprint:
                         raise ProductionConflict("An immutable production record changed on replay.")
                     continue
-                self.execute(
-                    "INSERT INTO " + table + " (matter_id,attempt_id,ordinal,kind,line,headers_json,cells_json,"
-                    "diagnostics_json,optional_values_json,raw_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (matter_id, attempt_id, ordinal, *raw, fingerprint))
+                known[ordinal] = fingerprint
+                pending_inserts.setdefault(table, []).append((matter_id, attempt_id, ordinal, *raw, fingerprint))
                 inserted += 1
                 accepted += kind == "accepted"
                 rejected += kind == "rejected"
+            for table, rows_to_write in pending_inserts.items():
+                self.executemany(
+                    f"INSERT INTO {table} (matter_id,attempt_id,ordinal,kind,line,headers_json,cells_json,"
+                    "diagnostics_json,optional_values_json,raw_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    rows_to_write,
+                )
             self.execute(
                 "UPDATE workbench_discovery_production SET accepted_count=accepted_count+?,"
                 "rejected_count=rejected_count+?,updated_at=? WHERE matter_id=? AND attempt_id=?",
                 (accepted, rejected, now(), matter_id, attempt_id))
             if cursor is not None:
-                self.execute(
-                    "UPDATE workbench_discovery_production SET cursor_json=? WHERE matter_id=? AND attempt_id=?",
-                    (encode_cursor(cursor), matter_id, attempt_id))
+                self.execute("UPDATE workbench_discovery_production SET cursor_json=? WHERE matter_id=? AND attempt_id=?", (encode_cursor(cursor), matter_id, attempt_id))
         self.last_batch_records, self.last_batch_bytes = len(prepared), byte_count
         return inserted
 
